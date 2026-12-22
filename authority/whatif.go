@@ -241,7 +241,13 @@ func taskRegrant(v view, c Regrant, t Task) (Task, error) {
 		return Task{}, err
 	}
 	if c.Caps != nil {
+		before := t.Caps
 		t.Caps = g.ChildCaps(*c.Caps)
+		if c.Scope == nil {
+			if err := g.RefuseKeptScope(before, t.Caps, t.Scope); err != nil {
+				return Task{}, err
+			}
+		}
 	}
 	if c.Scope != nil {
 		scope, err := g.ChildScope(*c.Scope, t.Caps)

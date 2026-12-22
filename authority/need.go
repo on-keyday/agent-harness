@@ -235,13 +235,15 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_RunnerDialRemove: protocol.Capability_RunnerAdmin,
 	protocol.TaskControlKind_RunnerKick:       protocol.Capability_RunnerEnroll,
 	// A named maintenance operation of a runner's machine, as runner_update
-	// (maintenance-operations spec §4.8).
-	protocol.TaskControlKind_RunnerMaint: protocol.Capability_RunnerEnroll,
+	// (maintenance-operations spec §4.8). Its own bit, not runner_enroll:
+	// updating a machine is not deciding which keys may register
+	// (runner-maint-bit spec).
+	protocol.TaskControlKind_RunnerMaint: protocol.Capability_RunnerMaint,
 	// One of the server's own maintenance operations: its own bit, so a
 	// holder of runner_enroll or runner_admin does not also gain "restart the
 	// server" (maintenance-operations spec D9).
 	protocol.TaskControlKind_ServerMaint:  protocol.Capability_ServerMaint,
-	protocol.TaskControlKind_RunnerUpdate: protocol.Capability_RunnerEnroll,
+	protocol.TaskControlKind_RunnerUpdate: protocol.Capability_RunnerMaint,
 	protocol.TaskControlKind_BoardTopics:  protocol.Capability_BoardObserve,
 	protocol.TaskControlKind_BoardRead:    protocol.Capability_BoardObserve,
 	protocol.TaskControlKind_BoardPurge:   protocol.Capability_BoardPurge,

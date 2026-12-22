@@ -252,3 +252,17 @@ func TestMaintListSaysPauseForTheServer(t *testing.T) {
 		t.Fatalf("%q", s)
 	}
 }
+
+// A relay chain may be several hops long; every runner on it goes down with the
+// machine, whatever the order of the rows.
+func TestMachineTasksFollowsEveryRelay(t *testing.T) {
+	target := mRunner(1, "lab", 7, "gmk", twoOps, 0x11)
+	hop := mRunner(2, "hop", 8, "", nil, 0x22)
+	far := mRunner(3, "far", 9, "", nil, 0x33)
+	other := mRunner(4, "other", 10, "", nil, 0x44)
+	hop.LinkVia, far.LinkVia = target.Id, hop.Id
+	got := machineTasks(false, &target, []protocol.RunnerInfo{far, hop, other, target})
+	if strings.Join(got, " ") != "33000000 22000000 11000000" {
+		t.Errorf("tasks = %v", got)
+	}
+}

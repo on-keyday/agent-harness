@@ -310,3 +310,27 @@ test("conditionFieldValue / conditionFromField drop and add the kind word", () =
   assert.ok(page.conditionFieldNote("to", "to:").includes("今の条件: to:"));
   assert.ok(page.conditionFieldNote("to", "(condition unknown)").includes("(condition unknown)"));
 });
+
+// A runner_maint condition is a checklist of what the connected machines
+// offer (runner-maint-bit spec §7).
+test("runnerConditionModel: a group per machine, any runner, and what no runner accounts for", () => {
+  const K = "ab".repeat(32), GONE = "cd".repeat(32);
+  const row = { key: K, keyLabel: "gate-1", hostname: "h", maint: { ops: [{ name: "update" }, { name: "probe" }] } };
+  const m = page.runnerConditionModel([row, row, { key: "0".repeat(64), hostname: "old" }], `runners:${K}:update,${GONE}:*`);
+  eq(m.groups.map((g) => [g.id, g.label]), [[K, "gate-1 (abababab)"], ["*", "scope が届くどの runner も"], [GONE, "接続していない runner (cdcdcdcd)"]]);
+  eq(m.groups[0].rows.map((r) => [r.item, r.checked]), [[`${K}:*`, false], [`${K}:update`, true], [`${K}:probe`, false]]);
+  eq(m.groups[2].rows.map((r) => [r.item, r.checked]), [[`${GONE}:*`, true]]);
+  eq(m.other, "");
+  eq(page.runnerConditionModel([row], "").checked, []);
+  // A condition the form does not edit, one that admits nothing included, is shown.
+  eq(page.runnerConditionModel([row], "runners:").other, "runners:");
+  eq(page.runnerConditionModel([], "(condition unknown)").other, "(condition unknown)");
+});
+
+test("toggleRunnerItem: * and a single operation of one runner replace each other", () => {
+  eq(page.toggleRunnerItem([], "K:update"), "runners:K:update");
+  eq(page.toggleRunnerItem(["K:update", "L:probe"], "K:*"), "runners:L:probe,K:*");
+  eq(page.toggleRunnerItem(["K:*"], "K:probe"), "runners:K:probe");
+  eq(page.toggleRunnerItem(["K:update"], "*:update"), "runners:K:update,*:update");
+  eq(page.toggleRunnerItem(["K:update"], "K:update"), "");
+});

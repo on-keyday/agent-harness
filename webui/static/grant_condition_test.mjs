@@ -82,6 +82,10 @@ test("conditionKindForCaps", () => {
   eq(page.conditionKindForCaps(["exec_host", "forward_local"]), "");
   eq(page.conditionKindForCaps(["exec_run", "forward_local"]), "");
   eq(page.conditionKindForCaps(["runner_admin", "exec_run"]), "");
+  eq(page.conditionKindForCaps(["runner_maint"]), "runners");
+  eq(page.conditionKindForCaps(["runner_maint", "runner_admin"]), "");
+  eq(page.conditionKindForCaps(["runner_enroll"]), "");
+  assert.ok(page.conditionInputHint("runners").label);
   eq(page.conditionKindForCaps(["forward_link"]), "");
   eq(page.conditionKindForCaps(["forward_local", "forward_link"]), "");
   eq(page.conditionKindForCaps(["cancel"]), "");

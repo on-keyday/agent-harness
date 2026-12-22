@@ -228,3 +228,40 @@ func TestFormatMaintInUseWording(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// What the caller may not see is counted, never dropped: a machine with one
+// live task it cannot see does not read as idle, and an updater it may not see
+// does not read as none (runner-maint-bit spec §5).
+func TestFormatMaintSaysWhatTheCallerMayNotSee(t *testing.T) {
+	res := maintResult()
+	res.Tasks, res.Hidden, res.Updaters = nil, 2, nil
+	got, _ := FormatMaint(false, "update", protocol.MaintStatus_InUse, res)
+	if !strings.Contains(got, "  2 task(s) you may not see") {
+		t.Errorf("in_use: %q", got)
+	}
+	got, _ = FormatMaint(false, "update", protocol.MaintStatus_Started, res)
+	if !strings.Contains(got, "a runner you may not see") || !strings.Contains(got, "restart: 2 task(s) you may not see") {
+		t.Errorf("started: %q", got)
+	}
+	if o := MaintOffer(false, "update", protocol.MaintStatus_InUse, res); !o.NeedsForce || len(o.InTheWay) != 1 || o.InTheWay[0] != "2 task(s) you may not see" {
+		t.Errorf("offer: %+v", o)
+	}
+	res = maintResult()
+	res.Hidden = 1
+	if o := MaintOffer(false, "update", protocol.MaintStatus_InUse, res); len(o.InTheWay) != 2 || o.InTheWay[1] != "and 1 task(s) you may not see" {
+		t.Errorf("offer with one seen: %+v", o)
+	}
+}
+
+func TestFormatMaintOutsideCondition(t *testing.T) {
+	res := maintResult()
+	res.Offered = res.Offered[1:]
+	got, ok := FormatMaint(false, "update", protocol.MaintStatus_OutsideCondition, res)
+	if ok || !strings.Contains(got, "outside your runner_maint condition, which admits on this runner: helpers") {
+		t.Errorf("%q", got)
+	}
+	res.Offered = nil
+	if got, _ := FormatMaint(false, "update", protocol.MaintStatus_OutsideCondition, res); !strings.Contains(got, "none that is offered") {
+		t.Errorf("%q", got)
+	}
+}

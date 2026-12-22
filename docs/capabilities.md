@@ -5,7 +5,7 @@ what control-plane operations it may request (spawn, resume, cancel, the three
 session-attach powers, file read / write, local / remote port-forward, an ip
 link (`forward_link`, implied by neither port-forward bit),
 reading a forward's or an exec's payload, notify, prune, board_purge, runner-admin,
-enrolling runner keys (`runner_enroll`), global info, publishing to the board beyond the task's own lineage, publishing to the
+enrolling runner keys (`runner_enroll`), running the maintenance operations of runners' machines (`runner_maint`, see [Maintenance operations](operations.md#maintenance-operations-runner-maint--server-maint)), global info, publishing to the board beyond the task's own lineage, publishing to the
 board as the operator, keeping a board topic past its TTL (`board_persist`), putting another task on a board topic (`board_member`),
 keeping a session's PTY record — switching recording on or keeping a record longer (`record_persist`) — and
 deleting one, switching recording off or shortening its retention (`record_delete`),
@@ -190,9 +190,35 @@ is one `to:` item per entry with those ports, or `*` without `+ports:`.
 
 On `runner_admin`, a record through a relay cannot be added under any
 condition: the relay dials its addresses from its own network. `forward_link`
-takes no condition. Any other pairing is refused, as are more than 8
-conditions, 32 action ids, 8 hosts in one condition or 8 port ranges on one
-host. `session new`, `schedule new` / `edit`, `credential new` / `rekey`,
+takes no condition.
+
+`runners:RUNNER:OP[,RUNNER:OP…]` applies to `runner_maint` alone and says which
+runners' machines `runner maint` / `runner update` may be used on, and for
+which operations:
+
+```bash
+bin/harness-cli caps set --caps runner_maint,runner_view --scope none \
+    --scope-for runner_maint=none \
+    --grant-condition runner_maint=runners:gate-1:update,gate-2:update <task-id>
+```
+
+- RUNNER is a runner's key, its first 8 or more hex digits, its enrollment
+  label, or `*`. The server replaces a label or prefix with the key when the
+  grant is written, so moving a label to another key later does not move the
+  grant; one that matches no key, or several, is refused. `ls` and `whoami`
+  print the key's first 16 digits.
+- **A runner named this way is reached whatever the scope**, on a bound key or
+  an unbound one. This is the one condition that adds reach. `*` names no
+  runner: there the scope decides, and a runner on an unbound key needs it
+  global.
+- OP is an operation's name (`update`, or any other the machine's updater
+  offers) or `*` for every one. An operation outside answers "outside your
+  runner_maint condition".
+- `runner_view` is there because the verbs take the id `ls` prints.
+
+Any other pairing is refused, as are more than 8
+conditions, 32 action ids, 8 hosts in one condition, 8 port ranges on one
+host, 8 runners in one condition or 8 operations on one runner. `session new`, `schedule new` / `edit`, `credential new` / `rekey`,
 `caps set` and `caps approve` take it; `caps what-if` does not.
 
 ```bash
@@ -203,10 +229,15 @@ bin/harness-cli caps set --caps forward_local --scope subtree \
 
 A condition attenuates by containment: a child's must lie inside its
 granter's (a subset of the actions, ranges inside the ranges), a child that
-names none inherits the granter's, and narrowing a parent with `caps set
---cascade` clamps its descendants. A conditioned bit reaches nothing except
+names none inherits the granter's (a task adding a bit it holds conditioned,
+with `caps set --caps` and no `--scope`, is refused unless the recorded scope
+already carries the condition), and narrowing a parent with `caps set
+--cascade` clamps its descendants. A runner in a `runners:` condition may be
+handed down only by a holder that reaches it by itself: one whose own condition
+names it, or whose `runner_maint` is global (and, when it delegates, whose
+`--delegate-scope` is global or whose own condition names it). A conditioned bit reaches nothing except
 through a gate that checks the object (the port, the action, the dial-record
-candidate), and a condition
+candidate, the runner and operation), and a condition
 whose body is unknown shows as `(condition unknown)` and reaches nothing. Rows
 in `ls` and `whoami` show `conditions=CAPS:COND`; `--json` carries
 `conditions_by_cap`.
@@ -246,7 +277,10 @@ task granted `all` before then holds the old number and does not include it.
 The design is `docs/superpowers/specs/2026-12-04-runner-view-design.md`.
 The same holds for `issue_view` (2026-12-12): a task granted `all` before it
 existed does not hold it, and reads issues only through `issue_edit` or
-`issue_decide`.
+`issue_decide`. And for `runner_maint` (2026-12-22): before it existed,
+`runner maint` and `runner update` were gated on `runner_enroll`. A task holding
+that bit, or the older `all`, lost the two verbs then; `caps set` grants the
+new bit.
 
 ## Moving a parent link
 

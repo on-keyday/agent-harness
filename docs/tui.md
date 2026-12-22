@@ -114,7 +114,7 @@ count: `a` approves the selected bit (a `caps set` adding it, nothing else),
 `A` every pending bit of that task, `s` / `S` approve the same bits with a range
 (`caps approve --scope-for`: the authority picker opens on one override of
 those bits at base `none` — pick its tasks, base, exclude-self and, for
-forward / exec_run / exec_host bits, its condition; `x` drops it for a plain approval;
+forward / exec_run / exec_host / runner_admin / runner_maint bits, its condition (for `runner_maint` a checklist of operations per connected runner); `x` drops it for a plain approval;
 enter approves, `Esc` returns to the list), `x` rejects the bit (`X` every
 pending bit of that task), `f` forgets it in any state (`caps requests
 --forget`: the next refusal asks again; `F` every entry of that task), `v` adds the

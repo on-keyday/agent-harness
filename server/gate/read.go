@@ -186,3 +186,68 @@ func (d DialReach) Conditioned() bool { return d.cond != nil }
 // Unrestricted reports a reach over every task with no condition: what a
 // single server dial-runner, which names no key, needs (R9).
 func (d DialReach) Unrestricted() bool { return d.reach.ok && d.reach.all && d.cond == nil }
+
+// MaintReach is runner_maint's reach over runners' machines
+// (docs/superpowers/specs/2026-12-22-runner-maint-bit-design.md §5): a runner
+// whose key the bit's runner_op_set condition names is reached whatever the
+// scope; any other through its key's binding, as RunnerReach reads
+// runner_enroll, when the bit is unconditioned or the condition holds an entry
+// for any runner. Like DialReach it keeps the condition, so every caller asks
+// Admits for the operation. The zero MaintReach covers nothing.
+type MaintReach struct {
+	reach RunnerReach
+	cond  *authority.Condition
+}
+
+// MaintReach is the caller's runner_maint reach; zero when it does not hold
+// the bit.
+func (p Principal) MaintReach() MaintReach {
+	if !p.Has(protocol.Capability_RunnerMaint) {
+		return MaintReach{}
+	}
+	all, allowed, cond := p.ConditionedActionSet(protocol.Capability_RunnerMaint, p.f.Children())
+	return MaintReach{reach: RunnerReach{all: all, allowed: allowed, ok: true}, cond: cond}
+}
+
+// Valid reports whether m came from a holder of runner_maint.
+func (m MaintReach) Valid() bool { return m.reach.ok }
+
+// Everything reports a reach that covers every runner by its scope.
+func (m MaintReach) Everything() bool {
+	return m.reach.ok && m.reach.all && len(m.cond.ScopedRunnerOps()) > 0
+}
+
+// named and scoped are the operations admitted on the runner key (nil for a
+// runner that registered without one) by naming it, and through the scope.
+func (m MaintReach) named(key []byte) []string {
+	if !m.reach.ok || len(key) == 0 {
+		return nil
+	}
+	return m.cond.NamedRunnerOps(authority.RunnerKeyName(key))
+}
+
+func (m MaintReach) scoped(bound []protocol.TaskID) []string {
+	if !m.reach.Covers(bound) {
+		return nil
+	}
+	return m.cond.ScopedRunnerOps()
+}
+
+// Covers reports whether the runner on key, bound to bound, is in reach for
+// some operation.
+func (m MaintReach) Covers(key []byte, bound []protocol.TaskID) bool {
+	return len(m.named(key)) > 0 || len(m.scoped(bound)) > 0
+}
+
+// Admits reports whether the operation name may be run on the machine of the
+// runner on key, bound to bound.
+func (m MaintReach) Admits(key []byte, bound []protocol.TaskID, name string) bool {
+	return authority.AdmitsOp(m.named(key), name) || authority.AdmitsOp(m.scoped(bound), name)
+}
+
+// MayName reports whether a grant this reach's holder writes may name key: it
+// reaches every runner, or its own condition names that key. What the grant
+// may then hold is authority.Attenuate's.
+func (m MaintReach) MayName(key []byte) bool {
+	return m.Everything() || len(m.named(key)) > 0
+}

@@ -225,10 +225,12 @@ bin/harness-cli caps audit --all --empty --json   # ended tasks too, unheld bits
 Each capability is tiered 強 / 中 / 弱. Each holder is labelled with its
 id, agent, repo, status and prompt head, and shows the scope that bit
 resolves to, `*` when it comes from a `--scope-for` override. `spawn`,
-`notify`, `runner_admin`, `runner_enroll`, `board_observe` and `board_send` reach the
+`notify`, `board_observe` and `board_send` reach the
 server's shared resources whatever the task's scope says, so they show
 `global（固定）`: global, and not narrowable by `--scope` or
-`--scope-for`. A row lists the tasks holding that literal bit — what a
+`--scope-for`. The runner bits (`runner_admin`, `runner_enroll`,
+`runner_maint`) are scoped, through the tasks a runner's key is bound to. A row
+lists the tasks holding that literal bit — what a
 revoke removes — and notes the stronger bits that imply it (`exec_view`
 is also granted by `exec_cowrite` and `exec_control`).
 
@@ -295,7 +297,7 @@ spawn. An `exec_control` holder is shown its
 `exec_view` / `exec_cowrite` reach under those bits' own scopes, as the attach
 gates resolve them, and `exec_resize` inside `exec_view`'s scope (a resize
 rides an observer attach). Bits that name no task — `spawn`, `notify`,
-`runner_admin`, `runner_enroll`, `board_observe`, `board_send` — have no per-task reach: the
+`board_observe`, `board_send` — have no per-task reach: the
 report names the ones held on an `also holds (no per-task reach):` line. It reads the caller's own listing, so a global set prints as
 `global (+ tasks you cannot list)` rather than as the tasks that happen to be
 listed. `wider than parent:` appears when the task reaches or sees beyond its

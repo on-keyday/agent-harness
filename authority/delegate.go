@@ -271,6 +271,37 @@ func (g *Granter) ChildScope(req Scope, held protocol.Capability) (Scope, error)
 	return g.ceiling(out, "scope", false)
 }
 
+// KeptScopeError is a grant that adds Caps without writing the scope, onto a
+// task whose recorded scope does not carry the granter's condition on them.
+type KeptScopeError struct{ Caps protocol.Capability }
+
+func (e *KeptScopeError) Error() string {
+	return "you hold " + CapsLabel(e.Caps) + " under a condition the task's recorded scope does not carry, and this grant keeps that scope; " +
+		"write the scope too (--scope), or approve with --scope-for and --grant-condition"
+}
+
+// RefuseKeptScope is nil when g may add the bits after has over before to a
+// task whose scope, kept, stays as recorded. The recorded ranks and ids are
+// kept even where they are wider than g's (delegated-regrant spec R11); g's
+// condition on a bit is not dropped that way: the scope may have been written
+// when the task did not hold the bit, so nothing put the condition on it.
+func (g *Granter) RefuseKeptScope(before, after protocol.Capability, kept Scope) error {
+	if g == nil {
+		return nil
+	}
+	var wider protocol.Capability
+	added := ExercisedBits(after) &^ ExercisedBits(before)
+	for bit := protocol.Capability(1); bit != 0 && bit <= protocol.Capability_All; bit <<= 1 {
+		if added&bit != 0 && g.held.Scope.CondFor(bit) != nil && !g.held.Scope.coversCond(bit, kept.CondFor(bit)) {
+			wider |= bit
+		}
+	}
+	if wider != 0 {
+		return &KeptScopeError{Caps: wider}
+	}
+	return nil
+}
+
 // attenuateError types Attenuate's offender: a consistency failure arrives
 // prefixed, anything else is an id.
 func attenuateError(offender string) error {
@@ -386,6 +417,18 @@ func (g *Granter) ceiling(s Scope, field string, drop bool) (Scope, error) {
 	for _, o := range s.Overrides {
 		o.Base = MinBase(o.Base, c.Base)
 		o.IDs = keep(o.IDs, ceilingBit)
+		// A runner a condition names is reached whatever the scope, so under a
+		// ceiling that is not global g hands down only the runners its own
+		// condition names.
+		if c.Base != protocol.ScopeBase_Global && o.Cond != nil && o.Cond.Kind == protocol.ConditionKind_RunnerOpSet {
+			own := g.held.Scope.CondFor(protocol.Capability_RunnerMaint)
+			if !own.coversNamed(o.Cond) {
+				if !drop {
+					return Scope{}, &WiderConditionError{Caps: o.Caps}
+				}
+				o.Cond = meetRunnerOps(o.Cond, false, own, false)
+			}
+		}
 		out.Overrides = append(out.Overrides, o)
 	}
 	out.VisIDs = keep(s.VisIDs, protocol.Capability_None)

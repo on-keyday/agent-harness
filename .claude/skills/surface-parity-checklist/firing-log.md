@@ -5538,3 +5538,29 @@ n/a:     1–10, 15, 19, 21, 22, 24, 26, 27, 28, 29, 30, 33, 34, 34a, 37, 38, S1
 missed:  a wire-shape defect, found by the live walk: the order was first put inside
          RunnerBuild, which sits inside each RunnerInfo, so a client from before the change
          misread every later runner row. It now rides at the end of each message.
+
+## 2026-12-23 — runner_maint: a bit for runner maint / update, with a runner and operation condition
+
+done:    1 (help text of runner update / maint; --grant-condition is unchanged, the runners:
+         form is in its one parser), 2 (a kind on a bit it does not apply to is refused in the
+         shared parser), 5/19 (TUI picker: checklist rows per machine and operation, driven in a
+         terminal), 6/22 (WebUI: old page's typed field, new page's checklist and the scoped
+         approval; whole keys prefilled from the snapshot, applied and read back), 11/12/13/17
+         (condition text on ls, --json, whoami, the TUI detail, through the one Label), 15
+         (catalog, tier, scope kind, audit), 21 (re-grant dialog), 24 (runner update answers as
+         runner maint of update, both outside_condition), 25 (hidden_tasks is a count, 0 prints
+         nothing because no task is hidden), 28 (WAL and schedule store; an older server reads
+         the kind as reaching nothing), 29/30 (refusals name the runner, the operation and what
+         is admitted), 32 (Go serializes; the JS model splits the one full spelling), 33 (an
+         unknown label is refused, never dropped), 34a (a checklist, not a text box; only a mask
+         of runner_maint alone offers it), 35 (capabilities.md, operations.md, agentboard.md,
+         tui.md), 36 (supervising-workers embed + both mirrors), 37 (amendments in the three
+         earlier specs), 39 (the spec's Surfaces table, row by row, live).
+omitted: 34a on the old page (a typed field, as to: has there), a WebUI purpose preset (spec
+         "Not done").
+n/a:     3, 4, 7–10, 14, 16, 18, 18a, 20, 23, 26, 27, 28a, 31, 34, 38, S1–S6 (no new verb, key,
+         column, snapshot field or launch change).
+missed:  24, found by the pre-commit review: on the path that adds the bit without a scope (caps
+         set --caps, a resume, an approval) the granter's condition was lost. 25, same review: the
+         WebUI's restart question said "No task runs there" for tasks its list does not hold, and
+         the operation is then sent forced.

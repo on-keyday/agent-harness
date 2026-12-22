@@ -290,6 +290,11 @@ One record per `(machine, name)`: when it started, the command's state
 
 ### Amendments (as built)
 
+- **A runner machine is gated on `runner_maint`, not `runner_enroll`**
+  (2026-12-22, `2026-12-22-runner-maint-bit-design.md`; replaces §4.8's first
+  item). A grant condition can name the runners and the operations; a name
+  outside it answers `outside_condition`. The updater is looked for among every
+  connected runner, whether or not the caller reaches it.
 - **The list's bound is a sum, not a count.** At most 16 entries, and their
   targets and names together at most 1100 bytes
   (`protocol.MaxMaintenanceListBytes`): 16 entries at the field maxima would
@@ -367,7 +372,7 @@ runner update's anti-goal 1 and its decision 9.
 | WebUI command line | the same verbs |
 | MCP | write tools |
 | `ls`, `ls --json` | `maint=` and per-name records on runner rows and the server line |
-| `caps` catalog | `runner_enroll` names `runner maint`; the new `server_maint` bit, its own entry, names `server maint` |
+| `caps` catalog | ~~`runner_enroll`~~ `runner_maint` (2026-12-22) names `runner maint`; the new `server_maint` bit, its own entry, names `server maint` |
 | capability pickers (TUI / WebUI re-grant, Compose) | the new bit appears as every bit does |
 | docs | `docs/operations.md` (the runner update section becomes the maintenance section), `docs/tui.md`, README row |
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -345,6 +346,7 @@ type grantBase struct {
 	id                         string
 	found                      bool
 	caps                       protocol.Capability
+	scope                      authority.Scope // read only to bound caps added over it
 	spawnDepth, maxDescendants protocol.SpawnLimit
 }
 
@@ -352,7 +354,7 @@ func grantBaseOf(id string, t TaskEntry, found bool) grantBase {
 	if !found {
 		return grantBase{id: id}
 	}
-	return grantBase{id: id, found: true, caps: t.Capabilities, spawnDepth: t.SpawnDepth, maxDescendants: t.MaxDescendants}
+	return grantBase{id: id, found: true, caps: t.Capabilities, scope: t.Scope, spawnDepth: t.SpawnDepth, maxDescendants: t.MaxDescendants}
 }
 
 // grantOnto is the grant base of idHex, read through the permit that admitted
@@ -589,6 +591,58 @@ func (h *TaskHandler) reachableRunners(r gate.RunnerReach) []RunnerEntry {
 		}
 	}
 	return out
+}
+
+// maintRunners is what a maintenance request reads: the connected runners m
+// reaches, every connected runner and every enrolled key. The last two are for
+// what the caller does not choose and its answer must not depend on: the
+// updater, which a roots file names, and the live tasks a restart ends
+// (runner-maint-bit spec §5). Nothing for a caller without the bit.
+func (h *TaskHandler) maintRunners(m gate.MaintReach) (reached, every []RunnerEntry, keys []RunnerKeyRecord) {
+	if !m.Valid() {
+		return nil, nil, nil
+	}
+	every = h.Registry.List()
+	for _, e := range every {
+		if m.Covers(e.Key, e.boundTaskIDs()) {
+			reached = append(reached, e)
+		}
+	}
+	if h.RunnerKeys != nil {
+		keys = h.RunnerKeys.List()
+	}
+	return reached, every, keys
+}
+
+// runnerNamer turns a runner entry of a grant condition p writes, an
+// enrollment label or the first 8-63 hex of a key, into the key. It looks only
+// among the keys p may name, so a task learns nothing about the others: a name
+// outside them answers as one that does not exist. A label and a prefix are
+// one search, so a label spelled like another key's prefix is ambiguous rather
+// than preferred.
+func (h *TaskHandler) runnerNamer(p gate.Principal) func(string) ([]byte, error) {
+	return func(text string) ([]byte, error) {
+		reach := p.MaintReach()
+		prefix := strings.ToLower(text)
+		var hits [][]byte
+		if h.RunnerKeys != nil {
+			for _, rec := range h.RunnerKeys.List() {
+				if !reach.MayName(rec.Key) {
+					continue
+				}
+				if rec.Label == text || (len(text) >= 8 && strings.HasPrefix(hex.EncodeToString(rec.Key), prefix)) {
+					hits = append(hits, rec.Key)
+				}
+			}
+		}
+		switch len(hits) {
+		case 1:
+			return hits[0], nil
+		case 0:
+			return nil, fmt.Errorf("no enrolled runner key you may name has the label or key prefix %q", text)
+		}
+		return nil, fmt.Errorf("%d enrolled runner keys match %q by label or key prefix; name one by more of its key (runner keys --json prints it whole)", len(hits), text)
+	}
 }
 
 // runnerConnected reports whether runner connection cid, admitted through r,

@@ -49,9 +49,12 @@ type AuthorityPickerModel struct {
 	// tasks is the snapshot the rows were built from, kept to rebuild them.
 	actionViews []cli.ActionView
 	actionErr   error // the action list could not be read
-	tasks       []protocol.TaskInfo
-	cascade     bool
-	keepConns   bool
+	// runners is the last snapshot's, for the runner_maint condition checklist
+	// (SetRunners); it outlives an open, so every opener finds it.
+	runners   []protocol.RunnerInfo
+	tasks     []protocol.TaskInfo
+	cascade   bool
+	keepConns bool
 
 	// The spawn limits, each a number or unbounded: typed digits set the
 	// value on its row, backspace removes one, space toggles unbounded / 0.
@@ -172,6 +175,7 @@ const (
 	rowOvTask
 	rowOvAction
 	rowOvTo
+	rowOvRunner
 	// rowScheduleWrite: re-grant of a task bound to a schedule only; space
 	// cycles the choice (AuthorityPickerModel.schedWrite).
 	rowScheduleWrite
@@ -181,7 +185,7 @@ type pickerRow struct {
 	kind  pickerRowKind
 	label string
 	bit   protocol.Capability // rowCap
-	idHex string              // rowTask, rowOvTask, rowOvAction (the action id)
+	idHex string              // rowTask, rowOvTask, rowOvAction (the action id), rowOvRunner (RUNNER:OP)
 	// ov is the override an override row edits.
 	ov int
 	// deleg marks a row of the delegation section: it edits the bound, not

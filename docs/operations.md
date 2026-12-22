@@ -602,11 +602,13 @@ bin/harness-cli server maint [<name>] [--force]                # the server's ow
   with entries for one machine, whatever the names, are refused
   `ambiguous_updater`: keep a machine's entries in one file. A `no_updater`
   answer lists the entries that name no enrolled key, which is how a mistyped
-  target shows. The updater is looked for among the runners the caller's
-  `runner_enroll` reaches, as the target is.
+  target shows. The updater need not be in the caller's reach; it is named
+  only to a caller that holds `runner_view` or reaches every runner.
 - **Only a restarting operation asks about tasks.** Every runner of the
   target's key restarts with it, so the tasks of all of them (and of runners
-  relayed through them) count: with any, the CLI needs `--force`. One that does
+  relayed through them) count, whether or not the caller sees them: with any,
+  the CLI needs `--force`. The answer lists the ones the caller sees and gives
+  the number of the others. One that does
   not restart runs whatever runs there. One operation of a machine at a time,
   whatever its name (`already_running`).
 
@@ -627,8 +629,8 @@ nothing; one that does not read offers nothing and says why
 A restarting operation is refused while any task is live on any runner unless
 `--force`: a deliberate restart holds them and the next server re-adopts them,
 but their sessions pause. A caller is shown the ids of those it can see.
-Needs `server_maint`, its own bit: neither `runner_enroll` nor `runner_admin`
-reaches it.
+Needs `server_maint`, its own bit: none of `runner_maint`, `runner_enroll` and
+`runner_admin` reaches it.
 
 **How it ends** is read on the machine's row, not notified:
 `last_<name>="<started> <command>, <return>"` in `ls` (`--json`:
@@ -670,9 +672,28 @@ procedure, and only then add `name` / `restarts` to entries. A runner from
 before offers its `update` entries as `update`, restarting; a server from
 before is sent only those.
 
-`runner maint` needs `runner_enroll`, as kick. Design:
-`docs/superpowers/specs/2026-12-19-maintenance-operations-design.md` (it
-generalizes `docs/superpowers/specs/2026-12-19-runner-update-design.md`).
+**Who may.** `runner maint` and `runner update` need `runner_maint`, a bit
+`runner_enroll` does not imply (2026-12-22; before that they were gated on
+`runner_enroll`, whose holders have to be granted the new bit). Its scope works
+like `runner_enroll`'s: a runner on a key bound to tasks is reached when every
+one of them is in scope, and one on an unbound key needs it global. A
+`runners:` condition instead names the machines and the operations, and reaches
+those whatever the scope:
+
+```bash
+# this task may update two machines, and nothing else
+bin/harness-cli caps set --caps runner_maint,runner_view --scope none \
+    --scope-for runner_maint=none \
+    --grant-condition runner_maint=runners:gate-1:update,gate-2:update <task-id>
+```
+
+The form is described under `--grant-condition` in
+[Capabilities and scope](capabilities.md). A runner out of reach answers as an
+unknown one, an operation out of the condition `outside_condition`. Designs:
+`docs/superpowers/specs/2026-12-22-runner-maint-bit-design.md` (the bit) and
+`docs/superpowers/specs/2026-12-19-maintenance-operations-design.md` (the
+operations; it generalizes
+`docs/superpowers/specs/2026-12-19-runner-update-design.md`).
 
 ## Process logs (`server log` / `runner log`)
 

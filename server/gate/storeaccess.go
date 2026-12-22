@@ -131,13 +131,13 @@ var RawStoreAccess = map[string][]string{
 	"Registry.PlacementCandidates":       {"scheduler.go:Tick"},
 	"Registry.ReadCandidates":            {"read_access.go:readRunnersOf"},
 	"Registry.ReadRunner":                {"read_access.go:runnerForHostLog"},
-	"Registry.List":                      {"hold.go:RunHoldSequence", "maintenance_server.go:serverLiveTasks", "read_access.go:reachableRunners", "read_access.go:runnersAndOrdersFor", "runner_dialer.go:adoptOrYield", "runner_keys_handler.go:runnersOnKey", "server.go:RegisteredRunners"},
+	"Registry.List":                      {"hold.go:RunHoldSequence", "maintenance_server.go:serverLiveTasks", "read_access.go:maintRunners", "read_access.go:reachableRunners", "read_access.go:runnersAndOrdersFor", "runner_dialer.go:adoptOrYield", "runner_keys_handler.go:runnersOnKey", "server.go:RegisteredRunners"},
 	"Registry.Selected":                  {"background_open.go:runnersLackingRoot"},
 	"Registry.TaskBound":                 {"read_access.go:runnerBound"},
 	"Registry.displaced":                 {"background_open.go:waitReasonFor", "gate_facts.go:RunnerConnCurrent", "scheduler.go:Tick"},
 	"Registry.isCurrentRunner":           {"gate_facts.go:RunnerCurrentFor"},
 	"Registry.ownsTask":                  {"gate_facts.go:RunnerOwnsTask"},
-	"RunnerKeyStore.List":                {"read_access.go:reachableRunnerKeys", "read_access.go:runnersAndOrdersFor", "runner_update_handler.go:opEnded"},
+	"RunnerKeyStore.List":                {"read_access.go:maintRunners", "read_access.go:reachableRunnerKeys", "read_access.go:runnerNamer", "read_access.go:runnersAndOrdersFor", "runner_update_handler.go:opEnded"},
 	"RunnerKeyStore.Lookup":              {"psk.go:keyEnrolled", "read_access.go:dialRecordInReach", "read_access.go:runnersAndOrdersFor", "runner_dialer.go:attempt", "server.go:runnerKeyBinding"},
 	// Resolve reaches every key regardless of scope; no production caller
 	// may use it (dial records resolve through ResolveIn, runner_admin by scope R1).

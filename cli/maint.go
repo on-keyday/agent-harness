@@ -27,8 +27,9 @@ type MaintOpView struct {
 // the server's maintenance.json problem (not_configured).
 type MaintResult struct {
 	Runner     RunnerKeyUser
-	Tasks      []protocol.TaskID
-	Updaters   []RunnerKeyUser
+	Tasks      []protocol.TaskID // those the caller sees
+	Hidden     int               // the live tasks in the way it does not see
+	Updaters   []RunnerKeyUser   // empty when the caller may not be told
 	Unresolved []string
 	Offered    []MaintOpView
 	Error      string
@@ -68,7 +69,7 @@ func RunnerMaintWith(ctx context.Context, c *Client, prefix, name string, force 
 		return m.Status, MaintResult{}, fmt.Errorf("runner maint: %w", err)
 	}
 	res := MaintResult{Runner: RunnerKeyUser{ID: body.Runner.Id, Hostname: string(body.Runner.Hostname)},
-		Tasks: body.Tasks, Offered: maintOpViews(body.Offered)}
+		Tasks: body.Tasks, Hidden: int(body.HiddenTasks), Offered: maintOpViews(body.Offered)}
 	for _, x := range body.Updaters {
 		res.Updaters = append(res.Updaters, RunnerKeyUser{ID: x.Id, Hostname: string(x.Hostname)})
 	}
@@ -139,6 +140,56 @@ func MaintOpsList(ops []MaintOpView) string {
 	return strings.Join(parts, ", ")
 }
 
+// updaterNames is who runs a machine's operation, as an answer names it.
+func updaterNames(us []RunnerKeyUser) string {
+	if len(us) == 0 {
+		return "a runner you may not see (runner_view shows it)"
+	}
+	parts := make([]string, len(us))
+	for i, u := range us {
+		parts[i] = shortRunner(u.ID) + " " + u.Hostname
+	}
+	return strings.Join(parts, ", ")
+}
+
+// ambiguousUpdaterNames is updaterNames for an answer that means more than one:
+// it says so when the caller was told fewer.
+func ambiguousUpdaterNames(us []RunnerKeyUser) string {
+	if len(us) == 1 {
+		return updaterNames(us) + ", and at least one you may not see (runner_view shows it)"
+	}
+	return updaterNames(us)
+}
+
+// hiddenTasksText is the live tasks an answer counts without naming; seen is
+// how many it named.
+func hiddenTasksText(seen, hidden int) string {
+	if seen == 0 {
+		return fmt.Sprintf("%d task(s) you may not see", hidden)
+	}
+	return fmt.Sprintf("and %d task(s) you may not see", hidden)
+}
+
+// liveTaskIDs is the tasks a restart ends, 8 hex each, with the number of
+// those the caller does not see.
+func liveTaskIDs(ids []protocol.TaskID, hidden int) string {
+	out := make([]string, len(ids))
+	for i, t := range ids {
+		out[i] = hex.EncodeToString(t.Id[:])[:8]
+	}
+	if hidden > 0 {
+		out = append(out, hiddenTasksText(len(ids), hidden))
+	}
+	return strings.Join(out, " ")
+}
+
+func admittedOps(ops []MaintOpView) string {
+	if len(ops) == 0 {
+		return "none that is offered"
+	}
+	return MaintOpsList(ops)
+}
+
 // FormatMaint renders a maintenance answer for the runner machine
 // (server=false) or the server; ok is false for a refusal. A name of ""
 // asked for nothing: unknown_operation is then the list of what it offers.
@@ -149,25 +200,12 @@ func FormatMaint(server bool, name string, st protocol.MaintStatus, res MaintRes
 		who = shortRunner(res.Runner.ID) + " " + res.Runner.Hostname
 		verb = "runner maint " + who
 	}
-	users := func(us []RunnerKeyUser) string {
-		parts := make([]string, len(us))
-		for i, u := range us {
-			parts[i] = shortRunner(u.ID) + " " + u.Hostname
-		}
-		return strings.Join(parts, ", ")
-	}
-	ids := func() string {
-		out := make([]string, len(res.Tasks))
-		for i, t := range res.Tasks {
-			out[i] = hex.EncodeToString(t.Id[:])[:8]
-		}
-		return strings.Join(out, " ")
-	}
+	ids := func() string { return liveTaskIDs(res.Tasks, res.Hidden) }
 	switch st {
 	case protocol.MaintStatus_Started:
 		where := "on the server's host"
 		if !server {
-			where = "on " + users(res.Updaters)
+			where = "on " + updaterNames(res.Updaters)
 		}
 		msg := fmt.Sprintf("%s %s: started %s", verb, name, where)
 		restarts := true
@@ -181,7 +219,7 @@ func FormatMaint(server bool, name string, st protocol.MaintStatus, res MaintRes
 			msg += "; it does not restart, so no task ends"
 		case len(res.Tasks) > 0 && server:
 			msg += "; these tasks pause and are re-adopted when it restarts: " + ids()
-		case len(res.Tasks) > 0:
+		case len(res.Tasks)+res.Hidden > 0:
 			msg += "; these tasks end when its runners restart: " + ids()
 		}
 		return msg + ". How it ends shows on its row (ls: last_" + name + "; the TUI detail; the WebUI card)", true
@@ -194,6 +232,9 @@ func FormatMaint(server bool, name string, st protocol.MaintStatus, res MaintRes
 		fmt.Fprintf(&sb, "refused: %s %s restarts %s, which has live tasks (pass --force to run it anyway):\n", verb, name, what)
 		for _, t := range res.Tasks {
 			fmt.Fprintf(&sb, "  %s\n", hex.EncodeToString(t.Id[:]))
+		}
+		if res.Hidden > 0 {
+			fmt.Fprintf(&sb, "  %s\n", hiddenTasksText(len(res.Tasks), res.Hidden))
 		}
 		return strings.TrimSuffix(sb.String(), "\n"), false
 	case protocol.MaintStatus_UnknownOperation:
@@ -211,11 +252,14 @@ func FormatMaint(server bool, name string, st protocol.MaintStatus, res MaintRes
 		return msg, false
 	case protocol.MaintStatus_AmbiguousUpdater:
 		return fmt.Sprintf("%s: more than one runner offers its machine's operations (%s); keep the machine's entries in one roots file",
-			verb, users(res.Updaters)), false
+			verb, ambiguousUpdaterNames(res.Updaters)), false
+	case protocol.MaintStatus_OutsideCondition:
+		return fmt.Sprintf("%s %s: refused: outside your runner_maint condition, which admits on this runner: %s (see whoami)",
+			verb, name, admittedOps(res.Offered)), false
 	case protocol.MaintStatus_AlreadyRunning:
 		return fmt.Sprintf("%s: an operation of its machine is already running", verb), false
 	case protocol.MaintStatus_NotFound:
-		return "runner maint: no registered runner has that id prefix (8-32 hex of the id= column)", false
+		return "runner maint: no registered runner in your runner_maint reach has that id prefix (8-32 hex of the id= column)", false
 	case protocol.MaintStatus_AmbiguousPrefix:
 		return "runner maint: more than one runner has that id prefix; give more of it", false
 	}
@@ -231,6 +275,9 @@ func MaintOffer(server bool, name string, st protocol.MaintStatus, res MaintResu
 		o.NeedsForce = true
 		for _, id := range res.Tasks {
 			o.InTheWay = append(o.InTheWay, hex.EncodeToString(id.Id[:]))
+		}
+		if res.Hidden > 0 {
+			o.InTheWay = append(o.InTheWay, hiddenTasksText(len(res.Tasks), res.Hidden))
 		}
 	}
 	return o
@@ -306,6 +353,19 @@ func MaintOpsStr(info *protocol.MaintenanceInfo) string {
 		s += "@" + string(u.Hostname)
 	}
 	return s
+}
+
+// RunnerMaintOps is the names of the operations a runner's machine offers.
+func RunnerMaintOps(r protocol.RunnerInfo) []string {
+	info := r.Maintenance()
+	if info == nil {
+		return nil
+	}
+	names := make([]string, len(info.Ops))
+	for i, o := range info.Ops {
+		names[i] = string(o.Name.Name)
+	}
+	return names
 }
 
 // MaintErrorStr is why the server's maintenance.json offers nothing, "" when

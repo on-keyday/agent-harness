@@ -46,13 +46,14 @@ type HostPorts struct {
 // body, or a stored record whose kind this build does not know. It allows
 // nothing and contains nothing (C7), so it can never read as unconditioned.
 //
-// Kind is action_set, host_port_set or 0. port_range and host_set are wire
+// Kind is action_set, host_port_set, runner_op_set or 0. port_range and host_set are wire
 // and stored spellings only: NewCondition builds the host_port_set that admits
 // the same objects (C14's amendment of 2026-12-22).
 type Condition struct {
 	Kind    protocol.ConditionKind
 	Actions [][16]byte  // action_set: sorted, unique
 	Pairs   []HostPorts // host_port_set: sorted by Host, one pair per host; none admits nothing
+	Runners []RunnerOps // runner_op_set: sorted by Runner, one pair per runner; none admits nothing
 }
 
 // Object is what an object-aware gate asks a condition about.
@@ -88,6 +89,8 @@ func ApplicableBits(k protocol.ConditionKind) protocol.Capability {
 		return protocol.Capability_RunnerAdmin
 	case protocol.ConditionKind_HostPortSet:
 		return protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote | protocol.Capability_RunnerAdmin
+	case protocol.ConditionKind_RunnerOpSet:
+		return protocol.Capability_RunnerMaint
 	}
 	return protocol.Capability_None
 }
@@ -224,6 +227,8 @@ func (c *Condition) check() error {
 				}
 			}
 		}
+	case protocol.ConditionKind_RunnerOpSet:
+		return checkRunnerOps(c.Runners)
 	default:
 		return fmt.Errorf("unknown condition kind %d", c.Kind)
 	}
@@ -325,7 +330,9 @@ func spansOverlap(c, d []PortSpan) []PortSpan {
 }
 
 // Allows reports whether the condition admits o. A nil condition is
-// unconditioned and admits everything; kind 0 admits nothing.
+// unconditioned and admits everything; kind 0 admits nothing. A runner_op_set
+// is not asked here: what it admits depends on the scope beside it
+// (gate.MaintReach).
 func (c *Condition) Allows(o Object) bool {
 	if c == nil {
 		return true
@@ -387,6 +394,8 @@ func (c *Condition) Contains(d *Condition) bool {
 			}
 		}
 		return true
+	case protocol.ConditionKind_RunnerOpSet:
+		return c.containsRunnerOps(d)
 	}
 	return false
 }
@@ -406,6 +415,8 @@ func (c *Condition) Intersect(d *Condition) *Condition {
 	}
 	out := &Condition{Kind: c.Kind}
 	switch c.Kind {
+	case protocol.ConditionKind_RunnerOpSet:
+		return meetRunnerOps(c, true, d, true)
 	case protocol.ConditionKind_ActionSet:
 		for _, a := range c.Actions {
 			if d.Allows(Object{Kind: c.Kind, Action: a}) {
@@ -444,6 +455,9 @@ func (c *Condition) Clone() *Condition {
 	for _, p := range c.Pairs {
 		out.Pairs = append(out.Pairs, HostPorts{Host: p.Host, Spans: append([]PortSpan(nil), p.Spans...)})
 	}
+	for _, p := range c.Runners {
+		out.Runners = append(out.Runners, RunnerOps{Runner: p.Runner, Ops: append([]string(nil), p.Ops...)})
+	}
 	return out
 }
 
@@ -468,13 +482,17 @@ func (c *Condition) key() string {
 			fmt.Fprintf(&b, ":%d-%d", s.Lo, s.Hi)
 		}
 	}
+	for _, p := range c.Runners {
+		b.WriteString(";" + p.Runner + ":" + strings.Join(p.Ops, ":"))
+	}
 	return b.String()
 }
 
 // Label renders the condition for display, in a spelling --grant-condition
 // reads back: "actions:<hex>,…"; for a host_port_set the shortest of
 // "ports:8000-8100,9000" (every host), "hosts:a,.b[+ports:…]" (no AnyHost pair
-// and the same ports for every host) and Spec's "to:…"; "(condition unknown)"
+// and the same ports for every host) and Spec's "to:…"; for a runner_op_set
+// "runners:…" with each key cut to 16 hex; "(condition unknown)"
 // for kind 0. The two short forms hold no character a shell acts on; "to:"
 // can hold '*' and '[' ']', which an unquoted shell word globs.
 func (c *Condition) Label() string {
@@ -485,6 +503,9 @@ func (c *Condition) Label() string {
 		if short, ok := c.shorthand(); ok {
 			return short
 		}
+	}
+	if c.Kind == protocol.ConditionKind_RunnerOpSet {
+		return runnerOpsText(c.Runners, true)
 	}
 	return c.Spec()
 }
@@ -526,8 +547,8 @@ func (c *Condition) shorthand() (string, bool) {
 
 // Spec renders the condition in its one full spelling, which forms load:
 // for a host_port_set "to:HOST:SPAN,…", one item per host and span, an
-// address or range holding ':' in brackets, every port as "*". Other kinds as
-// Label.
+// address or range holding ':' in brackets, every port as "*"; for a
+// runner_op_set "runners:KEY:OP,…" with whole keys. Other kinds as Label.
 func (c *Condition) Spec() string {
 	if c == nil {
 		return ""
@@ -551,6 +572,8 @@ func (c *Condition) Spec() string {
 			}
 		}
 		return "to:" + strings.Join(items, ",")
+	case protocol.ConditionKind_RunnerOpSet:
+		return runnerOpsText(c.Runners, false)
 	}
 	return "(condition unknown)"
 }
@@ -703,10 +726,13 @@ func applyConds(s Scope, exercised protocol.Capability, final func(bit protocol.
 // ConditionsFromWire attaches a request's bodies to the overrides
 // ScopeFromWire marked (Cond kind 0). It refuses, whole: more than
 // MaxGrantConditions bodies; a body whose mask is not exactly one marked
-// override's; two bodies for one override; a body that does not normalise or
+// override's; two bodies for one override; a runner_op_set entry resolve does
+// not turn into a key; a body that does not normalise or
 // whose kind does not apply to its bits; and a marked override left without a
-// body (C6). A refused scope must not be used.
-func ConditionsFromWire(body protocol.GrantConditions, s *Scope) error {
+// body (C6). A refused scope must not be used. resolve finds the runner key a
+// label or key prefix names; a caller reading a grant the server already
+// stored, which holds whole keys only, passes nil.
+func ConditionsFromWire(body protocol.GrantConditions, s *Scope, resolve func(text string) ([]byte, error)) error {
 	if len(body.Conditions) > MaxGrantConditions {
 		return fmt.Errorf("%d grant conditions; at most %d", len(body.Conditions), MaxGrantConditions)
 	}
@@ -727,6 +753,11 @@ func ConditionsFromWire(body protocol.GrantConditions, s *Scope) error {
 		c, err := ConditionFromWire(w)
 		if err != nil {
 			return err
+		}
+		if resolve != nil {
+			if c, err = c.ResolveRunners(resolve); err != nil {
+				return fmt.Errorf("grant condition on %s: %w", CapsLabel(w.Caps), err)
+			}
 		}
 		s.Overrides[i].Cond = c
 	}
@@ -755,6 +786,16 @@ func ConditionFromWire(w protocol.GrantCondition) (*Condition, error) {
 			pairs = append(pairs, hp)
 		}
 		c, err = NewHostPortCondition(pairs)
+	} else if ro := w.RunnerOpSet(); ro != nil {
+		pairs := make([]RunnerOps, 0, len(ro.Pairs))
+		for _, p := range ro.Pairs {
+			x := RunnerOps{Runner: string(p.Runner.Bytes)}
+			for _, op := range p.Ops {
+				x.Ops = append(x.Ops, string(op.Name))
+			}
+			pairs = append(pairs, x)
+		}
+		c, err = NewRunnerOpCondition(pairs)
 	} else {
 		var acts [][16]byte
 		var spans []PortSpan
@@ -828,6 +869,19 @@ func (c *Condition) ToWire(caps protocol.Capability) protocol.GrantCondition {
 		}
 		h.SetPairs(pairs)
 		w.SetHostPortSet(h)
+	case protocol.ConditionKind_RunnerOpSet:
+		var r protocol.RunnerOpSetCondition
+		pairs := make([]protocol.RunnerOps, len(c.Runners))
+		for i, p := range c.Runners {
+			pairs[i].Runner.SetBytes([]byte(p.Runner))
+			ops := make([]protocol.MaintenanceName, len(p.Ops))
+			for j, op := range p.Ops {
+				ops[j].SetName([]byte(op))
+			}
+			pairs[i].SetOps(ops)
+		}
+		r.SetPairs(pairs)
+		w.SetRunnerOpSet(r)
 	}
 	return w
 }

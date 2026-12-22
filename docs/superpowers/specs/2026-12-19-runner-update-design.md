@@ -195,6 +195,11 @@ caller's enrollment reach, over the target. The server:
 
 ### Amendments (as built)
 
+- **The gate is `runner_maint`, not `runner_enroll`** (2026-12-22,
+  `2026-12-22-runner-maint-bit-design.md`; replaces decision 5 and the gate in
+  "The request" above). Its reach is the bit's scope over the key's binding, or
+  a grant condition that names the key. The live tasks the caller may not see
+  are counted in the answer.
 - **How the targets travel.** Not in the hello and `RunnerConfig`: the hello's
   flag byte has no reserved bit left, and `RunnerHelloBody` is decoded with no
   version, so a field there needs a hello version step and a second copy in
@@ -204,10 +209,10 @@ caller's enrollment reach, over the target. The server:
   after every reread (with the configuration report). The list is bounded
   (8 x 64 bytes) to fit one datagram. An old server never sets the bit; an old
   runner never sends the message.
-- **The updater is looked for within the caller's reach.** Request paths read
-  the registry through accessors that take the caller's `runner_enroll` reach
-  (`server/gate/storeaccess.go`), and a bound enrollment should not make a
-  runner it does not reach act. The operator's reach is global.
+- ~~**The updater is looked for within the caller's reach.**~~ Reversed
+  2026-12-22 (runner-maint-bit spec M8): it is looked for among every connected
+  runner. A grant limited to the target would otherwise always find
+  `no_updater`; the caller cannot choose the updater, its roots file does.
 - **Order of the refusals.** `no_updater` and `ambiguous_updater` come before
   `in_use`: a `--force` cannot help an update nobody can run.
 - **`ls` names the updater by hostname** (`update=<host>`, `--json`
@@ -261,7 +266,7 @@ runners.
 | MCP | a write tool, as kick is |
 | `ls`, `ls --json`, TUI runner detail, WebUI runner card | `update=<updater label>` or `update=none` |
 | ~~notification feed~~ | ~~`update_ended`, one line per run~~ — dropped (operator, 2026-12-19): the outcome is `last_update` on the machine's rows (`ls`, `--json`, the TUI runner detail, the WebUI card) |
-| `caps` catalog | `runner_enroll` names `runner update` |
+| `caps` catalog | ~~`runner_enroll`~~ `runner_maint` (2026-12-22) names `runner update` |
 
 As built (surface-parity walk, 2026-12-19): every row above is in place. The
 TUI key is `u`, and the TUI runner table gets no column (the detail and `ls`
@@ -308,7 +313,7 @@ live: an update that restarts its own runner, and Windows.
 | 2 | Called on the runner, from the runner's row; not a task-bound action | operator, 2026-12-19 |
 | 3 | The command lives in the existing roots file | operator, 2026-12-19 |
 | 4 | The accidental differences between kinds were removed first (7b46dec0) | operator, 2026-12-19 |
-| 5 | Gate and reach as kick: `runner_enroll` within the enrollment reach | author (the sibling action that ends a runner's tasks) |
+| 5 | ~~Gate and reach as kick: `runner_enroll` within the enrollment reach~~ Replaced 2026-12-22: the bit `runner_maint` with a condition naming runners and operations (`2026-12-22-runner-maint-bit-design.md`) | author (the sibling action that ends a runner's tasks); the replacement: operator, 2026-12-22 |
 | 6 | Tasks do not hold an update back. The CLI needs `--force` with live tasks, as kick does; the TUI and the WebUI ask once, listing them | operator, 2026-12-19 (a zero-task rule does not match how the fleet is run; `--force` keeps the CLI's rule the same as kick's) |
 | 7 | `target` is `self`, a label, or a key prefix; ambiguity is refused | author (labels are not unique, ids change per process) |
 | 8 | argv only, no shell, absolute `argv[0]` | author |

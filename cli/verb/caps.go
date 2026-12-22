@@ -59,6 +59,9 @@ func GrantableCaps() []protocol.Capability {
 		// direction: dialing a runner uses the server's reach, enrolling one
 		// decides which keys may register at all.
 		protocol.Capability_RunnerEnroll,
+		// runner_maint after runner_enroll and implied by neither runner bit:
+		// updating a machine is not deciding which keys may register.
+		protocol.Capability_RunnerMaint,
 		protocol.Capability_BoardObserve,
 		protocol.Capability_BoardPurge,
 		// board_send after the other two board bits: it is the only one that
@@ -200,8 +203,14 @@ func CapDescription(c protocol.Capability) string {
 			"A to: condition (--grant-condition runner_admin=to:HOST:PORT,…, or hosts:NAME,.DOMAIN,ADDR,ADDR/LEN[+ports:P-Q]) bounds every candidate to those hosts and ports; server dial-runner needs it unconditioned"
 	case protocol.Capability_RunnerEnroll:
 		return "decide which runner keys may register: runner enroll, runner keys, runner unenroll; " +
-			"and make one runner leave (runner kick) or run its machine's maintenance operations (runner maint; runner update is its \"update\"); NOT implied by runner_admin. " +
+			"and make one runner leave (runner kick); NOT implied by runner_admin, and not runner maint / runner update (that is runner_maint). " +
 			"Its scope is the tasks a key may be bound to (runner enroll --bind): an unbound key, and a runner on one, need it global"
+	case protocol.Capability_RunnerMaint:
+		return "run a named maintenance operation of a runner's machine (runner maint; runner update is its \"update\"): the command written in the roots file " +
+			"of the runner that can act on that machine. One that restarts ends the live tasks there. Names an operation, never a command. NOT implied by runner_enroll. " +
+			"Its scope is the tasks a runner's key is bound to (runner enroll --bind): a runner on an unbound key needs it global, or named by a condition. " +
+			"A runners: condition (--grant-condition runner_maint=runners:RUNNER:OP,…) bounds it to those runners and operations, and reaches a runner it names whatever the scope. " +
+			"The id the verbs take is read in ls, which needs runner_view"
 	case protocol.Capability_BoardObserve:
 		return "list board topics, read a topic's retained messages, list its subscribers, list and read archives (board archives, board read --archive) -- " +
 			"the overview's board section (overview) reads topics and each one's newest message this way; " +
@@ -291,7 +300,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_ServerMaint:
 		return "run one of the server's own maintenance operations (server maint): the commands written in the server's " +
 			"<data-dir>/maintenance.json on its host, which may restart the server (its live tasks are held and re-adopted). " +
-			"Names an operation, never a command. Not implied by runner_enroll or runner_admin. No scope: there is one server"
+			"Names an operation, never a command. Not implied by runner_enroll, runner_admin or runner_maint. No scope: there is one server"
 	case protocol.Capability_All:
 		return "full capability set (operator-equivalent)"
 	default:
@@ -580,7 +589,11 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	// Scoped (bound enrollment, C1): a key bound to S needs every task in S
 	// in scope; an unbound key needs it global. Strong: a key bound to T hands
 	// whoever holds its private half T's prompt and a ticket with T's caps.
-	protocol.Capability_RunnerEnroll:  {tier: TierStrong},
+	protocol.Capability_RunnerEnroll: {tier: TierStrong},
+	// Scoped as runner_enroll is, except that a runner its condition names
+	// needs no scope. Strong: it runs a command on another machine and may end
+	// every task there.
+	protocol.Capability_RunnerMaint:   {tier: TierStrong},
 	protocol.Capability_ExecTap:       {tier: TierStrong},
 	protocol.Capability_ForwardTap:    {tier: TierStrong},
 	protocol.Capability_ForwardLocal:  {tier: TierStrong},

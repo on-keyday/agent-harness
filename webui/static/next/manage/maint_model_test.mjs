@@ -39,6 +39,17 @@ test("the server: a restarting operation lists every live task", () => {
   assert.match(c.ops[0].question, /server/);
 });
 
+// The operation is sent forced after this one question, so a task the session
+// may not see, or one behind several relays, must be in it.
+test("tasks the list does not hold are counted, over any number of relays", () => {
+  const far = [...runners.map((r) => (r.id.startsWith("ab") ? { ...r, tasks: 3 } : r)),
+    { id: "ae000000000000000000000000000000", hostname: "far", key: "0a", maint: null, tasks: 1, linkVia: "ad000000000000000000000000000000" }];
+  assert.match(maintChoices({ runner: far[0] }, far, tasks).ops[0].question, /These tasks end: cd000000 dd000000 and 3 task\(s\) you may not see$/);
+  const unseen = maintChoices({ runner: far[0] }, far, []).ops[0].question;
+  assert.match(unseen, /These tasks end: 4 task\(s\) you may not see$/);
+  assert.match(maintChoices({ runner: runners[0] }, runners, []).ops[0].question, /No task runs there/);
+});
+
 test("nothing offered: no operation, and the reason", () => {
   const none = maintChoices({ runner: runners[2] }, runners, tasks);
   assert.deepEqual(none.ops, []);

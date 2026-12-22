@@ -210,7 +210,7 @@ func TestWALOldConditionKindsReplayAsHostPortSets(t *testing.T) {
 	// NewCondition refuses the kind, so the record reaches nothing (C7). This
 	// build's reader of an unknown kind is the same code path.
 	var w WALCondition
-	if err := json.Unmarshal([]byte(`{"kind":5,"pairs":[{"host":"*","spans":[[80,80]]}]}`), &w); err != nil {
+	if err := json.Unmarshal([]byte(`{"kind":99,"pairs":[{"host":"*","spans":[[80,80]]}]}`), &w); err != nil {
 		t.Fatal(err)
 	}
 	if c := conditionFromWAL(&w); c == nil || c.Kind != 0 {

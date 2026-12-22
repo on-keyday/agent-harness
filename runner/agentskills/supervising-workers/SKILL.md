@@ -652,6 +652,20 @@ and the scope forms (`--json` for the machine-readable form).
   (a subset of your actions; hosts and ports inside yours), and a child naming
   none inherits yours. `whoami` shows yours as `conditions=CAPS:COND`; one
   shown as `(condition unknown)` reaches nothing.
+- **Maintaining a runner's machine — `runner_maint`.** `harness-cli runner
+  maint <runner-id> [<name>]` runs an operation its machine offers and
+  `runner update <runner-id>` the one named `update`; `runner_enroll` does not
+  allow either. The grant is usually bounded:
+  `--caps runner_maint,runner_view --scope-for runner_maint=none
+  --grant-condition runner_maint=runners:gate-1:update,gate-2:update`
+  (RUNNER is a runner key, its first 8+ hex or its enrollment label; OP a name
+  or `*`). A runner named there is reached whatever the scope; any other needs
+  the bit's scope, global for a runner on an unbound key. `runner_view` is
+  what lets `ls` print the id. `not found` means the runner is not in your
+  reach, `outside your runner_maint condition` that the operation is not: ask
+  whoever granted you, do not retry. A restarting operation answers `in use`
+  while tasks run on that machine and gives the number of those you cannot see;
+  `--force` ends them all, so use it only when told those tasks may end.
 - **Running an action — `exec --action`.** An `exec_run` conditioned
   `actions:` runs only the server-defined actions it names:
   `harness-cli exec --action deploy --value env=prod <task-id>` (flags before
@@ -762,7 +776,7 @@ and the scope forms (`--json` for the machine-readable form).
 Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_cowrite`,
 `exec_control`, `exec_resize`, `exec_run`, `exec_host`, `exec_tap`, `file_read`, `file_write`,
 `forward_local`, `forward_remote`, `forward_link`, `forward_tap`, `notify`, `prune`,
-`runner_admin`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
+`runner_admin`, `runner_enroll`, `runner_maint`, `server_maint`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
 `record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view`, `reparent` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
 `runner_view` shows the runners — `ls`'s RUNNERS, their `watch` events and

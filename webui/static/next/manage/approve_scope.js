@@ -13,7 +13,7 @@ import { getState } from "../kernel/store.js";
 import { harness } from "./bridge.js";
 import { capDefs } from "./state.js";
 import { capsLabelOf } from "./caps_model.js";
-import { TaskChecklist, ActionCondition, ToCondition } from "./authority.js";
+import { TaskChecklist, ActionCondition, ToCondition, RunnerCondition } from "./authority.js";
 import { APPROVE_RANGES, claimedByTask, approveScopeProblem, approveScopeTokens, approveConditionKind, rangeMask } from "./approve_scope_model.js";
 
 const listedTasks = () => ((getState().snap && getState().snap.tasks) || []);
@@ -56,6 +56,7 @@ export function ApproveScope({ task, mask, onDone, onClose }) {
     </div>
     ${choice.range === "ids" ? html`<${TaskChecklist} ids=${choice.ids} excludeId=${task} taskList=${frozen} onChange=${(ids) => set({ ids })} />` : null}
     ${choice.range !== "task" && kind === "to" ? html`<${ToCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
+    ${choice.range !== "task" && kind === "runners" ? html`<${RunnerCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
     ${choice.range !== "task" && kind === "actions" ? html`<${ActionCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
     <p class="manage-echo"><code>caps approve ${approveScopeTokens(defs, task, mask, choice, claimed).join(" ")}</code></p>
     ${problem ? html`<p class="manage-warn" role="alert">${problem}</p>` : null}

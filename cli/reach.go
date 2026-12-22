@@ -28,7 +28,7 @@ func AuthorityTasks(tasks []protocol.TaskInfo) []authority.Task {
 		// conditions compares bodies (grant conditions C5). A marker the
 		// listing has no body for stays kind 0, which reaches nothing — the
 		// correct reading of an unknown condition — so the error is dropped.
-		_ = authority.ConditionsFromWire(protocol.GrantConditions{Conditions: t.GrantConditions}, &at.Scope)
+		_ = authority.ConditionsFromWire(protocol.GrantConditions{Conditions: t.GrantConditions}, &at.Scope, nil)
 		if t.CreatorTaskId.Id != ([16]byte{}) {
 			at.Creator = hex.EncodeToString(t.CreatorTaskId.Id[:])
 		}

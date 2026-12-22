@@ -6170,10 +6170,10 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       box.appendChild(baseRow);
 
       // The grant condition, only where one kind applies to every bit of the
-      // row (forward bits and runner_admin: to; exec_run / exec_host: actions), so a
+      // row (forward bits and runner_admin: to; runner_maint: runners; exec_run / exec_host: actions), so a
       // condition the server would refuse as inapplicable cannot be built
       // (item 34a). A host and port list has no existing control to build it
-      // from, so its items are typed. A row whose bits no longer take one
+      // from, so its items are typed; so is a runner and operation list here. A row whose bits no longer take one
       // drops it.
       const condKind = conditionKindForCaps(rowCapNames(row));
       if (!condKind) {
@@ -6219,13 +6219,13 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         }
         box.appendChild(condBox);
       } else {
-        // The field holds what follows the kind word — the HOST:PORT items of
-        // a to: condition — and the word is added when sent
-        // (conditionFieldValue / conditionFromField). The new page edits the
-        // items as chips; this page is frozen at its element count.
+        // The field holds what follows the kind word — the items of a
+        // to: or runners: condition — and the word is added when sent
+        // (conditionFieldValue / conditionFromField). The new page has
+        // chips and a checklist for them; this page is frozen at its element count.
         const condLabel = document.createElement("label");
         condLabel.className = "override-cond";
-        condLabel.appendChild(document.createTextNode("条件: 接続先の host:port (任意) "));
+        condLabel.appendChild(document.createTextNode(conditionInputHint(condKind).label));
         const condInput = document.createElement("input");
         condInput.type = "text";
         condInput.value = conditionFieldValue(condKind, row.cond || "");

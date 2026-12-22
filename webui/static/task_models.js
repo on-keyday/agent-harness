@@ -138,13 +138,15 @@ function sessionScopeFields({ resumeTaskId, scope, scopeFor, grantConditions }, 
 
 // conditionKindForCaps is the grant-condition kind an override row may carry,
 // by its capability names: actions for exec_run / exec_host; to (host and port) for
-// forward_local, forward_remote and runner_admin in any combination; ""
+// forward_local, forward_remote and runner_admin in any combination; runners
+// (a runner and an operation) for runner_maint; ""
 // otherwise -- so a row cannot build a condition the server would refuse as
 // inapplicable (grant conditions C9, C14 as amended 2026-12-22).
 function conditionKindForCaps(names) {
   if (!names || names.length === 0) return "";
   if (names.every((n) => n === "exec_run" || n === "exec_host")) return "actions";
   if (names.every((n) => n === "forward_local" || n === "forward_remote" || n === "runner_admin")) return "to";
+  if (names.every((n) => n === "runner_maint")) return "runners";
   return "";
 }
 
@@ -154,14 +156,24 @@ const TO_CONDITION_TITLE = "この絞り込みが使える接続先の host と 
   + "host は 名前、.ドメイン (その下すべて)、IP アドレス、CIDR (10.0.0.0/24 など)、* (どの host も)。名前は解決しないので、名前の条件は IP に、IP の条件は名前に一致しない。port は P、P-Q、* (どの port も)";
 
 // conditionInputHint is the typed condition field's placeholder and title for
-// a kind that is typed (to, on the old page's one field; the new page uses
-// item chips); null for one that is not.
+// a kind that is typed (to and runners, on the old page's one field; the new
+// page uses item chips and a checklist); null for one that is not. label is
+// the old page's text before the field.
 function conditionInputHint(kind) {
-  // The field holds the items only; conditionFromField adds "to:".
+  // The field holds the items only; conditionFromField adds the kind word.
   if (kind === "to") {
     return {
+      label: "条件: 接続先の host:port (任意) ",
       placeholder: "db.internal:5432,*:8000-8100,[::1]:22",
       title: TO_CONDITION_TITLE + "。HOST:PORT をカンマ区切り (':' を含むアドレスは [ ] で囲む)。空 = 条件なし",
+    };
+  }
+  if (kind === "runners") {
+    return {
+      label: "条件: 対象の runner と操作 (任意) ",
+      placeholder: "gate-1:update,gate-2:*",
+      title: "runner maint / runner update を使える runner と操作。RUNNER:OP をカンマ区切り。RUNNER は鍵のラベル、鍵の先頭 8 桁以上の hex、または * (scope が届くどの runner も)。"
+        + "名指しした runner には scope に関係なく届く。OP は update などの操作名、または * (どの操作も)。空 = 条件なし",
     };
   }
   return null;

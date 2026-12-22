@@ -27,7 +27,7 @@ export function claimedByTask(defs, task) {
     .reduce((m, r) => capOr(m, r.caps), 0);
 }
 
-// approveConditionKind: "to" | "actions" | "" — the condition the
+// approveConditionKind: "to" | "runners" | "actions" | "" — the condition the
 // approved bits may take (only with an override).
 export function approveConditionKind(defs, mask) {
   return conditionKindOf(defs, { caps: mask });
@@ -39,6 +39,13 @@ export function rangeMask(defs, mask, claimed) {
   return (defs || []).filter((c) => capHas(mask, c.bit) && !capHas(claimed, c.bit)).reduce((m, c) => capOr(m, c.bit), 0);
 }
 
+// namesRunner: whether a condition names a machine, which is reached without a
+// task. The any-runner entry (*) reaches only what the range does.
+function namesRunner(cond) {
+  const s = String(cond || "").trim();
+  return s.startsWith("runners:") && s.slice("runners:".length).split(",").some((p) => p && !p.startsWith("*:"));
+}
+
 // approveScopeProblem: why the choice cannot be sent, "" when it can. An
 // empty mask is never sendable: `--caps none` would read as "every pending
 // bit".
@@ -48,7 +55,7 @@ export function approveScopeProblem(defs, mask, claimed, choice) {
   if (!rangeMask(defs, mask, claimed)) {
     return "task 自身の絞り込みがこの bit にある: 範囲は caps set で書き換える(task 全体なら承認できる)";
   }
-  if (choice.range === "ids" && !(choice.ids || []).length) return "対象のタスクを 1 つ以上選ぶ";
+  if (choice.range === "ids" && !(choice.ids || []).length && !namesRunner(choice.cond)) return "対象のタスクを 1 つ以上選ぶ";
   return "";
 }
 

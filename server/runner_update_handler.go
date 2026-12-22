@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"log/slog"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -16,8 +17,9 @@ import (
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
-// runner update — gated on runner_enroll by authority.CentralCap, as runner
-// kick (docs/superpowers/specs/2026-12-19-runner-update-design.md §4). The
+// runner update and runner maint — gated on runner_maint by
+// authority.CentralCap (docs/superpowers/specs/2026-12-19-runner-update-design.md
+// §4; the bit and its reach: 2026-12-22-runner-maint-bit-design.md). The
 // server names a target to the runner that can update its machine; that
 // runner runs the argv its own roots file names. No command travels.
 
@@ -204,12 +206,14 @@ func (h *TaskHandler) handleRunnerUpdate(conn ConnHandle, requestID uint32, p ga
 		status = protocol.RunnerUpdateStatus_AmbiguousUpdater
 	case protocol.MaintStatus_AlreadyRunning:
 		status = protocol.RunnerUpdateStatus_AlreadyRunning
+	case protocol.MaintStatus_OutsideCondition:
+		status = protocol.RunnerUpdateStatus_OutsideCondition
 	default: // unknown_operation: the machine's updater offers no "update"
 		status = protocol.RunnerUpdateStatus_NoUpdater
 	}
 	var body *protocol.RunnerUpdateBody
 	if mb != nil {
-		body = &protocol.RunnerUpdateBody{Runner: mb.Runner}
+		body = &protocol.RunnerUpdateBody{Runner: mb.Runner, HiddenTasks: mb.HiddenTasks}
 		body.SetTasks(mb.Tasks)
 		body.SetUpdaters(mb.Updaters)
 		body.SetUnresolved(mb.Unresolved)
@@ -247,10 +251,11 @@ func (h *TaskHandler) handleRunnerMaint(conn ConnHandle, requestID uint32, p gat
 // them; that runner runs the argv its own file names.
 func (h *TaskHandler) runnerMaint(conn ConnHandle, p gate.Principal, prefix, name string, force bool) (protocol.MaintStatus, *protocol.RunnerMaintBody) {
 	prefix = strings.ToLower(prefix)
-	reach := h.enrollReach(p)
+	reach := p.MaintReach()
+	reached, every, keys := h.maintRunners(reach)
 	var matches []RunnerEntry
 	if len(prefix) >= 8 && len(prefix) <= 32 {
-		for _, e := range h.reachableRunners(reach) {
+		for _, e := range reached {
 			if strings.HasPrefix(e.Identity.Hex(), prefix) {
 				matches = append(matches, e)
 			}
@@ -265,49 +270,58 @@ func (h *TaskHandler) runnerMaint(conn ConnHandle, p gate.Principal, prefix, nam
 	}
 	e := matches[0]
 	body := &protocol.RunnerMaintBody{Runner: keyUser(e)}
+	admits := func(op string) bool { return reach.Admits(e.Key, e.boundTaskIDs(), op) }
+
+	// One updater per machine (spec D12): every runner advertising an entry
+	// for the key counts, whatever the name, and whether or not the caller
+	// reaches it: a roots file names the updater, not the caller. A caller
+	// that may not be told about it gets no name for it.
+	choice := maintUpdatersOf(e.Key, every, keys)
+	told := p.RunnerView().Sees() || reach.Everything()
+	users := make([]protocol.RunnerKeyUser, 0, len(choice.updaters))
+	for _, u := range choice.updaters {
+		if told || reach.Covers(u.Key, u.boundTaskIDs()) {
+			users = append(users, keyUser(u))
+		}
+	}
+	body.SetUpdaters(users)
+	if told {
+		body.SetUnresolved(updateTargetNames(choice.unresolved))
+	}
+	if len(choice.updaters) == 1 {
+		var offered []MaintTarget
+		for _, x := range choice.entries[0] {
+			if admits(x.Name) {
+				offered = append(offered, x)
+			}
+		}
+		body.SetOffered(maintOps(offered))
+	}
+	if name != "" && !admits(name) {
+		return protocol.MaintStatus_OutsideCondition, body
+	}
 
 	// The unit is the key: every runner of it is on the machine the command
 	// acts on (runner update D13), and so are the runners relayed through any
-	// of them. The updater is chosen among the runners the caller's
-	// runner_enroll reaches, as the target is: a bound enrollment cannot make
-	// a runner it does not reach act.
-	var tasks []protocol.TaskID
-	reachable := h.reachableRunners(reach)
-	keys := h.reachableRunnerKeys(reach)
-	if e.Key != nil {
-		for _, x := range reachable {
-			if bytes.Equal(x.Key, e.Key) {
-				tasks = append(tasks, activeTaskIDs(x)...)
-			}
+	// of them. Every live task there gates and ends; the caller is shown the
+	// ids of those it sees and the number of the rest.
+	tasks := machineLiveTasks(e, every)
+	var visible []protocol.TaskID
+	for _, id := range tasks {
+		if p.Visible(hex.EncodeToString(id.Id[:])) {
+			visible = append(visible, id)
 		}
-		for _, x := range reachable {
-			if slices.ContainsFunc(viaChain(&x), func(up *RunnerEntry) bool { return up.Key != nil && bytes.Equal(up.Key, e.Key) }) {
-				tasks = append(tasks, activeTaskIDs(x)...)
-			}
-		}
-	} else {
-		tasks = activeTaskIDs(e)
 	}
-	body.SetTasks(tasks)
+	body.SetTasks(visible)
+	body.HiddenTasks = uint16(min(len(tasks)-len(visible), math.MaxUint16))
 
-	// One updater per machine (spec D12): every runner advertising an entry
-	// for the key counts, whatever the name.
-	choice := maintUpdatersOf(e.Key, reachable, keys)
-	body.SetUnresolved(updateTargetNames(choice.unresolved))
-	users := make([]protocol.RunnerKeyUser, 0, len(choice.updaters))
-	for _, u := range choice.updaters {
-		users = append(users, keyUser(u))
-	}
 	switch {
 	case e.Key == nil || len(choice.updaters) == 0:
 		return protocol.MaintStatus_NoUpdater, body
 	case len(choice.updaters) > 1:
-		body.SetUpdaters(users)
 		return protocol.MaintStatus_AmbiguousUpdater, body
 	}
 	updater, entries := choice.updaters[0], choice.entries[0]
-	body.SetUpdaters(users)
-	body.SetOffered(maintOps(entries))
 	var entry MaintTarget
 	found := false
 	for _, x := range entries {
@@ -357,6 +371,23 @@ func (h *TaskHandler) runnerMaint(conn ConnHandle, p gate.Principal, prefix, nam
 	slog.Warn("runner maintenance started", "runner", e.Identity.Hex(), "label", label, "name", name,
 		"restarts", entry.Restarts, "updater", updater.Identity.Hex(), "target", entry.Target, "by", by, "tasks", len(tasks))
 	return protocol.MaintStatus_Started, body
+}
+
+// machineLiveTasks is the live tasks a restart of e's machine ends: those of
+// every runner on its key and of every runner relayed through one of them, or
+// e's own when it registered without a key.
+func machineLiveTasks(e RunnerEntry, every []RunnerEntry) []protocol.TaskID {
+	if e.Key == nil {
+		return activeTaskIDs(e)
+	}
+	onKey := func(x *RunnerEntry) bool { return x.Key != nil && bytes.Equal(x.Key, e.Key) }
+	var tasks []protocol.TaskID
+	for i := range every {
+		if x := &every[i]; onKey(x) || slices.ContainsFunc(viaChain(x), onKey) {
+			tasks = append(tasks, activeTaskIDs(*x)...)
+		}
+	}
+	return tasks
 }
 
 // updateRun is one operation the server started on a machine. It holds the

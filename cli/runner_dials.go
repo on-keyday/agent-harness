@@ -48,8 +48,9 @@ type RunnerKickResult struct {
 // RunnerUpdateResult is what a runner update answered about.
 type RunnerUpdateResult struct {
 	Runner     RunnerKeyUser
-	Tasks      []protocol.TaskID
-	Updaters   []RunnerKeyUser
+	Tasks      []protocol.TaskID // those the caller sees
+	Hidden     int               // the live tasks in the way it does not see
+	Updaters   []RunnerKeyUser   // empty when the caller may not be told
 	Unresolved []string
 }
 
@@ -274,6 +275,7 @@ func RunnerUpdateWith(ctx context.Context, c *Client, prefix string, force bool)
 	res := RunnerUpdateResult{
 		Runner: RunnerKeyUser{ID: body.Runner.Id, Hostname: string(body.Runner.Hostname)},
 		Tasks:  body.Tasks,
+		Hidden: int(body.HiddenTasks),
 	}
 	for _, x := range body.Updaters {
 		res.Updaters = append(res.Updaters, RunnerKeyUser{ID: x.Id, Hostname: string(x.Hostname)})
@@ -477,31 +479,23 @@ func dialIDList(ids []uint32) string {
 // FormatRunnerUpdate renders `runner update`; ok is false for a refusal.
 func FormatRunnerUpdate(st protocol.RunnerUpdateStatus, res RunnerUpdateResult) (string, bool) {
 	who := shortRunner(res.Runner.ID) + " " + res.Runner.Hostname
-	users := func(us []RunnerKeyUser) string {
-		parts := make([]string, len(us))
-		for i, u := range us {
-			parts[i] = shortRunner(u.ID) + " " + u.Hostname
-		}
-		return strings.Join(parts, ", ")
-	}
 	switch st {
 	case protocol.RunnerUpdateStatus_Started:
 		ends := "no task runs on its machine"
-		if len(res.Tasks) > 0 {
-			ids := make([]string, len(res.Tasks))
-			for i, t := range res.Tasks {
-				ids[i] = hex.EncodeToString(t.Id[:])[:8]
-			}
-			ends = "these tasks end when its runners restart: " + strings.Join(ids, " ")
+		if len(res.Tasks)+res.Hidden > 0 {
+			ends = "these tasks end when its runners restart: " + liveTaskIDs(res.Tasks, res.Hidden)
 		}
 		return fmt.Sprintf("runner update %s: started on %s; %s. How it ends shows on its row as last_update "+
 			"(ls; the TUI runner detail; the WebUI runner card): the command's exit, then the runner back on its new build",
-			who, users(res.Updaters), ends), true
+			who, updaterNames(res.Updaters), ends), true
 	case protocol.RunnerUpdateStatus_InUse:
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "refused: the machine of %s has %d live task(s) (pass --force to end them):\n", who, len(res.Tasks))
+		fmt.Fprintf(&sb, "refused: the machine of %s has %d live task(s) (pass --force to end them):\n", who, len(res.Tasks)+res.Hidden)
 		for _, t := range res.Tasks {
 			fmt.Fprintf(&sb, "  %s\n", hex.EncodeToString(t.Id[:]))
+		}
+		if res.Hidden > 0 {
+			fmt.Fprintf(&sb, "  %s\n", hiddenTasksText(len(res.Tasks), res.Hidden))
 		}
 		return strings.TrimSuffix(sb.String(), "\n"), false
 	case protocol.RunnerUpdateStatus_NoUpdater:
@@ -511,11 +505,13 @@ func FormatRunnerUpdate(st protocol.RunnerUpdateStatus, res RunnerUpdateResult) 
 		}
 		return msg, false
 	case protocol.RunnerUpdateStatus_AmbiguousUpdater:
-		return fmt.Sprintf("runner update %s: more than one runner can update its machine (%s); keep the entry in one roots file", who, users(res.Updaters)), false
+		return fmt.Sprintf("runner update %s: more than one runner can update its machine (%s); keep the entry in one roots file", who, ambiguousUpdaterNames(res.Updaters)), false
 	case protocol.RunnerUpdateStatus_AlreadyRunning:
 		return fmt.Sprintf("runner update %s: an update of its machine is already running", who), false
+	case protocol.RunnerUpdateStatus_OutsideCondition:
+		return fmt.Sprintf("runner update %s: refused: outside your runner_maint condition, which does not admit update on this runner (see whoami)", who), false
 	case protocol.RunnerUpdateStatus_NotFound:
-		return "runner update: no registered runner has that id prefix (8-32 hex of the id= column)", false
+		return "runner update: no registered runner in your runner_maint reach has that id prefix (8-32 hex of the id= column)", false
 	case protocol.RunnerUpdateStatus_AmbiguousPrefix:
 		return "runner update: more than one runner has that id prefix; give more of it", false
 	}

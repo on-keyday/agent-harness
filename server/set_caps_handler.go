@@ -137,11 +137,11 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 	var u GrantUpdate
 	if operator {
 		var refused bool
-		if u, refused = h.operatorCapsUpdate(cid, req, conds, respondMsg); refused {
+		if u, refused = h.operatorCapsUpdate(cid, p, req, conds, respondMsg); refused {
 			return 0
 		}
 	} else {
-		greq, err := setCapsGrantRequest(req, conds)
+		greq, err := setCapsGrantRequest(req, conds, h.runnerNamer(p))
 		if err != nil {
 			slog.Warn("set_caps denied: grant conditions", "cid", cid, "task", targetHex, "err", err)
 			respondMsg(protocol.SetCapsStatus_BadGrantConditions, nil, 0, err.Error())
@@ -322,7 +322,7 @@ func (h *TaskHandler) setCapsScheduleEdit(who caller, schedHex string, req *prot
 // operatorCapsUpdate builds the operator's update: every present half written
 // as given, after validation only (no attenuation — the operator may widen
 // past its own reach). refused reports that a response was already sent.
-func (h *TaskHandler) operatorCapsUpdate(cid objproto.ConnectionID, req *protocol.SetCapsRequest, conds protocol.GrantConditions,
+func (h *TaskHandler) operatorCapsUpdate(cid objproto.ConnectionID, p gate.Principal, req *protocol.SetCapsRequest, conds protocol.GrantConditions,
 	respondMsg func(protocol.SetCapsStatus, []string, uint32, string)) (GrantUpdate, bool) {
 	// The spawn limits are written on the target only: the cascade below
 	// never sets their bits, so no descendant's limits change (spec D13).
@@ -334,7 +334,7 @@ func (h *TaskHandler) operatorCapsUpdate(cid objproto.ConnectionID, req *protoco
 			SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants},
 	}
 	newScope := authority.ScopeFromWire(req.Scope, req.Overrides)
-	if err := conditionsOnto(&newScope, conds, req.ScopePresent()); err != nil {
+	if err := conditionsOnto(&newScope, conds, req.ScopePresent(), h.runnerNamer(p)); err != nil {
 		slog.Warn("set_caps denied: grant conditions", "cid", cid, "err", err)
 		respondMsg(protocol.SetCapsStatus_BadGrantConditions, nil, 0, err.Error())
 		return GrantUpdate{}, true
@@ -373,7 +373,7 @@ func (h *TaskHandler) operatorCapsUpdate(cid objproto.ConnectionID, req *protoco
 // resume carries: each half behind its own presence bit, the grant conditions
 // on the scope when scope_present writes it. A refused body is a
 // *BadGrantConditionsError.
-func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantConditions) (grantRequest, error) {
+func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
 	r := grantRequest{
 		Caps: req.Caps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
 		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
@@ -382,7 +382,7 @@ func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantCondi
 		SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants,
 		SpawnDepthPresent: req.SpawnDepthPresent(), MaxDescendantsPresent: req.MaxDescendantsPresent(),
 	}
-	if err := conditionsOnto(&r.Scope, conds, req.ScopePresent()); err != nil {
+	if err := conditionsOnto(&r.Scope, conds, req.ScopePresent(), namer); err != nil {
 		return grantRequest{}, err
 	}
 	return r, nil

@@ -382,7 +382,7 @@ type grantSpec interface {
 // open's: a half the spec does not carry is zero with its presence bit off.
 // conds attach to the scope the spec writes; a refused body is a
 // *BadGrantConditionsError.
-func specGrantRequest(spec grantSpec, conds protocol.GrantConditions) (grantRequest, error) {
+func specGrantRequest(spec grantSpec, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
 	var r grantRequest
 	if spec.RequestedCapsPresent() && spec.RequestedCaps() != nil {
 		r.Caps, r.CapsPresent = *spec.RequestedCaps(), true
@@ -406,7 +406,7 @@ func specGrantRequest(spec grantSpec, conds protocol.GrantConditions) (grantRequ
 	if spec.MaxDescendantsPresent() && spec.MaxDescendants() != nil {
 		r.MaxDescendants, r.MaxDescendantsPresent = *spec.MaxDescendants(), true
 	}
-	if err := conditionsOnto(&r.Scope, conds, r.ScopePresent); err != nil {
+	if err := conditionsOnto(&r.Scope, conds, r.ScopePresent, namer); err != nil {
 		return grantRequest{}, err
 	}
 	return r, nil
@@ -416,14 +416,14 @@ func specGrantRequest(spec grantSpec, conds protocol.GrantConditions) (grantRequ
 // present, with the halves the spec names replaced. An edit always recomputes
 // the grant with the editor as granter (S-D16), so the stored one is the
 // request, not the result.
-func grantRequestOver(stored authority.Grant, spec *protocol.ScheduleSpec, conds protocol.GrantConditions) (grantRequest, error) {
+func grantRequestOver(stored authority.Grant, spec *protocol.ScheduleSpec, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
 	r := grantRequest{
 		Caps: stored.Caps, Scope: stored.Scope, DelegateCaps: stored.DelegateCaps, DelegateScope: stored.DelegateScope,
 		SpawnDepth: stored.SpawnDepth, MaxDescendants: stored.MaxDescendants,
 		CapsPresent: true, ScopePresent: true, DelegateCapsPresent: true, DelegateScopePresent: true,
 		SpawnDepthPresent: true, MaxDescendantsPresent: true,
 	}
-	n, err := specGrantRequest(spec, conds)
+	n, err := specGrantRequest(spec, conds, namer)
 	if err != nil {
 		return grantRequest{}, err
 	}
@@ -824,12 +824,12 @@ func (h *TaskHandler) scheduleCreateChecked(state gate.Permit[gate.ScheduleState
 	// Authority (S-D16): as for a new child of the creator, or as a resume over
 	// the bound task.
 	g := who.Granter(who.Held())
-	req, err := specGrantRequest(spec, conds)
+	req, err := specGrantRequest(spec, conds, h.runnerNamer(who.Principal))
 	if err == nil && d.bindTask != "" {
 		// Every half present (R15): the task's own grant is only the starting
 		// point, so the stored grant is bounded by the creator.
 		rec, _ := taskFor(h, bind)
-		req, err = grantRequestOver(rec.Grant(), spec, conds)
+		req, err = grantRequestOver(rec.Grant(), spec, conds, h.runnerNamer(who.Principal))
 	}
 	if err != nil {
 		return scheduleRefusal(protocol.ScheduleStatus_BadGrantConditions, "%s", err.Error())
@@ -972,7 +972,7 @@ func (h *TaskHandler) scheduleEditChecked(state gate.Permit[gate.ScheduleState],
 	if next.State == protocol.ScheduleTaskState_Bound {
 		boundHex = next.TaskID // the task the grant is written over: the new one on a rebind
 	}
-	greq, err := grantRequestOver(cur.Grant, spec, conds)
+	greq, err := grantRequestOver(cur.Grant, spec, conds, h.runnerNamer(who.Principal))
 	if err != nil {
 		return scheduleRefusal(protocol.ScheduleStatus_BadGrantConditions, "%s", err.Error())
 	}

@@ -52,6 +52,15 @@ type WALCondition struct {
 	Pairs   []WALHostPorts `json:"pairs,omitempty"`
 	Spans   [][2]uint16    `json:"spans,omitempty"`
 	Hosts   []string       `json:"hosts,omitempty"`
+	// Runners is a runner_op_set (kind 5).
+	Runners []WALRunnerOps `json:"runners,omitempty"`
+}
+
+// WALRunnerOps is one runner_op_set pair: a runner's key as 64 hex, or "*",
+// and the maintenance operations it may be asked for ("*" = every one).
+type WALRunnerOps struct {
+	Runner string   `json:"runner"`
+	Ops    []string `json:"ops"`
 }
 
 // WALHostPorts is one host_port_set pair: a canonical host entry or "*", and

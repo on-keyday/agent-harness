@@ -21,6 +21,7 @@ import (
 //	--grant-condition CAPS=to:<host>:<p>[-<q>|*][,<host>:…]   forward_local (the host and port the runner dials),
 //	                                                        forward_remote (the address and port the runner binds),
 //	                                                        runner_admin (dial-record candidates)
+//	--grant-condition CAPS=runners:<runner>:<op>[,…]          runner_maint (a runner's machine and the operation on it)
 //
 // <host> is a name, .domain, an address, a range ADDR/LEN (one holding ':' in
 // brackets) or * for every host. Two shorter spellings write the same kind:
@@ -28,12 +29,19 @@ import (
 //	CAPS=ports:<p>[-<q>][,…]                 = to:*:<p>[-<q>],…
 //	CAPS=hosts:<host>[,…][+ports:<p>[-<q>][,…]]  = to:<host>:<each span> for each host (every port without +ports:)
 //
+// <runner> is a key (64 hex), its first 8-63 hex, its enrollment label, or *
+// for any runner the bit's scope reaches; <op> is an operation name or *. The
+// server turns a prefix or label into the key when it writes the grant
+// (2026-12-22-runner-maint-bit-design.md, M4).
+//
 // ':' is accepted in place of '=' because that is how ConditionsLabel prints
 // it, as --scope-for accepts the OverridesLabel spelling.
 
 // GrantConditionHelp is the --grant-condition help line, shared by every verb
 // that takes it.
-const GrantConditionHelp = "bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / exec_host) or " +
+const GrantConditionHelp = "bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / exec_host), " +
+	"runner_maint=runners:RUNNER:OP,… (the machines runner maint and runner update may be used on, and the operations; RUNNER is a runner key, its first 8+ hex or its label, " +
+	"reached whatever the scope, or * for any runner the scope reaches; OP is a name such as update, or *) or " +
 	"CAPS=to:HOST:P[-Q],HOST:P,… (forward_local: the host and port dialled; forward_remote: the address and port bound, 127.0.0.1 when the forward names none; " +
 	"runner_admin: the dial-record candidates it may write). HOST is a name, .DOMAIN, an address, ADDR/LEN (in [ ] when it holds ':') or * for every host; " +
 	"a name is never resolved, so a name entry admits names only and an address or range addresses only; the port may be * . " +
@@ -64,7 +72,7 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 		capsText, body, ok = strings.Cut(str, ":")
 	}
 	if !ok {
-		return fail("want CAPS=to:HOST:P[-Q],…, CAPS=ports:P[-Q],…, CAPS=hosts:HOST,…[+ports:P[-Q],…] or CAPS=actions:ID,…")
+		return fail("want CAPS=to:HOST:P[-Q],…, CAPS=ports:P[-Q],…, CAPS=hosts:HOST,…[+ports:P[-Q],…], CAPS=actions:ID,… or runner_maint=runners:RUNNER:OP,…")
 	}
 	caps, err := ParseCaps(strings.TrimSpace(capsText))
 	if err != nil {
@@ -85,12 +93,12 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 	return c.ToWire(caps), nil
 }
 
-// ParseConditionBody parses what follows CAPS= : to:…, ports:…, hosts:… or
-// actions:… . The three host and port spellings give one kind, host_port_set.
+// ParseConditionBody parses what follows CAPS= : to:…, ports:…, hosts:…,
+// actions:… or runners:… . The three host and port spellings give one kind, host_port_set.
 func ParseConditionBody(body string) (*authority.Condition, error) {
 	kindWord, list, ok := strings.Cut(strings.TrimSpace(body), ":")
 	if !ok || strings.TrimSpace(list) == "" {
-		return nil, fmt.Errorf("want to:HOST:P[-Q],…, ports:P[-Q],…, hosts:HOST,… or actions:ID,… after the capabilities")
+		return nil, fmt.Errorf("want to:HOST:P[-Q],…, ports:P[-Q],…, hosts:HOST,…, actions:ID,… or runners:RUNNER:OP,… after the capabilities")
 	}
 	switch kindWord {
 	case "to":
@@ -144,8 +152,21 @@ func ParseConditionBody(body string) (*authority.Condition, error) {
 			ids = append(ids, [16]byte(raw))
 		}
 		return authority.NewCondition(protocol.ConditionKind_ActionSet, ids, nil, nil)
+	case "runners":
+		var pairs []authority.RunnerOps
+		for _, item := range strings.Split(list, ",") {
+			// The operation follows the last ':', which no operation name
+			// holds; a label may.
+			item = strings.TrimSpace(item)
+			i := strings.LastIndex(item, ":")
+			if i <= 0 || i == len(item)-1 {
+				return nil, fmt.Errorf("runners: item %q: want RUNNER:OP (one item per runner and operation: lab:update,lab:helpers; * for every operation)", item)
+			}
+			pairs = append(pairs, authority.RunnerOps{Runner: item[:i], Ops: []string{strings.TrimSpace(item[i+1:])}})
+		}
+		return authority.NewRunnerOpCondition(pairs)
 	}
-	return nil, fmt.Errorf("unknown condition kind %q (to, ports, hosts or actions)", kindWord)
+	return nil, fmt.Errorf("unknown condition kind %q (to, ports, hosts, actions or runners)", kindWord)
 }
 
 // parseToItem is one to: item, HOST:SPAN. The host ends at the last ':', so

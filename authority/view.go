@@ -205,7 +205,7 @@ func WiderThanParent(tasks []Task, id string) Wider {
 		pAll, pSet, _ := actionReach(p, bit, v.children)
 		// A condition wider than the creator's reaches objects the creator
 		// cannot, over the same targets (grant conditions C5).
-		if exceeds(cAll, cSet, pAll, pSet) || !p.Scope.CondFor(bit).Contains(t.Scope.CondFor(bit)) {
+		if exceeds(cAll, cSet, pAll, pSet) || !p.Scope.coversCond(bit, t.Scope.CondFor(bit)) {
 			w.Bits |= bit
 		}
 	}

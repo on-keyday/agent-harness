@@ -149,6 +149,9 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// The key verbs and kick resolve the scope against a key's binding
 	// (bound enrollment, C1), through enrollReach.
 	protocol.Capability_RunnerEnroll: {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_RunnerEnroll)"},
+	// runner maint / update resolve the scope against the runner key's binding,
+	// with the bit's runner_op_set condition (runner-maint-bit spec).
+	protocol.Capability_RunnerMaint: {kind: capResolvedVia, via: ".MaintReach("},
 	protocol.Capability_BoardPersist: {
 		kind:   capNoTargetResolution,
 		reason: "board retain names a TOPIC, which the task hierarchy does not contain; a task caller is bounded by the board reach check instead",
@@ -238,7 +241,7 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".RequireObject(") || strings.Contains(line, ".RequireUnconditioned(") ||
 			strings.Contains(line, ".RequireRekey(") || strings.Contains(line, ".RequireResumeTarget(") ||
 			strings.Contains(line, ".RequireReparent(") ||
-			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".DialReach(") ||
+			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".DialReach(") || strings.Contains(line, ".MaintReach(") ||
 			strings.Contains(line, ".ScheduleManaged(") ||
 			strings.Contains(line, ".ScheduleRunReached(") || strings.Contains(line, ".RequireBoardMember(") ||
 			strings.Contains(line, ".IssueActReach(") || strings.Contains(line, ".IssueReadReach(") {

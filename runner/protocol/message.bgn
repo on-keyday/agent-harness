@@ -1281,10 +1281,10 @@ enum TaskControlKind:
     transcript_timing       # appended: on a stream, like transcript_messages
     # Run the update the roots file of the runner that can update this runner's
     # machine names (docs/superpowers/specs/2026-12-19-runner-update-design.md).
-    # Gated on runner_enroll, as runner_kick.
+    # Gated on runner_maint, as runner_maint is.
     runner_update           # appended: RunnerUpdateBody on a stream
     # Run a named maintenance operation of a runner's machine (maintenance
-    # operations spec §4.4). Gated on runner_enroll, as runner_update.
+    # operations spec §4.4). Gated on the runner_maint capability.
     runner_maint            # appended: RunnerMaintBody on a stream
     # Run one of the server's own maintenance operations
     # (<data-dir>/maintenance.json). Gated on server_maint.
@@ -4488,6 +4488,7 @@ enum RunnerUpdateStatus:
     no_updater        = "no_updater"         # no connected runner advertises the target's key
     ambiguous_updater = "ambiguous_updater"  # more than one does; updaters names them
     already_running   = "already_running"    # an earlier update of the key holds the double-press lock
+    outside_condition = "outside_condition"  # the caller's runner_maint condition does not admit "update" on this runner. Appended
 
 format RunnerUpdateRequest:
     prefix_len :u8
@@ -4503,13 +4504,14 @@ format RunnerUpdateResponse:
 format RunnerUpdateBody:
     runner :RunnerKeyUser
     tasks_len :u16
-    tasks :[tasks_len]TaskID        # the live tasks of every runner of the key (in_use: in the way)
+    tasks :[tasks_len]TaskID        # the live tasks of every runner of the key the caller sees (in_use: in the way)
     updaters_len :u8
     updaters :[updaters_len]RunnerKeyUser   # started: the one asked; ambiguous_updater: all
     # Strings connected runners advertise that resolve to no enrolled key: a
     # mistyped entry is how a target ends up with no updater.
     unresolved_len :u8
     unresolved :[unresolved_len]UpdateTargetName
+    hidden_tasks :u16   # the live tasks there the caller does not see; they gate and end like the others
 
 # Maintenance operations: the record of one operation of a machine, as
 # RunnerUpdateRecord is of its update. restarts says whether returned and rev
@@ -4556,6 +4558,7 @@ enum MaintStatus:
     already_running   = "already_running"    # an operation of the machine holds its lock
     unknown_operation = "unknown_operation"  # the machine offers no such name; offered lists what it does
     not_configured    = "not_configured"     # the server: no maintenance.json, or one that does not read
+    outside_condition = "outside_condition"  # a runner machine: the caller's runner_maint condition does not admit this name on it; offered lists what it admits. Appended
 
 format RunnerMaintRequest:
     prefix_len :u8
@@ -4577,13 +4580,14 @@ format MaintResponse:
 format RunnerMaintBody:
     runner :RunnerKeyUser
     tasks_len :u16
-    tasks :[tasks_len]TaskID        # the live tasks of every runner of the key
+    tasks :[tasks_len]TaskID        # the live tasks of every runner of the key the caller sees
     updaters_len :u8
     updaters :[updaters_len]RunnerKeyUser
     unresolved_len :u8
     unresolved :[unresolved_len]UpdateTargetName
     offered_len :u8
-    offered :[offered_len]MaintenanceOp   # what the machine's updater offers
+    offered :[offered_len]MaintenanceOp   # what the machine's updater offers, of the names the caller's condition admits
+    hidden_tasks :u16   # the live tasks there the caller does not see; they gate and end like the others
 
 format ServerMaintBody:
     tasks_len :u16
@@ -6182,6 +6186,16 @@ enum Capability:
     # other. Default-off, appended. See
     # docs/superpowers/specs/2026-12-22-exec-place-design.md
     exec_host      = 0x80000000000, "exec_host"
+    # runner_maint runs a named maintenance operation of a runner's machine
+    # (`runner maint`; `runner update` is its "update"): the argv written in
+    # the roots file of the runner that can act on that machine. It was part of
+    # runner_enroll, which also decides which keys may register; runner_enroll
+    # does not imply it. Scoped as runner_enroll is, by the tasks a runner's
+    # key is bound to, and conditionable by runner key and operation
+    # (runner_op_set), where a key the condition names needs no scope.
+    # Default-off, appended. See
+    # docs/superpowers/specs/2026-12-22-runner-maint-bit-design.md
+    runner_maint   = 0x100000000000, "runner_maint"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -6195,14 +6209,14 @@ enum Capability:
     # issue_decide; nor, at 0x1fffffffff, runner_view; nor, at 0x3fffffffff,
     # issue_view; nor, at 0x7fffffffff, reparent; nor, at 0xffffffffff,
     # workspace_view and workspace_edit; nor, at 0x3ffffffffff, server_maint;
-    # nor, at 0x7ffffffffff, exec_host).
+    # nor, at 0x7ffffffffff, exec_host; nor, at 0xfffffffffff, runner_maint).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0xfffffffffff, "all"
+    all            = 0x1fffffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,
@@ -6316,6 +6330,8 @@ enum ConditionKind:
     # amendment of 2026-12-22) and sends only this one; the two above stay
     # decodable for a request from a client built before it.
     host_port_set = 4, "host_port_set"
+    # runner_maint: which runners' machines, and which operations of each.
+    runner_op_set = 5, "runner_op_set"
 
 # One inclusive port range, lo <= hi.
 format PortSpan:
@@ -6366,6 +6382,32 @@ format HostPortSetCondition:
     pairs_len :u8
     pairs     :[pairs_len]HostPorts
 
+# How a runner_op_set names a runner: the one byte "*" (any runner the bit's
+# scope reaches) or its Ed25519 public key as 64 lowercase hex. A request may
+# instead carry the key's enrollment label or 8-63 hex that begin it; the
+# server replaces either with the key before it stores the grant, and refuses
+# one that names no enrolled key or more than one. What the server sends holds
+# "*" and full keys only: a label is not unique and can be enrolled again on
+# another key.
+format RunnerEntryName:
+    len   :u8
+    bytes :[len]u8
+
+# One runner_op_set pair: the operations one runner entry may be asked for. An
+# operation is a MaintenanceName, or the one byte "*" for every operation.
+format RunnerOps:
+    runner  :RunnerEntryName
+    ops_len :u8
+    ops     :[ops_len]MaintenanceName
+
+# At most 8 pairs of at most 8 operations each; the server refuses more. An
+# operation of a machine is admitted when a pair names its key, whatever the
+# bit's scope, or when a "*" pair admits it and the scope reaches the key. No
+# pairs admits nothing.
+format RunnerOpSetCondition:
+    pairs_len :u8
+    pairs     :[pairs_len]RunnerOps
+
 # One condition: the body of the override whose mask is exactly caps.
 format GrantCondition:
     caps :Capability
@@ -6375,6 +6417,7 @@ format GrantCondition:
         ConditionKind.port_range => port_range :PortRangeCondition
         ConditionKind.host_set   => host_set :HostSetCondition
         ConditionKind.host_port_set => host_port_set :HostPortSetCondition
+        ConditionKind.runner_op_set => runner_op_set :RunnerOpSetCondition
         .. => error("Unexpected condition kind")
 
 # What a grant-writing request's grant_conditions_stream_id carries: at most 8

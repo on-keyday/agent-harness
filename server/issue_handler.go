@@ -701,8 +701,8 @@ func (h *TaskHandler) issueUnarchive(who caller, id protocol.IssueID) protocol.I
 // the decide does not carry is the least authority: no capabilities, the
 // default scope. The started task is bounded by the decider either way
 // (grantFor), and never carries the filer's grant (D15).
-func issueDecideGrantRequest(req *protocol.IssueDecideRequest, conds protocol.GrantConditions) (grantRequest, error) {
-	r, err := specGrantRequest(req, conds)
+func issueDecideGrantRequest(req *protocol.IssueDecideRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
+	r, err := specGrantRequest(req, conds, namer)
 	if err != nil {
 		return grantRequest{}, err
 	}
@@ -897,7 +897,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		} else if refusal != nil {
 			return *refusal, 0
 		}
-		gr, err := issueDecideGrantRequest(req, conds)
+		gr, err := issueDecideGrantRequest(req, conds, h.runnerNamer(who.Principal))
 		if err != nil {
 			return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
 		}
@@ -927,7 +927,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		} else if refusal != nil {
 			return *refusal, 0
 		}
-		gr, err := issueDecideGrantRequest(req, conds)
+		gr, err := issueDecideGrantRequest(req, conds, h.runnerNamer(who.Principal))
 		if err != nil {
 			return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
 		}

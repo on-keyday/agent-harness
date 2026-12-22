@@ -19,8 +19,8 @@ func TestIssueCapabilityBits(t *testing.T) {
 	if Capability_All&both != both {
 		t.Fatal("all does not include both issue bits; callerCaps would deny the operator")
 	}
-	if got := bits.Len64(uint64(Capability_All)); got != 44 {
-		t.Fatalf("Capability_All uses %d bits, want 44", got)
+	if got := bits.Len64(uint64(Capability_All)); got != 45 {
+		t.Fatalf("Capability_All uses %d bits, want 45", got)
 	}
 	if uint64(0x7ffffffff)&uint64(both) != 0 {
 		t.Fatal("the previous all already holds an issue bit")
@@ -53,8 +53,14 @@ func TestCapabilityBits(t *testing.T) {
 	// String method, and fmt applies %x to the STRING for a Stringer — so
 	// %#x of Capability_All printed 0x616c6c ("all" in ASCII) and hid the
 	// actual value behind a plausible-looking hex number.
-	if Capability_All != 0xfffffffffff {
-		t.Fatalf("All = %#x, want 0xfffffffffff", uint64(Capability_All))
+	if Capability_All != 0x1fffffffffff {
+		t.Fatalf("All = %#x, want 0x1fffffffffff", uint64(Capability_All))
+	}
+	// runner_maint is the 45th bit, after exec_host (runner-maint-bit spec M1).
+	// The previous all lacks it: a grant persisted as that number keeps
+	// runner_enroll, which no longer opens runner maint / update.
+	if Capability_RunnerMaint != 0x100000000000 || uint64(0xfffffffffff)&uint64(Capability_RunnerMaint) != 0 {
+		t.Fatalf("runner_maint = %#x", uint64(Capability_RunnerMaint))
 	}
 	// exec_host is the 44th bit, after server_maint (exec-place spec P1). The
 	// previous all lacks it: a grant persisted as that number keeps exec_run,
@@ -107,7 +113,7 @@ func TestCapabilityBits(t *testing.T) {
 		Capability_IssueEdit | Capability_IssueDecide | Capability_RunnerView |
 		Capability_IssueView | Capability_Reparent |
 		Capability_WorkspaceView | Capability_WorkspaceEdit | Capability_ServerMaint |
-		Capability_ExecHost
+		Capability_ExecHost | Capability_RunnerMaint
 	if or != Capability_All {
 		t.Fatalf("OR of bits = %#x, want All = %#x", uint64(or), uint64(Capability_All))
 	}

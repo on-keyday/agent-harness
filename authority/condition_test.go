@@ -314,7 +314,7 @@ func TestConditionsWireRoundTrip(t *testing.T) {
 	}
 	body := protocol.GrantConditions{Conditions: s.ConditionsToWire()}
 	got := ScopeFromWire(s.ToWire(), ov)
-	if err := ConditionsFromWire(body, &got); err != nil {
+	if err := ConditionsFromWire(body, &got, nil); err != nil {
 		t.Fatalf("ConditionsFromWire: %v", err)
 	}
 	for _, o := range s.Overrides {
@@ -330,7 +330,7 @@ func TestConditionsWireRoundTrip(t *testing.T) {
 
 	// A marker with no body is refused.
 	bare := ScopeFromWire(s.ToWire(), ov)
-	if err := ConditionsFromWire(protocol.GrantConditions{}, &bare); err == nil {
+	if err := ConditionsFromWire(protocol.GrantConditions{}, &bare, nil); err == nil {
 		t.Error("marked overrides with no body accepted")
 	}
 	// Before ConditionsFromWire a marked override is "reaches nothing".
@@ -339,7 +339,7 @@ func TestConditionsWireRoundTrip(t *testing.T) {
 	}
 	// A body for an unmarked override is refused.
 	plain := ScopeFromWire(s.ToWire(), Scope{Overrides: []ScopeOverride{{Caps: execRun}}}.OverridesToWire())
-	if err := ConditionsFromWire(protocol.GrantConditions{Conditions: s.ConditionsToWire()[:1]}, &plain); err == nil {
+	if err := ConditionsFromWire(protocol.GrantConditions{Conditions: s.ConditionsToWire()[:1]}, &plain, nil); err == nil {
 		t.Error("a body for an unmarked override accepted")
 	}
 	// A body whose kind does not apply to its bits is refused.
@@ -348,12 +348,12 @@ func TestConditionsWireRoundTrip(t *testing.T) {
 	var pr protocol.PortRangeCondition
 	pr.SetSpans([]protocol.PortSpan{{Lo: 1, Hi: 2}})
 	wrong.SetPortRange(pr)
-	if err := ConditionsFromWire(protocol.GrantConditions{Conditions: []protocol.GrantCondition{wrong}}, &bad); err == nil {
+	if err := ConditionsFromWire(protocol.GrantConditions{Conditions: []protocol.GrantCondition{wrong}}, &bad, nil); err == nil {
 		t.Error("port_range on exec_run accepted")
 	}
 	// More than MaxGrantConditions is refused.
 	many := make([]protocol.GrantCondition, MaxGrantConditions+1)
-	if err := ConditionsFromWire(protocol.GrantConditions{Conditions: many}, &Scope{}); err == nil {
+	if err := ConditionsFromWire(protocol.GrantConditions{Conditions: many}, &Scope{}, nil); err == nil {
 		t.Error("over-limit body accepted")
 	}
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/hex"
 	"reflect"
 	"strings"
 	"testing"
@@ -345,5 +346,85 @@ func TestPickerUnreadableHostsBodyIsUnknown(t *testing.T) {
 	g.SetHostSet(h)
 	if p := newPickerOverride(admin, []protocol.GrantCondition{g}); !p.unknown {
 		t.Fatal("an unreadable hosts body must load as unknown, not as an empty (unconditioned) field")
+	}
+}
+
+// A runner_maint override offers the connected machines' operations as a
+// checklist; what is checked, and an unlisted item it was opened with, is what
+// it sends (runner-maint-bit spec §7).
+func TestRunnerConditionChecklist(t *testing.T) {
+	key, gone := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
+	r := protocol.RunnerInfo{}
+	raw, _ := hex.DecodeString(key)
+	copy(r.Key[:], raw)
+	r.SetHostname([]byte("host-1"))
+	var info protocol.MaintenanceInfo
+	op := protocol.MaintenanceOp{}
+	op.Name.SetName([]byte("update"))
+	info.SetOps([]protocol.MaintenanceOp{op})
+	r.SetMaintenancePresent(true)
+	r.SetMaintenance(info)
+
+	var m AuthorityPickerModel
+	m.SetRunners([]protocol.RunnerInfo{r, r}) // two slots of one machine
+	m.OpenSession(Authority{Caps: protocol.Capability_All, Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}}, nil)
+	m.AddOverride()
+	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_RunnerMaint })
+	m.Toggle()
+	items := func() (out []string) {
+		for _, r := range m.rows {
+			if r.kind == rowOvRunner {
+				out = append(out, r.idHex)
+			}
+		}
+		return
+	}
+	if got := strings.Join(items(), " "); strings.Count(got, key+":update") != 1 || strings.Count(got, key+":*") != 1 || !strings.Contains(got, "*:update") {
+		t.Fatalf("rows %q", got)
+	}
+	toggle := func(item string) {
+		rowOf(t, &m, rowOvRunner, 0, func(r pickerRow) bool { return r.idHex == item })
+		m.Toggle()
+	}
+	spec := func() string {
+		conds := m.GrantConditions()
+		if len(conds) == 0 {
+			return ""
+		}
+		c, err := authority.ConditionFromWire(conds[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Spec()
+	}
+	toggle(key + ":update")
+	if got := spec(); got != "runners:"+key+":update" {
+		t.Fatalf("one operation: %q", got)
+	}
+	toggle(key + ":*")
+	if got := spec(); got != "runners:"+key+":*" {
+		t.Fatalf("every operation replaces the single one: %q", got)
+	}
+	toggle(key + ":*")
+	if got := spec(); got != "" {
+		t.Fatalf("nothing checked is no condition, got %q", got)
+	}
+
+	// Opened on a task whose condition names a runner that is not connected.
+	g, err := verb.ParseGrantCondition("runner_maint=runners:" + gone + ":update")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov := protocol.ScopeOverride{Caps: protocol.Capability_RunnerMaint, Base: protocol.ScopeBase_None}
+	ov.SetConditioned(true)
+	m.OpenRegrant(protocol.TaskInfo{Id: protocol.TaskID{Id: [16]byte{1}}, Capabilities: protocol.Capability_All,
+		Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}, Overrides: []protocol.ScopeOverride{ov},
+		GrantConditions: []protocol.GrantCondition{g}}, nil)
+	if got := spec(); got != "runners:"+gone+":update" {
+		t.Fatalf("an unconnected runner's item was dropped: %q", got)
+	}
+	toggle(key + ":update")
+	if got := spec(); got != "runners:"+key+":update,"+gone+":update" {
+		t.Fatalf("beside it: %q", got)
 	}
 }

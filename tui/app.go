@@ -692,6 +692,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		a.runnersSnapshot = msg.Runners
+		a.authorityPicker.SetRunners(msg.Runners)
 		a.runnersWithheld = msg.RunnersWithheld
 		a.runners.SetServer(msg.ServerHost)
 		a.runners.SetServerBuild(msg.ServerRev, msg.ServerRevDetail, msg.ServerBuild)

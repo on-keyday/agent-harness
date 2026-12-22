@@ -17,7 +17,7 @@ import { isKey } from "../kit/keys.js";
 import { Button } from "../kit/button.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { useStore } from "../kernel/use_store.js";
-import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, toConditionModel, conditionFromTo, toItemsToAdd } from "../kernel/classic.js";
+import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, toConditionModel, conditionFromTo, toItemsToAdd, runnerConditionModel, toggleRunnerItem } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
@@ -26,6 +26,8 @@ import {
 } from "./caps_model.js";
 
 const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
+const NO_RUNNERS = [];
+const snapRunners = (s) => (s.snap && s.snap.runners) || NO_RUNNERS;
 
 // CapsChips: [all] [none] and one chip per capability. exclude: names the
 // holder can never have (a credential's masked bits): no chip, and [all]
@@ -193,10 +195,26 @@ export function ToCondition({ cond, onChange }) {
   </div>`;
 }
 
+// RunnerCondition: a runner_maint override's condition, as a checklist of
+// operations per machine. Nothing checked = no condition.
+export function RunnerCondition({ cond, onChange }) {
+  const m = runnerConditionModel(useStore(snapRunners), cond);
+  return html`<div class="manage-checklist">
+    <span class="manage-label" title=${conditionInputHint("runners").title}>条件: 対象の runner と操作(任意)</span>
+    <p class="manage-note">名指しした runner には scope に関係なく届く。何も選ばなければ条件なし(scope が届く runner のすべての操作)。</p>
+    ${m.other ? html`<p class="manage-note">今の条件: <code>${m.other}</code>(選ぶと置き換わる)</p>` : null}
+    ${m.groups.map((g) => html`<div key=${g.id} class="manage-row-inline" role="group" aria-label=${g.label}>
+      <span class="manage-label">${g.label}</span>
+      ${g.rows.map((r) => html`<${Check} key=${r.item} checked=${r.checked}
+        onChange=${() => onChange(toggleRunnerItem(m.checked, r.item))}>${r.label}<//>`)}
+    </div>`)}
+  </div>`;
+}
+
 // OverrideRows: --scope-for. Each row is a mask plus a scope; the chips another
 // row holds are disabled (the server refuses an overlap). A condition appears
 // only where one kind applies to every bit of the row (to: for forward bits
-// and runner_admin, actions for exec_run / exec_host), and is dropped when it no
+// and runner_admin, runners for runner_maint, actions for exec_run / exec_host), and is dropped when it no
 // longer does.
 export function OverrideRows({ rows, onChange, taskList }) {
   const defs = capDefs();
@@ -221,6 +239,7 @@ export function OverrideRows({ rows, onChange, taskList }) {
           <${Check} checked=${r.excludeSelf} onChange=${(on) => setRow(i, { excludeSelf: on })}>自分自身を除く<//>
         </div>
         ${kind === "to" ? html`<${ToCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
+        ${kind === "runners" ? html`<${RunnerCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "actions" ? html`<${ActionCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${r.base === "global" ? null : html`<details class="manage-fold">
           <summary>対象タスクを追加 (${r.ids.length})</summary>

@@ -168,6 +168,61 @@ function conditionFromTo(items) {
   return list.length ? "to:" + list.join(",") : "";
 }
 
+// runnerConditionModel is a runner_maint override's condition as a checklist
+// (runner-maint-bit spec §7): one group per machine (the slots of one machine
+// share a key), its offered operations and every one of them (*), then the
+// same for any runner the scope reaches (*). An item no connected runner
+// accounts for keeps its row, so opening a dialog never drops it. cond is the
+// one full spelling, "runners:KEY:OP,…" (cli.GrantConditionSpecs), `other` a
+// condition in any other one, kept until the first edit replaces it. runners
+// are the snapshot's rows.
+function runnerConditionModel(runners, cond) {
+  const c = (cond || "").trim();
+  const checked = c.startsWith("runners:")
+    ? c.slice("runners:".length).split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const groups = new Map();
+  const group = (id, label) => {
+    if (!groups.has(id)) groups.set(id, { id, label, rows: [] });
+    return groups.get(id);
+  };
+  const add = (g, op) => {
+    const item = `${g.id}:${op}`;
+    if (g.rows.some((r) => r.item === item)) return;
+    g.rows.push({ item, label: op === "*" ? "すべての操作" : op, checked: checked.includes(item) });
+  };
+  const names = [];
+  for (const r of runners || []) {
+    if (!r.key || /^0*$/.test(r.key)) continue;
+    const named = r.keyLabel && !r.key.startsWith(r.keyLabel) ? r.keyLabel : (r.hostname || "-");
+    const g = group(r.key, `${named} (${r.key.slice(0, 8)})`);
+    add(g, "*");
+    for (const o of (r.maint && r.maint.ops) || []) {
+      add(g, o.name);
+      if (!names.includes(o.name)) names.push(o.name);
+    }
+  }
+  const any = group("*", "scope が届くどの runner も");
+  for (const op of ["*", ...names]) add(any, op);
+  for (const item of checked) {
+    const at = item.lastIndexOf(":");
+    const id = item.slice(0, at);
+    add(group(id, `接続していない runner (${id.slice(0, 8)})`), item.slice(at + 1));
+  }
+  return { groups: [...groups.values()], checked, other: c && !checked.length ? c : "" };
+}
+
+// toggleRunnerItem is the condition after item is checked or unchecked: every
+// operation (*) of a runner and a single one of the same runner replace each
+// other, since * covers the rest. "" (no condition) when none is left.
+function toggleRunnerItem(checked, item) {
+  const runner = item.slice(0, item.lastIndexOf(":") + 1);
+  const all = `${runner}*`;
+  const left = checked.filter((x) => x !== item
+    && !(x.startsWith(runner) && (item === all || x === all)));
+  if (!checked.includes(item)) left.push(item);
+  return left.length ? "runners:" + left.join(",") : "";
+}
+
 // toItemsToAdd is the items one host field and one port field add: an item
 // per port or range, "*" for an empty field (every host / every port), an
 // address holding ':' put in brackets. [] when both are empty, or a field is

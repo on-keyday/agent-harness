@@ -1646,7 +1646,7 @@ type grantRequest struct {
 // conditions attached to the scope (a fresh open always writes its scope; a
 // resume only behind scope_present). A refused body is a
 // *BadGrantConditionsError.
-func openGrantRequest(req *protocol.OpenInteractiveRequest, conds protocol.GrantConditions) (grantRequest, error) {
+func openGrantRequest(req *protocol.OpenInteractiveRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
 	r := grantRequest{
 		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
 		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
@@ -1655,7 +1655,7 @@ func openGrantRequest(req *protocol.OpenInteractiveRequest, conds protocol.Grant
 		SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants,
 		SpawnDepthPresent: req.SpawnDepthPresent(), MaxDescendantsPresent: req.MaxDescendantsPresent(),
 	}
-	if err := conditionsOnto(&r.Scope, conds, isZeroTaskID(req.ResumeTaskId) || req.ScopePresent()); err != nil {
+	if err := conditionsOnto(&r.Scope, conds, isZeroTaskID(req.ResumeTaskId) || req.ScopePresent(), namer); err != nil {
 		return grantRequest{}, err
 	}
 	return r, nil
@@ -1737,6 +1737,11 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 		u.To.Caps = g.ChildCaps(r.Caps)
 	} else {
 		u.To.Caps = resumedCaps(base, r.CapsPresent, g, r.Caps)
+	}
+	if u.Caps && !u.Scope && base.found {
+		if err := g.RefuseKeptScope(base.caps, u.To.Caps, base.scope); err != nil {
+			return GrantUpdate{}, err
+		}
 	}
 	scope, err := g.ChildScope(r.Scope, u.To.Caps)
 	if err != nil && u.Scope {
@@ -1979,7 +1984,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	if !isZeroTaskID(req.ResumeTaskId) {
 		grantTarget = hex.EncodeToString(req.ResumeTaskId.Id[:])
 	}
-	greq, err := openGrantRequest(req, conds)
+	greq, err := openGrantRequest(req, conds, h.runnerNamer(p))
 	if err != nil {
 		resp, body := errResp(protocol.OpenInteractiveStatus_BadGrantConditions)
 		resp.SetErrorMsg([]byte(err.Error()))

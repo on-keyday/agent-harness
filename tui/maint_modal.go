@@ -105,9 +105,16 @@ func machineTasks(server bool, r *protocol.RunnerInfo, rows []protocol.RunnerInf
 			machine[x.Id] = true
 		}
 	}
+	for grew := true; grew; { // a relay chain may be several hops long
+		grew = false
+		for _, x := range rows {
+			if relay, relayed := cli.RunnerRelay(x); relayed && machine[relay] && !machine[x.Id] {
+				machine[x.Id], grew = true, true
+			}
+		}
+	}
 	for _, x := range rows {
-		relay, relayed := cli.RunnerRelay(x)
-		if x.Key == r.Key || (relayed && machine[relay]) {
+		if machine[x.Id] {
 			add(x)
 		}
 	}

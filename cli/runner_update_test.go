@@ -63,3 +63,17 @@ func TestFormatRunnerUpdateStartedDoesNotSayEnded(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestFormatRunnerUpdateSaysWhatTheCallerMayNotSee(t *testing.T) {
+	res := updateResult()
+	res.Tasks, res.Hidden, res.Updaters = nil, 1, nil
+	for st, want := range map[protocol.RunnerUpdateStatus]string{
+		protocol.RunnerUpdateStatus_InUse:            "has 1 live task(s)",
+		protocol.RunnerUpdateStatus_Started:          "restart: 1 task(s) you may not see",
+		protocol.RunnerUpdateStatus_OutsideCondition: "outside your runner_maint condition",
+	} {
+		if got, _ := FormatRunnerUpdate(st, res); !strings.Contains(got, want) {
+			t.Errorf("%v: %q lacks %q", st, got, want)
+		}
+	}
+}

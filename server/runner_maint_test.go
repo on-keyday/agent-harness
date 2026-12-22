@@ -28,7 +28,15 @@ func (f *updateFixture) addMaint(t *testing.T, cid, identity string, key ed25519
 
 func (f *updateFixture) maint(t *testing.T, prefix, name string, force bool) (protocol.MaintStatus, *protocol.RunnerMaintBody) {
 	t.Helper()
-	conn := keyVerbConn(f.h)
+	return f.maintAs(t, keyVerbConn(f.h), prefix, name, force)
+}
+
+// maintAs is maint from conn.
+func (f *updateFixture) maintAs(t *testing.T, conn *fakeConn, prefix, name string, force bool) (protocol.MaintStatus, *protocol.RunnerMaintBody) {
+	t.Helper()
+	conn.sentMu.Lock()
+	before := len(conn.sent)
+	conn.sentMu.Unlock()
 	r := protocol.RunnerMaintRequest{}
 	r.SetPrefix([]byte(prefix))
 	r.Name.SetName([]byte(name))
@@ -41,7 +49,7 @@ func (f *updateFixture) maint(t *testing.T, prefix, name string, force bool) (pr
 		conn.sentMu.Lock()
 		n := len(conn.sent)
 		conn.sentMu.Unlock()
-		if n == 0 {
+		if n == before {
 			return false
 		}
 		resp = lastTaskControlResponse(t, conn)

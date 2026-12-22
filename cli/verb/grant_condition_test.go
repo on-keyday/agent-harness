@@ -190,3 +190,45 @@ func TestParseGrantConditionTo(t *testing.T) {
 		}
 	}
 }
+
+// runners: names a runner by label, key prefix or key, and operations of its
+// machine (runner-maint-bit spec §3); the last ':' separates the two.
+func TestParseGrantConditionRunners(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	for in, want := range map[string]string{
+		"runner_maint=runners:gate-1:update":                         "runners:gate-1:update",
+		"runner_maint=runners:gate-1:update,gate-1:helpers":          "runners:gate-1:helpers,gate-1:update",
+		"runner_maint=runners:gate:1:update":                         "runners:gate:1:update", // a label holding ':'
+		"runner_maint=runners:" + strings.ToUpper(key) + ":update":   "runners:" + key + ":update",
+		"runner_maint=runners:" + key + ":*,*:probe":                 "runners:*:probe," + key + ":*",
+		"runner_maint: runners: gate-1:update , ab12cd34:restart-it": "runners:ab12cd34:restart-it,gate-1:update",
+	} {
+		g, err := ParseGrantCondition(in)
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if g.Kind != protocol.ConditionKind_RunnerOpSet || g.Caps != protocol.Capability_RunnerMaint {
+			t.Errorf("%q: %+v", in, g)
+		}
+		if got := specOf(t, g); got != want {
+			t.Errorf("%q = %q, want %q", in, got, want)
+		}
+		if back, err := ParseGrantCondition("runner_maint=" + want); err != nil || specOf(t, back) != want {
+			t.Errorf("%q parsed back to %+v, %v", want, back, err)
+		}
+	}
+	for _, bad := range []string{
+		"runner_maint=runners:",
+		"runner_maint=runners:gate-1",         // no operation
+		"runner_maint=runners:gate-1:",        // an empty one
+		"runner_maint=runners::update",        // no runner
+		"runner_maint=runners:gate-1:Up date", // not an operation's name
+		"runner_enroll=runners:gate-1:update", // a bit it does not apply to
+		"runner_maint=to:a:80",                // a kind runner_maint does not take
+	} {
+		if g, err := ParseGrantCondition(bad); err == nil {
+			t.Errorf("%q accepted as %s", bad, specOf(t, g))
+		}
+	}
+}

@@ -13,8 +13,9 @@ import (
 // spec. A body never travels inline, so no datagram carries one.
 
 // grantConditionsMax bounds a body read: MaxGrantConditions conditions of the
-// largest kind (an action_set of MaxConditionActions ids) is about 4.2 KiB.
-const grantConditionsMax = 8 << 10
+// their largest forms (three host_port_sets of eight 255-byte names, one
+// runner_op_set of eight keys with eight operations) stay under 12 KiB.
+const grantConditionsMax = 16 << 10
 
 // BadGrantConditionsError is every refusal of a request's grant conditions:
 // the stream could not be read, the body does not decode or is over a limit,
@@ -70,15 +71,16 @@ func withGrantConditions(conn ConnHandle, streamID uint64, refuse func(error), t
 // ScopeFromWire. written says whether the request writes that scope: a body
 // for a scope it does not write is refused (it would condition nothing), and
 // a written scope is checked whole by ConditionsFromWire, so a marker left
-// without a body is refused even when no stream was named.
-func conditionsOnto(s *authority.Scope, body protocol.GrantConditions, written bool) error {
+// without a body is refused even when no stream was named. namer turns the
+// runner labels and key prefixes a body holds into keys (runnerNamer).
+func conditionsOnto(s *authority.Scope, body protocol.GrantConditions, written bool, namer func(string) ([]byte, error)) error {
 	if !written {
 		if len(body.Conditions) != 0 {
 			return &BadGrantConditionsError{Err: fmt.Errorf("the request carries grant conditions but does not write a scope (add --scope / --scope-for)")}
 		}
 		return nil
 	}
-	if err := authority.ConditionsFromWire(body, s); err != nil {
+	if err := authority.ConditionsFromWire(body, s, namer); err != nil {
 		return &BadGrantConditionsError{Err: err}
 	}
 	return nil

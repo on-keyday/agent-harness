@@ -84,14 +84,18 @@ func Attenuate(req Scope, childCaps protocol.Capability, creator *Reach) (out Sc
 	// to carry it). Like ids, a condition is checked, never clamped.
 	var ok2 bool
 	var wider protocol.Capability
+	// A runner_op_set is checked whether or not the child holds the bit now:
+	// a later re-grant of the caps alone keeps the scope as it was written.
+	for _, o := range out.Overrides {
+		if o.Cond != nil && o.Cond.Kind == protocol.ConditionKind_RunnerOpSet && !r.scope.coversCond(protocol.Capability_RunnerMaint, o.Cond) {
+			return Scope{}, widerPrefix + CapsLabel(o.Caps), false
+		}
+	}
 	if out, wider, ok2 = applyConds(out, exercised, func(bit protocol.Capability, cur *Condition) (*Condition, bool) {
-		pc := r.scope.CondFor(bit)
 		switch {
-		case pc == nil:
-			return cur, true
 		case cur == nil:
-			return pc, true
-		case pc.Contains(cur):
+			return r.scope.CondFor(bit), true
+		case r.scope.coversCond(bit, cur):
 			return cur, true
 		}
 		return nil, false
@@ -163,7 +167,7 @@ func IsNarrowing(beforeCaps protocol.Capability, before Scope, afterCaps protoco
 		}
 		// A condition added, narrowed, or replaced by one that does not
 		// cover the old: some object the bit reached is no longer reached.
-		if !after.CondFor(bit).Contains(before.CondFor(bit)) {
+		if !after.coversCond(bit, before.CondFor(bit)) {
 			return true
 		}
 	}
@@ -273,11 +277,8 @@ func ClampUnder(child Scope, childCaps protocol.Capability, parent *Reach) Scope
 	// checks them; a cascade has no caller to refuse. A base-clause bit under
 	// a conditioned parent moves into an override carrying the parent's.
 	out, _, _ = applyConds(out, exercised, func(bit protocol.Capability, cur *Condition) (*Condition, bool) {
-		pc := parent.scope.CondFor(bit)
-		if pc == nil {
-			return cur, true
-		}
-		return cur.Intersect(pc), true
+		base, _, _ := child.ForCap(bit)
+		return clampCond(bit, cur, base == protocol.ScopeBase_Global, parent.scope), true
 	})
 
 	// No final clamp against the visibility rank. One used to live here to keep

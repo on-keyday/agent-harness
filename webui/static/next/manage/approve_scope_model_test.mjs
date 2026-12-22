@@ -9,6 +9,7 @@ const DEFS = [
   { name: "exec_cowrite", bit: 0x2000 },
   { name: "forward_local", bit: 0x10000 },
   { name: "exec_run", bit: 0x20 },
+  { name: "runner_maint", bit: 0x100000000000 },
 ];
 const T = "a".repeat(32), B = "b".repeat(32), C = "c".repeat(32);
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -49,4 +50,21 @@ test("a bit the task already narrows stays out of the override and is approved o
   const tokens = approveScopeTokens(DEFS, T, 0x3000, { range: "descendants" }, 0x2000);
   assert.deepEqual(plain(tokens), [T, "--caps", "exec_view,exec_cowrite", "--scope-for", "exec_view=descendants"]);
   assert.equal(approveScopeProblem(DEFS, 0x3000, 0x2000, { range: "descendants" }), "");
+});
+
+test("a runners: condition is sent with no task named: it reaches the machine by itself", () => {
+  const bit = 0x100000000000;
+  assert.equal(approveConditionKind(DEFS, bit), "runners");
+  const choice = { range: "ids", ids: [], cond: `runners:${"ab".repeat(32)}:update` };
+  assert.equal(approveScopeProblem(DEFS, bit, 0, choice), "");
+  assert.deepEqual(plain(approveScopeTokens(DEFS, T, bit, choice)),
+    [T, "--caps", "runner_maint", "--scope-for", "runner_maint=none", "--grant-condition", `runner_maint=${choice.cond}`]);
+  assert.notEqual(approveScopeProblem(DEFS, bit, 0, { ...choice, cond: "" }), "");
+});
+
+test("a runners: condition on any runner alone names no machine: a task is still needed", () => {
+  const maint = DEFS.find((c) => c.name === "runner_maint").bit;
+  const problem = (cond) => approveScopeProblem(DEFS, maint, 0, { range: "ids", ids: [], cond });
+  assert.notEqual(problem("runners:*:update"), "");
+  assert.equal(problem(`runners:*:update,${"ab".repeat(32)}:update`), "");
 });

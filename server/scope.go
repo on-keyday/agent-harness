@@ -83,12 +83,15 @@ func conditionToWAL(c *authority.Condition) *WALCondition {
 		}
 		w.Pairs = append(w.Pairs, hp)
 	}
+	for _, r := range c.Runners {
+		w.Runners = append(w.Runners, WALRunnerOps{Runner: r.Runner, Ops: append([]string(nil), r.Ops...)})
+	}
 	return w
 }
 
 // conditionFromWAL reads a stored condition back. Anything it cannot read —
-// an unknown kind, no kind, a malformed id, a backwards span, a list over the
-// limit — is kind 0, which reaches nothing (C7): a stored condition never
+// an unknown kind, no kind, a malformed id, a backwards span, a runner that is
+// not a whole key, a list over the limit — is kind 0, which reaches nothing (C7): a stored condition never
 // replays as unconditioned. A record written as port_range or host_set comes
 // back as the host_port_set admitting the same objects (authority.NewCondition)
 // and is written as one from then on.
@@ -122,6 +125,14 @@ func conditionFromWAL(w *WALCondition) *authority.Condition {
 			pairs = append(pairs, hp)
 		}
 		c, err = authority.NewHostPortCondition(pairs)
+	} else if protocol.ConditionKind(w.Kind) == protocol.ConditionKind_RunnerOpSet {
+		pairs := make([]authority.RunnerOps, 0, len(w.Runners))
+		for _, r := range w.Runners {
+			pairs = append(pairs, authority.RunnerOps{Runner: r.Runner, Ops: r.Ops})
+		}
+		if c, err = authority.NewRunnerOpCondition(pairs); err == nil && !c.RunnersResolved() {
+			return &authority.Condition{}
+		}
 	} else {
 		c, err = authority.NewCondition(protocol.ConditionKind(w.Kind), acts, spans, w.Hosts)
 	}

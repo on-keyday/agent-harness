@@ -299,7 +299,7 @@ func TestCapsAuditTMarksHolders(t *testing.T) {
 func TestCapsAuditTOnAnUnheldBit(t *testing.T) {
 	a, _ := auditApp(t)
 	a = press(t, a, runes("i"), runes("e"))
-	for i := 0; i < 40 && !strings.HasPrefix(stripCursorLine(a), "notify"); i++ {
+	for i := 0; i < len(verb.AuditOrder()) && !strings.HasPrefix(stripCursorLine(a), "notify"); i++ {
 		a = press(t, a, down)
 	}
 	a = press(t, a, runes("t"))

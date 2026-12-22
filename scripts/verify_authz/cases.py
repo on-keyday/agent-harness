@@ -422,7 +422,7 @@ finally:
         # server has no <data-dir>/maintenance.json, so the request that gets
         # past the gate answers not_configured (exit 1): "allowed" is that
         # answer, and the refusal names the bit.
-        grant("runner_enroll,runner_admin", "global")
+        grant("runner_enroll,runner_admin,runner_maint", "global")
         check("server-maint/missing-bit", ["server", "maint"], contains="server_maint")
         grant("server_maint", "global")
         check("server-maint/allowed", ["server", "maint"], contains="not configured")
@@ -853,7 +853,7 @@ finally:
             c.ids["auxiliary-runner"] = slave_id
             grant("none", "global")
             check("runner-update/missing-bit", ["runner", "update", slave_id])
-            grant("runner_enroll", "global")
+            grant("runner_maint", "global")
             end = time.monotonic() + 10
             while not (next((r for r in json.loads(op("ls", "--json"))["runners"]
                              if r["id"] == slave_id), {}).get("maintenance") or {}).get("updater_id"):
@@ -865,7 +865,7 @@ finally:
             # update above holds does not decide the answer.
             grant("none", "global")
             check("runner-maint/missing-bit", ["runner", "maint", slave_id])
-            grant("runner_enroll", "global")
+            grant("runner_maint", "global")
             check("runner-maint/allowed", ["runner", "maint", slave_id], True, "offers: update (restarts)")
             grant("none", "global")
             check("runner-kick/missing-bit", ["runner", "kick", slave_id])
@@ -877,6 +877,189 @@ finally:
             slave.wait(timeout=5)
         matrix("runner-unenroll", ["runner", "unenroll", public], "runner_enroll", scoped=False,
                observe=lambda: op("runner", "keys", "--json"))
+
+    if selected("runner-maint"):
+        # runner_maint and its runners: condition (runner-maint-bit spec).
+        # Three auxiliary runners on keys of their own: "authz-maint-a" and
+        # "authz-maint-b" on unbound keys, "authz-maint-own" on a key bound to
+        # the actor. b's roots file is the updater of all three, each with a
+        # restarting update and a probe that does not restart, both writing a
+        # marker, so a refusal is checked by what did not run.
+        runner_bin = str(Path(c.cli[0]).with_name("agent-runner"))
+        spare_repo = fixture / "maint-repo"
+        subprocess.run(["git", "init", "-q", str(spare_repo)], check=True)
+        subprocess.run(["git", "-C", str(spare_repo), "-c", "user.name=authz", "-c", "user.email=authz@example.invalid",
+                        "commit", "-q", "--allow-empty", "-m", "seed"], check=True)
+        names, public, markers = ("a", "b", "own"), {}, fixture / "maint-markers"
+        markers.mkdir()
+        for n in names:
+            p = subprocess.run([runner_bin, "--runner-key-file", str(fixture / ("maint-" + n)), "--print-pubkey"],
+                               capture_output=True, text=True, check=True)
+            public[n] = re.search(r"[0-9a-f]{64}", p.stdout).group(0)
+            c.ids["maint-key-" + n] = public[n]
+            op("runner", "enroll", "--label", "authz-maint-" + n, *(["--bind", actor] if n == "own" else []), public[n])
+
+        def write_marker(n, name):
+            return [sys.executable, "-c", "import sys; open(sys.argv[1], 'a').write('ran\\n')",
+                    str(markers / (n + "-" + name))]
+
+        def ran(n, name):
+            f = markers / (n + "-" + name)
+            return len(f.read_text().splitlines()) if f.exists() else 0
+
+        entries = [{"target": "authz-maint-" + n, "name": name, "restarts": name == "update",
+                    "argv": write_marker(n, name)} for n in names for name in ("update", "probe")]
+        daemons = []
+
+        def runner_rows():
+            return {n: next((r for r in json.loads(op("ls", "--json"))["runners"] if r.get("key") == public[n]), None)
+                    for n in names}
+
+        def wait_for(what, ready):
+            end = time.monotonic() + 20
+            while not ready():
+                assert time.monotonic() < end, what
+                time.sleep(.1)
+        try:
+            for n in names:
+                roots = fixture / ("maint-roots-" + n + ".json")
+                roots.write_text(json.dumps({"roots": [{"path": str(spare_repo)}],
+                                             **({"update": entries} if n == "b" else {})}) + "\n")
+                daemons.append(subprocess.Popen(
+                    [runner_bin, "--runner-key-file", str(fixture / ("maint-" + n)), "--server-cid", c.args.server_cid,
+                     "--roots-file", str(roots), "--agent-bin", "bash", "--hostname", "authz-maint-host-" + n],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            wait_for("the auxiliary runners did not register with their operations",
+                     lambda: all(r and len((r.get("maintenance") or {}).get("ops") or []) == 2
+                                 for r in runner_rows().values()))
+            rid = {n: r["id"] for n, r in runner_rows().items()}
+            for n in names:
+                c.ids["maint-runner-" + n] = rid[n]
+
+            def only(cond, *caps):
+                grant(",".join(("runner_maint",) + caps), "none", "--scope-for", "runner_maint=none",
+                      "--grant-condition", "runner_maint=runners:" + cond)
+            maint = lambda n, *words: ["runner", "maint", rid[n], *words]
+            unknown = "no registered runner in your runner_maint reach"
+
+            # The bit: runner_enroll no longer opens either verb, and the new
+            # bit opens nothing of runner_enroll's.
+            grant("runner_enroll", "global")
+            check("runner-maint/enroll-does-not-imply-maint", maint("a", "probe"), contains="runner_maint")
+            check("runner-maint/enroll-does-not-imply-update", ["runner", "update", rid["a"]], contains="runner_maint")
+            grant("runner_maint", "global")
+            check("runner-maint/maint-does-not-imply-kick", ["runner", "kick", rid["a"]], contains="runner_enroll")
+            check("runner-maint/maint-does-not-imply-keys", ["runner", "keys", "--json"], contains="runner_enroll")
+            assert ran("a", "probe") == 0 and ran("a", "update") == 0, "a refused operation ran"
+            check("runner-maint/global-allowed", maint("a", "probe"), True, unchanged=False)
+            wait_for("the allowed probe did not run", lambda: ran("a", "probe") == 1)
+
+            # The scope alone: a bound key is reached through its task, an
+            # unbound one needs global.
+            grant("runner_maint", "subtree")
+            check("runner-maint/scope-unbound-refused", maint("a", "probe"), contains=unknown)
+            check("runner-maint/scope-bound-allowed", maint("own", "probe"), True, unchanged=False)
+            wait_for("the bound runner's probe did not run", lambda: ran("own", "probe") == 1)
+
+            # The condition: the unbound key it names is reached with no scope,
+            # for the operation it names; the other runner is not, nor is a
+            # hostname a name for a runner.
+            only("authz-maint-a:probe")
+            check("runner-maint/named-allowed", maint("a", "probe"), True, unchanged=False)
+            wait_for("the named runner's probe did not run", lambda: ran("a", "probe") == 2)
+            check("runner-maint/named-other-operation", maint("a", "update"), contains="outside your runner_maint condition")
+            check("runner-maint/named-other-operation-update", ["runner", "update", rid["a"]],
+                  contains="outside your runner_maint condition")
+            check("runner-maint/named-other-runner", maint("b", "probe"), contains=unknown)
+            check("runner-maint/named-does-not-lend-scope", maint("own", "probe"), contains=unknown)
+            listed = check("runner-maint/named-offers-only-admitted", maint("a"), True, "probe")
+            assert "update" not in listed["out"].replace("runner maint", ""), listed
+            only(public["a"][:12] + ":update")
+            check("runner-maint/key-prefix-update-allowed", ["runner", "update", rid["a"]], True, unchanged=False)
+            wait_for("the update did not run", lambda: ran("a", "update") == 1)
+            # Pairs, not a product.
+            only("authz-maint-a:update,authz-maint-b:probe")
+            check("runner-maint/pairs-are-not-a-product", maint("a", "probe"), contains="outside your runner_maint condition")
+            check("runner-maint/pairs-allowed", maint("b", "probe"), True, unchanged=False)
+            wait_for("b's probe did not run", lambda: ran("b", "probe") == 1)
+            # * names no runner: the scope decides.
+            only("*:probe")
+            check("runner-maint/any-runner-adds-no-reach", maint("a", "probe"), contains=unknown)
+            grant("runner_maint", "global", "--scope-for", "runner_maint=global",
+                  "--grant-condition", "runner_maint=runners:*:probe")
+            check("runner-maint/any-runner-global-allowed", maint("a", "probe"), True, unchanged=False)
+            wait_for("a's probe did not run", lambda: ran("a", "probe") == 3)
+            check("runner-maint/any-runner-global-other-operation", maint("a", "update"),
+                  contains="outside your runner_maint condition")
+            refusal = ""
+            try:
+                only("authz-maint-host-a:probe")
+            except AssertionError as e:
+                refusal = str(e)
+            assert "no enrolled runner key" in refusal, ("a runner's hostname was taken as its name", refusal)
+            print("PASS runner-maint/hostname-is-not-a-name", flush=True)
+
+            # A task the caller cannot see is still counted: the gate holds and
+            # the answer gives its number, never its id.
+            hidden = op("session", "new", "-d", "--repo", str(spare_repo), "--runner", rid["a"], "--agent", "bash").strip()
+            c.ids["maint-hidden-task"] = hidden
+            only("authz-maint-a:*")
+            refused = check("runner-maint/hidden-task-holds-the-gate", maint("a", "update"), contains="1 task(s) you may not see")
+            assert hidden[:8] not in refused["out"] + refused["err"], ("the answer named a task the caller cannot see", refused)
+            assert ran("a", "update") == 1, "a refused update ran"
+            check("runner-maint/hidden-task-non-restarting-allowed", maint("a", "probe"), True, unchanged=False)
+            op("cancel", hidden)
+            c.wait_done(hidden)
+
+            # Handing it down: a child's condition may name only a runner the
+            # granter reaches by itself.
+            def child(cond):
+                return ["session", "new", "-d", "--repo", c.args.repo, "--agent", "bash", "--oneshot", "--prompt", "true",
+                        "--caps", "runner_maint", "--scope", "none", "--scope-for", "runner_maint=none",
+                        "--grant-condition", "runner_maint=runners:" + cond]
+
+            def holder(*extra, scope="subtree", ceiling="global"):
+                grant("spawn,runner_maint", scope, *extra, "--delegate-caps", "runner_maint",
+                      "--delegate-scope", ceiling)
+            before = set(c.state())
+            # Under a ceiling that is not global, a granter that reaches every
+            # runner still hands down only a key its own condition names.
+            holder(scope="global", ceiling="subtree")
+            check("runner-maint/child-key-above-ceiling", child(public["a"] + ":probe"),
+                  contains="the condition on runner_maint is wider than yours")
+            # The remaining ones have no ceiling: the granter's own reach refuses.
+            holder()
+            check("runner-maint/child-names-unreached-key", child(public["a"] + ":probe"), contains="the condition on runner_maint is wider than yours")
+            check("runner-maint/child-label-not-told", child("authz-maint-a:probe"), contains="no enrolled runner key you may name")
+            holder("--scope-for", "runner_maint=none", "--grant-condition", "runner_maint=runners:authz-maint-a:probe")
+            check("runner-maint/child-wider-operation", child("authz-maint-a:*"), contains="the condition on runner_maint is wider than yours")
+            assert set(c.state()) == before, "a refused spawn created a task"
+            made = check("runner-maint/child-same-key-allowed", child("authz-maint-a:probe"), True, unchanged=False)
+            c.wait_done(re.search(r"[0-9a-f]{32}", made["out"]).group(0))
+            # Adding the bit later keeps the child's recorded scope, written
+            # when it did not hold the bit: the granter's condition must not be
+            # lost with it. With a scope written the condition is inherited.
+            grant("spawn,resume,runner_maint", "subtree", "--scope-for", "runner_maint=none",
+                  "--grant-condition", "runner_maint=runners:authz-maint-a:probe",
+                  "--delegate-caps", "runner_maint", "--delegate-scope", "global")
+            made = check("runner-maint/child-without-the-bit-allowed",
+                         ["session", "new", "-d", "--repo", c.args.repo, "--agent", "bash", "--oneshot", "--prompt", "true",
+                          "--caps", "none"], True, unchanged=False)
+            late = re.search(r"[0-9a-f]{32}", made["out"]).group(0)
+            c.wait_done(late)
+            check("runner-maint/child-bit-added-later-unconditioned", ["caps", "set", late, "--caps", "runner_maint"],
+                  contains="under a condition the task's recorded scope does not carry")
+            check("runner-maint/child-bit-added-later-with-scope-allowed",
+                  ["caps", "set", late, "--caps", "runner_maint", "--scope", "subtree"], True, unchanged=False)
+            assert public["a"][:16] + ":probe" in op("ls", "--json"), "the condition was not inherited"
+            grant("none", "none", "--delegate-caps", "none", "--delegate-scope", "subtree")
+        finally:
+            for d in daemons:
+                d.terminate()
+            for d in daemons:
+                d.wait(timeout=10)
+            for key in public.values():
+                op("runner", "unenroll", "--force", key)
 
     if selected("runner-scope"):
         # A runner rented for one task (an ephemeral EC2 runner) is set up by a

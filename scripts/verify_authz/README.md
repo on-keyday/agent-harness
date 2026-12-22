@@ -136,6 +136,26 @@ partial/failed run do not mean that the whole suite passed.
   first outside case fails (the run stops at the first failure); with
   `runnerKeyForDial` ignoring the binding, `dial-add-unbound-key-refused`
   fails.
+- Maintaining a runner's machine (`runner-maint`, current revision only, in the
+  default groups): three auxiliary runners, two on unbound keys and one on a
+  key bound to the actor, one of them the updater of all three. Every operation
+  appends to a marker file, so a refusal is checked by what did not run.
+  `runner_enroll` opens neither `runner maint` nor `runner update`, and
+  `runner_maint` neither `runner kick` nor `runner keys`. By scope alone an
+  unbound key is out of reach and the bound one is in. A
+  `runners:LABEL:OP` condition reaches the unbound key it names with scope
+  `none`, for that operation only, and lends nothing to another runner; two
+  pairs do not admit their product; `*` as the runner adds no reach; a hostname
+  is not a name. A live task the actor cannot see refuses a restarting
+  operation without `--force`, counted and not named, and does not hold a
+  non-restarting one. A child is refused a key its granter does not reach, a
+  wider operation, and a key above the granter's `--delegate-scope`, each
+  beside the spawn that is allowed. Negative controls (2026-12-23; each run
+  stops at its first failure): with both verbs gated on `runner_enroll` again,
+  `global-allowed` fails; with `MaintReach.Admits` always true,
+  `named-other-operation` fails, the operation having started; with
+  `Scope.coversCond` ignoring the scope, `child-names-unreached-key` fails, the
+  child having been created.
 - A forward bounded by host and port (`forward-host`, current revision only,
   in the default groups): a task whose `forward_local` carries a
   `to:HOST:PORT` condition is refused another address on the admitted port,
@@ -224,7 +244,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,exec-place,forward-host,identity,issue,issue-scope,runner-scope`) against ONE dummy harness built from the working
+(default `bound-caps,exec-place,forward-host,identity,issue,issue-scope,runner-maint,runner-scope`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

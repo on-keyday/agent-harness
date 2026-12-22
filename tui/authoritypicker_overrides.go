@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/on-keyday/agent-harness/authority"
@@ -16,7 +17,8 @@ import (
 // server refuses overlapping masks), a base and exclude-self, the task ids,
 // and its grant condition where one kind applies to every bit of the row
 // (exec_run alone: a checklist of actions by name; forward bits and
-// runner_admin: one typed row of HOST:PORT items, the list after "to:"). The
+// runner_admin: one typed row of HOST:PORT items, the list after "to:";
+// runner_maint: a checklist of operations per connected runner). The
 // WebUI's override rows have the same controls.
 //
 // What the picker must keep: an override the operator did not touch goes
@@ -38,6 +40,7 @@ type pickerOverride struct {
 	selected    map[string]bool
 	actions     []string // exec_run / exec_host: the checked action ids, in order
 	to          string   // forward bits and runner_admin: the items after "to:" (HOST:PORT,…); "" = no condition
+	runnerOps   []string // runner_maint: the checked RUNNER:OP items, RUNNER a whole key or *
 	// unknown: marked conditioned with no body in hand. It reaches nothing
 	// (C7), so it is not editable here — an edit would drop the marker and
 	// widen it; x removes it, --grant-condition sets one.
@@ -46,13 +49,16 @@ type pickerOverride struct {
 
 // condKind is the condition kind that applies to every bit of caps: "actions"
 // for the exec place bits only (exec_run, exec_host), "to" (a host_port_set) for forward_local,
-// forward_remote and runner_admin in any combination, "" otherwise.
+// forward_remote and runner_admin in any combination, "runners" (a
+// runner_op_set) for runner_maint, "" otherwise.
 func condKind(caps protocol.Capability) string {
 	switch {
 	case caps != 0 && caps&^authority.ExecPlaceCaps == 0:
 		return "actions"
 	case caps != 0 && caps&^authority.ApplicableBits(protocol.ConditionKind_HostPortSet) == 0:
 		return "to"
+	case caps == protocol.Capability_RunnerMaint:
+		return "runners"
 	}
 	return ""
 }
@@ -79,6 +85,10 @@ func newPickerOverride(o protocol.ScopeOverride, conds []protocol.GrantCondition
 		if w, err := authority.ConditionFromWire(c); err == nil && w.Kind == protocol.ConditionKind_HostPortSet {
 			p.to = strings.TrimPrefix(w.Spec(), "to:")
 			p.unknown = len(w.Pairs) == 0
+		} else if err == nil && w.Kind == protocol.ConditionKind_RunnerOpSet {
+			if p.unknown = len(w.Runners) == 0; !p.unknown {
+				p.runnerOps = strings.Split(strings.TrimPrefix(w.Spec(), "runners:"), ",")
+			}
 		}
 	}
 	// A body this client cannot read is as good as none: it reaches nothing
@@ -135,8 +145,114 @@ func (p *pickerOverride) condition() (*protocol.GrantCondition, error) {
 			return nil, err
 		}
 		return &g, nil
+	case "runners":
+		if len(p.runnerOps) == 0 {
+			return nil, nil
+		}
+		g, err := verb.ParseGrantCondition(cli.CapsLabel(p.caps) + "=runners:" + strings.Join(p.runnerOps, ","))
+		if err != nil {
+			return nil, err
+		}
+		return &g, nil
 	}
 	return nil, nil
+}
+
+// runnerOpItem is a RUNNER:OP item, runnerOpParts its halves.
+func runnerOpItem(runner, op string) string { return runner + ":" + op }
+
+func runnerOpParts(item string) (runner, op string) {
+	i := strings.LastIndex(item, ":")
+	return item[:i], item[i+1:]
+}
+
+// toggleRunnerOp checks or unchecks item. Every operation (*) of a runner and
+// a single one of the same runner replace each other: * covers the rest.
+func (p *pickerOverride) toggleRunnerOp(item string) {
+	runner, op := runnerOpParts(item)
+	var kept []string
+	was := false
+	for _, x := range p.runnerOps {
+		r, o := runnerOpParts(x)
+		switch {
+		case x == item:
+			was = true
+		case r == runner && (op == authority.AnyOp || o == authority.AnyOp):
+		default:
+			kept = append(kept, x)
+		}
+	}
+	if !was {
+		kept = append(kept, item)
+	}
+	p.runnerOps = kept
+}
+
+// SetRunners hands the picker the runners its runner_maint checklists show.
+func (m *AuthorityPickerModel) SetRunners(rs []protocol.RunnerInfo) {
+	m.runners = rs
+	if m.open && m.mode != PickerModeParent {
+		m.rebuildKeepCursor()
+	}
+}
+
+// runnerOpRows is the checklist's items for one override: what each connected
+// runner's machine offers (once per key: slots of one machine share it) and
+// every operation, the same for any runner the scope reaches (*), and the
+// checked items no connected runner accounts for.
+func (m *AuthorityPickerModel) runnerOpRows(ov int, checked []string) []pickerRow {
+	var rows []pickerRow
+	listed := map[string]bool{}
+	add := func(runner, name, op string) {
+		item := runnerOpItem(runner, op)
+		if listed[item] {
+			return
+		}
+		listed[item] = true
+		if op == authority.AnyOp {
+			op = "every operation"
+		}
+		rows = append(rows, pickerRow{kind: rowOvRunner, ov: ov, idHex: item, label: name + ": " + op})
+	}
+	const anyName = "any runner the scope reaches"
+	var names []string
+	seenOp := map[string]bool{}
+	keyName := map[string]string{}
+	for _, r := range m.runners {
+		if r.Key == ([32]byte{}) {
+			continue
+		}
+		key := authority.RunnerKeyName(r.Key[:])
+		name := string(r.KeyLabel)
+		if name == "" {
+			name = string(r.Hostname)
+		}
+		keyName[key] = name + " (" + key[:8] + ")"
+		add(key, keyName[key], authority.AnyOp)
+		for _, op := range cli.RunnerMaintOps(r) {
+			add(key, keyName[key], op)
+			if !seenOp[op] {
+				seenOp[op] = true
+				names = append(names, op)
+			}
+		}
+	}
+	add(authority.AnyRunner, anyName, authority.AnyOp)
+	for _, op := range names {
+		add(authority.AnyRunner, anyName, op)
+	}
+	for _, item := range checked {
+		runner, op := runnerOpParts(item)
+		name := keyName[runner]
+		switch {
+		case runner == authority.AnyRunner:
+			name = anyName
+		case name == "":
+			name = "not connected (" + runner[:8] + ")"
+		}
+		add(runner, name, op)
+	}
+	return rows
 }
 
 // claimedElsewhere is every bit the other overrides hold, and in approve mode
@@ -209,7 +325,7 @@ func (m *AuthorityPickerModel) Problem() string {
 
 func isOverrideRow(k pickerRowKind) bool {
 	switch k {
-	case rowOvHead, rowOvCap, rowOvBase, rowOvExcludeSelf, rowOvTask, rowOvAction, rowOvTo:
+	case rowOvHead, rowOvCap, rowOvBase, rowOvExcludeSelf, rowOvTask, rowOvAction, rowOvTo, rowOvRunner:
 		return true
 	}
 	return false
@@ -274,6 +390,10 @@ func (m *AuthorityPickerModel) appendOverrides() {
 			}
 		case "to":
 			m.rows = append(m.rows, pickerRow{kind: rowOvTo, ov: i})
+		case "runners":
+			m.rows = append(m.rows, pickerRow{kind: rowSection, ov: -1,
+				label: "  machines it may maintain: a named one is reached whatever the scope; none checked = no condition"})
+			m.rows = append(m.rows, m.runnerOpRows(i, o.runnerOps)...)
 		}
 	}
 	// A hint, not a toggle: adding grows the list, and space on every row in
@@ -328,7 +448,7 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 		before := condKind(o.caps)
 		o.caps ^= r.bit
 		if condKind(o.caps) != before {
-			o.actions, o.to = nil, ""
+			o.actions, o.to, o.runnerOps = nil, "", nil
 		}
 	case rowOvBase:
 		switch o.base {
@@ -355,6 +475,8 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 		} else {
 			o.actions = append(o.actions, r.idHex)
 		}
+	case rowOvRunner:
+		o.toggleRunnerOp(r.idHex)
 	default:
 		return
 	}
@@ -442,6 +564,8 @@ func (m *AuthorityPickerModel) overrideLine(r pickerRow) string {
 			on = on || id == r.idHex
 		}
 		return "  " + box(on) + "action " + r.label
+	case rowOvRunner:
+		return "  " + box(slices.Contains(o.runnerOps, r.idHex)) + r.label
 	case rowOvTo:
 		return "      to: " + o.to + "▏ (HOST:PORT, comma-separated; HOST = name, .domain, IP, [IPv6], ADDR/LEN or * ; PORT = P, P-Q or * ; empty = no condition; ↑↓ to leave)"
 	}

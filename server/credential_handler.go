@@ -127,19 +127,19 @@ func maskedRefusal(caps protocol.Capability) *protocol.CredentialResponse {
 // issueGrantRequest / rekeyGrantRequest read the request as a grant request
 // with its grant conditions on the scope it writes (an issue always does, a
 // rekey behind scope_present). A refused body is a *BadGrantConditionsError.
-func issueGrantRequest(req *protocol.CredentialIssueRequest, conds protocol.GrantConditions) (grantRequest, error) {
+func issueGrantRequest(req *protocol.CredentialIssueRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
 	r := grantRequest{
 		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
 		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
 		SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants,
 	}
-	if err := conditionsOnto(&r.Scope, conds, true); err != nil {
+	if err := conditionsOnto(&r.Scope, conds, true, namer); err != nil {
 		return grantRequest{}, err
 	}
 	return r, nil
 }
 
-func rekeyGrantRequest(req *protocol.CredentialRekeyRequest, conds protocol.GrantConditions) (grantRequest, error) {
+func rekeyGrantRequest(req *protocol.CredentialRekeyRequest, conds protocol.GrantConditions, namer func(string) ([]byte, error)) (grantRequest, error) {
 	r := grantRequest{
 		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
 		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
@@ -148,7 +148,7 @@ func rekeyGrantRequest(req *protocol.CredentialRekeyRequest, conds protocol.Gran
 		SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants,
 		SpawnDepthPresent: req.SpawnDepthPresent(), MaxDescendantsPresent: req.MaxDescendantsPresent(),
 	}
-	if err := conditionsOnto(&r.Scope, conds, req.ScopePresent()); err != nil {
+	if err := conditionsOnto(&r.Scope, conds, req.ScopePresent(), namer); err != nil {
 		return grantRequest{}, err
 	}
 	return r, nil
@@ -176,7 +176,7 @@ func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.ClientKi
 	if refusal := maskedRefusal(req.RequestedCaps | req.DelegateCaps); refusal != nil {
 		return *refusal
 	}
-	greq, err := issueGrantRequest(req, conds)
+	greq, err := issueGrantRequest(req, conds, h.runnerNamer(p))
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}
@@ -234,7 +234,7 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 		return *refusal
 	}
 
-	greq, err := rekeyGrantRequest(req, conds)
+	greq, err := rekeyGrantRequest(req, conds, h.runnerNamer(p))
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}
