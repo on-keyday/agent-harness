@@ -52,7 +52,7 @@ func TestClaudeSessionsMatchRecordedCwd(t *testing.T) {
 	other := "/w/repo/.harness-worktrees/aaab"
 	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	line := func(cwd, id string) string {
-		return `{"type":"user","cwd":"` + cwd + `","sessionId":"` + id + `","timestamp":"2026-11-14T01:02:03.000Z"}` + "\n"
+		return `{"type":"user","cwd":"` + inJSON(cwd) + `","sessionId":"` + id + `","timestamp":"2026-11-14T01:02:03.000Z"}` + "\n"
 	}
 	write(t, filepath.Join(proj, "s1.jsonl"), `{"type":"summary"}`+"\n"+line(dir, "s1"))
 	write(t, filepath.Join(proj, "s2.jsonl"), line(dir, "s2"))
@@ -86,8 +86,8 @@ func TestClaudeTruncatedNameIsCheckedInside(t *testing.T) {
 	long := "/" + strings.Repeat("x", 220) + "/.harness-worktrees/aaaa"
 	longOther := "/" + strings.Repeat("x", 220) + "/.harness-worktrees/bbbb"
 	enc := claudedir.ProjectDirName(long)
-	write(t, filepath.Join(root, "projects", enc[:claudedir.ProjectDirNameLimit]+"-h1", "mine.jsonl"), `{"cwd":"`+long+`"}`+"\n")
-	write(t, filepath.Join(root, "projects", enc[:claudedir.ProjectDirNameLimit]+"-h2", "theirs.jsonl"), `{"cwd":"`+longOther+`"}`+"\n")
+	write(t, filepath.Join(root, "projects", enc[:claudedir.ProjectDirNameLimit]+"-h1", "mine.jsonl"), `{"cwd":"`+inJSON(long)+`"}`+"\n")
+	write(t, filepath.Join(root, "projects", enc[:claudedir.ProjectDirNameLimit]+"-h2", "theirs.jsonl"), `{"cwd":"`+inJSON(longOther)+`"}`+"\n")
 	st, _ := New("claude", env(map[string]string{"CLAUDE_CONFIG_DIR": root}), "")
 	ss, err := st.Sessions(long)
 	if err != nil {
@@ -104,7 +104,7 @@ func TestClaudeFilesIncludeSubagentsAndToolResults(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/cccc"
 	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
-	write(t, filepath.Join(proj, "s1.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
+	write(t, filepath.Join(proj, "s1.jsonl"), `{"cwd":"`+inJSON(dir)+`"}`+"\n")
 	write(t, filepath.Join(proj, "s1", "subagents", "a.jsonl"), "{}\n")
 	write(t, filepath.Join(proj, "s1", "tool-results", "t.txt"), "out")
 	st, _ := New("claude", env(map[string]string{"CLAUDE_CONFIG_DIR": root}), "")
@@ -127,7 +127,7 @@ func TestCodexSessionsFilterByMetaCwd(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/dddd"
 	meta := func(id, cwd string) string {
-		return `{"timestamp":"2026-11-14T00:00:00Z","type":"session_meta","payload":{"id":"` + id + `","cwd":"` + cwd + `"}}` + "\n"
+		return `{"timestamp":"2026-11-14T00:00:00Z","type":"session_meta","payload":{"id":"` + id + `","cwd":"` + inJSON(cwd) + `"}}` + "\n"
 	}
 	write(t, filepath.Join(root, "sessions", "2026", "11", "14", "rollout-2026-11-14T00-00-00-c1.jsonl"), meta("c1", dir)+`{"type":"x"}`+"\n")
 	write(t, filepath.Join(root, "sessions", "2026", "11", "13", "rollout-2026-11-13T00-00-00-c2.jsonl"), meta("c2", "/elsewhere"))
@@ -153,7 +153,7 @@ func TestPiSessionsFilterByHeaderCwd(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/eeee"
 	hdr := func(id, cwd string) string {
-		return `{"type":"session","version":3,"id":"` + id + `","timestamp":"2026-11-14T00:00:00.000Z","cwd":"` + cwd + `"}` + "\n"
+		return `{"type":"session","version":3,"id":"` + id + `","timestamp":"2026-11-14T00:00:00.000Z","cwd":"` + inJSON(cwd) + `"}` + "\n"
 	}
 	write(t, filepath.Join(root, "--w-r-.harness-worktrees-eeee--", "2026-11-14_p1.jsonl"), hdr("p1", dir))
 	write(t, filepath.Join(root, "--elsewhere--", "2026-11-14_p2.jsonl"), hdr("p2", "/elsewhere"))
@@ -172,7 +172,7 @@ func TestPiSessionsFilterByHeaderCwd(t *testing.T) {
 func TestPiSessionDirFromAgentDir(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/ffff"
-	write(t, filepath.Join(root, "sessions", "--x--", "a_p9.jsonl"), `{"type":"session","id":"p9","cwd":"`+dir+`"}`+"\n")
+	write(t, filepath.Join(root, "sessions", "--x--", "a_p9.jsonl"), `{"type":"session","id":"p9","cwd":"`+inJSON(dir)+`"}`+"\n")
 	st, _ := New("pi", env(map[string]string{"PI_CODING_AGENT_DIR": root}), "")
 	ss, err := st.Sessions(dir)
 	if err != nil || strings.Join(ids(ss), ",") != "p9" {
@@ -186,7 +186,7 @@ func TestOpenRefusesNamesNotListed(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/r/.harness-worktrees/gggg"
 	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
-	write(t, filepath.Join(proj, "s1.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
+	write(t, filepath.Join(proj, "s1.jsonl"), `{"cwd":"`+inJSON(dir)+`"}`+"\n")
 	write(t, filepath.Join(proj, "s2.jsonl"), `{"cwd":"/elsewhere"}`+"\n")
 	write(t, filepath.Join(root, "secret.txt"), "no")
 	st, _ := New("claude", env(map[string]string{"CLAUDE_CONFIG_DIR": root}), "")
@@ -219,7 +219,7 @@ func TestOpenWhileWritten(t *testing.T) {
 	dir := "/w/r/.harness-worktrees/hhhh"
 	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
 	path := filepath.Join(proj, "s1.jsonl")
-	first := `{"cwd":"` + dir + `"}` + "\n"
+	first := `{"cwd":"` + inJSON(dir) + `"}` + "\n"
 	write(t, path, first)
 	st, _ := New("claude", env(map[string]string{"CLAUDE_CONFIG_DIR": root}), "")
 	stop := make(chan struct{})
@@ -273,3 +273,7 @@ func TestNewRefusesUnknownKind(t *testing.T) {
 		t.Fatal("a kind with no store was accepted")
 	}
 }
+
+// inJSON is a path as it stands inside a JSON string: a Windows path has
+// backslashes, which the agents' own records escape.
+func inJSON(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }

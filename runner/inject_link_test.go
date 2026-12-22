@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/on-keyday/agent-harness/internal/testsh"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -381,7 +382,7 @@ func TestInjectionMergesAndLeavesNoTemporaryFile(t *testing.T) {
 // that its worktree outlives it.
 func openKeeping(t *testing.T, s *Session, repo string) *mockSender {
 	t.Helper()
-	ps, err := NewProfileSet(AgentProfile{Name: "default", Bin: "/bin/sh", OneshotArgv: []string{"-c", "echo x > keep", "sh", "{prompt}"}}, nil)
+	ps, err := NewProfileSet(AgentProfile{Name: "default", Bin: testsh.Shell(t), OneshotArgv: []string{"-c", "echo x > keep", "sh", "{prompt}"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,9 +407,6 @@ func openKeeping(t *testing.T, s *Session, repo string) *mockSender {
 
 // Through handleOpenExec, on the three ways a task's tree reaches the writers.
 func TestOpenExecInjectionStaysInTheTree(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the test's agent is /bin/sh")
-	}
 	outside := func(t *testing.T) (victim, missing string) {
 		dir := t.TempDir()
 		victim = filepath.Join(dir, "victim")
@@ -470,7 +468,7 @@ func TestOpenExecInjectionStaysInTheTree(t *testing.T) {
 		check(t, first, victim, missing)
 	})
 	t.Run("no worktree, injection on", func(t *testing.T) {
-		repo := t.TempDir()
+		repo := filepath.ToSlash(t.TempDir())
 		victim, missing := outside(t)
 		plant(t, repo, victim, missing)
 		s := &Session{AllowedRoots: []string{repo}, NoWorktree: true, ForceInjectHarnessSettings: true}

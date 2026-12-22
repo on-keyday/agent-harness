@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -50,7 +51,7 @@ func TestRunnerDialStoreRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("reloaded\n got %+v\nwant %+v", got, want)
 	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("file mode: %v %v", fi.Mode(), err)
 	}
 }
@@ -270,10 +271,9 @@ func TestRunnerDialStoreRemoveWithDependentsRestoresOnWriteFailure(t *testing.T)
 	st, _ := LoadRunnerDialStore(filepath.Join(dir, "runner-dials.json"))
 	relay, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:198.51.100.1:1-*"}, Key: dialTestKey(1)})
 	dep, _ := st.Add(RunnerDialRecord{Candidates: []string{"ws:192.0.2.5:1-*"}, Key: dialTestKey(2), ViaRecord: relay.ID})
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, "runner-dials.json.tmp"), 0o700); err != nil { // where the write starts
 		t.Fatal(err)
 	}
-	defer os.Chmod(dir, 0o700)
 	if got, err := st.RemoveWithDependents(relay.ID); err == nil || got != nil {
 		t.Fatalf("with an unwritable store: %v %v, want a write error and nothing removed", got, err)
 	}

@@ -172,9 +172,11 @@ func TestOpenSegmentsDoNotEvictClosedRecords(t *testing.T) {
 	s.cfg.TotalMax = s.diskTotalLocked() + 4096 // the closed record fits with room to spare
 	s.mu.Unlock()
 	live, _ := s.OpenRun(recTask2, 1, time.Unix(0, 10))
+	defer live.Detach()
 	_ = live.Append(recEntry(11, strings.Repeat("z", 64<<10))) // an open segment far over the cap
 	_ = live.Flush()
 	other, _ := s.OpenRun(recTask2, 2, time.Unix(0, 20))
+	defer other.Detach()
 	_ = other.Append(recEntry(21, "t"))
 	_ = other.Rotate(nil) // a close: the caps run
 	if got := payloads(readAll(t, s, recTask, 1)); len(got) != 1 || got[0] != "kept" {
@@ -188,6 +190,7 @@ func TestListCarriesThePeriodBeforeTheRunEnds(t *testing.T) {
 	s := newRecStore(t, 64<<20, 1<<30)
 	now := time.Now()
 	w, _ := s.OpenRun(recTask, 1, now.Add(-time.Minute))
+	defer w.Detach()
 	_ = w.Append(recEntry(1, "x"))
 	if err := s.SetRetention(gate.TestPermit[gate.RecordRetention]("", 0), recTask, 1, false, 168*time.Hour, now); err != nil {
 		t.Fatal(err)

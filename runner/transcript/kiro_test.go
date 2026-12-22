@@ -12,7 +12,7 @@ import (
 // kiroMeta is a session.json in the shape kiro-cli 3.8.0 writes: one object
 // over several lines, so the line-at-a-time header reader cannot read it.
 func kiroMeta(id, ws string) string {
-	return "{\n  \"schemaVersion\": \"1.0.0\",\n  \"id\": \"" + id + "\",\n  \"workspacePaths\": [\n    \"" + ws +
+	return "{\n  \"schemaVersion\": \"1.0.0\",\n  \"id\": \"" + id + "\",\n  \"workspacePaths\": [\n    \"" + inJSON(ws) +
 		"\"\n  ],\n  \"createdAt\": \"2026-12-01T18:57:16.996Z\",\n  \"status\": \"idle\"\n}\n"
 }
 
@@ -68,6 +68,7 @@ func TestKiroSessionsMatchWorkspace(t *testing.T) {
 func TestKiroHomeDefault(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // the home on Windows
 	got, err := KiroHome(env(nil))
 	if err != nil || got != filepath.Join(home, ".kiro") {
 		t.Errorf("KiroHome = %q, %v; want %q", got, err, filepath.Join(home, ".kiro"))

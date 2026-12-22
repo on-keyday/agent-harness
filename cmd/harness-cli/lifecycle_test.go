@@ -16,6 +16,7 @@ import (
 // server, it must exit cleanly and say nothing on stdout (spec § CLI).
 func TestLifecycleCmd_ServerDownExitsZeroSilently(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
 	t.Setenv("HARNESS_TASK_ID", "00112233445566778899aabbccddeeff")
 	// A closed loopback port: the dial is refused at once.
 	h := cliVerbs{ctx: context.Background(), cid: func() objproto.ConnectionID {

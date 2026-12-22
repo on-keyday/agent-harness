@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/internal/testsh"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -68,7 +69,7 @@ func TestNotifyEgressHookE2E(t *testing.T) {
 	hookDir := t.TempDir()
 	outFile := hookDir + "/hook-output.json"
 	hookScript := hookDir + "/hook.sh"
-	if err := os.WriteFile(hookScript, []byte("#!/bin/sh\ncat > "+outFile+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(hookScript, []byte("#!/bin/sh\ncat > "+testsh.Word(outFile)+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -85,7 +86,7 @@ func TestNotifyEgressHookE2E(t *testing.T) {
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(),
 		Addr:       addr,
 		DataDir:    t.TempDir(),
-		NotifyHook: hookScript,
+		NotifyHook: hookCmd(t, hookScript),
 	})
 	serverDone := make(chan error, 1)
 	go func() { serverDone <- s.Run(ctx) }()
@@ -213,7 +214,7 @@ func TestNotifyLongTextE2E(t *testing.T) {
 	hookDir := t.TempDir()
 	outFile := hookDir + "/hook-output.json"
 	hookScript := hookDir + "/hook.sh"
-	if err := os.WriteFile(hookScript, []byte("#!/bin/sh\ncat >> "+outFile+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(hookScript, []byte("#!/bin/sh\ncat >> "+testsh.Word(outFile)+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -228,7 +229,7 @@ func TestNotifyLongTextE2E(t *testing.T) {
 	s := server.New(server.Config{RunnerKeys: testRunnerKeys(),
 		Addr:       addr,
 		DataDir:    t.TempDir(),
-		NotifyHook: hookScript,
+		NotifyHook: hookCmd(t, hookScript),
 	})
 	serverDone := make(chan error, 1)
 	go func() { serverDone <- s.Run(ctx) }()
@@ -288,4 +289,14 @@ func TestNotifyLongTextE2E(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Log("server did not exit within 2s of cancel — leaking goroutine")
 	}
+}
+
+// hookCmd is the --notify-hook value that runs script. It is split at spaces,
+// so on Windows sh goes by name: its path has one ("Program Files").
+func hookCmd(t *testing.T, script string) string {
+	argv := testsh.Script(t, script)
+	if len(argv) > 1 {
+		argv[0] = "sh"
+	}
+	return strings.Join(argv, " ")
 }

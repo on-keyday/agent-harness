@@ -29,7 +29,7 @@ func gitRun(t *testing.T, dir string, args ...string) {
 // newTestRepo builds a git repo with one commit and returns its path.
 func newTestRepo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := filepath.ToSlash(t.TempDir()) // as --roots makes it
 	gitRun(t, dir, "init", "-q", "-b", "main")
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -400,7 +400,7 @@ func TestGitArgvWithoutWorktreeRevTargetIsUntouched(t *testing.T) {
 // submodule (a gitlink the outer repo tracks). Returns the outer repo path.
 func newNestedFixture(t *testing.T) string {
 	t.Helper()
-	base := t.TempDir()
+	base := filepath.ToSlash(t.TempDir())
 
 	// The submodule's upstream has to exist before it can be added.
 	subUp := filepath.Join(base, "subupstream")
@@ -414,7 +414,7 @@ func newNestedFixture(t *testing.T) string {
 	gitRun(t, subUp, "add", "s.txt")
 	gitRun(t, subUp, "commit", "-q", "-m", "sub base")
 
-	outer := filepath.Join(base, "outer")
+	outer := base + "/outer" // base has / on Windows too, and Join would undo it
 	if err := os.MkdirAll(outer, 0o755); err != nil {
 		t.Fatal(err)
 	}

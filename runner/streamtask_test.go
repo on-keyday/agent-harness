@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/internal/testsh"
 	"github.com/on-keyday/agent-harness/runner/streamagent"
 	"github.com/on-keyday/objtrsf/exec/frame"
 	"github.com/on-keyday/objtrsf/trsf"
@@ -40,7 +41,7 @@ func testAdapter(t *testing.T) string {
 			adapterErr = err
 			return
 		}
-		adapterPath = filepath.Join(dir, "harness-stream-adapter")
+		adapterPath = filepath.Join(dir, "harness-stream-adapter"+exeSuffix)
 		out, err := exec.Command("go", "build", "-o", adapterPath,
 			"github.com/on-keyday/agent-harness/cmd/harness-stream-adapter").CombinedOutput()
 		if err != nil {
@@ -181,7 +182,7 @@ func TestStreamTaskCarriesEventsAndApprovalsOverTheStream(t *testing.T) {
 			// head -n 1, not cat: cat holds the file open until its stdin
 			// closes, so "the answer arrived" would only be observable during
 			// teardown — exactly when the test wants to stop.
-			"head -n 1 > "+agentStdin+"\n"+
+			"head -n 1 > "+testsh.Word(agentStdin)+"\n"+
 			`printf '%s\n' '{"type":"result","subtype":"success","duration_ms":5,"total_cost_usd":0}'`+"\n"+
 			"cat > /dev/null\n")
 
@@ -192,7 +193,7 @@ func TestStreamTaskCarriesEventsAndApprovalsOverTheStream(t *testing.T) {
 
 	task := &StreamTask{
 		AdapterPath: testAdapter(t),
-		AgentArgv:   []string{agent},
+		AgentArgv:   testsh.Script(t, agent),
 		Dir:         t.TempDir(),
 		OnPending: func(n int) {
 			mu.Lock()
@@ -304,7 +305,7 @@ func TestStreamTaskReportsAFailingAgent(t *testing.T) {
 	stream, cl := newStreamPair()
 	task := &StreamTask{
 		AdapterPath: testAdapter(t),
-		AgentArgv:   []string{agent},
+		AgentArgv:   testsh.Script(t, agent),
 		Dir:         t.TempDir(),
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

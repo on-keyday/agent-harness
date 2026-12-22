@@ -65,7 +65,7 @@ func TestWorktreeRootProblem(t *testing.T) {
 }
 
 func TestOpenExecOnBareRepoRoot(t *testing.T) {
-	bare := filepath.Join(t.TempDir(), "bare.git")
+	bare := filepath.ToSlash(filepath.Join(t.TempDir(), "bare.git"))
 	gitRun(t, filepath.Dir(bare), "clone", "-q", "--bare", newTestRepo(t), bare)
 	s := &Session{Roots: []Root{{Path: bare, Worktree: true, Inject: true}}}
 	ms, _ := openOn(t, s, bare, nil)
@@ -186,7 +186,7 @@ func openOn(t *testing.T, s *Session, repo string, mode *protocol.TaskWorkMode) 
 }
 
 func TestOpenExecRefusesBadWorktreeRoot(t *testing.T) {
-	repo := t.TempDir() // not a repository
+	repo := filepath.ToSlash(t.TempDir()) // not a repository
 	s := &Session{Roots: []Root{{Path: repo, Worktree: true, Inject: true}}}
 	ms, _ := openOn(t, s, repo, nil)
 	tf := lastFinished(t, ms)

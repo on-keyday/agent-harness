@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ func TestAgentCLI_E2E_Inbox_PromptHook_NoMessages(t *testing.T) {
 	defer restore()
 
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
 
 	var out bytes.Buffer
 	if err := agent.Inbox(ctx, []string{"--user-prompt-submit-hook"}, &out); err != nil {
@@ -83,6 +85,7 @@ func TestAgentCLI_E2E_Inbox_PromptHook_SingleMessage(t *testing.T) {
 	restoreB2 := setAgentEnv(addr, ridB, tidB, ticketB)
 	defer restoreB2()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
 
 	var out bytes.Buffer
 	if err := agent.Inbox(ctx, []string{"--user-prompt-submit-hook"}, &out); err != nil {
@@ -167,6 +170,7 @@ func TestAgentCLI_E2E_Inbox_ProseArrivesReadable(t *testing.T) {
 	restoreB2 := setAgentEnv(addr, ridB, tidB, ticketB)
 	defer restoreB2()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
 
 	// The plain read first: it moves no delivery position, so the hook read
 	// after it still gets the same message.

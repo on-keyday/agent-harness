@@ -3,6 +3,7 @@ package runner
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -133,9 +134,13 @@ func TestExtraProfileAgentArgsReachEveryLaunch(t *testing.T) {
 	}
 }
 
+// exeSuffix is what makes a file an executable to exec.LookPath on Windows,
+// which reads the extension and not the mode.
+var exeSuffix = map[string]string{"windows": ".exe"}[runtime.GOOS]
+
 func TestUnresolvableStreamAdapters(t *testing.T) {
 	binDir := t.TempDir()
-	adapter := filepath.Join(binDir, "fake-stream-adapter")
+	adapter := filepath.Join(binDir, "fake-stream-adapter"+exeSuffix)
 	if err := os.WriteFile(adapter, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +173,7 @@ func TestUnresolvableStreamAdapters(t *testing.T) {
 
 func TestResolveBinPaths(t *testing.T) {
 	binDir := t.TempDir()
-	fake := filepath.Join(binDir, "fakeagent")
+	fake := filepath.Join(binDir, "fakeagent"+exeSuffix)
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +212,7 @@ func TestResolveBinPaths(t *testing.T) {
 
 func TestResolveBinPathsRelativeWithSeparator(t *testing.T) {
 	dir := t.TempDir()
-	fake := filepath.Join(dir, "fakeagent")
+	fake := filepath.Join(dir, "fakeagent"+exeSuffix)
 	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

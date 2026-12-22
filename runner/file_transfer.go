@@ -41,7 +41,7 @@ func ValidateRelPath(worktreeRoot, rel string) (string, error) {
 	if rel == "" {
 		return filepath.Clean(worktreeRoot), nil
 	}
-	if filepath.IsAbs(rel) {
+	if filepath.IsAbs(rel) || strings.HasPrefix(rel, "/") { // on Windows /x is not IsAbs
 		return "", ErrPathInvalid
 	}
 	cleaned := filepath.Clean(rel)

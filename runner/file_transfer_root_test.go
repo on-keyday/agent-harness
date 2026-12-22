@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,6 +58,11 @@ func TestHandleOpenFileTransfer_DirPullOfRootStillAllowed(t *testing.T) {
 	_ = clientEnd.AppendData(true)
 	if ack := readAck(t, clientEnd); ack.Status != protocol.FileTransferStatus_Ok {
 		t.Fatalf("ack = %v want ok", ack.Status)
+	}
+	// Read the archive to its end: until then the transfer holds tmp open, and
+	// on Windows the test's cleanup cannot remove it.
+	if _, err := io.Copy(io.Discard, clientEnd); err != nil {
+		t.Fatal(err)
 	}
 }
 

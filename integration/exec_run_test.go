@@ -330,7 +330,9 @@ func TestExecRunE2E(t *testing.T) {
 		}, 15*time.Second, 100*time.Millisecond, "the forked grandchild to report its pid")
 		t.Cleanup(func() {
 			if pid > 0 {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
+				if p, err := os.FindProcess(pid); err == nil {
+					_ = p.Kill()
+				}
 			}
 		})
 
@@ -350,7 +352,8 @@ func TestExecRunE2E(t *testing.T) {
 
 		// The tree kill is TERM then KILL after a grace, so allow for both.
 		eventually(t, func() bool {
-			return syscall.Kill(pid, 0) != nil
+			p, err := os.FindProcess(pid) // not syscall.Kill: this file is compiled for Windows too
+			return err != nil || p.Signal(syscall.Signal(0)) != nil
 		}, 15*time.Second, 200*time.Millisecond, "the grandchild to be killed with its parent")
 
 		select {

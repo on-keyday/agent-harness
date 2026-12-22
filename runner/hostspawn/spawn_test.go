@@ -42,6 +42,9 @@ func TestCommandOutlivesItsStarter(t *testing.T) {
 }
 
 func TestSystemdRunArgv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("systemd-run: Linux only")
+	}
 	got := SystemdRunArgv([]string{"/bin/x", "a b"}, "/s/lab-s2.log", "harness-runner-update-lab-s2-7")
 	// KillMode=process: what the command detaches (build_and_restart_all.py
 	// --stop-first, restart.py's detached restart) outlives its exit; PATH is

@@ -1,6 +1,12 @@
 package integration
 
-import "github.com/on-keyday/agent-harness/runner"
+import (
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/on-keyday/agent-harness/runner"
+)
 
 // singleAgentProfile builds a minimal runner.ProfileSet with one profile
 // ("default") at the given bin path and no argv templates (the runner falls
@@ -12,9 +18,18 @@ import "github.com/on-keyday/agent-harness/runner"
 // without -tags integration, so this helper must be visible to both the
 // tagged and untagged files in this package.
 func singleAgentProfile(bin string) runner.ProfileSet {
-	ps, err := runner.NewProfileSet(runner.AgentProfile{Name: "default", Bin: bin}, nil)
+	p := runner.AgentProfile{Name: "default", Bin: bin}
+	if runtime.GOOS == "windows" && strings.HasSuffix(bin, ".sh") {
+		// Windows starts no script by its #! line; see internal/testsh.
+		script := filepath.ToSlash(bin)
+		p.Bin = "sh"
+		p.OneshotArgv = []string{script, "{args}", "-p", "{prompt}"}
+		p.ResumeOneshotArgv = []string{script, "{args}", "--continue", "-p", "{prompt}"}
+		p.InteractiveArgv = []string{script, "{args}"}
+	}
+	ps, err := runner.NewProfileSet(p, nil)
 	if err != nil {
-		// Never fails for a template-free single profile.
+		// Never fails for one profile with these templates.
 		panic(err)
 	}
 	return ps

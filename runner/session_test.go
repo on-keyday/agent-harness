@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/internal/testsh"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
@@ -27,7 +29,19 @@ import (
 // now that Session carries a full ProfileSet.
 func singleProfile(t *testing.T, bin string) ProfileSet {
 	t.Helper()
-	ps, err := NewProfileSet(AgentProfile{Name: "default", Bin: bin}, nil)
+	p := AgentProfile{Name: "default", Bin: bin}
+	if runtime.GOOS == "windows" { // bin is a script, or /bin/true
+		argv := testsh.Script(t, bin)
+		if bin == "/bin/true" {
+			argv = []string{testsh.Shell(t), "-c", "true", "sh"}
+		}
+		with := func(rest ...string) []string { return append(argv[1:len(argv):len(argv)], rest...) }
+		p.Bin = argv[0]
+		p.OneshotArgv = with(defaultOneshotArgvTemplate...)
+		p.ResumeOneshotArgv = with(defaultResumeOneshotArgvTemplate...)
+		p.InteractiveArgv = with(agentTemplateArgs)
+	}
+	ps, err := NewProfileSet(p, nil)
 	if err != nil {
 		t.Fatalf("singleProfile(%q): %v", bin, err)
 	}
@@ -545,9 +559,9 @@ func TestHandleOpenExecGateFailureClosesStream(t *testing.T) {
 // contract (TaskStarted.WorktreeDir == repoPath, no .harness-worktrees/, no
 // .claude/).
 func TestOneshotOpen_NoWorktree_RunsInRepo(t *testing.T) {
-	repo := t.TempDir()
+	repo := filepath.ToSlash(t.TempDir())
 	out := filepath.Join(t.TempDir(), "out")
-	fake := writeFakeClaude(t, `pwd > '`+out+`'
+	fake := writeFakeClaude(t, `{ pwd -W 2>/dev/null || pwd; } > '`+out+`' # -W: Git for Windows' sh prints /c/... without it
 touch harness_nw_sentinel.txt`)
 
 	ms := &mockSender{}
@@ -657,7 +671,7 @@ func branchExists(t *testing.T, repo, name string) bool {
 // concurrently on the same Session in NoWorktree mode both reach TaskFinished
 // without serializing on each other (no shared worktree mutex).
 func TestOneshotOpen_NoWorktree_ConcurrentTasks(t *testing.T) {
-	repo := t.TempDir()
+	repo := filepath.ToSlash(t.TempDir())
 	fake := writeFakeClaude(t, `sleep 0.1; echo done`)
 	ms := &mockSender{}
 	s := &Session{
@@ -705,7 +719,7 @@ func TestOneshotOpen_NoWorktree_ConcurrentTasks(t *testing.T) {
 // twice in NoWorktree mode does not break (no worktree state to reuse, no
 // branch to re-attach — both runs simply use cwd=repoPath).
 func TestOneshotOpen_NoWorktree_Resume(t *testing.T) {
-	repo := t.TempDir()
+	repo := filepath.ToSlash(t.TempDir())
 	fake := writeFakeClaude(t, `echo run`)
 	ms := &mockSender{}
 	s := &Session{
@@ -757,7 +771,7 @@ func TestOneshotOpen_NoWorktree_Resume(t *testing.T) {
 // runner-side wiring (no worktree create error, WorktreeDir == repoPath, no
 // .harness-worktrees/, no .claude/).
 func TestHandleOpenExec_NoWorktree_NoGitDir(t *testing.T) {
-	repo := t.TempDir() // non-git on purpose
+	repo := filepath.ToSlash(t.TempDir()) // non-git on purpose
 	ms := &mockSender{}
 	const streamID trsf.StreamID = 100
 	stream := &noopBidiStream{streamID: streamID}
@@ -829,7 +843,7 @@ func TestHandleOpenExec_NoWorktree_NoGitDir(t *testing.T) {
 // directly into repoPath. Cleanup is still skipped — the injected files
 // persist past task end.
 func TestOneshotOpen_NoWorktree_ForceInject(t *testing.T) {
-	repo := t.TempDir()
+	repo := filepath.ToSlash(t.TempDir())
 	fake := writeFakeClaude(t, `echo force-inject`)
 	ms := &mockSender{}
 	s := &Session{

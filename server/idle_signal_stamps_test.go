@@ -84,7 +84,7 @@ func TestSessionMux_LastInputStdinOnly(t *testing.T) {
 	if _, err := mux.AttachCoWriter(ctx, cw, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("attach cowriter: %v", err)
 	}
-	time.Sleep(2 * time.Millisecond)
+	sleepPastClock(2 * time.Millisecond)
 	cw.QueueRead(encodeFrame(frame.FrameType_Stdin, []byte("b")))
 	waitFor(t, func() bool { return mux.LastInputUnixNano() > first })
 }
@@ -106,14 +106,14 @@ func TestSessionMux_ProgramStamps(t *testing.T) {
 	if w1 != at1 {
 		t.Fatalf("a change to working: at=%d workingAt=%d, want equal", at1, w1)
 	}
-	time.Sleep(2 * time.Millisecond)
+	sleepPastClock(2 * time.Millisecond)
 	runner.QueueRead(encodeFrame(frame.FrameType_Stdout, []byte("\x1b]7501;state=done\x07")))
 	waitFor(t, func() bool { at, _ := mux.ProgramStamps(); return at > at1 })
 	at2, w2 := mux.ProgramStamps()
 	if w2 != w1 {
 		t.Fatalf("done moved programWorkingAt %d -> %d", w1, w2)
 	}
-	time.Sleep(2 * time.Millisecond)
+	sleepPastClock(2 * time.Millisecond)
 	runner.QueueRead(encodeFrame(frame.FrameType_Stdout, []byte("\x1b]7501;state=done\x07x")))
 	waitFor(t, func() bool { return mux.LastOutputUnixNano() > at2 })
 	if at3, _ := mux.ProgramStamps(); at3 != at2 {
@@ -131,5 +131,14 @@ func TestSessionMux_LoadScreenStampsProgramAt(t *testing.T) {
 	}
 	if workingAt != 0 {
 		t.Fatalf("restored done set programWorkingAt = %d", workingAt)
+	}
+}
+
+// sleepPastClock sleeps until the clock reads at least d later. A plain sleep
+// of a few milliseconds can end within one clock step on Windows (up to
+// 15.6 ms), and two stamps taken around it are then equal.
+func sleepPastClock(d time.Duration) {
+	for start := time.Now(); time.Since(start) < d || time.Now().UnixNano() <= start.UnixNano(); {
+		time.Sleep(time.Millisecond)
 	}
 }

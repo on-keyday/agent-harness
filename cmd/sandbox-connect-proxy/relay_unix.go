@@ -191,12 +191,6 @@ func (c *claudeCreds) refresh() error {
 	}
 }
 
-// relayHealthPath is answered by the relay itself, before its injector: 200, without reading the
-// credential source and without contacting the upstream. It is what "the relay answers" means to
-// whoever checks it through the tunnel and the per-container link (a connect to the tunnel's socket
-// succeeds whenever sshd's listener exists, with the relay behind it dead).
-const relayHealthPath = "/__relay/health"
-
 // relayMux answers relayHealthPath and hands every other request to the injector.
 func relayMux(injector http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

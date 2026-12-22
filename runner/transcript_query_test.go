@@ -31,7 +31,7 @@ type transcriptFixture struct {
 
 func newTranscriptFixture(t *testing.T) *transcriptFixture {
 	t.Helper()
-	f := &transcriptFixture{repo: t.TempDir(), claude: t.TempDir(), codex: t.TempDir()}
+	f := &transcriptFixture{repo: filepath.ToSlash(t.TempDir()), claude: t.TempDir(), codex: t.TempDir()}
 	f.task = strings.Repeat("ab", 16)
 	ps, err := NewProfileSet(AgentProfile{Name: "claude", Bin: "claude", TranscriptStore: "claude"},
 		[]AgentProfile{
@@ -66,16 +66,20 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
+// inJSON is a path as it stands inside a JSON string: a Windows path has
+// backslashes, which the agents' own records escape.
+func inJSON(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }
+
 func (f *transcriptFixture) claudeSession(t *testing.T, dir, id, extra string) {
 	t.Helper()
 	p := filepath.Join(f.claude, "projects", claudedir.ProjectDirName(dir), id+".jsonl")
-	writeFile(t, p, `{"cwd":"`+dir+`","timestamp":"2026-11-14T00:00:00Z"}`+"\n"+extra)
+	writeFile(t, p, `{"cwd":"`+inJSON(dir)+`","timestamp":"2026-11-14T00:00:00Z"}`+"\n"+extra)
 }
 
 func (f *transcriptFixture) codexSession(t *testing.T, dir, id string) {
 	t.Helper()
 	p := filepath.Join(f.codex, "sessions", "2026", "11", "14", "rollout-2026-11-14T00-00-00-"+id+".jsonl")
-	writeFile(t, p, `{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":"`+id+`","cwd":"`+dir+`"}}`+"\n")
+	writeFile(t, p, `{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":"`+id+`","cwd":"`+inJSON(dir)+`"}}`+"\n")
 }
 
 func (f *transcriptFixture) req(op protocol.TranscriptOp, session, file string) *protocol.RunnerTranscriptRequest {

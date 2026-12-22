@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/internal/testsh"
 	"github.com/on-keyday/objtrsf/exec/frame"
 )
 
@@ -54,7 +55,7 @@ func TestNoPtyOneshotReadsDevNullAndIsByteExact(t *testing.T) {
 	}
 	argv := []string{"-c", `cat; printf 'a\nb\n'; printf '%s|%s' "${PAGER-unset}" "${GIT_PAGER-unset}" >&2`, "sh", "{prompt}"}
 	start := time.Now()
-	r := openExecOpts(t, AgentProfile{Name: "default", Bin: "/bin/sh", OneshotArgv: argv},
+	r := openExecOpts(t, AgentProfile{Name: "default", Bin: testsh.Shell(t), OneshotArgv: argv},
 		execOpts{oneshot: true, noPTY: true, prompt: "p"}, nil)
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("the oneshot took %v: its stdin was not at EOF", d)
@@ -75,7 +76,7 @@ func TestNoPtyOneshotReadsDevNullAndIsByteExact(t *testing.T) {
 // the client sends reaches the child, and nothing echoes it back.
 func TestNoPtyInteractiveReceivesClientStdin(t *testing.T) {
 	argv := []string{"-c", `read line; printf 'got:%s\n' "$line"`, "sh"}
-	r := openExecOpts(t, AgentProfile{Name: "default", Bin: "/bin/sh", InteractiveArgv: argv},
+	r := openExecOpts(t, AgentProfile{Name: "default", Bin: testsh.Shell(t), InteractiveArgv: argv},
 		execOpts{noPTY: true, input: stdinFrame([]byte("hello\n"))}, nil)
 	if tf := r.finished(t); tf.ExitCode != 0 {
 		t.Fatalf("exit %d (%q)", tf.ExitCode, tf.ErrorMessage)
@@ -104,7 +105,7 @@ func TestNoPtyWake(t *testing.T) {
 			gate := filepath.Join(t.TempDir(), "gate")
 			argv := gatedSh(gate)
 			var hasWake bool
-			openExecOpts(t, AgentProfile{Name: "default", Bin: "/bin/sh", OneshotArgv: argv, InteractiveArgv: argv},
+			openExecOpts(t, AgentProfile{Name: "default", Bin: testsh.Shell(t), OneshotArgv: argv, InteractiveArgv: argv},
 				execOpts{oneshot: tc.oneshot, noPTY: tc.noPTY, prompt: "p"}, func(s *Session, id string) {
 					s.mu.Lock()
 					e, _ := s.reg.get(id)

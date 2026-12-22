@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,7 +20,6 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server"
 	"github.com/on-keyday/objtrsf/objproto"
-	"golang.org/x/sys/unix"
 )
 
 // chanTun stands in for a tun device: Write puts a packet on out, Read takes
@@ -274,7 +274,7 @@ func TestIPLinkE2E(t *testing.T) {
 
 	// --- (5) a runner that cannot open its device refuses, with its reason ---
 	runnerTuns.mu.Lock()
-	runnerTuns.err = fmt.Errorf("TUNSETIFF: %w", unix.EPERM)
+	runnerTuns.err = fmt.Errorf("TUNSETIFF: %w", syscall.EPERM)
 	runnerTuns.mu.Unlock()
 	err = cli.RunIPLink(ctx, c, taskID, cfg, func(string) {}, cli.IPLinkOptions{Open: clientTuns.open})
 	if err == nil || !strings.Contains(err.Error(), "forward: ip link failed: runner: ") ||

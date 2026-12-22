@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestLoadOrCreateHostKey_CreatesThenReuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
+	if got := info.Mode().Perm(); got != 0o600 && runtime.GOOS != "windows" { // Windows keeps no mode bits
 		t.Errorf("host key mode = %o, want 600", got)
 	}
 

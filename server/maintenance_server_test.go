@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -57,9 +58,12 @@ func (r *serverMaintRig) config(t *testing.T, body string) {
 	}
 }
 
-const serverOps = `{"maintenance":[
-	{"name":"update","argv":["/usr/bin/python3","/abs/server.py","update"]},
-	{"name":"logs","restarts":false,"argv":["/bin/rotate"]}]}`
+// maintPython is an absolute argv[0]: on Windows a path needs its drive.
+var maintPython = map[bool]string{false: "/usr/bin/python3", true: "C:/python3.exe"}[runtime.GOOS == "windows"]
+
+var serverOps = `{"maintenance":[
+	{"name":"update","argv":["` + maintPython + `","/abs/server.py","update"]},
+	{"name":"logs","restarts":false,"argv":["` + maintPython + `","rotate"]}]}`
 
 func (r *serverMaintRig) maint(t *testing.T, name string, force bool) (protocol.MaintStatus, *protocol.ServerMaintBody) {
 	t.Helper()
@@ -140,7 +144,7 @@ func TestServerMaintRestartingInUseAndForce(t *testing.T) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.calls) != 1 || !reflect.DeepEqual(r.calls[0].argv, []string{"/usr/bin/python3", "/abs/server.py", "update"}) {
+	if len(r.calls) != 1 || !reflect.DeepEqual(r.calls[0].argv, []string{maintPython, "/abs/server.py", "update"}) {
 		t.Fatalf("spawned %+v", r.calls)
 	}
 }
@@ -193,7 +197,7 @@ func TestServerMaintRecordWrittenAtEachChange(t *testing.T) {
 	if recs := read(); len(recs) != 1 || recs[0].Command != "pending" || recs[0].PrevRev != "rev1" {
 		t.Fatalf("at start %+v", recs)
 	}
-	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
+	if st, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatalf("mode %v %v", st.Mode(), err)
 	}
 	r.exit <- 4
@@ -257,11 +261,11 @@ func TestServerMaintStartupReconcile(t *testing.T) {
 
 func TestServerMaintConfigReadEachTime(t *testing.T) {
 	r := newServerMaintRig(t, "rev1")
-	r.config(t, `{"maintenance":[{"name":"a","restarts":false,"argv":["/x"]}]}`)
+	r.config(t, `{"maintenance":[{"name":"a","restarts":false,"argv":["`+maintPython+`"]}]}`)
 	if st, _ := r.maint(t, "b", false); st != protocol.MaintStatus_UnknownOperation {
 		t.Fatalf("before the edit: %v", st)
 	}
-	r.config(t, `{"maintenance":[{"name":"b","restarts":false,"argv":["/x"]}]}`)
+	r.config(t, `{"maintenance":[{"name":"b","restarts":false,"argv":["`+maintPython+`"]}]}`)
 	if st, _ := r.maint(t, "b", false); st != protocol.MaintStatus_Started {
 		t.Fatalf("after the edit: %v", st)
 	}

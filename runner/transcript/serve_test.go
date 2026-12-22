@@ -73,7 +73,7 @@ var storeFixtures = map[string]func(t *testing.T) *storeFixture{
 				return false
 			}
 			proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
-			write(t, filepath.Join(proj, id+".jsonl"), `{"type":"user","cwd":"`+dir+`","timestamp":"2026-11-14T01:02:03.000Z"}`+"\n")
+			write(t, filepath.Join(proj, id+".jsonl"), `{"type":"user","cwd":"`+inJSON(dir)+`","timestamp":"2026-11-14T01:02:03.000Z"}`+"\n")
 			if localID(id) {
 				write(t, filepath.Join(proj, id, "subagents", "a.jsonl"), "sub\n")
 			}
@@ -87,7 +87,7 @@ var storeFixtures = map[string]func(t *testing.T) *storeFixture{
 			n++
 			p := filepath.Join(root, "sessions", "2026", "11", "14", fmt.Sprintf("rollout-2026-11-14T00-00-%02d-x.jsonl", n))
 			idj, _ := json.Marshal(id)
-			write(t, p, `{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":`+string(idj)+`,"cwd":"`+dir+`"}}`+"\n")
+			write(t, p, `{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":`+string(idj)+`,"cwd":"`+inJSON(dir)+`"}}`+"\n")
 			return true
 		}}
 	},
@@ -98,7 +98,7 @@ var storeFixtures = map[string]func(t *testing.T) *storeFixture{
 			n++
 			idj, _ := json.Marshal(id)
 			write(t, filepath.Join(root, "--w--", fmt.Sprintf("2026-11-14_%02d.jsonl", n)),
-				`{"type":"session","id":`+string(idj)+`,"cwd":"`+dir+`","timestamp":"2026-11-14T00:00:00Z"}`+"\n")
+				`{"type":"session","id":`+string(idj)+`,"cwd":"`+inJSON(dir)+`","timestamp":"2026-11-14T00:00:00Z"}`+"\n")
 			return true
 		}}
 	},
@@ -294,7 +294,7 @@ func TestServeUnknownKindsOnly(t *testing.T) {
 	}
 	root := t.TempDir()
 	dir := "/w/repo/.harness-worktrees/aaaa"
-	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "s1.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
+	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "s1.jsonl"), `{"cwd":"`+inJSON(dir)+`"}`+"\n")
 	resp, _ = serve(t, transcriptproto.Request{Op: transcriptproto.OpSessions, Dir: dir,
 		Stores: []transcriptproto.Store{{Kind: "nope"}, {Kind: "claude"}}}, map[string]string{"CLAUDE_CONFIG_DIR": root})
 	if resp.Status != transcriptproto.StatusOK || len(resp.Sessions) != 1 || resp.Message != "" {
@@ -308,7 +308,7 @@ func TestServeUnknownKindsOnly(t *testing.T) {
 func TestServeUnavailableStore(t *testing.T) {
 	root := t.TempDir()
 	dir := "/w/repo/.harness-worktrees/aaaa"
-	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "s1.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
+	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "s1.jsonl"), `{"cwd":"`+inJSON(dir)+`"}`+"\n")
 	both := []transcriptproto.Store{{Kind: "claude"}, {Kind: "agy"}}
 	vars := map[string]string{"CLAUDE_CONFIG_DIR": root}
 	resp, _ := serve(t, transcriptproto.Request{Op: transcriptproto.OpFiles, Dir: dir, Session: "nope", Stores: both}, vars)
@@ -344,9 +344,9 @@ func TestServeSessionsOrder(t *testing.T) {
 	root := t.TempDir()
 	codex := t.TempDir()
 	dir := "/w/repo/.harness-worktrees/aaaa"
-	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "late.jsonl"), `{"cwd":"`+dir+`","timestamp":"2026-11-15T00:00:00Z"}`+"\n")
-	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "none.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
-	write(t, filepath.Join(codex, "sessions", "rollout-1.jsonl"), `{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":"early","cwd":"`+dir+`"}}`+"\n")
+	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "late.jsonl"), `{"cwd":"`+inJSON(dir)+`","timestamp":"2026-11-15T00:00:00Z"}`+"\n")
+	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "none.jsonl"), `{"cwd":"`+inJSON(dir)+`"}`+"\n")
+	write(t, filepath.Join(codex, "sessions", "rollout-1.jsonl"), `{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":"early","cwd":"`+inJSON(dir)+`"}}`+"\n")
 	resp, _ := serve(t, transcriptproto.Request{Op: transcriptproto.OpSessions, Dir: dir,
 		Stores: []transcriptproto.Store{{Kind: "claude"}, {Kind: "codex"}}},
 		map[string]string{"CLAUDE_CONFIG_DIR": root, "CODEX_HOME": codex})
@@ -398,7 +398,7 @@ func TestServeStreamsWithoutStaging(t *testing.T) {
 	tmp := t.TempDir()
 	dir := "/w/repo/.harness-worktrees/aaaa"
 	proj := filepath.Join(root, "projects", claudedir.ProjectDirName(dir))
-	write(t, filepath.Join(proj, "big.jsonl"), `{"cwd":"`+dir+`"}`+"\n")
+	write(t, filepath.Join(proj, "big.jsonl"), `{"cwd":"`+inJSON(dir)+`"}`+"\n")
 	write(t, filepath.Join(proj, "big", "tool-results", "huge.txt"), "")
 	if err := os.Truncate(filepath.Join(proj, "big", "tool-results", "huge.txt"), 64<<20); err != nil {
 		t.Fatal(err)
@@ -452,12 +452,15 @@ func TestHelperBinarySpeaksTheProtocol(t *testing.T) {
 		t.Skip("builds the helper")
 	}
 	bin := filepath.Join(t.TempDir(), "harness-transcript")
+	if runtime.GOOS == "windows" {
+		bin += ".exe" // what makes a file an executable there
+	}
 	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/harness-transcript").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	root := t.TempDir()
 	dir := "/w/repo/.harness-worktrees/aaaa"
-	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "s1.jsonl"), `{"cwd":"`+dir+`"}`+"\nBODY\n")
+	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "s1.jsonl"), `{"cwd":"`+inJSON(dir)+`"}`+"\nBODY\n")
 	line, _ := json.Marshal(transcriptproto.Request{V: transcriptproto.Version, Op: transcriptproto.OpGet, Dir: dir,
 		Session: "s1", File: "s1.jsonl", Stores: []transcriptproto.Store{{Kind: "claude"}}})
 	cmd := exec.Command(bin)

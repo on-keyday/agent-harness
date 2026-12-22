@@ -15,7 +15,7 @@ import (
 // initRepo creates a fresh git repo with one commit in a tempdir, returning its absolute path.
 func initRepo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := filepath.ToSlash(t.TempDir()) // as --roots makes it
 	run := func(args ...string) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir

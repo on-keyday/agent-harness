@@ -308,7 +308,7 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		i.Decision = &IssueDecision{Proposal: in.Proposal, Text: in.Text, Deliver: in.Deliver, ByKind: in.DeciderKind,
 			By: deciderHex(in.Decider), At: now, Agent: agent, AgentArgs: args}
 		i.pushTask(taskID, run)
-		i.EditedAt = now
+		i.edited(now)
 		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
 			By: deciderHex(in.Decider), TaskID: taskID, Message: "deliver: " + issueDeliverNames[in.Deliver],
 			Agent: agent, AgentArgs: args}
@@ -366,7 +366,7 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 				i.State, i.Decision = protocol.IssueState_Open, nil
 				i.popTask()
 			}
-			i.EditedAt = now
+			i.edited(now)
 			i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_StartRefused, At: now, ByKind: in.DeciderKind,
 				By: deciderHex(in.Decider), Message: actErr.Error()})
 			return nil
@@ -425,7 +425,7 @@ func (s *Server) dropIssue(id string, in IssueDecideInput, now time.Time) (strin
 		}
 		i.State, i.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped
 		i.Decision = &IssueDecision{Proposal: -1, Text: in.Text, ByKind: in.DeciderKind, By: deciderHex(in.Decider), At: now}
-		i.EditedAt = now
+		i.edited(now)
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
 			By: deciderHex(in.Decider), Message: "dropped: no task started"})
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Closed, At: now, ByKind: in.DeciderKind,
@@ -555,7 +555,7 @@ func (s *Server) startIssues() {
 				cur.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: now, TaskID: tid,
 					Message: "found ended at server start"})
 			}
-			cur.EditedAt = now
+			cur.edited(now)
 			return nil
 		})
 		m.Unlock()
@@ -625,7 +625,8 @@ func (s *Server) applyIssueTaskEnd(end issueTaskEnd) {
 	// the end's run with the one the issue recorded.
 	if end.status != protocol.TaskStatus_Cancelled {
 		if id, _ := s.cfg.Issues.UpdateCancelledFor(tid, end.run, func(i *Issue) bool {
-			i.CloseReason, i.EditedAt = reason, at
+			i.CloseReason = reason
+			i.edited(at)
 			i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: at, TaskID: tid,
 				Message: end.text("final status after the cancel: " + end.message)})
 			return true
@@ -635,7 +636,8 @@ func (s *Server) applyIssueTaskEnd(end issueTaskEnd) {
 		}
 	}
 	id, err := s.cfg.Issues.UpdateRunningFor(tid, end.run, func(i *Issue) bool {
-		i.State, i.CloseReason, i.EditedAt = protocol.IssueState_Closed, reason, at
+		i.State, i.CloseReason = protocol.IssueState_Closed, reason
+		i.edited(at)
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: at, TaskID: tid,
 			Message: end.text(end.message)})
 		return true

@@ -57,6 +57,7 @@ func TestRecordKeepWritesTheRunItChecked(t *testing.T) {
 	}
 	// A newer run opens between the check and the write.
 	w2, _ := h.Records.OpenRun(recTask, 2, now)
+	defer w2.Detach()
 	_ = w2.Append(recEntry(1, "y"))
 	before2F, before2T, _ := h.Records.Retention(recTask, 2)
 	if err := h.Records.SetRetention(ret, recTask, uint32(ret.Object()), false, 7*time.Minute, now); err != nil {

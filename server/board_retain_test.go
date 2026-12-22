@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -196,6 +197,9 @@ func TestBoardRead_PageFailureIsNotEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := boardLogPath(t, h, "unreadable")
+	if runtime.GOOS == "windows" {
+		t.Skip("chmod 0 does not make a file unreadable on Windows")
+	}
 	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +255,7 @@ func TestBoardTopics_RetentionCarriesExpiry(t *testing.T) {
 	if got["ever"] != 0 {
 		t.Fatalf("forever: expires_at %d, want 0", got["ever"])
 	}
-	time.Sleep(5 * time.Millisecond)
+	sleepPastClock(5 * time.Millisecond)
 	h.Board.Send("ex", []byte("m"), protocol.RunnerID{}, protocol.TaskID{}, "h", "", 0)
 	if moved := expiry()["ex"]; moved <= got["ex"] {
 		t.Fatalf("a publish did not move the expiry (%d -> %d)", got["ex"], moved)

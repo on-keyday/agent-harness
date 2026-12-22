@@ -250,3 +250,20 @@ func TestIssueStoreListIsOldestFirst(t *testing.T) {
 		t.Errorf("list order = %v", got)
 	}
 }
+
+// Each edit moves edited_at, also when the clock has not advanced since the
+// last one or was set back: a decision names the edited_at it read, and two
+// edits that share one let it act on a text it never saw.
+func TestIssueEditedAlwaysMoves(t *testing.T) {
+	now := time.Now()
+	i := &Issue{EditedAt: now}
+	for _, at := range []time.Time{now, now, now.Add(-time.Hour), now.Add(time.Hour)} {
+		last := i.EditedAt.UnixNano()
+		if i.edited(at); i.EditedAt.UnixNano() <= last {
+			t.Fatalf("an edit at %v left edited_at at %d, after %d", at, i.EditedAt.UnixNano(), last)
+		}
+	}
+	if !i.EditedAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("edited_at %v, want the clock's own time once it is later", i.EditedAt)
+	}
+}

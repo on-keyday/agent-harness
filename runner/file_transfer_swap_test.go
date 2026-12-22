@@ -278,7 +278,7 @@ func untar(t *testing.T, body []byte) map[string][]byte {
 // made.
 func swapSetup(t *testing.T, relative bool) (wt, outside string, swap func()) {
 	t.Helper()
-	wt, outside = t.TempDir(), t.TempDir()
+	wt, outside = filepath.ToSlash(t.TempDir()), t.TempDir()
 	swapLayout(t, filepath.Join(wt, "d"), swapInside)
 	swapLayout(t, outside, swapSecret)
 	probe := filepath.Join(t.TempDir(), "probe")

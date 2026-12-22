@@ -10,13 +10,13 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/iplink"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"golang.org/x/sys/unix"
 )
 
 // fakeTun stands in for a tun device: packets queued on in are read one per
@@ -148,7 +148,7 @@ func eventually(t *testing.T, cond func() bool) {
 }
 
 func TestStartIPLinkEPERMAnswersSetupFailed(t *testing.T) {
-	s, ms, tid, _ := linkSession(t, nil, fmt.Errorf("TUNSETIFF: %w", unix.EPERM))
+	s, ms, tid, _ := linkSession(t, nil, fmt.Errorf("TUNSETIFF: %w", syscall.EPERM))
 	s.handleOpenPortForward(context.Background(), linkRequest(t, tid, 5))
 	res := setupResults(t, ms)
 	if len(res) != 1 || res[0].Ok() || res[0].ForwardId != 5 || string(res[0].Detail) != "TUNSETIFF: operation not permitted" {

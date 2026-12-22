@@ -15,7 +15,7 @@ HELPER_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(HELPER_CMDS)))
 CLIENT_CMDS := harness-cli harness-tui
 CLIENT_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(CLIENT_CMDS)))
 
-.PHONY: all build helpers clients release check webui-build wasm-check test test-remote scripts-test authz-test sandbox-upstream js-test webui-layout-check webui-smoke vet clean protoregen help $(BIN_TARGETS)
+.PHONY: all build helpers clients release check webui-build wasm-check test test-remote scripts-test authz-test sandbox-upstream js-test webui-layout-check webui-smoke vet vet-windows clean protoregen help $(BIN_TARGETS)
 
 # Per-target flags appended to `go build` in the BIN_TARGETS recipe. Empty by
 # default so `make build` matches dev expectations (debug info preserved);
@@ -193,6 +193,7 @@ scripts-test:
 	python3 scripts/test_check_home_dirs.py
 	python3 scripts/test_harness_dirs.py
 	python3 scripts/test_remote_test.py
+	python3 scripts/test_go_test_report.py
 	python3 scripts/test_parallel_common.py
 	python3 -m unittest discover -s scripts/sandbox -p 'test_*.py'
 	python3 scripts/kvm-runner/test_kvm_runner.py
@@ -281,6 +282,14 @@ vet:
 # reading, so nothing on the local path could report it.
 	@go vet -tags integration ./...
 
+# Type-checks the tests of every package for Windows, which `make
+# clients` does not (it builds only the client binaries). Needs no Windows: the
+# test job of CI runs it, so a test that uses a Unix-only name in a file with no
+# build tag fails there.
+vet-windows:
+	GOOS=windows go vet ./...
+	GOOS=windows go vet -tags integration ./...
+
 clean:
 	# Remove only the binaries; leave bin/.run/ alone so scripts/runner.sh
 	# state (pid / log / shutdown sentinels) survives. `rm -rf bin` was the
@@ -320,5 +329,6 @@ help:
 	@echo "  sandbox-upstream  probe latest upstream agent releases in podman (network required)"
 	@echo "  test-integration  go test -tags integration ./integration/..."
 	@echo "  vet           go vet ./..."
+	@echo "  vet-windows   the same with GOOS=windows: every package's tests compile there"
 	@echo "  protoregen    regenerate Go from .bgn via brgen api server"
 	@echo "  clean         remove bin/ and build artifacts"

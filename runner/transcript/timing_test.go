@@ -30,7 +30,7 @@ func TestTimingSplitsAClaudeSession(t *testing.T) {
 	root := t.TempDir()
 	t0 := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
 	at := func(s int) string {
-		return `"timestamp":"` + t0.Add(time.Duration(s)*time.Second).Format(time.RFC3339Nano) + `","cwd":"` + dir + `"`
+		return `"timestamp":"` + t0.Add(time.Duration(s)*time.Second).Format(time.RFC3339Nano) + `","cwd":"` + inJSON(dir) + `"`
 	}
 	use := func(s int, id, name, input string) string {
 		return `{"type":"assistant",` + at(s) + `,"message":{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"` + name + `","input":` + input + `}]}}`
@@ -145,7 +145,7 @@ func TestEveryKindAnswersTiming(t *testing.T) {
 // and the call says how long they were.
 func TestTimingCutsLongArguments(t *testing.T) {
 	dir, root := t.TempDir(), t.TempDir()
-	ts := `"timestamp":"2026-12-19T00:00:00Z","cwd":"` + dir + `"`
+	ts := `"timestamp":"2026-12-19T00:00:00Z","cwd":"` + inJSON(dir) + `"`
 	long := strings.Repeat("é", transcriptproto.TimingArgsMaxBytes) // 2 bytes each
 	lines := []string{
 		`{"type":"user",` + ts + `,"message":{"role":"user","content":"go"}}`,
@@ -215,7 +215,7 @@ func TestTimingOpenCallStopsAtTheNextUserTurn(t *testing.T) {
 	dir, root := t.TempDir(), t.TempDir()
 	t0 := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
 	at := func(s int) string {
-		return `"timestamp":"` + t0.Add(time.Duration(s)*time.Second).Format(time.RFC3339Nano) + `","cwd":"` + dir + `"`
+		return `"timestamp":"` + t0.Add(time.Duration(s)*time.Second).Format(time.RFC3339Nano) + `","cwd":"` + inJSON(dir) + `"`
 	}
 	lines := []string{
 		`{"type":"user",` + at(0) + `,"message":{"role":"user","content":"go"}}`,

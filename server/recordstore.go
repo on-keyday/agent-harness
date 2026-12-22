@@ -253,11 +253,26 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// openSegment opens a segment file so that it can still be removed while the
+// handle is open: the store deletes a segment under a reader (rotation, the
+// caps, a run's removal) and a run under its writer. On Windows os.Open and
+// os.OpenFile take no FILE_SHARE_DELETE, so that removal fails; a file opened
+// through an os.Root does. (The run's directory is open without it, but only
+// for the length of this call.)
+func openSegment(path string, flag int, perm os.FileMode) (*os.File, error) {
+	r, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return r.OpenFile(filepath.Base(path), flag, perm)
+}
+
 // readSegment calls fn for every whole entry of a segment and stops quietly at
 // a cut-off last entry, which is what a crash mid-write leaves (Review Focus
 // 2). fn returning an error stops the read with that error.
 func readSegment(path string, closed bool, fn func(protocol.RecordEntry, int64) error) error {
-	f, err := os.Open(path)
+	f, err := openSegment(path, os.O_RDONLY, 0)
 	if err != nil {
 		return err
 	}
@@ -389,7 +404,7 @@ func (s *RecordStore) OpenRun(task string, run uint32, now time.Time) (*RunWrite
 		if err := os.Truncate(path, sc.valid); err != nil {
 			return nil, err
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+		f, err := openSegment(path, os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
 			return nil, err
 		}
@@ -455,7 +470,7 @@ func (w *RunWriter) openSegmentLocked() error {
 	}
 	seg := &recordSegment{seq: seq}
 	path := s.segPath(w.task, w.run, seg)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := openSegment(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		s.mu.Unlock()
 		return err
@@ -537,7 +552,7 @@ func (s *RecordStore) closeSegmentFileLocked(rr *recordRun, seg *recordSegment) 
 		rr.segs = removeSeg(rr.segs, seg)
 		return os.Remove(path)
 	}
-	src, err := os.Open(path)
+	src, err := openSegment(path, os.O_RDONLY, 0)
 	if err != nil {
 		return err
 	}

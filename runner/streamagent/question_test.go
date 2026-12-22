@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/on-keyday/agent-harness/internal/testsh"
 )
 
 const askInput = `{"questions":[` +
@@ -18,7 +20,7 @@ func askAgent(t *testing.T, tool, input, extra string) (agent, inFile string) {
 	inFile = filepath.Join(t.TempDir(), "agent-stdin")
 	req := `{"type":"control_request","request_id":"vendor-9","request":{"subtype":"can_use_tool","tool_name":"` + tool + `","input":` + input + extra + `}}`
 	return fakeAgent(t, filepath.Join(t.TempDir(), "argv"),
-		"printf '%s\\n' '"+req+"'\n"+"cat > "+inFile+"\n"), inFile
+		"printf '%s\\n' '"+req+"'\n"+"cat > "+testsh.Word(inFile)+"\n"), inFile
 }
 
 // vendorResponse reads the control_response the adapter wrote, if any.

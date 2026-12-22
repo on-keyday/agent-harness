@@ -77,7 +77,7 @@ func TestDeadlineFireAfterSwitchToForegroundDoesNotCancel(t *testing.T) {
 	h := newTestHandler(t)
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive, RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Millisecond}})
 	h.Tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
-	time.Sleep(3 * time.Millisecond)
+	sleepPastClock(3 * time.Millisecond)
 	due, _ := h.Tasks.BackgroundDeadlines(time.Now().UnixNano())
 	if len(due) != 1 {
 		t.Fatalf("due %v", due)

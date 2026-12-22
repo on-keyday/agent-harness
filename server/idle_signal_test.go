@@ -73,6 +73,7 @@ func newSignalFixture(t *testing.T) *signalFixture {
 
 func (f *signalFixture) output(t *testing.T, s string) {
 	t.Helper()
+	sleepPastClock(0) // each event of a fixture gets its own stamp
 	before := f.mux.LastOutputUnixNano()
 	f.runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte(s)))
 	waitFor(t, func() bool { return f.mux.LastOutputUnixNano() > before })
@@ -85,13 +86,15 @@ func (f *signalFixture) input(t *testing.T) {
 	if _, err := f.mux.AttachCoWriter(context.Background(), cw, protocol.AttachReplay_Ring, 0, false); err != nil {
 		t.Fatalf("attach cowriter: %v", err)
 	}
+	sleepPastClock(0)
 	before := f.mux.LastInputUnixNano()
 	cw.QueueRead(encodeFrame(frame.FrameType_Stdin, []byte("go\r")))
 	waitFor(t, func() bool { return f.mux.LastInputUnixNano() > before })
-	time.Sleep(2 * time.Millisecond)
+	sleepPastClock(2 * time.Millisecond)
 }
 
 func (f *signalFixture) lifecycle(st protocol.LifecycleState) {
+	sleepPastClock(0)
 	f.h.Tasks.SetLifecycle(f.idHex, st, time.Now().UnixNano(), time.Now().UnixNano())
 }
 

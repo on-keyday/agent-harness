@@ -38,7 +38,7 @@ type conversationFixture func(t *testing.T, dir string) (vars map[string]string,
 var conversationFixtures = map[string]conversationFixture{
 	"claude": func(t *testing.T, dir string) (map[string]string, []string, string) {
 		root := t.TempDir()
-		ts := `"timestamp":"2026-11-14T01:02:03.000Z","cwd":"` + dir + `"`
+		ts := `"timestamp":"2026-11-14T01:02:03.000Z","cwd":"` + inJSON(dir) + `"`
 		lines := []string{
 			`{"type":"user",` + ts + `,"message":{"role":"user","content":"U1"}}`,
 			`{"type":"user",` + ts + `,"isMeta":true,"message":{"role":"user","content":"injected context"}}`,
@@ -57,7 +57,7 @@ var conversationFixtures = map[string]conversationFixture{
 			return `{"timestamp":"2026-11-14T00:00:01Z","type":"response_item","payload":` + p + `}`
 		}
 		lines := []string{
-			`{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":"c1","cwd":"` + dir + `"}}`,
+			`{"type":"session_meta","timestamp":"2026-11-14T00:00:00Z","payload":{"id":"c1","cwd":"` + inJSON(dir) + `"}}`,
 			item(`{"type":"message","role":"developer","content":[{"type":"input_text","text":"instructions"}]}`),
 			item(`{"type":"message","role":"user","content":[{"type":"input_text","text":"U1"}]}`),
 			item(`{"type":"reasoning","summary":[{"type":"summary_text","text":"T1"}],"encrypted_content":"x"}`),
@@ -76,7 +76,7 @@ var conversationFixtures = map[string]conversationFixture{
 			return `{"type":"message","timestamp":"2026-11-14T00:00:01Z","message":` + m + `}`
 		}
 		lines := []string{
-			`{"type":"session","id":"p1","timestamp":"2026-11-14T00:00:00Z","cwd":"` + dir + `"}`,
+			`{"type":"session","id":"p1","timestamp":"2026-11-14T00:00:00Z","cwd":"` + inJSON(dir) + `"}`,
 			msg(`{"role":"system","content":"prompt"}`),
 			msg(`{"role":"user","content":[{"type":"text","text":"U1"}]}`),
 			msg(`{"role":"assistant","content":[{"type":"thinking","thinking":"T1"},{"type":"text","text":"A1"},{"type":"toolCall","id":"x","name":"bash","arguments":{"command":"ls"}}]}`),
@@ -179,7 +179,7 @@ func opencodeExporting(t *testing.T, dir, export string) []string {
 		t.Skip("shell-script fake")
 	}
 	d := t.TempDir()
-	list := `[{"id":"ses_o","directory":"` + dir + `","created":1,"updated":2}]`
+	list := `[{"id":"ses_o","directory":"` + inJSON(dir) + `","created":1,"updated":2}]`
 	write(t, filepath.Join(d, "list.json"), list)
 	write(t, filepath.Join(d, "export.json"), export)
 	bin := filepath.Join(d, "opencode")
@@ -267,7 +267,7 @@ func TestMessagesAreCappedNewestFirst(t *testing.T) {
 	big := strings.Repeat("あ", transcriptproto.MessagesMaxBytes/3) // ~1 MiB of 3-byte runes
 	line := func(role, text string) string {
 		b, _ := json.Marshal(text)
-		return `{"type":"` + role + `","cwd":"` + dir + `","message":{"role":"` + role + `","content":` + string(b) + `}}`
+		return `{"type":"` + role + `","cwd":"` + inJSON(dir) + `","message":{"role":"` + role + `","content":` + string(b) + `}}`
 	}
 	write(t, filepath.Join(root, "projects", claudedir.ProjectDirName(dir), "s1.jsonl"),
 		line("user", "old")+"\n"+line("assistant", big)+"\n"+line("user", "newest")+"\n")

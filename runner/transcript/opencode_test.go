@@ -47,8 +47,8 @@ exit 9
 }
 
 func opencodeList(dir, other string) string {
-	return `[{"id":"ses_a","directory":"` + dir + `","created":1787143409223,"updated":1787143560785,"projectId":"p","title":"t"},` +
-		`{"id":"ses_b","directory":"` + other + `","created":1,"updated":2,"projectId":"p","title":"t"}]`
+	return `[{"id":"ses_a","directory":"` + inJSON(dir) + `","created":1787143409223,"updated":1787143560785,"projectId":"p","title":"t"},` +
+		`{"id":"ses_b","directory":"` + inJSON(other) + `","created":1,"updated":2,"projectId":"p","title":"t"}]`
 }
 
 // opencode lists itself (B-F9): rows whose directory is the task's, with the
@@ -129,7 +129,7 @@ func TestOpencodeGetRunsExport(t *testing.T) {
 // complete.
 func TestOpencodeExportFailureIsStoreError(t *testing.T) {
 	dir := t.TempDir()
-	_, bin := fakeOpencode(t, `[{"id":"bad","directory":"`+dir+`","created":1,"updated":2}]`)
+	_, bin := fakeOpencode(t, `[{"id":"bad","directory":"`+inJSON(dir)+`","created":1,"updated":2}]`)
 	st, _ := New("opencode", env(nil), bin)
 	rc, err := st.Open(dir, "bad", "export.json")
 	if err == nil {
@@ -144,7 +144,7 @@ func TestOpencodeExportFailureIsStoreError(t *testing.T) {
 // the exit status alone did not catch opencode's cut-off output.
 func TestOpencodeExportCutShortIsStoreError(t *testing.T) {
 	dir := t.TempDir()
-	_, bin := fakeOpencode(t, `[{"id":"notjson","directory":"`+dir+`","created":1,"updated":2}]`)
+	_, bin := fakeOpencode(t, `[{"id":"notjson","directory":"`+inJSON(dir)+`","created":1,"updated":2}]`)
 	st, _ := New("opencode", env(nil), bin)
 	rc, err := st.Open(dir, "notjson", "export.json")
 	if err == nil {

@@ -47,7 +47,7 @@ func openOneshot(ctx context.Context, serverCID objproto.ConnectionID, repo, pro
 // initRepo creates a tempdir git repo with a single commit.
 func initRepo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := filepath.ToSlash(t.TempDir()) // as --roots makes it
 	run := func(args ...string) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir
@@ -191,7 +191,7 @@ func TestOneshotFakeClaudeE2E_NoWorktree(t *testing.T) {
 	clearAgentEnv(t)
 
 	// Plain tempdir — no git init.
-	repo := t.TempDir()
+	repo := filepath.ToSlash(t.TempDir())
 	fakeClaude, err := filepath.Abs("../testdata/fake-claude.sh")
 	if err != nil {
 		t.Fatal(err)

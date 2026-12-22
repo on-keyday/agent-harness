@@ -89,10 +89,9 @@ func TestRunnerDialStoreRemoveRestoresOnWriteFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, "runner-dials.json.tmp"), 0o700); err != nil { // where the write starts
 		t.Fatal(err)
 	}
-	defer os.Chmod(dir, 0o700)
 	if _, _, err := st.RemoveIfNoDependents(rec.ID); err == nil || errors.Is(err, ErrDialNotFound) {
 		t.Fatalf("remove with an unwritable store: %v, want a write error", err)
 	}
@@ -109,8 +108,9 @@ func TestRunnerDialRemoveReportsStoreFailure(t *testing.T) {
 	k, _, _ := ed25519.GenerateKey(nil)
 	f.enroll(t, op, k, "")
 	rec, _ := f.h.RunnerDials.Add(RunnerDialRecord{Candidates: []string{"ws:127.0.0.1:2-*"}, Key: k})
-	os.Chmod(dir, 0o500)
-	defer os.Chmod(dir, 0o700)
+	if err := os.Mkdir(filepath.Join(dir, "runner-dials.json.tmp"), 0o700); err != nil { // where the write starts
+		t.Fatal(err)
+	}
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RunnerDialRemove, RequestId: 5}}
 	req.SetRunnerDialRemove(protocol.RunnerDialRemoveRequest{Id: rec.ID})
 	f.h.Handle(op, encodeTaskControlRequest(t, req))

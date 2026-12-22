@@ -2,10 +2,22 @@ package runner
 
 import (
 	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+// osRoots makes the /-rooted paths of a roots file, or a list of paths, absolute on
+// Windows, where /a names no drive: /a becomes C:/a.
+func osRoots(s string) string {
+	if runtime.GOOS != "windows" {
+		return s
+	}
+	return regexp.MustCompile(`("path": ?"|"argv":\["|^|,)/`).ReplaceAllString(s, "${1}C:/")
+}
+
+func osRoot(p string) Root { return Root{Path: osRoots(p), Worktree: true, Inject: true} }
 
 func TestParseRootsFile(t *testing.T) {
 	ok := `{
@@ -15,14 +27,14 @@ func TestParseRootsFile(t *testing.T) {
     { "path": "/abs/path/shared-repo", "worktree": false, "inject": true }
   ]
 }`
-	got, err := ParseRootsFile([]byte(ok))
+	got, err := ParseRootsFile([]byte(osRoots(ok)))
 	if err != nil {
 		t.Fatalf("valid file: %v", err)
 	}
 	want := []Root{
-		{Path: "/abs/path/repo-a", Worktree: true, Inject: true},
-		{Path: "/abs/path/workspace", Worktree: false, Inject: false},
-		{Path: "/abs/path/shared-repo", Worktree: false, Inject: true},
+		{Path: osRoots("/abs/path/repo-a"), Worktree: true, Inject: true},
+		{Path: osRoots("/abs/path/workspace"), Worktree: false, Inject: false},
+		{Path: osRoots("/abs/path/shared-repo"), Worktree: false, Inject: true},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("roots = %+v, want %+v", got, want)
@@ -43,7 +55,7 @@ func TestParseRootsFile(t *testing.T) {
 		{"not json", `roots: /a`, "roots"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ParseRootsFile([]byte(tc.file))
+			_, err := ParseRootsFile([]byte(osRoots(tc.file)))
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("err = %v, want one mentioning %q", err, tc.wantErr)
 			}
@@ -67,9 +79,9 @@ func TestParseRootsFileWindowsPath(t *testing.T) {
 
 func TestMarshalRootsFileRoundTrip(t *testing.T) {
 	for _, in := range [][]Root{
-		RootsFromFlags([]string{"/a", "/b"}, true, true),
-		RootsFromFlags([]string{"/a"}, false, false),
-		RootsFromFlags([]string{"/a"}, true, false),
+		RootsFromFlags([]string{osRoots("/a"), osRoots("/b")}, true, true),
+		RootsFromFlags([]string{osRoots("/a")}, false, false),
+		RootsFromFlags([]string{osRoots("/a")}, true, false),
 	} {
 		got, err := ParseRootsFile(MarshalRootsFile(in))
 		if err != nil || fmt.Sprint(got) != fmt.Sprint(in) {
@@ -96,16 +108,16 @@ func TestLookupRoot(t *testing.T) {
 
 // Roots-reload spec R5: the file may carry max_tasks, 1..8192 (bodies-streamed spec B10).
 func TestParseRootsConfigMaxTasks(t *testing.T) {
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/a"}]}`))
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/a"}]}`)))
 	if err != nil || c.MaxTasks != 0 {
 		t.Fatalf("absent: %+v %v", c, err)
 	}
-	c, err = ParseRootsConfig([]byte(`{"max_tasks":24,"roots":[{"path":"/a"}]}`))
+	c, err = ParseRootsConfig([]byte(osRoots(`{"max_tasks":24,"roots":[{"path":"/a"}]}`)))
 	if err != nil || c.MaxTasks != 24 || len(c.Roots) != 1 {
 		t.Fatalf("24: %+v %v", c, err)
 	}
 	for _, bad := range []string{`0`, `-1`, `65536`, `"8"`, `1.5`} {
-		if _, err := ParseRootsConfig([]byte(`{"max_tasks":` + bad + `,"roots":[{"path":"/a"}]}`)); err == nil || !strings.Contains(err.Error(), "max_tasks") {
+		if _, err := ParseRootsConfig([]byte(osRoots(`{"max_tasks":` + bad + `,"roots":[{"path":"/a"}]}`))); err == nil || !strings.Contains(err.Error(), "max_tasks") {
 			t.Errorf("max_tasks %s: %v, want an error naming max_tasks", bad, err)
 		}
 	}
@@ -121,7 +133,7 @@ func TestEffectiveMaxTasks(t *testing.T) {
 }
 
 func TestMarshalRootsConfigMaxTasks(t *testing.T) {
-	in := RootsConfig{Roots: []Root{{Path: "/a", Worktree: true, Inject: true}}, MaxTasks: 6}
+	in := RootsConfig{Roots: []Root{osRoot("/a")}, MaxTasks: 6}
 	got, err := ParseRootsConfig(MarshalRootsConfig(in))
 	if err != nil || got.MaxTasks != 6 {
 		t.Fatalf("round trip: %+v %v", got, err)
@@ -134,10 +146,10 @@ func TestMarshalRootsConfigMaxTasks(t *testing.T) {
 // Bodies-streamed spec B10: a runner runs at most protocol.MaxRunnerTasks
 // tasks, so the answer's accepted bitmap fits one datagram.
 func TestRootsFileMaxTasksBound(t *testing.T) {
-	if c, err := ParseRootsConfig([]byte(`{"max_tasks":8192,"roots":[{"path":"/a"}]}`)); err != nil || c.MaxTasks != 8192 {
+	if c, err := ParseRootsConfig([]byte(osRoots(`{"max_tasks":8192,"roots":[{"path":"/a"}]}`))); err != nil || c.MaxTasks != 8192 {
 		t.Fatalf("8192: %+v %v", c, err)
 	}
-	_, err := ParseRootsConfig([]byte(`{"max_tasks":8193,"roots":[{"path":"/a"}]}`))
+	_, err := ParseRootsConfig([]byte(osRoots(`{"max_tasks":8193,"roots":[{"path":"/a"}]}`)))
 	if err == nil || !strings.Contains(err.Error(), "8192") {
 		t.Fatalf("8193: %v, want an error naming 8192", err)
 	}

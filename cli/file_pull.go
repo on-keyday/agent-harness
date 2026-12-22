@@ -288,7 +288,7 @@ func validateRelPathLocal(stagingRoot, rel string) (string, error) {
 	if rel == "" {
 		return "", fmt.Errorf("rel path empty")
 	}
-	if filepath.IsAbs(rel) {
+	if filepath.IsAbs(rel) || strings.HasPrefix(rel, "/") { // on Windows /x is not IsAbs
 		return "", fmt.Errorf("rel path is absolute")
 	}
 	cleaned := filepath.Clean(rel)

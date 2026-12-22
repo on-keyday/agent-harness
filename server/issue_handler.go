@@ -572,7 +572,7 @@ func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *st
 			i.Proposals[proposal] = IssueProposal{Text: proposalText, ByKind: kind, By: by}
 			entry.Message = fmt.Sprintf("proposal [%d] rewritten", proposal)
 		}
-		i.EditedAt = now
+		i.edited(now)
 		i.appendHistory(entry)
 		return nil
 	})
@@ -592,7 +592,7 @@ func (h *TaskHandler) issuePropose(who caller, id protocol.IssueID, body *protoc
 			return &r
 		}
 		i.Proposals = append(i.Proposals, IssueProposal{Text: text, ByKind: kind, By: by})
-		i.EditedAt = now
+		i.edited(now)
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Proposed, At: now, ByKind: kind, By: by})
 		return nil
 	})
@@ -604,7 +604,8 @@ func (h *TaskHandler) issueClose(who caller, id protocol.IssueID) protocol.Issue
 	by := actorHex(who.Principal)
 	now := h.Issues.now()
 	return h.issueUpdate(who, id, issueVerbClose, func(i *Issue) *protocol.IssueResponse {
-		i.State, i.CloseReason, i.EditedAt = protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped, now
+		i.State, i.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped
+		i.edited(now)
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Closed, At: now, ByKind: kind, By: by})
 		return nil
 	})
@@ -615,7 +616,8 @@ func (h *TaskHandler) issueReopen(who caller, id protocol.IssueID) protocol.Issu
 	by := actorHex(who.Principal)
 	now := h.Issues.now()
 	return h.issueUpdate(who, id, issueVerbReopen, func(i *Issue) *protocol.IssueResponse {
-		i.State, i.CloseReason, i.EditedAt = protocol.IssueState_Open, protocol.IssueCloseReason_None, now
+		i.State, i.CloseReason = protocol.IssueState_Open, protocol.IssueCloseReason_None
+		i.edited(now)
 		i.Decision = nil
 		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Reopened, At: now, ByKind: kind, By: by})
 		return nil

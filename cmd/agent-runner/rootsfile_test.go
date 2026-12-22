@@ -52,9 +52,20 @@ func TestMissingRootsFileNamesTheWriter(t *testing.T) {
 	}
 }
 
+// absRoot is p as --roots makes it: on Windows /a is C:/a, on the drive of the
+// working directory.
+func absRoot(t *testing.T, p string) string {
+	t.Helper()
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.ToSlash(abs)
+}
+
 func TestRootsFromFlagsUnchanged(t *testing.T) {
 	got, err := resolveRoots(rootsCfg("/a, /b/", "", true, true), map[string]bool{"roots": true})
-	want := []runner.Root{{Path: "/a", Worktree: false, Inject: true}, {Path: "/b", Worktree: false, Inject: true}}
+	want := []runner.Root{{Path: absRoot(t, "/a"), Worktree: false, Inject: true}, {Path: absRoot(t, "/b"), Worktree: false, Inject: true}}
 	if err != nil || fmt.Sprint(got.Roots) != fmt.Sprint(want) {
 		t.Fatalf("roots = %+v, %v; want %+v", got, err, want)
 	}
@@ -68,7 +79,7 @@ func TestWriteRootsFileRoundTrip(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	back, err := resolveRoots(rootsCfg(".", file, false, false), nil)
-	want := runner.RootsFromFlags([]string{"/a", "/b"}, true, false)
+	want := runner.RootsFromFlags([]string{absRoot(t, "/a"), absRoot(t, "/b")}, true, false)
 	if err != nil || fmt.Sprint(back.Roots) != fmt.Sprint(want) {
 		t.Fatalf("read back %+v, %v; want %+v", back, err, want)
 	}

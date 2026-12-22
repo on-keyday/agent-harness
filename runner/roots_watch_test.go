@@ -88,9 +88,9 @@ func paths(c RootsConfig) string {
 	return strings.Join(p, ",")
 }
 
-const (
-	fileA  = `{"roots":[{"path":"/a"}]}`
-	fileAB = `{"max_tasks":9,"roots":[{"path":"/a"},{"path":"/b","worktree":false}]}`
+var (
+	fileA  = osRoots(`{"roots":[{"path":"/a"}]}`)
+	fileAB = osRoots(`{"max_tasks":9,"roots":[{"path":"/a"},{"path":"/b","worktree":false}]}`)
 )
 
 // R2: a change is read once its stat held still for two polls.
@@ -102,11 +102,11 @@ func TestWatcherAppliesAfterTwoEqualPolls(t *testing.T) {
 	}
 	r.write(fileAB)
 	r.w.Poll()
-	if paths(r.st.Load()) != "/a" || len(r.sent) != 0 {
+	if paths(r.st.Load()) != osRoots("/a") || len(r.sent) != 0 {
 		t.Fatal("applied on the first poll that saw the change")
 	}
 	r.w.Poll()
-	if got := r.st.Load(); paths(got) != "/a,/b" || got.MaxTasks != 9 {
+	if got := r.st.Load(); paths(got) != osRoots("/a,/b") || got.MaxTasks != 9 {
 		t.Fatalf("not applied: %+v", got)
 	}
 	if len(r.sent) != 1 || r.sent[0].ErrorPresent() || r.sent[0].MaxTasks != 9 || len(r.sent[0].AllowedRoots) != 2 {
@@ -125,7 +125,7 @@ func TestWatcherWaitsWhileWriting(t *testing.T) {
 		r.write(fileAB[:10+i])
 		r.w.Poll()
 	}
-	if len(r.sent) != 0 || paths(r.st.Load()) != "/a" {
+	if len(r.sent) != 0 || paths(r.st.Load()) != osRoots("/a") {
 		t.Fatalf("read a file still being written: %+v", r.sent)
 	}
 }
@@ -137,7 +137,7 @@ func TestWatcherBadFileKeepsState(t *testing.T) {
 	r.write(`{"roots":[`)
 	r.w.Poll()
 	r.w.Poll()
-	if paths(r.st.Load()) != "/a" {
+	if paths(r.st.Load()) != osRoots("/a") {
 		t.Fatal("a bad file changed the roots")
 	}
 	if len(r.sent) != 1 || !r.sent[0].ErrorPresent() || len(r.sent[0].AllowedRoots) != 1 {
@@ -174,7 +174,7 @@ func TestWatcherRenameSave(t *testing.T) {
 	r.w.Poll()
 	r.w.Poll()
 	r.w.Poll()
-	if len(r.sent) != 1 || paths(r.st.Load()) != "/a,/b" {
+	if len(r.sent) != 1 || paths(r.st.Load()) != osRoots("/a,/b") {
 		t.Fatalf("rename save: %+v", r.sent)
 	}
 }
@@ -188,13 +188,13 @@ func TestWatcherMissingThenWritten(t *testing.T) {
 	if len(r.sent) != 1 || r.sent[0].Error() == nil || !strings.Contains(string(*r.sent[0].Error()), "/cfg/roots.json") {
 		t.Fatalf("missing file: %+v", r.sent)
 	}
-	if paths(r.st.Load()) != "/a" {
+	if paths(r.st.Load()) != osRoots("/a") {
 		t.Fatal("a missing file changed the roots")
 	}
 	r.write(fileAB)
 	r.w.Poll()
 	r.w.Poll()
-	if len(r.sent) != 2 || r.sent[1].ErrorPresent() || paths(r.st.Load()) != "/a,/b" {
+	if len(r.sent) != 2 || r.sent[1].ErrorPresent() || paths(r.st.Load()) != osRoots("/a,/b") {
 		t.Fatalf("rewritten: %+v", r.sent)
 	}
 }

@@ -56,6 +56,11 @@ jobs:
       - name: make vet
         run: make vet
 
+      # The tests of every package must compile for Windows; the windows job
+      # below runs them.
+      - name: make vet-windows
+        run: make vet-windows
+
       # -race here, not just in one-off plan checklists: the runner, server and
       # board keep gaining hand-written concurrency, and a race check that ran
       # once during development guards nothing added after it. Unit tests only
@@ -68,6 +73,54 @@ jobs:
 
       - name: go build ./... (compile-check everything)
         run: go build ./...
+
+  windows:
+    name: go test on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        # Git's bash, whose PATH has the sh.exe that the tests' fake agents and
+        # hooks run on (internal/testsh).
+        shell: bash
+    steps:
+      # The image checks text files out with CRLF, and a shell script or a
+      # golden file with CRLF is not the file the tests mean.
+      - name: check out files as committed
+        run: git config --global core.autocrlf false
+
+      # The image's TEMP is an 8.3 short path (C:\Users\RUNNER~1\...), which git
+      # and filepath.EvalSymlinks answer with the long one; tests compare the two.
+      - name: a temp directory without a short name
+        run: |
+          mkdir -p "$RUNNER_TEMP/t"
+          echo "TEMP=$RUNNER_TEMP\\t" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP\\t" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go test
+        run: go test -json -count=1 -timeout 20m ./... > "$RUNNER_TEMP/test.json"
+
+      # go test names neither the skipped tests nor why. The symlink, console,
+      # shim and shell tests can run on this image, so their skip is a failure;
+      # the names are one test of each kind, which also catches a kind that is
+      # no longer compiled in.
+      - name: failures, and every skipped test with its reason
+        if: always()
+        run: |
+          python scripts/go_test_report.py "$RUNNER_TEMP/test.json" \
+            --no-skip 'symlink|no console|no sh on PATH|System32 cmd\.exe' \
+            --must-pass TestOpenExecInjectionStaysInTheTree \
+            --must-pass TestPreambleLandsCursorVisibilityOnAConsole \
+            --must-pass TestConsoleRepaintReconstructsScreen \
+            --must-pass TestStageSSHDShim \
+            --must-pass TestOneshotOpenUsesOneshotTemplate
 
   integration:
     name: integration tests (-tags integration)

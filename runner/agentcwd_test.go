@@ -46,7 +46,7 @@ func TestPWDReporterHelper(t *testing.T) {
 // resolves against, so one task would resume another's conversation. See
 // AgentCwdEnv.
 func TestOpenExecSetsPWDToCWD(t *testing.T) {
-	taskDir := t.TempDir()
+	taskDir := filepath.ToSlash(t.TempDir())
 
 	// A PWD that is real but wrong, standing in for the runner's own
 	// inherited value. The child must report taskDir, not this.

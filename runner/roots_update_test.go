@@ -10,9 +10,9 @@ import (
 // runs when the operator updates that target (runner-update spec §4).
 
 func TestRootsFileUpdateEntriesParse(t *testing.T) {
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[
 		{"target":"self","argv":["/bin/x","a"]},
-		{"target":"lab-s2","argv":["/bin/y"]}]}`))
+		{"target":"lab-s2","argv":["/bin/y"]}]}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestRootsFileUpdateEntriesParse(t *testing.T) {
 		t.Fatalf("targets %q", got)
 	}
 	argv, ok := c.UpdateArgv("lab-s2")
-	if !ok || !reflect.DeepEqual(argv, []string{"/bin/y"}) {
+	if !ok || !reflect.DeepEqual(argv, []string{osRoots("/bin/y")}) {
 		t.Fatalf("argv %q %v", argv, ok)
 	}
 	if _, ok := c.UpdateArgv("g1"); ok {
@@ -43,19 +43,19 @@ func TestRootsFileUpdateRefusals(t *testing.T) {
 		{"too many", `[` + strings.Join(nine, ",") + `]`, "16"},
 		{"control character", `[{"target":"a\u0007b","argv":["/x"]}]`, "control"},
 	} {
-		_, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":` + tc.update + `}`))
+		_, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":` + tc.update + `}`)))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err %v, want one naming %q", tc.name, err, tc.want)
 		}
 	}
 	// The control: a valid entry is accepted.
-	if _, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[{"target":"self","argv":["/x"]}]}`)); err != nil {
+	if _, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[{"target":"self","argv":["/x"]}]}`))); err != nil {
 		t.Fatalf("a valid entry: %v", err)
 	}
 }
 
 func TestRootsFileWithoutUpdateStillParses(t *testing.T) {
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"max_tasks":2}`))
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"max_tasks":2}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestRootsFileWithoutUpdateStillParses(t *testing.T) {
 }
 
 func TestRootsFileUpdateRoundTrips(t *testing.T) {
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[{"target":"self","argv":["/bin/x","a b"]}]}`))
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[{"target":"self","argv":["/bin/x","a b"]}]}`)))
 	if err != nil {
 		t.Fatal(err)
 	}

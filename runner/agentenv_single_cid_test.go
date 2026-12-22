@@ -30,7 +30,7 @@ import (
 func TestSpawnedAgentGetsOneServerCIDNotTheCandidateList(t *testing.T) {
 	t.Setenv("HARNESS_SERVER_CID", "ws:10.0.0.1:8539-1,ws:10.0.0.2:8539-2")
 
-	repo := t.TempDir()
+	repo := filepath.ToSlash(t.TempDir())
 	out := filepath.Join(t.TempDir(), "out")
 	script := writeFakeClaude(t, `echo "CID=[$HARNESS_SERVER_CID]" > '`+out+`'`)
 

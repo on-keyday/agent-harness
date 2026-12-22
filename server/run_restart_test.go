@@ -76,7 +76,7 @@ func readoptedRun(t *testing.T, states []string, carry bool) (*TaskHandler, stri
 	id := createBG(t, h.Tasks, protocol.TaskKind_Interactive,
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}.WithDefaults(protocol.TaskKind_Interactive)})
 	h.Tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
-	time.Sleep(2 * time.Millisecond)
+	sleepPastClock(2 * time.Millisecond)
 
 	before := newFakeStream(t)
 	old := NewSessionMux(ctx, id, protocol.TaskKind_Interactive, before, NewRingBuffer(1<<20), SessionHooks{})
@@ -85,7 +85,7 @@ func readoptedRun(t *testing.T, states []string, carry bool) (*TaskHandler, stri
 		before.QueueRead(makeWireFrame(1, []byte("\x1b]7501;state="+st+"\x1b\\")))
 		want := st
 		waitFor(t, func() bool { s, _, _ := old.Program(); return programStateOf(want) == s })
-		time.Sleep(2 * time.Millisecond)
+		sleepPastClock(2 * time.Millisecond)
 	}
 	start := time.Unix(0, 0)
 	if e, _ := h.Tasks.Get(id); e.StartedAt != nil {

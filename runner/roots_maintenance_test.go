@@ -14,20 +14,20 @@ import (
 // restarting, as before.
 
 func TestRootsFileMaintenanceDefaults(t *testing.T) {
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[{"target":"self","argv":["/bin/x"]}]}`))
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[{"target":"self","argv":["/bin/x"]}]}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []UpdateEntry{{Target: "self", Name: "update", Restarts: true, Argv: []string{"/bin/x"}}}
+	want := []UpdateEntry{{Target: "self", Name: "update", Restarts: true, Argv: []string{osRoots("/bin/x")}}}
 	if got := c.MaintenanceEntries(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("entries %+v, want %+v", got, want)
 	}
 }
 
 func TestRootsFileMaintenanceNamedEntry(t *testing.T) {
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[
 		{"target":"self","argv":["/bin/up"]},
-		{"target":"self","name":"helpers","restarts":false,"argv":["/usr/bin/make","helpers"]}]}`))
+		{"target":"self","name":"helpers","restarts":false,"argv":["/usr/bin/make","helpers"]}]}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,10 +35,10 @@ func TestRootsFileMaintenanceNamedEntry(t *testing.T) {
 	if len(e) != 2 || e[1].Name != "helpers" || e[1].Restarts {
 		t.Fatalf("entries %+v", e)
 	}
-	if argv, ok := c.MaintenanceArgv("self", "helpers"); !ok || !reflect.DeepEqual(argv, []string{"/usr/bin/make", "helpers"}) {
+	if argv, ok := c.MaintenanceArgv("self", "helpers"); !ok || !reflect.DeepEqual(argv, []string{osRoots("/usr/bin/make"), "helpers"}) {
 		t.Fatalf("helpers argv %q %v", argv, ok)
 	}
-	if argv, ok := c.UpdateArgv("self"); !ok || argv[0] != "/bin/up" {
+	if argv, ok := c.UpdateArgv("self"); !ok || argv[0] != osRoots("/bin/up") {
 		t.Fatalf("UpdateArgv is the update entry's: %q %v", argv, ok)
 	}
 	// The legacy list carries only the `update` operations.
@@ -51,8 +51,8 @@ func TestRootsFileMaintenanceNamedEntry(t *testing.T) {
 }
 
 func TestRootsFileSameTargetTwoNames(t *testing.T) {
-	if _, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[
-		{"target":"a","argv":["/x"]},{"target":"a","name":"b","argv":["/y"]}]}`)); err != nil {
+	if _, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[
+		{"target":"a","argv":["/x"]},{"target":"a","name":"b","argv":["/y"]}]}`))); err != nil {
 		t.Fatalf("one target, two names: %v", err)
 	}
 }
@@ -78,7 +78,7 @@ func TestRootsFileMaintenanceRefusals(t *testing.T) {
 		{"too many", `[` + strings.Join(many, ",") + `]`, "16"},
 		{"too wide", `[` + strings.Join(wide, ",") + `]`, "bytes"},
 	} {
-		_, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":` + tc.update + `}`))
+		_, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":` + tc.update + `}`)))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err %v, want one naming %q", tc.name, err, tc.want)
 		}
@@ -86,9 +86,9 @@ func TestRootsFileMaintenanceRefusals(t *testing.T) {
 }
 
 func TestRootsFileMaintenanceRoundTrip(t *testing.T) {
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[
 		{"target":"self","argv":["/bin/x"]},
-		{"target":"self","name":"helpers","restarts":false,"argv":["/bin/y"]}]}`))
+		{"target":"self","name":"helpers","restarts":false,"argv":["/bin/y"]}]}`)))
 	if err != nil {
 		t.Fatal(err)
 	}

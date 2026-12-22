@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/internal/testsh"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -87,9 +88,9 @@ func openOneshot(t *testing.T, prompt string, resume, eventStream bool, out stri
 	t.Helper()
 	return openExec(t, AgentProfile{
 		Name:              "default",
-		Bin:               "/bin/sh",
-		OneshotArgv:       []string{"-c", `printf %s "$1" > ` + out + `; exit 3`, "sh", "{prompt}"},
-		ResumeOneshotArgv: []string{"-c", `printf resumed > ` + out + `; exit 4`, "sh", "{prompt}"},
+		Bin:               testsh.Shell(t),
+		OneshotArgv:       []string{"-c", `printf %s "$1" > ` + testsh.Word(out) + `; exit 3`, "sh", "{prompt}"},
+		ResumeOneshotArgv: []string{"-c", `printf resumed > ` + testsh.Word(out) + `; exit 4`, "sh", "{prompt}"},
 	}, true, prompt, resume, eventStream, nil)
 }
 
@@ -114,7 +115,7 @@ type execOpts struct {
 func openExecOpts(t *testing.T, p AgentProfile, o execOpts, running func(s *Session, taskIDHex string)) oneshotRun {
 	t.Helper()
 	oneshot, prompt, resume, eventStream := o.oneshot, o.prompt, o.resume, o.eventStream
-	repo := t.TempDir()
+	repo := filepath.ToSlash(t.TempDir()) // as the wire carries it
 	ps, err := NewProfileSet(p, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +168,7 @@ func openExecOpts(t *testing.T, p AgentProfile, o execOpts, running func(s *Sess
 
 // gatedSh is a /bin/sh argv that waits for the file gate to exist and exits.
 func gatedSh(gate string) []string {
-	return []string{"-c", `while [ ! -e "` + gate + `" ]; do sleep 0.02; done`, "sh", "{prompt}"}
+	return []string{"-c", `while [ ! -e ` + testsh.Word(gate) + ` ]; do sleep 0.02; done`, "sh", "{prompt}"}
 }
 
 // A --oneshot child runs in a PTY, where git, systemctl and journalctl start
@@ -189,8 +190,8 @@ func TestOneshotOpenDisablesPagers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "out")
-			argv := []string{"-c", report + out, "sh", "{prompt}"}
-			openExec(t, AgentProfile{Name: "default", Bin: "/bin/sh", OneshotArgv: argv, InteractiveArgv: argv},
+			argv := []string{"-c", report + testsh.Word(out), "sh", "{prompt}"}
+			openExec(t, AgentProfile{Name: "default", Bin: testsh.Shell(t), OneshotArgv: argv, InteractiveArgv: argv},
 				tc.oneshot, "p", false, false, nil)
 			if b, err := os.ReadFile(out); err != nil || string(b) != tc.want {
 				t.Fatalf("PAGER|GIT_PAGER|SYSTEMD_PAGER = %q (err %v), want %q", b, err, tc.want)
@@ -215,7 +216,7 @@ func TestOneshotOpenInstallsNoWake(t *testing.T) {
 			gate := filepath.Join(t.TempDir(), "gate")
 			argv := gatedSh(gate)
 			var hasWake bool
-			openExec(t, AgentProfile{Name: "default", Bin: "/bin/sh", OneshotArgv: argv, InteractiveArgv: argv},
+			openExec(t, AgentProfile{Name: "default", Bin: testsh.Shell(t), OneshotArgv: argv, InteractiveArgv: argv},
 				tc.oneshot, "p", false, false, func(s *Session, id string) {
 					s.mu.Lock()
 					e, _ := s.reg.get(id)

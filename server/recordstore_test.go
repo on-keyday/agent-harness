@@ -233,6 +233,7 @@ func TestReopenRunAppends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer w2.Detach()
 	_ = w2.Append(recEntry(6, "after"))
 	_ = w2.Flush()
 	if got := strings.Join(payloads(readAll(t, s2, recTask, 2)), ","); got != "before,after" {

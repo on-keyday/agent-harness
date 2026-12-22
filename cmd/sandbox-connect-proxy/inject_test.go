@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -137,6 +138,9 @@ func TestParseUpstream(t *testing.T) {
 }
 
 func TestParseUpstreamUnix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the relay socket is Unix only (relay_unix.go)")
+	}
 	u, p, err := parseUpstream("unix:/run/harness-relay/sock")
 	if err != nil {
 		t.Fatal(err)

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/internal/testsh"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/topics"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -43,6 +44,16 @@ func TestCapBuf_CapsAndDropsOverflow(t *testing.T) {
 	}
 }
 
+// hookCmd is the --notify-hook value that runs script. It is split at spaces,
+// so on Windows sh goes by name: its path has one ("Program Files").
+func hookCmd(t *testing.T, script string) string {
+	argv := testsh.Script(t, script)
+	if len(argv) > 1 {
+		argv[0] = "sh"
+	}
+	return strings.Join(argv, " ")
+}
+
 func TestRunNotifyHook_LogsHookOutputOnFailure(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "hook.sh")
@@ -58,7 +69,7 @@ func TestRunNotifyHook_LogsHookOutputOnFailure(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(logbuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	defer slog.SetDefault(old)
 
-	if got := runNotifyHook(script, notifyHookPayload{Text: "x"}); got != protocol.NotifyStatus_Accepted {
+	if got := runNotifyHook(hookCmd(t, script), notifyHookPayload{Text: "x"}); got != protocol.NotifyStatus_Accepted {
 		t.Fatalf("status = %v, want accepted (failures are logged, not returned)", got)
 	}
 
@@ -89,12 +100,12 @@ func TestRunNotifyHook_Accepted_DeliversPayload(t *testing.T) {
 	dir := t.TempDir()
 	outFile := filepath.Join(dir, "out.txt")
 	script := filepath.Join(dir, "hook.sh")
-	body := "#!/bin/sh\ncat > " + outFile + "\necho \"LEVEL=$HARNESS_NOTIFY_LEVEL\" >> " + outFile + "\n"
+	body := "#!/bin/sh\ncat > " + testsh.Word(outFile) + "\necho \"LEVEL=$HARNESS_NOTIFY_LEVEL\" >> " + testsh.Word(outFile) + "\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	status := runNotifyHook(script, notifyHookPayload{Level: "warn", Text: "hello", Origin: "external"})
+	status := runNotifyHook(hookCmd(t, script), notifyHookPayload{Level: "warn", Text: "hello", Origin: "external"})
 	if status != protocol.NotifyStatus_Accepted {
 		t.Fatalf("status = %v, want accepted", status)
 	}
@@ -122,12 +133,12 @@ func TestRunNotifyHook_ArgsPassedThrough(t *testing.T) {
 	dir := t.TempDir()
 	outFile := filepath.Join(dir, "out.txt")
 	script := filepath.Join(dir, "hook.sh")
-	body := "#!/bin/sh\necho \"ARGS=$*\" > " + outFile + "\n"
+	body := "#!/bin/sh\necho \"ARGS=$*\" > " + testsh.Word(outFile) + "\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	status := runNotifyHook(script+" --flag value", notifyHookPayload{Text: "x"})
+	status := runNotifyHook(hookCmd(t, script)+" --flag value", notifyHookPayload{Text: "x"})
 	if status != protocol.NotifyStatus_Accepted {
 		t.Fatalf("status = %v, want accepted", status)
 	}
@@ -461,11 +472,11 @@ func TestHandleNotify_HookCarriesIdentity(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out.json")
 	hook := filepath.Join(dir, "hook.sh")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\ncat > "+out+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ncat > "+testsh.Word(out)+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	h := newTestHandler(t)
-	h.NotifyHook = hook
+	h.NotifyHook = hookCmd(t, hook)
 	h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent {
 		ev.ServerEpoch, ev.Seq = 7, 12
 		return ev

@@ -181,6 +181,18 @@ type IssueHistoryEntry struct {
 	AgentArgs []string
 }
 
+// edited stamps EditedAt, always later than the last one. A decision names the
+// EditedAt it read (IssueDecide.seen_edited_at) and is refused when the issue
+// has another, so two edits must not share one: they would when the clock has
+// not moved between them (it advances in steps of up to 15.6 ms on Windows) or
+// was set back.
+func (i *Issue) edited(now time.Time) {
+	if now.UnixNano() <= i.EditedAt.UnixNano() { // the wall clock: what the wire carries
+		now = i.EditedAt.Add(time.Nanosecond)
+	}
+	i.EditedAt = now
+}
+
 func (i *Issue) appendHistory(e IssueHistoryEntry) {
 	i.History = append(i.History, e)
 	if n := len(i.History) - issueHistoryMax; n > 0 {

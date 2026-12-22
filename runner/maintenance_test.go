@@ -15,10 +15,10 @@ import (
 
 func maintCfg(t *testing.T) RootsConfig {
 	t.Helper()
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[
 		{"target":"self","argv":["/bin/up"]},
 		{"target":"self","name":"helpers","restarts":false,"argv":["/bin/helpers","x"]},
-		{"target":"guest","argv":["/bin/guest"]}]}`))
+		{"target":"guest","argv":["/bin/guest"]}]}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestRunMaintenanceRunsTheNamedArgv(t *testing.T) {
 	var got []string
 	var unit string
 	ended := runMaintenance(maintCfg(t), "self", "helpers", "operator", t.TempDir(), recordSpawn(&got, &unit), slog.Default())
-	if !reflect.DeepEqual(got, []string{"/bin/helpers", "x"}) {
+	if !reflect.DeepEqual(got, []string{osRoots("/bin/helpers"), "x"}) {
 		t.Fatalf("spawned %q", got)
 	}
 	if ended.Outcome != protocol.UpdateOutcome_Exited || string(ended.Name.Name) != "helpers" || string(ended.Target.Name) != "self" {

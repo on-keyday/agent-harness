@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/on-keyday/agent-harness/internal/testsh"
 )
 
 // These drive a FAKE agent, not claude: the behaviours under test are the
@@ -27,7 +29,7 @@ func fakeAgent(t *testing.T, argvFile, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "fake-agent.sh")
 	script := "#!/bin/sh\n" +
-		"printf '%s\\n' \"$*\" > " + argvFile + "\n" + body
+		"printf '%s\\n' \"$*\" > " + testsh.Word(argvFile) + "\n" + body
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func fakeAgent(t *testing.T, argvFile, body string) string {
 func runAdapter(t *testing.T, agent string, opts ClaudeOpts, neutralIn string) ([]Msg, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	opts.Argv = append([]string{agent}, opts.Argv...)
+	opts.Argv = append(testsh.Script(t, agent), opts.Argv...)
 	opts.Out = &out
 	opts.In = strings.NewReader(neutralIn)
 	opts.ErrOut = &errOut
@@ -79,7 +81,7 @@ func driveAdapter(t *testing.T, agent string, opts ClaudeOpts, onMsg func(Msg, *
 	inR, inW := io.Pipe()
 	var errOut bytes.Buffer
 
-	opts.Argv = append([]string{agent}, opts.Argv...)
+	opts.Argv = append(testsh.Script(t, agent), opts.Argv...)
 	opts.Out, opts.In, opts.ErrOut = outW, inR, &errOut
 	if opts.Dir == "" {
 		opts.Dir = t.TempDir()
@@ -243,7 +245,7 @@ func TestApprovalRoundTrip(t *testing.T) {
 	inFile := filepath.Join(t.TempDir(), "agent-stdin")
 	agent := fakeAgent(t, argvFile,
 		`printf '%s\n' '{"type":"control_request","request_id":"vendor-9","request":{"subtype":"can_use_tool","tool_name":"Write","display_name":"Write","input":{"file_path":"/x","content":"hi"},"tool_use_id":"toolu_1","permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}'`+"\n"+
-			"cat > "+inFile+"\n")
+			"cat > "+testsh.Word(inFile)+"\n")
 
 	var req *Request
 	msgs, _ := driveAdapter(t, agent, ClaudeOpts{}, func(m Msg, in *Writer) bool {
@@ -295,7 +297,7 @@ func TestApprovalRoundTrip(t *testing.T) {
 func TestUserTurnReachesTheAgent(t *testing.T) {
 	argvFile := filepath.Join(t.TempDir(), "argv")
 	inFile := filepath.Join(t.TempDir(), "agent-stdin")
-	agent := fakeAgent(t, argvFile, "cat > "+inFile+"\n")
+	agent := fakeAgent(t, argvFile, "cat > "+testsh.Word(inFile)+"\n")
 
 	in, _ := json.Marshal(Msg{V: ProtocolVersion, Kind: KindUser, User: &UserTurn{Text: "second turn"}})
 	runAdapter(t, agent, ClaudeOpts{Prompt: "first turn"}, string(in)+"\n")
@@ -346,7 +348,7 @@ func TestSecondAnswerIsRefused(t *testing.T) {
 	inFile := filepath.Join(t.TempDir(), "agent-stdin")
 	agent := fakeAgent(t, argvFile,
 		`printf '%s\n' '{"type":"control_request","request_id":"vendor-1","request":{"subtype":"can_use_tool","tool_name":"Write"}}'`+"\n"+
-			"cat > "+inFile+"\n")
+			"cat > "+testsh.Word(inFile)+"\n")
 
 	msgs, _ := driveAdapter(t, agent, ClaudeOpts{}, func(m Msg, in *Writer) bool {
 		if m.Kind == KindRequest {
@@ -526,7 +528,7 @@ func TestInterruptReachesTheAgentAndItsReceiptDoesNotLeak(t *testing.T) {
 	agent := fakeAgent(t, argvFile,
 		// Answer any control_request with a receipt, the way the real CLI does.
 		"while IFS= read -r line; do "+
-			"printf '%s\\n' \"$line\" >> "+inFile+"; "+
+			"printf '%s\\n' \"$line\" >> "+testsh.Word(inFile)+"; "+
 			`printf '{"type":"control_response","response":{"subtype":"success","request_id":"int-1","response":{"still_queued":[]}}}\n'`+
 			"; done\n")
 
@@ -582,7 +584,7 @@ func TestFinishClosesTheAgentStdinAndEndsTheRun(t *testing.T) {
 	outFile := filepath.Join(t.TempDir(), "agent-saw")
 	// Exits only when its stdin closes, and records that it got there.
 	agent := fakeAgent(t, argvFile,
-		"cat > /dev/null; printf 'stdin-closed\\n' > "+outFile+"\n")
+		"cat > /dev/null; printf 'stdin-closed\\n' > "+testsh.Word(outFile)+"\n")
 
 	var exit *Exit
 	msgs, _ := driveAdapter(t, agent, ClaudeOpts{}, func(m Msg, in *Writer) bool {
@@ -770,7 +772,7 @@ func TestOutputBeforeTheAgentsExitIsNotLost(t *testing.T) {
 	out := &slowWriter{delay: 2 * time.Millisecond}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := RunClaude(ctx, ClaudeOpts{Argv: []string{agent}, Dir: t.TempDir(), Out: out, In: strings.NewReader(""), ErrOut: io.Discard}); err != nil {
+	if err := RunClaude(ctx, ClaudeOpts{Argv: testsh.Script(t, agent), Dir: t.TempDir(), Out: out, In: strings.NewReader(""), ErrOut: io.Discard}); err != nil {
 		t.Fatalf("RunClaude: %v", err)
 	}
 	if n := strings.Count(out.String(), `"line `); n != lines {
@@ -790,7 +792,7 @@ func TestAProcessHoldingTheOutputDoesNotHoldTheSession(t *testing.T) {
 	})
 	var out bytes.Buffer
 	start := time.Now()
-	err := RunClaude(context.Background(), ClaudeOpts{Argv: []string{agent}, Dir: dir, Out: &out, In: strings.NewReader(""), ErrOut: io.Discard})
+	err := RunClaude(context.Background(), ClaudeOpts{Argv: testsh.Script(t, agent), Dir: dir, Out: &out, In: strings.NewReader(""), ErrOut: io.Discard})
 	if err != nil {
 		t.Errorf("RunClaude = %v, want nil: the agent exited 0", err)
 	}

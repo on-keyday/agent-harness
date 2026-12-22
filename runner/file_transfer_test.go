@@ -44,7 +44,7 @@ func TestValidateRelPath(t *testing.T) {
 			if !tc.wantOK && err == nil {
 				t.Fatalf("expected error, got ok with path=%q", got)
 			}
-			if tc.wantOK && got != tc.wantOut {
+			if tc.wantOK && got != filepath.FromSlash(tc.wantOut) {
 				t.Errorf("path mismatch: got %q want %q", got, tc.wantOut)
 			}
 		})

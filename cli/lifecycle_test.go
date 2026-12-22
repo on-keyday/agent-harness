@@ -145,6 +145,7 @@ func TestNextLifecycle_ToolFailureAndInterrupt(t *testing.T) {
 // newer stamp than the recorded one may be recorded.
 func TestRecordSent_OnlyNewerAccepted(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
 	const task = "00112233445566778899aabbccddeeff"
 	idle := applyHookEvent(task, hookEvent{Name: "Stop"}, protocol.LifecycleState_Idle)
 	recordSent(task, idle, protocol.LifecycleSetStatus_Ok)
@@ -233,6 +234,7 @@ func TestParseHookInput(t *testing.T) {
 // lock, so none of these concurrent starts may be lost.
 func TestApplyHookEvent_ConcurrentStartsAllLand(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
 	const task = "00112233445566778899aabbccddeeff"
 	var wg sync.WaitGroup
 	const n = 200
@@ -268,6 +270,7 @@ func TestApplyHookEvent_ConcurrentStartsAllLand(t *testing.T) {
 // call); a state file that cannot be used costs a redundant send, never a skip.
 func TestApplyHookEvent_SkipsRepeats(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
 	const task = "00112233445566778899aabbccddeeff"
 	first := applyHookEvent(task, hookEvent{Name: "UserPromptSubmit", AgentID: ""}, protocol.LifecycleState_Working)
 	if first.skip {
@@ -288,6 +291,7 @@ func TestApplyHookEvent_SkipsRepeats(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CACHE_HOME", ro)
+	t.Setenv("LocalAppData", os.Getenv("XDG_CACHE_HOME")) // the cache dir on Windows
 	recordSent(task, applyHookEvent(task, hookEvent{Name: "UserPromptSubmit", AgentID: ""}, protocol.LifecycleState_Working), protocol.LifecycleSetStatus_Ok)
 	if r := applyHookEvent(task, hookEvent{Name: "PostToolUse", AgentID: ""}, protocol.LifecycleState_Working); r.skip {
 		t.Fatal("an unusable cache dir skipped a report")

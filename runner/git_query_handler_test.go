@@ -565,7 +565,7 @@ func TestSubrepoResolutionSpawnsNoExtraGit(t *testing.T) {
 // three sides a diff can show, so a test can prove which one it got.
 func newThreeSidedFixture(t *testing.T) (repo, headSHA string) {
 	t.Helper()
-	repo = t.TempDir()
+	repo = filepath.ToSlash(t.TempDir())
 	gitRun(t, repo, "init", "-q", "-b", "main")
 	write := func(s string) {
 		if err := os.WriteFile(filepath.Join(repo, "f.txt"), []byte(s), 0o644); err != nil {

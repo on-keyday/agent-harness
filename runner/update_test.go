@@ -18,9 +18,9 @@ import (
 
 func updateCfg(t *testing.T) RootsConfig {
 	t.Helper()
-	c, err := ParseRootsConfig([]byte(`{"roots":[{"path":"/r"}],"update":[
+	c, err := ParseRootsConfig([]byte(osRoots(`{"roots":[{"path":"/r"}],"update":[
 		{"target":"self","argv":["/bin/sh","-c","exit 3"]},
-		{"target":"lab-s2","argv":["/bin/echo","lab"]}]}`))
+		{"target":"lab-s2","argv":["/bin/echo","lab"]}]}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestRunUpdateRunsTheConfiguredArgvForTheTarget(t *testing.T) {
 		return func() (int, error) { return 0, nil }, nil
 	}
 	ended := runUpdate(updateCfg(t), "lab-s2", "operator", t.TempDir(), spawn, slog.Default())
-	if !reflect.DeepEqual(got, []string{"/bin/echo", "lab"}) {
+	if !reflect.DeepEqual(got, []string{osRoots("/bin/echo"), "lab"}) {
 		t.Fatalf("spawned %q, want the file's argv", got)
 	}
 	if ended.Outcome != protocol.UpdateOutcome_Exited || ended.ExitCode != 0 {
