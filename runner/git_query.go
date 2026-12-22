@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
 
 	"path/filepath"
 	"sort"
@@ -14,7 +16,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/peer"
-	"github.com/on-keyday/agent-harness/runner/hostcmd"
+	"github.com/on-keyday/agent-harness/runner/hostgit"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/trsf"
 )
@@ -232,6 +234,9 @@ func rebaseHeadOnTip(rev, tip string, hasWorktree bool) string {
 // them a .gitattributes in the worktree — which the agent can write — names an
 // external diff driver, and reading a diff becomes command execution on the
 // runner host.
+//
+// --submodule=diff is the exception: git runs a second `git diff` inside the
+// submodule, and that one inherits neither flag (see runner/hostgit).
 func gitArgv(req *protocol.RunnerGitQueryRequest, tip string, hasWorktree bool) ([]string, protocol.GitRunStatus) {
 	base := string(req.BaseRev)
 	target := string(req.TargetRev)
@@ -424,9 +429,7 @@ func isGitRepo(dir string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitQueryTimeout)
 	defer cancel()
-	cmd := hostcmd.CommandContext(ctx, "git", "rev-parse", "--git-dir")
-	cmd.Dir = dir
-	return cmd.Run() == nil
+	return hostgit.Command(ctx, dir, "rev-parse", "--git-dir").Run() == nil
 }
 
 // isWorktreeRoot reports whether dir is itself the top level of a git working
@@ -455,12 +458,33 @@ func isWorktreeRoot(dir string) bool {
 func refExists(repoPath, ref string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), gitQueryTimeout)
 	defer cancel()
-	cmd := hostcmd.CommandContext(ctx, "git", "show-ref", "--verify", "--quiet", ref)
-	cmd.Dir = repoPath
-	return cmd.Run() == nil
+	return hostgit.Command(ctx, repoPath, "show-ref", "--verify", "--quiet", ref).Run() == nil
 }
 
-// runGitQuery executes argv in cwd and captures at most maxBytes of stdout.
+// gitPlace is where one query's git runs. wt is set when that is the task's
+// own worktree: git is then told its git directory instead of reading the
+// worktree's .git file (hostgit.Worktree). Otherwise git finds the repository
+// from cwd — the runner's root, or a repository nested in the worktree. A
+// nested one is the agent's throughout: its .git and config decide what git
+// reads, including paths outside the worktree (see runner/hostgit).
+type gitPlace struct {
+	cwd string
+	wt  *hostgit.Worktree
+}
+
+func (p gitPlace) command(ctx context.Context, argv ...string) *exec.Cmd {
+	if p.wt != nil {
+		return p.wt.Command(ctx, argv...)
+	}
+	return hostgit.Command(ctx, p.cwd, argv...)
+}
+
+// runGitQuery is runGitAt for a directory git finds the repository from.
+func runGitQuery(ctx context.Context, cwd string, argv []string, maxBytes uint32) ([]byte, string, bool, protocol.GitRunStatus) {
+	return runGitAt(ctx, gitPlace{cwd: cwd}, argv, maxBytes)
+}
+
+// runGitAt executes argv at place and captures at most maxBytes of stdout.
 // Over the cap the process is killed rather than drained: a diff of a huge
 // tree should not stream gigabytes into memory just to be discarded.
 //
@@ -469,12 +493,11 @@ func refExists(repoPath, ref string) bool {
 // that does not resolve, which is a user-correctable bad_rev; anything else is
 // git_failed and carries stderr verbatim so the operator sees git's words
 // rather than ours.
-func runGitQuery(ctx context.Context, cwd string, argv []string, maxBytes uint32) ([]byte, string, bool, protocol.GitRunStatus) {
+func runGitAt(ctx context.Context, place gitPlace, argv []string, maxBytes uint32) ([]byte, string, bool, protocol.GitRunStatus) {
 	ctx, cancel := context.WithTimeout(ctx, gitQueryTimeout)
 	defer cancel()
 
-	cmd := hostcmd.CommandContext(ctx, "git", argv...)
-	cmd.Dir = cwd
+	cmd := place.command(ctx, argv...)
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
 	stdout, err := cmd.StdoutPipe()
@@ -581,11 +604,16 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 	if st != protocol.GitRunStatus_Ok {
 		return fail(st, "")
 	}
+	place := gitPlace{cwd: cwd}
+	pinned := hasWorktree && !mode.noWorktree
+	// base is the task's own working directory, which the reads that are not
+	// git commands stay inside whatever is re-rooted below.
+	base, sub := cwd, ""
 
 	// Re-root into a nested repository, if one was named. This has to happen
 	// before every other decision below: the tip, the working tree and the
 	// status all become that repository's.
-	if sub := string(req.Subrepo); sub != "" {
+	if sub = string(req.Subrepo); sub != "" {
 		if !hasWorktree {
 			// A nested repo is an untracked directory inside the task's
 			// worktree, so it went with the worktree. The harness/<taskID>
@@ -593,11 +621,22 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 			return fail(protocol.GitRunStatus_NoSource,
 				"the task's worktree is gone, and a nested repository lived inside it")
 		}
-		sr, st := resolveSubrepo(cwd, sub)
-		if st != protocol.GitRunStatus_Ok {
+		if _, st := resolveSubrepo(cwd, sub); st != protocol.GitRunStatus_Ok {
 			return fail(st, "not a git repository root inside this worktree: "+sub)
 		}
+		if s.testHookAfterPathCheck != nil {
+			s.testHookAfterPathCheck()
+		}
+		// resolveSubrepo's answer is about a moment that has passed: the
+		// agent can swap a directory on the path for a symlink before git
+		// gets there. enterSubrepo decides where git actually starts.
+		sr, release, err := enterSubrepo(cwd, sub)
+		if err != nil {
+			return fail(protocol.GitRunStatus_SubrepoInvalid, "not a git repository root inside this worktree: "+sub)
+		}
+		defer release()
 		cwd = sr
+		place, pinned = gitPlace{cwd: sr}, false
 		// The nested repository has its own HEAD, and harness/<taskID> does
 		// not exist in it.
 		tip = "HEAD"
@@ -605,9 +644,10 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 
 	// The worktree side of a file is not a git command — it is the file on
 	// disk. Same containment guards as the file-transfer ops: the path must
-	// resolve inside cwd and must not pass through a symlink.
+	// resolve inside the (nested) repository, must not pass through a symlink,
+	// and is opened through an os.Root on the task's working directory.
 	if req.Kind == protocol.GitQueryKind_File && req.Target == protocol.GitDiffTarget_Worktree {
-		return readWorktreeFile(cwd, string(req.Path), clampMaxBytes(req.MaxBytes))
+		return readWorktreeFile(base, sub, string(req.Path), clampMaxBytes(req.MaxBytes), s.testHookAfterPathCheck)
 	}
 
 	if req.Kind == protocol.GitQueryKind_Subrepos {
@@ -641,7 +681,17 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 		return fail(st, "a revision or pathspec began with '-'")
 	}
 
-	out, stderr, truncated, st := runGitQuery(ctx, cwd, argv, clampMaxBytes(req.MaxBytes))
+	// Only here, where git really starts in the task's worktree: the reads
+	// above need no git directory and must not fail for want of one.
+	if pinned {
+		wt, err := pinWorktree(repoPath, taskIDHex)
+		if err != nil {
+			return fail(protocol.GitRunStatus_GitFailed, err.Error())
+		}
+		place.wt = &wt
+	}
+
+	out, stderr, truncated, st := runGitAt(ctx, place, argv, clampMaxBytes(req.MaxBytes))
 	if st != protocol.GitRunStatus_Ok {
 		return fail(st, stderr)
 	}
@@ -697,10 +747,16 @@ func (s *Session) handleGitQuery(ctx context.Context, req *protocol.RunnerGitQue
 	}
 }
 
-// readWorktreeFile answers the file kind for the worktree side. It is bounded
-// by the same max_bytes as a diff and reports its own truncation, so a huge
-// file cannot be pulled whole into memory just to be cut client-side.
-func readWorktreeFile(cwd, rel string, maxBytes uint32) protocol.GitQueryResult {
+// readWorktreeFile answers the file kind for the worktree side: rel inside the
+// repository at base/sub (sub is "" for the task's own). It is bounded by the
+// same max_bytes as a diff and reports its own truncation, so a huge file
+// cannot be pulled whole into memory just to be cut client-side.
+//
+// The two path checks are an early refusal with a clear message. What keeps
+// the read inside is the os.Root on base: the agent can swap a directory on
+// the path for a symlink after the checks return, and the root then refuses
+// to follow it out. afterCheck is the test hook that makes that swap.
+func readWorktreeFile(base, sub, rel string, maxBytes uint32, afterCheck func()) protocol.GitQueryResult {
 	fail := func(st protocol.GitRunStatus, msg string) protocol.GitQueryResult {
 		var res protocol.GitQueryResult
 		res.Status = st
@@ -712,25 +768,38 @@ func readWorktreeFile(cwd, rel string, maxBytes uint32) protocol.GitQueryResult 
 	if rel == "" {
 		return fail(protocol.GitRunStatus_FileNotFound, "no path given")
 	}
-	full, err := ValidateRelPath(cwd, rel)
+	full, err := ValidateRelPath(filepath.Join(base, sub), rel)
 	if err != nil {
 		return fail(protocol.GitRunStatus_FileNotFound, "path is outside the repository: "+rel)
 	}
-	if err := rejectIfSymlinkInPath(cwd, full); err != nil {
+	if err := rejectIfSymlinkInPath(base, full); err != nil {
 		return fail(protocol.GitRunStatus_FileNotFound, "path passes through a symlink: "+rel)
 	}
-	st, err := os.Stat(full)
+	if afterCheck != nil {
+		afterCheck()
+	}
+	root, inRoot, err := openTransferRoot(base, full)
 	if err != nil {
+		return fail(protocol.GitRunStatus_IoError, err.Error())
+	}
+	defer root.Close()
+	f, err := root.Open(inRoot)
+	if err != nil {
+		if rejectIfSymlinkInPath(base, full) != nil {
+			// Swapped in after the check above; the root refused it.
+			return fail(protocol.GitRunStatus_FileNotFound, "path passes through a symlink: "+rel)
+		}
 		return fail(protocol.GitRunStatus_FileNotFound, "no such file in the working tree: "+rel)
+	}
+	defer f.Close()
+	// The open file, not the path: a second lookup could find something else.
+	st, err := f.Stat()
+	if err != nil {
+		return fail(protocol.GitRunStatus_IoError, err.Error())
 	}
 	if st.IsDir() {
 		return fail(protocol.GitRunStatus_FileNotFound, "that is a directory: "+rel)
 	}
-	f, err := os.Open(full)
-	if err != nil {
-		return fail(protocol.GitRunStatus_IoError, err.Error())
-	}
-	defer f.Close()
 	buf, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)+1))
 	if err != nil {
 		return fail(protocol.GitRunStatus_IoError, err.Error())
@@ -750,4 +819,13 @@ func readWorktreeFile(cwd, rel string, maxBytes uint32) protocol.GitQueryResult 
 	res.Kind = protocol.GitQueryKind_File
 	res.SetFile(body)
 	return res
+}
+
+// recheckSubrepo runs resolveSubrepo's checks again and returns the path.
+func recheckSubrepo(root, rel string) (string, func(), error) {
+	full, st := resolveSubrepo(root, rel)
+	if st != protocol.GitRunStatus_Ok {
+		return "", nil, errors.New("not a git repository root inside the worktree")
+	}
+	return full, func() {}, nil
 }

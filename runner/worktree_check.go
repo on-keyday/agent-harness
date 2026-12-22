@@ -1,10 +1,11 @@
 package runner
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 
-	"github.com/on-keyday/agent-harness/runner/hostcmd"
+	"github.com/on-keyday/agent-harness/runner/hostgit"
 )
 
 // worktreeRootProblem says why root cannot give a task a git worktree, or ""
@@ -18,14 +19,14 @@ import (
 // its git dir. git also finds a bare repo from a directory inside it, which
 // is why the git dir is compared with root rather than the answer trusted.
 func worktreeRootProblem(root string) string {
-	out, err := hostcmd.Command("git", "-C", root, "rev-parse", "--is-bare-repository", "--absolute-git-dir").Output()
+	out, err := hostgit.RootCommand(context.Background(), root, "rev-parse", "--is-bare-repository", "--absolute-git-dir").Output()
 	if err != nil {
 		return root + " is not a git repository"
 	}
 	bare, gitDir, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	top := gitDir
 	if bare != "true" {
-		out, err := hostcmd.Command("git", "-C", root, "rev-parse", "--show-toplevel").Output()
+		out, err := hostgit.RootCommand(context.Background(), root, "rev-parse", "--show-toplevel").Output()
 		if err != nil {
 			// Inside a work tree's .git directory: a repository, but no
 			// work tree to make worktrees of.
@@ -36,7 +37,7 @@ func worktreeRootProblem(root string) string {
 	if !samePath(top, root) {
 		return root + " is inside the git repository " + top + ", not its top"
 	}
-	if err := hostcmd.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}").Run(); err != nil {
+	if err := hostgit.RootCommand(context.Background(), root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}").Run(); err != nil {
 		return root + " has no commit yet"
 	}
 	return ""

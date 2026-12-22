@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/on-keyday/agent-harness/runner/hostcmd"
+	"github.com/on-keyday/agent-harness/runner/hostgit"
 )
 
 // PruneLocal removes worktrees under <repo>/.harness-worktrees/ via
@@ -40,8 +40,7 @@ func PruneLocal(ctx context.Context, repo string, before time.Duration, taskIDs 
 				missing++
 				continue
 			}
-			cmd := hostcmd.Command("git", "worktree", "remove", "--force", path)
-			cmd.Dir = repo
+			cmd := hostgit.RootCommand(ctx, repo, "worktree", "remove", "--force", path)
 			if out2, cerr := cmd.CombinedOutput(); cerr != nil {
 				fmt.Fprintf(out, "skip %s: %s\n", id, out2)
 				skippedError++
@@ -77,8 +76,7 @@ func PruneLocal(ctx context.Context, repo string, before time.Duration, taskIDs 
 		}
 
 		path := filepath.Join(dir, e.Name())
-		cmd := hostcmd.Command("git", "worktree", "remove", "--force", path)
-		cmd.Dir = repo
+		cmd := hostgit.RootCommand(ctx, repo, "worktree", "remove", "--force", path)
 		if out2, cerr := cmd.CombinedOutput(); cerr != nil {
 			fmt.Fprintf(out, "skip %s: %s\n", e.Name(), out2)
 			skippedError++

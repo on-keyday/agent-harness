@@ -23,6 +23,24 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   runner's NoWorktree mode the cwd *is* the checkout the host builds, so there
   is no boundary: only `hooks/` and `config` are made read-only there.
   `probe.sh`'s `git_exec_surfaces` line reports each of these.
+  **A repository the agent makes inside the worktree** (`git init sub`) is a
+  git directory no mount here covers, `--git-readonly` and `--writable`
+  included, and the runner's git reads its config: at `git <query> --subrepo`,
+  and, once the agent has staged it (it is then a gitlink), from the second
+  git that git itself starts in it to see whether it is dirty — at every
+  status of the worktree, the one the runner runs when the task ends among
+  them. So the runner starts every git with command-line overrides of the
+  config keys that name a command, and tells git where the worktree's git
+  directory is instead of letting it read the worktree's `.git` file
+  (`runner/hostgit`). Measured 2026-12-22 on git 2.47.3 and 2.56.1, each
+  running the planted command without the override and not with it:
+  `core.fsmonitor`, a hook (`core.hooksPath`, and `hook.<name>.command` on
+  2.56.1), `gpg.program` through `log.showSignature`, and
+  `remote.<name>.uploadpack` through a lazy fetch. **Still open:** a key that
+  holds a name the repository chooses has no override.
+  `filter.<driver>.clean` in the nested config still runs at those statuses,
+  the one at task end included, and `diff.external` in it runs under
+  `git diff --submodule` (both measured after the change).
   What stays writable is enough to move any branch of the shared repo:
   `git update-ref refs/heads/<any> HEAD` from inside the container created
   that branch in the host's repo, and a file written into `.git/objects/`

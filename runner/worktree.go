@@ -1,14 +1,17 @@
 package runner
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 
-	"github.com/on-keyday/agent-harness/runner/hostcmd"
+	"github.com/on-keyday/agent-harness/runner/hostgit"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -28,6 +31,12 @@ type WorktreeManager struct {
 	// server's delivery check reads as uncommitted work. It is separate from mu so
 	// a long query never blocks Create.
 	removeGate sync.RWMutex
+}
+
+// git is a git command run in the repository itself. Every git the manager
+// starts goes through hostgit: see that package for what it forces and why.
+func (wm *WorktreeManager) git(args ...string) *exec.Cmd {
+	return hostgit.RootCommand(context.Background(), wm.Repo, args...)
 }
 
 // QueryGuard holds off the removal of any worktree of this repository until the
@@ -88,9 +97,7 @@ func (wm *WorktreeManager) Create(taskID string) (string, error) {
 	// recently-removed dir's registration would survive plain `prune`. The
 	// per-repo mutex (wm.mu) ensures no concurrent task is racing us, so a
 	// repo-wide prune is safe.
-	pruneCmd := hostcmd.Command("git", "worktree", "prune", "--expire=now")
-	pruneCmd.Dir = wm.Repo
-	_ = pruneCmd.Run()
+	_ = wm.git("worktree", "prune", "--expire=now").Run()
 
 	// Orphan-dir recovery: dir exists on disk but is not registered as a
 	// worktree (e.g., server restarted while a worktree was active and the
@@ -107,9 +114,7 @@ func (wm *WorktreeManager) Create(taskID string) (string, error) {
 	// and would make the add below fail with "missing but already
 	// registered".
 	if _, err := os.Stat(dir); err == nil {
-		repairCmd := hostcmd.Command("git", "worktree", "repair", dir)
-		repairCmd.Dir = wm.Repo
-		_ = repairCmd.Run()
+		_ = wm.git("worktree", "repair", dir).Run()
 		if wm.worktreeAttachedLocked(dir) {
 			return dir, nil
 		}
@@ -117,9 +122,7 @@ func (wm *WorktreeManager) Create(taskID string) (string, error) {
 		if rmErr := os.RemoveAll(dir); rmErr != nil {
 			return "", fmt.Errorf("worktree orphan dir removal: %w", rmErr)
 		}
-		pruneCmd := hostcmd.Command("git", "worktree", "prune", "--expire=now")
-		pruneCmd.Dir = wm.Repo
-		_ = pruneCmd.Run()
+		_ = wm.git("worktree", "prune", "--expire=now").Run()
 	}
 
 	args := []string{"worktree", "add", "-b", branch, dir}
@@ -128,9 +131,7 @@ func (wm *WorktreeManager) Create(taskID string) (string, error) {
 		// trying to create a new one (which would fail with "already exists").
 		args = []string{"worktree", "add", dir, branch}
 	}
-	cmd := hostcmd.Command("git", args...)
-	cmd.Dir = wm.Repo
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := wm.git(args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("worktree add: %w (%s)", err, out)
 	}
 	return dir, nil
@@ -140,9 +141,7 @@ func (wm *WorktreeManager) Create(taskID string) (string, error) {
 // worktree of wm.Repo, regardless of which branch (or detached commit) it
 // has checked out. Caller must hold wm.mu.
 func (wm *WorktreeManager) worktreeAttachedLocked(dir string) bool {
-	cmd := hostcmd.Command("git", "worktree", "list", "--porcelain")
-	cmd.Dir = wm.Repo
-	out, err := cmd.Output()
+	out, err := wm.git("worktree", "list", "--porcelain").Output()
 	if err != nil {
 		return false
 	}
@@ -204,9 +203,7 @@ func slashPath(p string) string { return strings.ReplaceAll(p, `\`, "/") }
 // Caller must hold wm.mu — this is only invoked from Create which already
 // owns the mutex.
 func (wm *WorktreeManager) branchExistsLocked(branch string) bool {
-	cmd := hostcmd.Command("git", "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
-	cmd.Dir = wm.Repo
-	return cmd.Run() == nil
+	return wm.git("show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run() == nil
 }
 
 // Remove deletes a previously-created worktree. Uses --force to drop dirty changes.
@@ -223,9 +220,7 @@ func (wm *WorktreeManager) removeLocked(taskID string) error {
 	wm.removeGate.Lock()
 	defer wm.removeGate.Unlock()
 	dir := filepath.Join(wm.Repo, ".harness-worktrees", taskID)
-	cmd := hostcmd.Command("git", "worktree", "remove", "--force", dir)
-	cmd.Dir = wm.Repo
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := wm.git("worktree", "remove", "--force", dir).CombinedOutput(); err != nil {
 		return fmt.Errorf("worktree remove: %w (%s)", err, out)
 	}
 	return nil
@@ -274,14 +269,18 @@ func (wm *WorktreeManager) RemoveIfClean(taskID string, ignoredPaths []string) R
 	wm.mu.Lock()
 	defer wm.mu.Unlock()
 
-	dir := filepath.Join(wm.Repo, ".harness-worktrees", taskID)
 	// --untracked-files=all expands a wholly-untracked directory entry like
 	// ".claude/" into its individual files, so prefix matching against
 	// ignoredPaths (e.g. ".claude/skills/") catches them. Default ("normal")
 	// would collapse the dir and our exclusion list would see only ".claude/".
-	cmd := hostcmd.Command("git", "status", "--porcelain", "--untracked-files=all", "-z")
-	cmd.Dir = dir
-	out, err := cmd.Output()
+	//
+	// The worktree is where the task's agent wrote, so git is told where its
+	// git directory is rather than left to read the worktree's .git file.
+	wt, err := pinWorktree(wm.Repo, taskID)
+	if err != nil {
+		return RemoveCleanResult{StatusErr: err}
+	}
+	out, err := wt.Command(context.Background(), "status", "--porcelain", "--untracked-files=all", "-z").Output()
 	if err != nil {
 		return RemoveCleanResult{StatusErr: err}
 	}
@@ -330,4 +329,68 @@ func filterDirtyPaths(porcelainZ []byte, ignoredPaths []string) []string {
 		dirty = append(dirty, path)
 	}
 	return dirty
+}
+
+// pinWorktree names the git directory and the common directory of taskID's
+// worktree from the REPOSITORY's records, so that git run in the worktree is
+// told where they are (hostgit.Worktree) instead of following the worktree's
+// own `.git` file, which the task's agent can rewrite.
+//
+// The git directory is the entry under <common>/worktrees whose `gitdir` file
+// points back at this worktree. `git worktree add` names that entry after the
+// directory, so it is normally <taskID>, but it appends a number when the name
+// is taken, hence the search.
+//
+// It starts no process when the repository's .git is a directory (the case
+// the harness creates), which keeps a query at one git spawn.
+func pinWorktree(repo, taskID string) (hostgit.Worktree, error) {
+	dir := filepath.Join(repo, ".harness-worktrees", taskID)
+	common, err := gitCommonDir(repo)
+	if err != nil {
+		return hostgit.Worktree{}, err
+	}
+	admin := filepath.Join(common, "worktrees")
+	pointsBack := func(name string) bool {
+		b, err := os.ReadFile(filepath.Join(admin, name, "gitdir"))
+		if err != nil {
+			return false
+		}
+		link := strings.TrimSpace(string(b))
+		if !filepath.IsAbs(link) {
+			// worktree.useRelativePaths: relative to the entry itself.
+			link = filepath.Join(admin, name, link)
+		}
+		return samePath(filepath.Dir(link), dir)
+	}
+	name := taskID
+	if !pointsBack(name) {
+		name = ""
+		entries, _ := os.ReadDir(admin)
+		for _, e := range entries {
+			if e.IsDir() && pointsBack(e.Name()) {
+				name = e.Name()
+				break
+			}
+		}
+	}
+	if name == "" {
+		return hostgit.Worktree{}, errors.New("no worktree of " + repo + " is registered at " + dir)
+	}
+	return hostgit.Worktree{Dir: dir, GitDir: filepath.Join(admin, name), CommonDir: common}, nil
+}
+
+// gitCommonDir is the directory holding repo's config, objects and refs.
+// <repo>/.git when that is a directory; otherwise (a bare repository, or a
+// checkout whose .git is a file) git is asked, from the root, which the
+// operator named and no task writes.
+func gitCommonDir(repo string) (string, error) {
+	dotGit := filepath.Join(repo, ".git")
+	if st, err := os.Lstat(dotGit); err == nil && st.IsDir() {
+		return dotGit, nil
+	}
+	out, err := hostgit.RootCommand(context.Background(), repo, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	if err != nil {
+		return "", fmt.Errorf("git common dir of %s: %w", repo, err)
+	}
+	return strings.TrimSpace(string(out)), nil
 }

@@ -66,7 +66,8 @@ func ValidateRelPath(worktreeRoot, rel string) (string, error) {
 // status, not the defense itself: the task's agent owns the tree and can swap
 // a directory for a symlink after this check returns, so every operation
 // after it goes through an os.Root on the worktree (openTransferRoot), which
-// refuses any path leaving it. git_query still relies on this check alone.
+// refuses any path leaving it. git_query's file read does the same
+// (readWorktreeFile), and its --subrepo goes through enterSubrepo.
 //
 // os.Lstat (NOT os.Stat) is mandatory: Stat follows symlinks and would
 // return the target's mode, defeating the check.
