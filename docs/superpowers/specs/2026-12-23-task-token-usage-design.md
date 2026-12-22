@@ -1,7 +1,7 @@
 # Tokens a task used: `transcript usage` and the task list (issue 4da8d0ab)
 
-Status: implemented on the task branch of issue 4da8d0ab (proposal 1, decided
-by the operator 2026-12-23, in two stages). Not landed.
+Status: IMPLEMENTED (2026-12-23). Answers issue 4da8d0ab, proposal 1, decided
+by the operator 2026-12-23, in two stages.
 
 ## Problem
 
