@@ -34,7 +34,7 @@ func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, admit
 	if st != protocol.ExecRunStatus_Ok {
 		return errResp(st)
 	}
-	argv, act, permit, st := h.execGate(p, admitted, body)
+	argv, act, permit, st := h.execGate(p, admitted, req.Host(), body)
 	if st != protocol.ExecRunStatus_Ok {
 		return errResp(st)
 	}
@@ -44,27 +44,30 @@ func (h *TaskHandler) handleOpenExecRun(conn ConnHandle, p gate.Principal, admit
 	return h.openExecRun(permit, conn, req, body, act)
 }
 
-// execGate is exec_run's object gate, decided once the body is in hand
-// (grant conditions spec C7). The dispatch admitted the target with the
-// condition left unapplied, so every answer here is about an object on a
-// target already in reach, and none is an existence oracle for tasks.
+// execGate is an exec's object gate, decided once the body is in hand
+// (grant conditions spec C7). The bit is the one of the exec's place
+// (exec-place spec P1): exec_host for host, exec_run otherwise. The dispatch
+// admitted the target in that bit's scope with its condition left unapplied,
+// so every answer here is about an object on a target already in reach, and
+// none is an existence oracle for tasks.
 //
-//   - An action: it must exist (no_such_action), the caller's exec_run
-//     condition must admit its id (outside_condition), and its values must
-//     fit its params (bad_action_values); the argv is resolved here, on the
-//     server (C8).
-//   - A raw argv: it passes only through an unconditioned exec_run — inScope
-//     reaches nothing through a conditioned bit, so an ActionSet holder is
+//   - An action: it must exist (no_such_action), the caller's condition on
+//     the place's bit must admit its id (outside_condition), and its values
+//     must fit its params (bad_action_values); the argv is resolved here, on
+//     the server (C8).
+//   - A raw argv: it passes only through an unconditioned bit — inScope
+//     reaches nothing through a conditioned one, so an ActionSet holder is
 //     refused outside_condition.
 //
 // The permit it returns is what the open's effects take (openExecRun).
-func (h *TaskHandler) execGate(p gate.Principal, admitted gate.TaskPermit, body *protocol.ExecRunBody) ([]string, *execAction, gate.Permit[gate.Condition], protocol.ExecRunStatus) {
+func (h *TaskHandler) execGate(p gate.Principal, admitted gate.TaskPermit, host bool, body *protocol.ExecRunBody) ([]string, *execAction, gate.Permit[gate.Condition], protocol.ExecRunStatus) {
 	var none gate.Permit[gate.Condition]
+	place := authority.ExecPlaceCap(host)
 	if !body.ActionPresent() {
 		if body.Argv.ArgvLen == 0 {
 			return nil, nil, none, protocol.ExecRunStatus_EmptyArgv
 		}
-		permit, v := p.RequireUnconditioned(admitted, protocol.TaskControlKind_OpenExecRun)
+		permit, v := p.RequireUnconditioned(admitted, protocol.TaskControlKind_OpenExecRun, place)
 		if v.Kind != gate.Allowed {
 			return nil, nil, none, protocol.ExecRunStatus_OutsideCondition
 		}
@@ -78,7 +81,7 @@ func (h *TaskHandler) execGate(p gate.Principal, admitted gate.TaskPermit, body 
 	if !ok {
 		return nil, nil, none, protocol.ExecRunStatus_NoSuchAction
 	}
-	permit, v := p.RequireObject(admitted, protocol.TaskControlKind_OpenExecRun, requiredCentral(protocol.TaskControlKind_OpenExecRun),
+	permit, v := p.RequireObject(admitted, protocol.TaskControlKind_OpenExecRun, place,
 		authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: inv.Id.Id})
 	if v.Kind != gate.Allowed {
 		return nil, nil, none, protocol.ExecRunStatus_OutsideCondition
@@ -158,6 +161,16 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 	if !ok {
 		return errResp(protocol.ExecRunStatus_NotFound)
 	}
+	// exec_run is bound to the task's run (exec-place spec P11), by the rule
+	// file transfer and forwards go by (handleOpenFileTransfer,
+	// handleOpenPortForward): the task is running or detached. What an
+	// exec_run grant hands over is "run where T's agent runs", and an ended
+	// run has no such place: its sandbox is gone, and for a task that ran on
+	// the host the same request would be a host process in a tree nobody is
+	// working in. That tree is exec_host's to reach, ended or not.
+	if !req.Host() && task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached {
+		return errResp(protocol.ExecRunStatus_TaskEnded)
+	}
 	runner, ok := runnerOf(h, p, task)
 	if !ok || runner.Conn == nil {
 		return errResp(protocol.ExecRunStatus_RunnerUnreachable)
@@ -205,6 +218,7 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 		clientGen:  h.connGenFor(conn),
 		clientKind: h.lookupClientKind(conn.ConnectionID()),
 		pty:        req.Pty(),
+		host:       req.Host(),
 		action:     act,
 	}
 	execID := h.execs().add(e)
@@ -235,7 +249,7 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 		_ = runnerStream.CloseBoth()
 		return errResp(protocol.ExecRunStatus_InternalError)
 	}
-	env, rbody := runnerExecRunMessages(body, req, execID, task.RepoPath, uint64(runnerStream.ID()), uint64(bodyStream.ID()), ticket, task.recordedMode())
+	env, rbody := runnerExecRunMessages(body, req, execID, task.RepoPath, task.AgentProfile, uint64(runnerStream.ID()), uint64(bodyStream.ID()), ticket, task.recordedMode())
 	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_OpenExecRun}
 	rreq.SetOpenExecRun(env)
 	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
@@ -326,8 +340,10 @@ func execArgvStrings(a protocol.ExecArgv) []string {
 // server, so a test asking "did every field of req survive?" cannot see it
 // missing. It is a parameter rather than something read off req for exactly
 // that reason — a caller has to pass it, and one that forgets is a compile
-// error rather than a zero.
-func runnerExecRunMessages(body *protocol.ExecRunBody, req *protocol.ExecRunRequest, execID uint64, repoPath string, dataStreamID, bodyStreamID uint64, authTicket [16]byte, mode *WorkMode) (protocol.RunnerExecRunRequest, protocol.RunnerExecRunBody) {
+// error rather than a zero. agentProfile is one for the same reason: it is the
+// task record's, and with host=0 it is what the runner finds the task's agent's
+// place by (exec-place spec P3).
+func runnerExecRunMessages(body *protocol.ExecRunBody, req *protocol.ExecRunRequest, execID uint64, repoPath, agentProfile string, dataStreamID, bodyStreamID uint64, authTicket [16]byte, mode *WorkMode) (protocol.RunnerExecRunRequest, protocol.RunnerExecRunBody) {
 	env := protocol.RunnerExecRunRequest{
 		ExecId:       execID,
 		TaskId:       req.TaskId,
@@ -338,12 +354,14 @@ func runnerExecRunMessages(body *protocol.ExecRunBody, req *protocol.ExecRunRequ
 	env.SetSshdParent(req.SshdParent())
 	env.SetStdinEnabled(req.StdinEnabled())
 	env.SetPty(req.Pty())
+	env.SetHost(req.Host())
 	present, noWorktree, _ := modeBits(mode)
 	env.SetModePresent(present)
 	env.SetNoWorktree(noWorktree)
 	rb := protocol.RunnerExecRunBody{AuthTicket: authTicket, Argv: body.Argv}
 	rb.SetRepoPath([]byte(repoPath))
 	rb.SetTerm(body.Term)
+	rb.SetAgentProfile([]byte(agentProfile))
 	return env, rb
 }
 
@@ -449,7 +467,7 @@ func (h *TaskHandler) handleExecRunList(conn ConnHandle, requestID uint32, p gat
 // visibleExecRuns returns the registrations p may be told about.
 //
 // The request needs no bit of its own, but a row is bounded by gate's
-// ExecListed — the scope of exec_run or exec_tap — not by task visibility: a
+// ExecListed — the scope of the exec's place bit or exec_tap — not by task visibility: a
 // row carries the argv (a value passed on the command line, a token among
 // them) and the origin of the exec, and seeing a task is not a grant to read
 // what it runs. What `ls` shows of an exec is its count (execs=N), which needs
@@ -499,6 +517,7 @@ func execRunInfo(e *execRun) protocol.ExecRunInfo {
 	info.StdinBytes, info.StdoutBytes, info.StderrBytes, info.LastActivityUnixMs = e.counters()
 	info.Taps = e.tapCount()
 	info.SetPty(e.pty)
+	info.SetHost(e.host)
 	if e.action != nil {
 		info.SetActionPresent(true)
 		info.SetActionId(protocol.ActionID{Id: e.action.id})
@@ -510,14 +529,15 @@ func execRunInfo(e *execRun) protocol.ExecRunInfo {
 
 // handleExecRunKill stops one.
 //
-// Gated on exec_run against the TARGET TASK rather than on who started it: the
+// Gated on the bit of the exec's place (exec_run, or exec_host for one opened
+// on the host) against the TARGET TASK rather than on who started it: the
 // bit that authorizes running commands in a tree authorizes stopping them, and
 // requiring `cancel` instead would leave a holder able to start what it cannot
 // stop. An out-of-scope target is reported as absent, because answering
 // "denied" would confirm that an exec the caller may not see exists.
 func (h *TaskHandler) handleExecRunKill(p gate.Principal, req *protocol.ExecRunKillRequest) protocol.ExecRunKillResponse {
-	// The check (exec_run against the exec's task, for what it was started
-	// with) is RequireExec's; the effects touch only the exec it admitted.
+	// The check (the place's bit against the exec's task, for what it was
+	// started with) is RequireExec's; the effects touch only the exec it admitted.
 	permit, v := p.RequireExec(req.ExecId)
 	if v.Kind != gate.Allowed {
 		return protocol.ExecRunKillResponse{Status: protocol.ExecRunStatus_NotFound}

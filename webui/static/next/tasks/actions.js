@@ -123,18 +123,33 @@ export async function run(actionId, t, extra = {}) {
     case "rename": return quiet(invoke("renameTask", t));
     case "actionRun": return quiet(invoke("openActionRun", t));
     case "exec": {
-      const line = await askText({
+      // The checkbox is the exec's place: off runs where the task's agent
+      // runs (exec_run), on runs on the runner's host (exec_host). exec_run
+      // reaches a task only while it runs (exec-place spec P11), so the
+      // message says which form a task that is not live takes; the box is
+      // not pre-checked, the host stays an explicit choice.
+      const live = t.status === "Running" || t.status === "Detached";
+      const asked = await askText({
         title: "コマンド実行",
-        message: `${id12(t)} の worktree で実行するコマンド (シェルで解釈)`,
+        message: `${id12(t)} の worktree で実行するコマンド (シェルで解釈)`
+          + (live ? "" : "。この task は実行中ではない: task の環境 (exec_run) では拒否される。残った worktree で動かすにはホスト実行を選ぶ"),
         defaultValue: "git status",
         validate: (v) => (v.trim() ? "" : "コマンドを入力"),
+        check: { label: "runner のホストで実行 (exec_host; 既定は task の環境 = exec_run)" },
       });
-      if (line === null) return;
-      echo(`> exec ${id12(t)} ${line}`);
+      if (asked === null) return;
+      const { value: line, checked: host } = asked;
+      echo(`> exec ${host ? "--host " : ""}${id12(t)} ${line}`);
       await invoke("navigate", "command");
       // The LINE goes to the runner's shell, not a split argv
       // (main.js:9009-9014): `ls | wc -l` is the first thing anyone tries.
-      return quiet(invoke("execToOutput", t.id, [line], { shell: true }));
+      // The result line (exit code, or why it did not run: a refusal of the
+      // exec's place comes back here) is echoed like the action dialog's.
+      try {
+        const res = await invoke("execToOutput", t.id, [line], { shell: true, host });
+        if (typeof res === "string") echo(res);
+      } catch (e) { if (!/^未実装/.test(e.message)) report(e.message, "error"); }
+      return;
     }
     case "files": return quiet(invoke("openFiles", t.id));
     case "git": return quiet(invoke("openGit", t.id));

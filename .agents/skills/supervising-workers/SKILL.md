@@ -632,7 +632,7 @@ and the scope forms (`--json` for the machine-readable form).
   inert until something grants it. `whoami --json` and `ls --json` carry
   `scope_by_cap`, the resolved map, so you never have to work the merge out.
 - **A grant condition bounds which object an override reaches.**
-  `--grant-condition CAPS=actions:<32-hex id>,…` (on `exec_run`) or
+  `--grant-condition CAPS=actions:<32-hex id>,…` (on `exec_run` and / or `exec_host`) or
   `CAPS=to:HOST:PORT,HOST:PORT,…` (on `forward_local`: the host and port the
   runner connects to; `forward_remote`: the address and port it listens on,
   `127.0.0.1` when the spec gives none; `runner_admin`: a dial record's
@@ -658,12 +658,17 @@ and the scope forms (`--json` for the machine-readable form).
   the id; each value is one whole argument, never read by a shell, and the
   action runs with no shell, terminal or stdin). A raw `exec <id> -- <cmd>` is
   then refused `outside_condition` — the condition, not a missing bit. `action
-  ls` lists the actions with their params and full ids (needs `exec_run` or
-  `action_admin`). `no such action` means it was deleted; a re-created one has
+  ls` lists the actions with their params and full ids (needs `exec_run`,
+  `exec_host` or `action_admin`). `no such action` means it was deleted; a re-created one has
   a new id your grant does not name, so ask whoever granted you. Granting a
   worker `file_write`, `exec_cowrite` or `exec_control` over the same target
   undoes the narrowing — it can change what the action runs — and `ls` flags
-  that grant `warn=action_overlap:<bits>`.
+  that grant `warn=action_overlap:<bits>`. The same condition on `exec_host`
+  bounds what `exec --host` may run on the runner's host
+  (`exec --host --action deploy <task-id>`); it bounds nothing an unconditioned
+  `exec_run` does inside the task's own environment, and granting both over
+  one task is flagged `warn=action_overlap:exec_run`, because a command run
+  there can rewrite the worktree files the host action reads.
 - **You also see your parent, redacted.** `ls` / `session ls` include one row
   for your direct creator so you can tell whether the task driving you is still
   running / idle. That row is deliberately sparse — `repo`, `prompt`,
@@ -755,7 +760,7 @@ and the scope forms (`--json` for the machine-readable form).
   widened it, which is legitimate. `@hidden` is an actor you cannot see.
 
 Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_cowrite`,
-`exec_control`, `exec_resize`, `exec_run`, `exec_tap`, `file_read`, `file_write`,
+`exec_control`, `exec_resize`, `exec_run`, `exec_host`, `exec_tap`, `file_read`, `file_write`,
 `forward_local`, `forward_remote`, `forward_link`, `forward_tap`, `notify`, `prune`,
 `runner_admin`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
 `record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view`, `reparent` — plus the aliases `none` / `all`. `harness-cli caps`
@@ -796,7 +801,10 @@ exec (`exec tap`) — its stdin as well as its output; `exec_run` does not imply
 it, and the byte counts on `exec ls` need neither. `exec_resize` and `exec_run` sit BESIDE
 the three attach caps rather than inside their ranking — resizing is availability and running a command in the
 worktree touches no session at all, so neither is implied by being allowed to
-type. The three attach caps are ranked and checked with implication:
+type. `exec_run` runs the command where the task's own agent runs (inside its
+sandbox, for a sandboxed task); `exec_host` runs it on the runner's host
+(`exec --host`), and neither implies the other ("Running a command in a
+worker's worktree" below). The three attach caps are ranked and checked with implication:
 `exec_view` reads a session, `exec_cowrite` also types into one, `exec_control`
 also takes it over from whoever is driving. Grant a worker you only want to
 WATCH `exec_view`; grant one you need to DRIVE `exec_cowrite`. `exec_control`
@@ -1117,6 +1125,26 @@ coordination, not bulk transfer.
 `harness-cli exec` runs ONE command in a task's worktree as its **own
 process**. It needs `exec_run`.
 
+**It runs where the worker's agent runs.** For a worker under a plain agent
+that is the runner's host. For a worker under a `sandbox-*` agent it is inside
+that worker's container, with the worker's own user, environment and network
+rules — so `exec_run` over a sandboxed worker gives you what that worker
+reaches and no more. `ls` says which it is for each task that has started:
+`exec_run=sandbox`, `host`, `refused` (isolated with no way in: only `exec
+--host` runs there) or `unknown` (its runner did not report it;
+`exec_run_place` in `ls --json`).
+
+**It reaches a worker only while that worker runs** (running or detached),
+like `file` and `forward`. On an ended worker, whatever its agent, it is
+refused `task … is not running`; do not retry it. `harness-cli git` still
+reads an ended worker's commits.
+
+`harness-cli exec --host <TASK_ID> -- <cmd>` runs on the runner's host instead
+and needs `exec_host`, a separate bit that `exec_run` does not imply; it is
+also the only exec that runs in the worktree an ended worker left. A refusal
+that names `exec --host` means exactly this; if you lack `exec_host`, do not
+retry — ask whoever granted you. `exec ls` shows `place=task|host` per exec.
+
 This is the verb for "build it and tell me if it passes". It is not
 `session exec`, and the difference decides which one you want:
 
@@ -1147,8 +1175,8 @@ harness-cli exec kill <EXEC_ID>
 harness-cli exec tap <EXEC_ID> [--chan stdin|stdout|stderr] [--text|--raw|--json]
 ```
 
-`exec ls` prints a second line per exec — `io=pipe|pty stdin=… stdout=…
-stderr=… last=… taps=N` — so whether bytes are moving at all is visible without
+`exec ls` prints a second line per exec — `io=pipe|pty place=task|host stdin=…
+stdout=… stderr=… last=… taps=N` — so whether bytes are moving at all is visible without
 a tap. A tap sees only what crosses after it opens, and `taps=N` tells everyone
 it is open.
 
@@ -1162,10 +1190,10 @@ test; then …` works. A command that never started — missing binary, no
 worktree, killed — exits **125** with the reason on stderr; 125 rather than 127
 because there is no shell here to have that convention.
 
-The target is the **worktree**, not the task's status. A worker that ended with
-uncommitted work keeps its tree, so `git status` and `make test` still run in
-it, which is exactly when you want them. A worker that ended clean had its tree
-removed and is refused.
+For `exec --host` the target is the **worktree**, not the task's status. A
+worker that ended with uncommitted work keeps its tree, so with `exec_host`
+`git status` and `make test` still run in it. A worker that ended clean had its
+tree removed and is refused.
 
 **It is synchronous and dies with you.** There is no detached form — that is
 what spawning a task is for. Do not use it to babysit something long: your turn

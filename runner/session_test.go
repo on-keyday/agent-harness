@@ -883,3 +883,52 @@ func (m *mockSender) SendDatagram(b []byte) error {
 }
 
 func (m *mockSender) MaxDatagramSize() int { return 1169 }
+
+// A task's start reports where its exec_run runs, before TaskStarted, to a
+// server that said it reads the report, and not at all to one that did not
+// (exec-place spec P10).
+func TestOpenExecReportsTheExecPlaceBeforeTaskStarted(t *testing.T) {
+	for _, reads := range []bool{true, false} {
+		repo := initRepo(t)
+		ms := &mockSender{}
+		reg := NewTaskRegistry()
+		reg.setSender(ms)
+		if reads {
+			reg.setServerReadsTaskExecPlace(ms)
+		}
+		s := &Session{
+			reg:          reg,
+			AllowedRoots: []string{repo},
+			Profiles:     singleProfile(t, fakeClaudePath(t)),
+			Sender:       ms,
+			Now:          time.Now,
+		}
+		rig := newOpenRig(s)
+		tid := protocol.TaskID{Id: [16]byte{0xAC}}
+		s.handleOpenExec(context.Background(), rig.oneshot(t, tid, repo, "hello"))
+
+		place, started := -1, -1
+		for i, raw := range ms.sent {
+			m := decodeRunnerMsg(t, raw)
+			switch m.Kind {
+			case protocol.RunnerMessageType_TaskExecPlace:
+				v := m.TaskExecPlace()
+				if v == nil || v.TaskId != tid || v.Place != protocol.ExecRunPlace_Host {
+					t.Fatalf("reads=%v: exec place report %+v, want host for the task", reads, v)
+				}
+				place = i
+			case protocol.RunnerMessageType_TaskStarted:
+				started = i
+			}
+		}
+		if started < 0 {
+			t.Fatalf("reads=%v: no TaskStarted", reads)
+		}
+		if reads && (place < 0 || place > started) {
+			t.Fatalf("reads=%v: exec place at %d, TaskStarted at %d; want the place first", reads, place, started)
+		}
+		if !reads && place >= 0 {
+			t.Fatalf("a server that does not read task_exec_place was sent one")
+		}
+	}
+}

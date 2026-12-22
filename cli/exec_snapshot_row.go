@@ -27,7 +27,9 @@ func ExecSnapshotRow(e *protocol.ExecRunInfo) map[string]any {
 		"last_activity_unix_ms": float64(e.LastActivityUnixMs),
 		"taps":                  float64(e.Taps),
 		"pty":                   e.Pty(),
-		"traffic":               ExecRunTrafficLine(e),
+		// "host" or "task" (ExecRunPlace); the traffic line carries it too.
+		"place":   ExecRunPlace(e),
+		"traffic": ExecRunTrafficLine(e),
 		// "action=<name>@r<rev>", "" for a raw argv (ExecRunActionLabel).
 		"action": ExecRunActionLabel(e),
 	}

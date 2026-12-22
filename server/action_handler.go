@@ -190,28 +190,37 @@ func (h *TaskHandler) actionEditRefusals(who caller, id [16]byte) (refused uint3
 	return refused, selfHolder
 }
 
-// execRunCovers is C11's R2: the caller holds exec_run with no condition, and
-// its exec_run reaches every target holder's exec_run reaches (the holder's
-// condition left unapplied: the edit changes what runs there).
+// execRunCovers is C11's R2, once per exec place (exec-place spec P6): for
+// each of exec_run and exec_host that the holder's grant bounds to action
+// sets, the caller holds that same bit with no condition and its reach covers
+// every target the holder's reaches (the holder's condition left unapplied:
+// the edit changes what runs there, and for exec_host it runs on the host).
+// A holder's bit with no ActionSet condition is not what names the action,
+// except that exec_run is always checked, as before the second bit existed.
 func (h *TaskHandler) execRunCovers(who caller, holder TaskEntry, children map[string][]string) bool {
-	run := requiredCentral(protocol.TaskControlKind_OpenExecRun)
-	if !who.Has(run) {
-		return false
-	}
-	eAll, eAllowed, cond := who.ConditionedActionSet(run, children)
-	if cond != nil {
-		return false
-	}
-	if eAll {
-		return true
-	}
-	hAll, hAllowed := authority.ActionSet(holder.ID, holder.Scope, run, children)
-	if hAll {
-		return false
-	}
-	for target, in := range hAllowed {
-		if in && !eAllowed[target] {
+	for _, host := range []bool{false, true} {
+		bit := authority.ExecPlaceCap(host)
+		if c := holder.Scope.CondFor(bit); host && (c == nil || c.Kind != protocol.ConditionKind_ActionSet) {
+			continue
+		}
+		if !who.Has(bit) {
 			return false
+		}
+		eAll, eAllowed, cond := who.ConditionedActionSet(bit, children)
+		if cond != nil {
+			return false
+		}
+		if eAll {
+			continue
+		}
+		hAll, hAllowed := authority.ActionSet(holder.ID, holder.Scope, bit, children)
+		if hAll {
+			return false
+		}
+		for target, in := range hAllowed {
+			if in && !eAllowed[target] {
+				return false
+			}
 		}
 	}
 	return true
@@ -233,8 +242,15 @@ func (h *TaskHandler) scheduleRewritable(who caller, sc Schedule) bool {
 	if _, _, c, refusal := h.schedulePower(who, &sc, ""); c != 0 || refusal != nil {
 		return false
 	}
-	if _, _, cond := who.ConditionedActionSet(requiredCentral(protocol.TaskControlKind_OpenExecRun), h.childIndex()); cond != nil {
+	if _, _, cond := who.ConditionedActionSet(authority.ExecPlaceCap(false), h.childIndex()); cond != nil {
 		return false
+	}
+	// The same for exec_host where the schedule's grant bounds it to actions
+	// (exec-place spec P6): the caller's must be held and unconditioned.
+	if c := sc.Grant.Scope.CondFor(authority.ExecPlaceCap(true)); c != nil && c.Kind == protocol.ConditionKind_ActionSet {
+		if _, _, cond := who.ConditionedActionSet(authority.ExecPlaceCap(true), h.childIndex()); cond != nil || !held.Has(authority.ExecPlaceCap(true)) {
+			return false
+		}
 	}
 	greq, err := grantRequestOver(sc.Grant, &protocol.ScheduleSpec{}, protocol.GrantConditions{})
 	if err != nil {

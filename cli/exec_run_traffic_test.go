@@ -11,8 +11,20 @@ import (
 
 func TestExecRunTrafficLinePrintsZeros(t *testing.T) {
 	e := &protocol.ExecRunInfo{ExecId: 4}
-	if got := ExecRunTrafficLine(e); got != "io=pipe  stdin=0  stdout=0  stderr=0  last=never  taps=0" {
+	if got := ExecRunTrafficLine(e); got != "io=pipe  place=task  stdin=0  stdout=0  stderr=0  last=never  taps=0" {
 		t.Fatalf("idle exec: %q", got)
+	}
+	// The place prints for both values, as every field here does.
+	h := &protocol.ExecRunInfo{ExecId: 5}
+	h.SetHost(true)
+	if got := ExecRunTrafficLine(h); !strings.Contains(got, "place=host") {
+		t.Fatalf("host exec: %q", got)
+	}
+	if !strings.Contains(ExecRunInfoJSONLine(h), `"place":"host"`) || !strings.Contains(ExecRunInfoJSONLine(e), `"place":"task"`) {
+		t.Fatalf("JSON rows do not name the place: %s / %s", ExecRunInfoJSONLine(h), ExecRunInfoJSONLine(e))
+	}
+	if ExecSnapshotRow(h)["place"] != "host" || ExecSnapshotRow(e)["place"] != "task" {
+		t.Fatal("snapshot rows do not name the place")
 	}
 	e.StdinBytes, e.StdoutBytes, e.Taps = 1200, 3<<20, 1
 	e.LastActivityUnixMs = uint64(time.Now().Add(-2 * time.Second).UnixMilli())

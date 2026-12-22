@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
@@ -20,7 +21,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import agent_presets  # noqa: E402
-from agent_presets import AgentsPresetError, bash_bin, expand_agents_preset  # noqa: E402
+from agent_presets import KNOWN_AGENT_PRESETS, AgentsPresetError, bash_bin, expand_agents_preset  # noqa: E402
 
 
 class ExpandAgentsPresetTest(unittest.TestCase):
@@ -412,6 +413,51 @@ class ExpandAgentsPresetTest(unittest.TestCase):
                 # checkout gets the wrapper that ships beside the presets it
                 # just expanded.
                 self.assertTrue(bin_path.exists(), f"{bin_path} does not exist")
+
+    def test_every_sandbox_preset_declares_where_an_exec_runs(self) -> None:
+        # exec-place spec P2-P4: a preset whose bin is a sandbox wrapper says
+        # so (isolated) and names the entry that runs a command in the task's
+        # container. A sandbox preset without the declaration would put an
+        # exec admitted through exec_run on the runner's host, so the pairing
+        # is checked over the whole table, the legacy alias included.
+        for name, p in KNOWN_AGENT_PRESETS.items():
+            with self.subTest(name=name):
+                wrapped = Path(p["bin"]).name.endswith("-in-podman.sh")
+                self.assertEqual(p["isolated"], wrapped)
+                if not wrapped:
+                    self.assertEqual(p["execEntry"], [])
+                    continue
+                entry = Path(p["execEntry"][0])
+                self.assertTrue(entry.is_absolute())
+                self.assertEqual(entry.name, "exec-in-podman.sh")
+                self.assertTrue(os.access(entry, os.X_OK), f"{entry} is not executable")
+                self.assertEqual(p["execEntry"][1:], ["--"])
+
+    def test_an_isolated_default_tells_the_runner(self) -> None:
+        sb = expand_agents_preset("sandbox-bash", [])
+        self.assertEqual(sb[sb.index("--agent-isolated") + 1], "true")
+        # Every consumer walks this list two at a time: no bare flag.
+        self.assertEqual(len(sb) % 2, 0)
+        self.assertTrue(all(f.startswith("--") for f in sb[::2]), sb[::2])
+        entry = shlex.split(sb[sb.index("--agent-exec-entry") + 1])
+        self.assertEqual(entry, KNOWN_AGENT_PRESETS["sandbox-bash"]["execEntry"])
+        # Control: an unsandboxed default says neither.
+        plain = expand_agents_preset("bash", [])
+        self.assertNotIn("--agent-isolated", plain)
+        self.assertNotIn("--agent-exec-entry", plain)
+
+    def test_an_isolated_extra_profile_tells_the_runner(self) -> None:
+        out = expand_agents_preset("bash,sandbox-bash,codex", [])
+        profiles = {p["name"]: p for p in json.loads(out[out.index("--agent-profiles") + 1])}
+        self.assertIs(profiles["sandbox-bash"]["isolated"], True)
+        self.assertEqual(profiles["sandbox-bash"]["execEntry"], KNOWN_AGENT_PRESETS["sandbox-bash"]["execEntry"])
+        self.assertIs(profiles["codex"]["isolated"], False)
+        self.assertEqual(profiles["codex"]["execEntry"], [])
+
+    def test_conflict_with_explicit_isolation_flags_rejected(self) -> None:
+        for flag in ("--agent-isolated", "--agent-exec-entry"):
+            with self.subTest(flag=flag), self.assertRaises(AgentsPresetError):
+                expand_agents_preset("claude", [flag, "x"])
 
     def test_sandbox_is_an_alias_of_sandbox_claude(self) -> None:
         # `sandbox` is what the claude-only kit was called; existing runner

@@ -204,3 +204,53 @@ func TestExecRunSendsNoInitialSizeWhenHalfIsZero(t *testing.T) {
 		}
 	}
 }
+
+// A task's row says where an exec through exec_run runs once the task has
+// started a run, "unknown" included (a runner that sent no report), and says
+// nothing for a task that has started none (exec-place spec P10).
+func TestTaskExecRunPlace(t *testing.T) {
+	started := func(p protocol.ExecRunPlace) *protocol.TaskInfo {
+		return &protocol.TaskInfo{StartedAt: 1, ExecRunPlace: p}
+	}
+	for _, tc := range []struct {
+		p    protocol.ExecRunPlace
+		want string
+	}{
+		{protocol.ExecRunPlace_Host, "host"}, {protocol.ExecRunPlace_Sandbox, "sandbox"},
+		{protocol.ExecRunPlace_Refused, "refused"}, {protocol.ExecRunPlace_Unknown, "unknown"},
+		// A value a later server knows and this client does not.
+		{protocol.ExecRunPlace(200), "unknown"},
+	} {
+		p, want := tc.p, tc.want
+		ti := started(p)
+		if got := TaskExecRunPlace(ti); got != want {
+			t.Errorf("place %d: %q, want %q", p, got, want)
+		}
+		if line := taskLine(*ti, nil, 0, nil); !strings.Contains(line, "  exec_run="+want) {
+			t.Errorf("place %d: ls row lacks exec_run=%s: %s", p, want, line)
+		}
+		if j := newTaskJSON(ti, nil); j.ExecRunPlace != want {
+			t.Errorf("place %d: json exec_run_place %q, want %q", p, j.ExecRunPlace, want)
+		}
+	}
+	never := &protocol.TaskInfo{}
+	if got := TaskExecRunPlace(never); got != "" {
+		t.Errorf("a task that has started no run: %q, want nothing", got)
+	}
+	if line := taskLine(*never, nil, 0, nil); strings.Contains(line, "exec_run=") {
+		t.Errorf("a task that has started no run prints a place: %s", line)
+	}
+	// A report without a start time (the report precedes TaskStarted) is shown.
+	if got := TaskExecRunPlace(&protocol.TaskInfo{ExecRunPlace: protocol.ExecRunPlace_Sandbox}); got != "sandbox" {
+		t.Errorf("a reported place before the start time: %q, want sandbox", got)
+	}
+}
+
+// task_ended says what to do instead: exec --host, and the bit it needs.
+func TestExecRunStatusErrorTaskEnded(t *testing.T) {
+	err := execRunStatusError("abc", protocol.ExecRunStatus_TaskEnded)
+	if err == nil || !strings.Contains(err.Error(), "is not running") ||
+		!strings.Contains(err.Error(), "exec --host") || !strings.Contains(err.Error(), "exec_host") {
+		t.Errorf("task_ended error = %v, want it to name exec --host and exec_host", err)
+	}
+}

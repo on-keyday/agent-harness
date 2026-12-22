@@ -174,10 +174,19 @@ func TestRunnerExecRunRequestCarriesEveryField(t *testing.T) {
 	in.SetShellLine(true)
 	in.SetSshdParent(true)
 	in.SetPty(true)
+	in.SetHost(true)
 	body := &protocol.ExecRunBody{Argv: argv}
 	body.SetTerm([]byte("xterm-256color"))
 
-	out, ob := runnerExecRunMessages(body, in, 7, "/repo", 42, 43, [16]byte{}, nil)
+	out, ob := runnerExecRunMessages(body, in, 7, "/repo", "profile-a", 42, 43, [16]byte{}, nil)
+	// Where it runs (exec-place spec P3): the flag the gate chose the bit by,
+	// and the profile the runner reads the task's place from.
+	if !out.Host() {
+		t.Error("host did not survive the relay — the runner would run a host exec where the task's agent runs")
+	}
+	if string(ob.AgentProfile) != "profile-a" {
+		t.Errorf("agent profile = %q, want profile-a — the runner cannot tell where the task's agent runs without it", ob.AgentProfile)
+	}
 	if out.ExecId != 7 || out.StreamId != 42 || out.BodyStreamId != 43 {
 		t.Errorf("exec id / stream id / body stream = %d / %d / %d, want 7 / 42 / 43", out.ExecId, out.StreamId, out.BodyStreamId)
 	}
@@ -263,7 +272,7 @@ func TestRunnerExecRunRequestCarriesTheTasksTicket(t *testing.T) {
 		ticket[i] = byte(i + 1)
 	}
 	in := &protocol.ExecRunRequest{TaskId: protocol.TaskID{Id: [16]byte{9}}}
-	_, out := runnerExecRunMessages(&protocol.ExecRunBody{}, in, 7, "/repo", 42, 43, ticket, nil)
+	_, out := runnerExecRunMessages(&protocol.ExecRunBody{}, in, 7, "/repo", "", 42, 43, ticket, nil)
 	if out.AuthTicket != ticket {
 		t.Fatalf("auth ticket = %x, want %x — a zero ticket is refused by the PSK gate, "+
 			"and blocks the PSK fallback that would otherwise work", out.AuthTicket, ticket)

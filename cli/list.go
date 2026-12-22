@@ -518,10 +518,16 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 	}
 	// Commands running in the task's WORKTREE, which is a different subject
 	// from the session above: a task that ended with uncommitted work keeps its
-	// tree and can still be exec'd, so this is NOT gated on a live session.
+	// tree and can still be exec'd there on the host (exec_host), so this is
+	// NOT gated on a live session.
 	// Printed unconditionally, zero included, for the same reason the pair above
 	// is — 0 is a measurement and absence is not.
 	execs := fmt.Sprintf("  execs=%d", t.ExecCount)
+	// Where an exec through exec_run runs for this task, every value printed
+	// ("unknown" included) once the task has started a run.
+	if p := TaskExecRunPlace(&t); p != "" {
+		execs += "  exec_run=" + p
+	}
 	createdBy := ""
 	if t.CreatorTaskId.Id != ([16]byte{}) {
 		createdBy = "  by=" + hex.EncodeToString(t.CreatorTaskId.Id[:])[:8]
@@ -881,6 +887,10 @@ type taskJSON struct {
 	Viewers   uint16 `json:"viewers"`
 	Cowriters uint16 `json:"cowriters"`
 	ExecCount uint16 `json:"exec_count"`
+	// ExecRunPlace is where an exec through exec_run runs for this task
+	// (TaskExecRunPlace): "sandbox", "host", "refused" or "unknown"; "" for a
+	// task that has started no run. Always present.
+	ExecRunPlace string `json:"exec_run_place"`
 	// HeldUntil is when a HELD task's runner stops keeping its child alive,
 	// RFC3339 on the clock of the server that arranged the hold. Empty for
 	// every task that is not held — absence here is not an elided zero, it is
@@ -1145,6 +1155,7 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 		Viewers:              t.Viewers,
 		Cowriters:            t.Cowriters,
 		ExecCount:            t.ExecCount,
+		ExecRunPlace:         TaskExecRunPlace(t),
 		HeldUntil:            heldUntilStr(t.HoldDeadlineNs),
 		Caps:                 CapsLabel(t.Capabilities),
 		Scope:                ScopeLabel(t.Scope),

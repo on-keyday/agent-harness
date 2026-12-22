@@ -2692,6 +2692,10 @@ if [ -n "$hostname_flag" ]; then
 fi
 declare -a TZ_ARGS=()
 [ -e /etc/localtime ] && TZ_ARGS=( --tz=local )
+# --label harness.task: how exec-in-podman.sh (the sandbox presets' exec
+# entry) finds THIS task's container, so an `exec` admitted through exec_run
+# runs in it and not on the host. Empty outside a harness task, which that
+# entry never matches.
 exec "${SCOPE[@]}" podman "${PODMAN_GLOBAL[@]}" run --rm -i "${TTY[@]}" \
   --init \
   "${HOSTNAME_ARGS[@]}" \
@@ -2701,6 +2705,7 @@ exec "${SCOPE[@]}" podman "${PODMAN_GLOBAL[@]}" run --rm -i "${TTY[@]}" \
   --security-opt no-new-privileges \
   "${SECCOMP[@]}" \
   --cidfile "$cidfile" \
+  --label "harness.task=${HARNESS_TASK_ID:-}" \
   -w "$WT" \
   --env HOME="$AGENT_HOME" \
   --env SANDBOX_AGENT="$AGENT" \

@@ -114,7 +114,7 @@ count: `a` approves the selected bit (a `caps set` adding it, nothing else),
 `A` every pending bit of that task, `s` / `S` approve the same bits with a range
 (`caps approve --scope-for`: the authority picker opens on one override of
 those bits at base `none` — pick its tasks, base, exclude-self and, for
-forward / exec_run bits, its condition; `x` drops it for a plain approval;
+forward / exec_run / exec_host bits, its condition; `x` drops it for a plain approval;
 enter approves, `Esc` returns to the list), `x` rejects the bit (`X` every
 pending bit of that task), `f` forgets it in any state (`caps requests
 --forget`: the next refusal asks again; `F` every entry of that task), `v` adds the
@@ -181,8 +181,16 @@ server's: that pause and are re-adopted). A single operation goes straight to
 it. `d` on either row shows `maint:` and each operation's last record.
 `exec <task-id> [--] <cmd>...` runs a command in that task's worktree and prints
 its output into the cmdresult pane, stdout marked `1|` and stderr `2|`;
+`exec --host <task-id> …` runs it on the runner's host instead of where the
+task's agent runs (`exec_host`; see
+[Where it runs](exec-ssh-x11.md#where-it-runs)). The task detail popup (`d`)
+has an `exec_run:` row saying where a bare `exec` runs for that task
+(`sandbox`, `host`, `refused` or `unknown`); a bare `exec` on an ended task is
+refused, and `--host` is the form that still runs there.
 `exec ls` / `exec kill <exec-id>` / `exec tap <exec-id>` list, stop and watch
-the running ones; `t` on the execs modal (`e`) taps the selected row.
+the running ones; `t` on the execs modal (`e`) taps the selected row, and its
+`place` column reads `task` or `host`. The action form (`!` on the tasks
+table) has a `where` row, switched with `←` / `→`, for the same choice.
 `record get` and `transcript get` there need `-o FILE`, except
 `record get --format text [--tail N]`, which holds no escape sequence and
 prints in the cmdresult pane.

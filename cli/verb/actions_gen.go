@@ -215,7 +215,7 @@ type CapsDecideAction struct {
 	Caps *protocol.Capability
 	// narrow bits this approval grants (CAPS=SCOPE, repeatable): added to the task's scope beside its own …
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / e…
 	GrantConditions []protocol.GrantCondition
 	TaskID          string
 	Sub             string
@@ -351,7 +351,7 @@ type CredentialIssueAction struct {
 	Scope *protocol.TaskScope
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / e…
 	GrantConditions []protocol.GrantCondition
 	// whether --delegate-caps was typed, which its zero value cannot say
 	DelegateCapsPresent bool
@@ -402,6 +402,8 @@ type ExecRunAction struct {
 	SshdParent bool
 	// run it under a terminal: this terminal goes raw and becomes the child's (Ctrl+] ends the exec)
 	Tty bool
+	// run it on the runner's HOST as the runner's user (needs exec_host), not where the task's agent runs …
+	Host bool
 	// run this server-defined action (name or id, from `action ls`) instead of a command after --
 	Action string
 	// a value for one of the action's params, NAME=VALUE, repeatable (each value is one whole argument)
@@ -629,7 +631,7 @@ type IssueDecideAction struct {
 	Agent string
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / e…
 	GrantConditions []protocol.GrantCondition
 	// whether --delegate-caps was typed, which its zero value cannot say
 	DelegateCapsPresent bool
@@ -1084,7 +1086,7 @@ type ScheduleSpecAction struct {
 	Agent string
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / e…
 	GrantConditions []protocol.GrantCondition
 	// whether --delegate-caps was typed, which its zero value cannot say
 	DelegateCapsPresent bool
@@ -1356,7 +1358,7 @@ type SetCapsAction struct {
 	Scope *protocol.TaskScope
 	// narrow ONE capability below --scope (written with --scope; they are one half of the authority)
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / e…
 	GrantConditions []protocol.GrantCondition
 	// new delegation bound: the caps the task may put into the tasks it creates; omitted = keep it
 	DelegateCaps *protocol.Capability
@@ -1431,7 +1433,7 @@ type SpawnAction struct {
 	Agent string
 	// narrow ONE capability (or a comma-separated list of them) to a tighter scope than --scope
 	Overrides []protocol.ScopeOverride
-	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or…
+	// bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / e…
 	GrantConditions []protocol.GrantCondition
 	// whether --delegate-caps was typed, which its zero value cannot say
 	DelegateCapsPresent bool
@@ -2170,6 +2172,7 @@ func init() {
 			a.Shell = b.Bool("shell")
 			a.SshdParent = b.Bool("sshd-parent")
 			a.Tty = b.Bool("t")
+			a.Host = b.Bool("host")
 			a.Action = b.Str("action")
 			if b.Set["value"] {
 				v, err := ParseActionValues(stringsOf(b.Custom["value"]))
@@ -2193,6 +2196,7 @@ func init() {
 			a.Sub = "run"
 			a.Shell = b.Bool("shell")
 			a.SshdParent = b.Bool("sshd-parent")
+			a.Host = b.Bool("host")
 			a.Action = b.Str("action")
 			if b.Set["value"] {
 				v, err := ParseActionValues(stringsOf(b.Custom["value"]))
@@ -2216,6 +2220,7 @@ func init() {
 			a.Sub = "run"
 			a.Shell = b.Bool("shell")
 			a.SshdParent = b.Bool("sshd-parent")
+			a.Host = b.Bool("host")
 			a.Action = b.Str("action")
 			if b.Set["value"] {
 				v, err := ParseActionValues(stringsOf(b.Custom["value"]))

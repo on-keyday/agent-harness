@@ -93,19 +93,20 @@ func (p Principal) RequireForward(id uint64) (Permit[ForwardDirection], Verdict)
 	return permitFor[ForwardDirection](f.TaskHex, id), allowed()
 }
 
-// RequireExec is ExecRunKill's check of the exec it names: exec_run against
-// the exec's TASK rather than who started it (the bit that runs commands in a
-// tree stops them), and the object is what the exec was started with
-// (grant conditions C7): an ActionSet-conditioned exec_run stops the actions
-// it may run, and an exec started from a raw argv only through an
-// unconditioned one. Every refusal is NotFound, so an exec the caller may not
-// see is not confirmed to exist.
+// RequireExec is ExecRunKill's check of the exec it names: the bit of the
+// exec's place (authority.ExecPlaceCap: exec_host for one opened on the host,
+// exec_run otherwise) against the exec's TASK rather than who started it (the
+// bit that runs commands in a tree stops them), and the object is what the
+// exec was started with (grant conditions C7): an ActionSet-conditioned bit
+// stops the actions it may run, and an exec started from a raw argv only
+// through an unconditioned one. Every refusal is NotFound, so an exec the
+// caller may not see is not confirmed to exist.
 func (p Principal) RequireExec(id uint64) (Permit[ExecKill], Verdict) {
 	e, ok := p.f.ExecOf(id)
 	if !ok {
 		return Permit[ExecKill]{}, notFound()
 	}
-	want := authority.KindNeed(protocol.TaskControlKind_ExecRunKill).Clauses[0].AnyOf
+	want := authority.ExecPlaceCap(e.Host)
 	var admitted bool
 	if e.HasAction {
 		admitted = p.AuthorizeObject(want, e.TaskHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: e.Action})
@@ -138,17 +139,20 @@ func (p Principal) RequireObject(admitted TaskPermit, kind protocol.TaskControlK
 }
 
 // RequireUnconditioned admits a request of kind that names no object, on the
-// task the Router admitted for it: only an unconditioned kind's central bit
-// reaches the target (InScope reaches nothing through a conditioned one), so
-// an object-bounded holder is refused OutsideCondition. The bit is the kind's
-// own, which the Router checked when it admitted the task; InScope does not
-// check it again.
-func (p Principal) RequireUnconditioned(admitted TaskPermit, kind protocol.TaskControlKind) (Permit[Condition], Verdict) {
+// task the Router admitted for it: only an unconditioned bit reaches the
+// target (InScope reaches nothing through a conditioned one), so an
+// object-bounded holder is refused OutsideCondition. bit is the one the
+// Router scoped the admission by (the request's authority.ScopeBit) and
+// checked as a clause. It is checked again here, so a caller naming another
+// bit gains nothing by it: that bit must be held and reach the target too.
+func (p Principal) RequireUnconditioned(admitted TaskPermit, kind protocol.TaskControlKind, bit protocol.Capability) (Permit[Condition], Verdict) {
 	target := admittedTarget(admitted, kind)
-	bit, ok := authority.CentralCap(kind)
-	if target == "" || !ok {
-		slog.Error("gate: RequireUnconditioned without the admission of a central kind", "kind", kind)
+	if target == "" || bit == 0 {
+		slog.Error("gate: RequireUnconditioned without the admission of its kind", "kind", kind)
 		return Permit[Condition]{}, outsideCondition()
+	}
+	if !p.Has(bit) {
+		return Permit[Condition]{}, denied(bit)
 	}
 	if !p.InScope(bit, target) {
 		return Permit[Condition]{}, outsideCondition()

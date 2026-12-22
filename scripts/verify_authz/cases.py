@@ -1495,6 +1495,116 @@ finally:
         check("issue-scope/archive-needs-issue-edit", ["issue", "archive", operator_closed],
               contains="requires capability issue_edit")
 
+    if selected("exec-place"):
+        # exec's place picks the bit (exec-place spec): exec_run runs where
+        # the task's agent runs, exec_host on the runner's host. Where the
+        # agent runs is the runner's reading of the task's agent profile, so
+        # the dummy has two fixtures beside bash (which is not isolated):
+        # authz-sealed declares isolation with no way in, authz-entered has an
+        # entry that only marks the environment.
+        # No `--` before the command, as in every case here: the outer exec
+        # that launches the restricted client would take the first one.
+        probe = ["sh", "-c", "echo place=${AUTHZ_EXEC_ENTRY:-host}"]
+
+        def place_task(label, profile):
+            tid = op("session", "new", "-d", "--repo", c.args.repo, "--agent", profile).strip()
+            assert re.fullmatch("[0-9a-f]{32}", tid), tid
+            c.ids[label] = tid
+            return tid
+
+        # A profile that is not isolated: each bit is refused without it
+        # (naming it) and outside its scope, and allowed with it. Both run on
+        # the host, which is that task's own environment.
+        matrix("exec-place/task-env", ["exec", target, *probe], "exec_run",
+               missing_caps="exec_host", contains="place=host")
+        matrix("exec-place/host", ["exec", "--host", target, *probe], "exec_host",
+               missing_caps="exec_run", contains="place=host")
+        grant("exec_host", "ids:" + target)
+        check("exec-place/task-env/named-bit", ["exec", target, *probe], contains="exec_run")
+        grant("exec_run", "ids:" + target)
+        check("exec-place/host/named-bit", ["exec", "--host", target, *probe], contains="exec_host")
+
+        # Isolated with an entry: exec_run goes through it, --host does not.
+        entered = place_task("exec-place-entered", "authz-entered")
+        grant("exec_run,exec_host", "ids:" + entered)
+        check("exec-place/entered/through-entry", ["exec", entered, *probe], True, "place=through-entry")
+        check("exec-place/entered/host-bypasses-entry", ["exec", "--host", entered, *probe], True, "place=host")
+        grant("exec_run", "ids:" + entered)
+        check("exec-place/entered/host-needs-exec-host", ["exec", "--host", entered, *probe],
+              contains="exec_host")
+
+        # Isolated with no way in: exec_run is refused by the runner, naming
+        # --host, and never runs the command; exec_host runs it on the host.
+        sealed = place_task("exec-place-sealed", "authz-sealed")
+        marker = fixture / "sealed-ran"
+        touch = ["sh", "-c", "touch " + shlex.quote(str(marker)) + "; echo place=${AUTHZ_EXEC_ENTRY:-host}"]
+        grant("exec_run", "ids:" + sealed)
+        check("exec-place/sealed/exec-run-refused", ["exec", sealed, *touch], contains="exec --host")
+        assert not marker.exists(), "a refused exec ran its command"
+        check("exec-place/sealed/host-needs-exec-host", ["exec", "--host", sealed, *touch],
+              contains="exec_host")
+        assert not marker.exists(), "a refused exec ran its command"
+        grant("exec_host", "ids:" + sealed)
+        check("exec-place/sealed/host-allowed", ["exec", "--host", sealed, *touch], True, "place=host")
+        assert marker.exists(), "the allowed host exec did not run its command"
+
+        # exec_host=actions:<id>: the host is open to the named action alone,
+        # while an unconditioned exec_run beside it still runs any command
+        # through the entry.
+        name = "authz-place-" + actor[:8]
+        op("action", "new", "--name", name, "echo", "place-action-marker")
+        place_action = next(a for a in (json.loads(line) for line in op("action", "ls", "--json").splitlines())
+                            if a["name"] == name)
+        place_action_id = place_action.get("id", place_action.get("action_id"))
+        c.ids["exec-place-action"] = place_action_id
+        grant("exec_run,exec_host", "ids:" + entered, "--scope-for", "exec_host=ids:" + entered,
+              "--grant-condition", "exec_host=actions:" + place_action_id)
+        check("exec-place/host-condition/raw-refused", ["exec", "--host", entered, *probe])
+        check("exec-place/host-condition/named-allowed",
+              ["exec", "--host", "--action", place_action_id, entered], True, "place-action-marker")
+        check("exec-place/host-condition/task-env-unbounded", ["exec", entered, *probe], True,
+              "place=through-entry")
+        op("action", "rm", place_action_id)
+
+        # exec_run is bound to the task's run (P11), as file transfer and
+        # forwards are: on a task that has ended it is refused, and its
+        # command does not run, while exec_host still runs in that task's
+        # worktree. Each refusal has the same request allowed on the same
+        # task while it was live. The task is a sandboxed one (authz-entered).
+        class EndedHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"forward-marker\n")
+            def log_message(self, *unused):
+                pass
+        ended_http = ThreadingHTTPServer(("127.0.0.1", 0), EndedHandler)
+        threading.Thread(target=ended_http.serve_forever, daemon=True).start()
+        try:
+            ended = place_task("exec-place-ended", "authz-entered")
+            ended_marker = fixture / "ended-ran"
+            ended_touch = ["sh", "-c", "touch " + shlex.quote(str(ended_marker)) + "; echo place=${AUTHZ_EXEC_ENTRY:-host}"]
+            ended_file = ["file", "ls", ended, rel]
+            ended_forward = ["forward", "-W", "127.0.0.1:" + str(ended_http.server_port), "--http-path", "/", ended]
+            grant("exec_run,exec_host,file_read,forward_local", "ids:" + ended)
+            check("exec-place/ended/live-exec-run-allowed", ["exec", ended, *probe], True, "place=through-entry")
+            check("exec-place/ended/live-file-allowed", ended_file, True, "source.txt")
+            check("exec-place/ended/live-forward-allowed", ended_forward, True, "forward-marker")
+            op("cancel", ended)
+            c.wait_done(ended)
+            check("exec-place/ended/exec-run-refused", ["exec", ended, *ended_touch], contains="is not running")
+            assert not ended_marker.exists(), "a refused exec ran its command"
+            check("exec-place/ended/host-allowed", ["exec", "--host", ended, *ended_touch], True, "place=host")
+            assert ended_marker.exists(), "the allowed host exec did not run its command"
+            check("exec-place/ended/file-refused", ended_file)
+            check("exec-place/ended/forward-refused", ended_forward)
+        finally:
+            ended_http.shutdown()
+            ended_http.server_close()
+        for tid in (entered, sealed):
+            subprocess.run(c.cli + ["cancel", tid], capture_output=True, text=True, timeout=15)
+            c.wait_done(tid)
+
     if selected("bound-caps"):
         # caps set on a task bound to a schedule, and the two resumes that
         # used to replace a task's spawn limits (spawn-limits spec, amendments

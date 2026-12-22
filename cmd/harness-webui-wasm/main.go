@@ -1862,7 +1862,7 @@ func harnessOrderTasks(this js.Value, args []js.Value) any {
 //	  runners:  [{id, cid, hostname, goos, status, tasks, maxTasks, roots, connectedAt, lastSeen, agentBin, agentProfiles, skillsInjected}],
 //	  tasks:    [{id, status, kind, repoPath, prompt, assignedTo, exitCode,
 //	              createdAt, startedAt, endedAt, agentProfile, extraArgs, skillsInjected,
-//	              viewers, cowriters, execCount, errorMsg}],
+//	              viewers, cowriters, execCount, execRunPlace, errorMsg}],
 //	  conns:    [{cid, role, remoteAddr, principalTask, principalRunner,
 //	             connectedAt, identified}],
 //	  forwards: [{forward_id, dir, task, spec, origin}],
@@ -2116,8 +2116,12 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// Commands running in the task's WORKTREE — a different
 					// subject from the session above, and deliberately not gated
 					// on one: a task that ended with uncommitted work keeps its
-					// tree and can still be exec'd.
+					// tree and can still be exec'd there, on the host (exec_host).
 					"execCount": float64(t.ExecCount),
+					// Where an exec through exec_run runs for the task, as the
+					// CLI and TUI word it (cli.TaskExecRunPlace); "" before a
+					// first run.
+					"execRunPlace": cli.TaskExecRunPlace(&t),
 					// Terminal-failure reason (e.g. "runner_disconnected"); empty
 					// for non-failed tasks. Rendered in red on the task card.
 					"errorMsg": string(t.ErrorMessage),
@@ -5867,12 +5871,13 @@ func harnessExecRun(this js.Value, args []js.Value) any {
 				actionInv = &inv
 			}
 			var onOut, onErr js.Value
-			shellLine, sshdParent := false, false
+			shellLine, sshdParent, host := false, false, false
 			if opts.Type() == js.TypeObject {
 				onOut = opts.Get("onStdout")
 				onErr = opts.Get("onStderr")
 				shellLine = optBool(opts, "shell")
 				sshdParent = optBool(opts, "sshdParent")
+				host = optBool(opts, "host")
 			}
 			res, err := c.ExecRun(rootCtx, taskID, argv, cli.ExecRunOpts{
 				// One line for the RUNNER's shell, chosen from its own platform.
@@ -5881,9 +5886,12 @@ func harnessExecRun(this js.Value, args []js.Value) any {
 				// ancestry by process name. Windows only; the runner refuses
 				// elsewhere rather than reporting a success it did not deliver.
 				SshdParent: sshdParent,
-				Stdout:     jsChunkWriter{fn: onOut},
-				Stderr:     jsChunkWriter{fn: onErr},
-				Action:     actionInv,
+				// The runner's host (exec_host) instead of where the task's
+				// agent runs (exec_run).
+				Host:   host,
+				Stdout: jsChunkWriter{fn: onOut},
+				Stderr: jsChunkWriter{fn: onErr},
+				Action: actionInv,
 			})
 			if err != nil {
 				rejectErr(reject, err)

@@ -199,6 +199,12 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 			}
 			return nil
 		})),
+		protocol.RunnerMessageType_TaskExecPlace: route(task(func(m *protocol.RunnerMessage) *protocol.TaskID {
+			if v := m.TaskExecPlace(); v != nil {
+				return &v.TaskId
+			}
+			return nil
+		})),
 		protocol.RunnerMessageType_TaskFinished: route(task(func(m *protocol.RunnerMessage) *protocol.TaskID {
 			if v := m.TaskFinished(); v != nil {
 				return &v.TaskId
@@ -439,6 +445,8 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		resp.SetReadsMaintenanceTargets(true)
 		// ... and a HostStats carrying the temp dir (tmp_present).
 		resp.SetReadsHostTmp(true)
+		// ... and a TaskExecPlace after a task's start (exec-place spec P10).
+		resp.SetReadsTaskExecPlace(true)
 		// The ACCEPTED ids, not the refused ones: the runner kills every held
 		// child absent from this list, so a set the server forgets to fill
 		// kills children (loud, recoverable) instead of stranding them
@@ -508,6 +516,27 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		}
 		if h.OnTaskStarted != nil {
 			h.OnTaskStarted(taskID)
+		}
+
+	case protocol.RunnerMessageType_TaskExecPlace:
+		v := msg.TaskExecPlace()
+		if v == nil {
+			slog.Error("RunnerHandler: TaskExecPlace variant is nil", "runnerID", runnerID)
+			return
+		}
+		taskID := hex.EncodeToString(v.TaskId.Id[:])
+		if !c.TaskReport().Covers(taskID) {
+			return
+		}
+		place := v.Place
+		if place > protocol.ExecRunPlace_Refused {
+			// A value a later runner knows and this server does not: shown as
+			// not known, never as one of the places this server does know.
+			place = protocol.ExecRunPlace_Unknown
+		}
+		if !h.Tasks.SetExecRunPlace(taskID, place) {
+			slog.Error("RunnerHandler: TaskExecPlace for unknown task", "runnerID", runnerID, "taskID", taskID)
+			return
 		}
 
 	case protocol.RunnerMessageType_ExecRunFinished:

@@ -14,7 +14,7 @@ import (
 
 // Grant conditions (docs/superpowers/specs/2026-11-26-grant-conditions-and-bound-enrollment-design.md,
 // C4-C7, C9, C14): a condition on a ScopeOverride bounds WHICH OBJECT inside a
-// target the override's bits reach — which action exec_run may run, which port
+// target the override's bits reach — which action exec_run or exec_host may run, which port
 // a forward may use. Attenuation is containment (C5): a child's condition must
 // be inside its granter's for the same bit.
 
@@ -81,7 +81,7 @@ func HostPortObject(host string, port uint16) Object {
 func ApplicableBits(k protocol.ConditionKind) protocol.Capability {
 	switch k {
 	case protocol.ConditionKind_ActionSet:
-		return protocol.Capability_ExecRun
+		return ExecPlaceCaps
 	case protocol.ConditionKind_PortRange:
 		return protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote
 	case protocol.ConditionKind_HostSet:

@@ -237,3 +237,32 @@ func mustEvalSymlinks(t *testing.T, p string) string {
 	}
 	return out
 }
+
+// An entry on a profile that does not say it is isolated is refused at
+// startup: it would never run, and the likeliest cause is the declaration
+// left out, which would put exec_run on the host (exec-place spec P2).
+func TestProfileSetRefusesAnExecEntryWithoutIsolation(t *testing.T) {
+	if _, err := NewProfileSet(AgentProfile{Name: "a", Bin: "a", ExecEntry: []string{"/opt/enter"}}, nil); err == nil || !strings.Contains(err.Error(), "not isolated") {
+		t.Errorf("an entry on a profile that is not isolated: %v", err)
+	}
+	if _, err := NewProfileSet(AgentProfile{Name: "a", Bin: "a"}, []AgentProfile{{Name: "b", Bin: "b", Isolated: true, ExecEntry: []string{""}}}); err == nil || !strings.Contains(err.Error(), "no program") {
+		t.Errorf("an entry naming no program: %v", err)
+	}
+	// The positive control: both declarations together are accepted.
+	if _, err := NewProfileSet(AgentProfile{Name: "a", Bin: "a", Isolated: true, ExecEntry: []string{"/opt/enter", "--"}}, nil); err != nil {
+		t.Errorf("an isolated profile with an entry: %v", err)
+	}
+}
+
+func TestParseAgentProfilesJSONCarriesIsolation(t *testing.T) {
+	ps, err := ParseAgentProfilesJSON(`[{"name":"boxed","bin":"launch","isolated":true,"execEntry":["/opt/enter","--"]},{"name":"plain","bin":"plain"}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 2 || !ps[0].Isolated || len(ps[0].ExecEntry) != 2 || ps[0].ExecEntry[0] != "/opt/enter" {
+		t.Fatalf("isolated profile: %+v", ps)
+	}
+	if ps[1].Isolated || len(ps[1].ExecEntry) != 0 {
+		t.Fatalf("a profile that says nothing is not isolated: %+v", ps[1])
+	}
+}

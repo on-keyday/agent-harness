@@ -239,7 +239,10 @@ export function ConnsView() {
           const t = taps.execs[String(m.id)];
           return html`<div key=${m.id}>
             <${Row} title=${m.title}
-              badges=${m.taskShort ? [html`<${Badge} key="t" tone="neutral">${m.taskShort}<//>`] : []}
+              badges=${[
+                m.taskShort ? html`<${Badge} key="t" tone="neutral">${m.taskShort}<//>` : null,
+                m.place ? html`<${Badge} key="p" tone=${m.place === "host" ? "warn" : "neutral"}>place=${m.place}<//>` : null,
+              ].filter(Boolean)}
               actions=${[
                 html`<${Button} key="tap" size="sm" pressed=${!!(t && t.open)} onClick=${() => toggleExecTap(e)}>Tap<//>`,
                 html`<${Button} key="kill" size="sm" variant="danger" onClick=${async () => {

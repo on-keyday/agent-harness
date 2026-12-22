@@ -67,6 +67,30 @@ cannot drift from its unsandboxed twin — the
 first version of this preset did drift, and one-shot progress arrived as a
 single final blob instead of streamed events.
 
+### `exec` on a sandboxed task
+
+Each `sandbox-*` preset also declares itself isolated and names
+`exec-in-podman.sh` as its exec entry, so `harness-cli exec <task> -- <cmd>`
+(`exec_run`) runs inside the task's own container: found by the label
+`harness.task=<task id>` the wrapper puts on it, entered with `podman exec` as
+the agent's user, in the worktree, with the agent process's environment (its
+proxy settings included). It is refused, exit 125, when the task has no
+running container (the agent ended). `exec --host` (`exec_host`, a separate
+capability) runs on the runner's host instead. Under `--runtime=firecracker`
+the task has no container, so the entry refuses in the same way: a bare
+`exec` on such a task does not run and only `exec --host` does, until that
+runtime has an entry of its own. `scripts/sandbox/probe_exec.sh
+[wrapper flags]` checks the entry against a real container: user, working
+directory, environment, capability bounding set, exit code, stdin, the refusal
+and the stop. Design:
+`docs/superpowers/specs/2026-12-22-exec-place-design.md`.
+
+A slot whose runner was started before this, or is restarted from its
+recorded argv, lacks the declaration: `exec` on its sandboxed tasks keeps
+running on the host under `exec_run` until the slot is brought down and up
+with `--agents sandbox-…` (next section), and a container started by the
+older wrapper has no label, so its task needs a resume too.
+
 ### Upgrading an existing sandbox slot
 
 The wrapper and image were renamed (`claude-in-podman.sh` →

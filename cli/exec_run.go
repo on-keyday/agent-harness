@@ -89,6 +89,12 @@ type ExecRunOpts struct {
 	// child is hung up. For `exec -t`.
 	Terminal bool
 
+	// Host runs the command on the runner's host as the runner's user, which
+	// needs exec_host instead of exec_run (exec-place spec P1). Without it the
+	// command runs where the task's agent runs: inside its sandbox when its
+	// agent profile is isolated, on the host when it is not.
+	Host bool
+
 	// Action runs a server-defined action instead of argv, which must then
 	// be empty (grant conditions spec C8). The server resolves it, and runs it
 	// with no shell, PTY or stdin whatever else is set here (C17), so those
@@ -157,6 +163,7 @@ func (c *Client) ExecRun(ctx context.Context, taskIDHex string, argv []string, o
 		env.SetSshdParent(opts.SshdParent)
 		env.SetStdinEnabled(opts.Stdin != nil || opts.Terminal)
 		env.SetPty(opts.Pty)
+		env.SetHost(opts.Host)
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenExecRun}}
 		req.SetOpenExecRun(env)
 		return req, nil
@@ -462,6 +469,8 @@ func execRunStatusError(taskID string, st protocol.ExecRunStatus) error {
 		return errors.New("exec: no such action (deleted, or never defined; `action ls` lists them)")
 	case protocol.ExecRunStatus_BadActionValues:
 		return errors.New("exec: the server refused the action's values: it was edited after this command read it (`action ls` shows its current params)")
+	case protocol.ExecRunStatus_TaskEnded:
+		return fmt.Errorf("exec: task %q is not running: exec_run reaches a task only while it runs; exec --host runs in its worktree on the runner's host (needs exec_host)", taskID)
 	case protocol.ExecRunStatus_OutsideCondition:
 		return fmt.Errorf("exec: task %q is in your exec_run reach, but your grant condition does not admit this; an ActionSet grant runs only the actions it names (`exec <task> --action NAME`)", taskID)
 	default:
@@ -559,13 +568,44 @@ func ExecRunIOMode(e *protocol.ExecRunInfo) string {
 	return "pipe"
 }
 
+// ExecRunPlace names where an exec runs (exec-place spec P1): "host" — on the
+// runner's host as the runner's user, admitted through exec_host — or "task" —
+// where the task's agent runs, admitted through exec_run. Both values print
+// everywhere. One implementation for the CLI, the TUI and the browser.
+func ExecRunPlace(e *protocol.ExecRunInfo) string {
+	if e.Host() {
+		return "host"
+	}
+	return "task"
+}
+
+// TaskExecRunPlace is where an exec admitted through exec_run runs for a
+// task, as its runner reported when the current run started (exec-place spec
+// P10): "sandbox" (inside the agent's sandbox), "host" (the agent runs on the
+// runner's host, and so does the exec), "refused" (the agent is isolated and
+// its profile declares no way in: exec_run is refused, exec_host is the only
+// exec) or "unknown" (the runner sent no report). "" for a task that has
+// started no run and has no report: there is nothing yet to place. It says
+// nothing of whether the task is live, which exec_run also requires (P11).
+// One implementation for the CLI, the TUI and the browser.
+func TaskExecRunPlace(t *protocol.TaskInfo) string {
+	if t.ExecRunPlace == protocol.ExecRunPlace_Unknown && t.StartedAt == 0 {
+		return ""
+	}
+	switch t.ExecRunPlace {
+	case protocol.ExecRunPlace_Host, protocol.ExecRunPlace_Sandbox, protocol.ExecRunPlace_Refused:
+		return t.ExecRunPlace.String()
+	}
+	return "unknown"
+}
+
 // ExecRunTrafficLine renders what an exec has carried, per channel. Every field
 // prints, zeros included: `stderr=0` says nothing was written there, a blank
 // would say the row does not report it. Exported for the wasm bridge, so the
 // browser shows this exact string.
 func ExecRunTrafficLine(e *protocol.ExecRunInfo) string {
-	return fmt.Sprintf("io=%s  stdin=%s  stdout=%s  stderr=%s  last=%s  taps=%d",
-		ExecRunIOMode(e),
+	return fmt.Sprintf("io=%s  place=%s  stdin=%s  stdout=%s  stderr=%s  last=%s  taps=%d",
+		ExecRunIOMode(e), ExecRunPlace(e),
 		FormatByteCount(e.StdinBytes), FormatByteCount(e.StdoutBytes), FormatByteCount(e.StderrBytes),
 		ExecRunLastActivity(e), e.Taps)
 }
@@ -586,6 +626,8 @@ func ExecRunInfoJSONLine(e *protocol.ExecRunInfo) string {
 		LastActivityUnixMs uint64   `json:"last_activity_unix_ms"`
 		Taps               uint16   `json:"taps"`
 		Pty                bool     `json:"pty"`
+		// "host" or "task" (ExecRunPlace).
+		Place string `json:"place"`
 		// "" / 0 / "" for a raw argv: the fields are always present.
 		ActionID       string `json:"action_id"`
 		ActionRevision uint32 `json:"action_revision"`
@@ -603,6 +645,7 @@ func ExecRunInfoJSONLine(e *protocol.ExecRunInfo) string {
 		LastActivityUnixMs: e.LastActivityUnixMs,
 		Taps:               e.Taps,
 		Pty:                e.Pty(),
+		Place:              ExecRunPlace(e),
 	}
 	if e.ActionPresent() && e.ActionId() != nil && e.ActionRevision() != nil && e.ActionName() != nil {
 		row.ActionID, row.ActionRevision, row.ActionName = ActionIDHex(*e.ActionId()), *e.ActionRevision(), string(*e.ActionName())

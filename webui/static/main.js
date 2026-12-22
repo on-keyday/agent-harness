@@ -4655,7 +4655,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // A non-zero exit is reported, not thrown: the command ran and said what it
   // meant. Only a refusal (no such task, no worktree, denied) reaches the catch.
   const execRunToOutput = async (taskId, argv, flags = {}) => {
-    const { shell = false, sshdParent = false, action = "", valueSpecs = [] } = flags;
+    const { shell = false, sshdParent = false, host = false, action = "", valueSpecs = [] } = flags;
     const out = makeExecSink("1| ");
     const err = makeExecSink("2| ");
     const label = `exec ${taskId.slice(0, 12)}…: ${action ? `action ${action}` : window.harness.execArgvText(argv)}`;
@@ -4669,6 +4669,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         // A parent process named sshd, for a client that checks its own
         // ancestry by process name. Windows only.
         sshdParent,
+        // The runner's host (exec_host) instead of where the task's agent
+        // runs (exec_run): the two differ on a sandboxed task.
+        host,
         // A server-defined action instead of argv (grant conditions spec C8).
         ...(action ? { action, valueSpecs } : {}),
       });
@@ -6167,7 +6170,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       box.appendChild(baseRow);
 
       // The grant condition, only where one kind applies to every bit of the
-      // row (forward bits and runner_admin: to; exec_run alone: actions), so a
+      // row (forward bits and runner_admin: to; exec_run / exec_host: actions), so a
       // condition the server would refuse as inapplicable cannot be built
       // (item 34a). A host and port list has no existing control to build it
       // from, so its items are typed. A row whose bits no longer take one
@@ -8703,10 +8706,13 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       }
       // Commands running in the task's WORKTREE. A different subject from the
       // session above and NOT gated on one — a task that ended with
-      // uncommitted work keeps its tree and can still be exec'd — and printed
+      // uncommitted work keeps its tree and can still be exec'd there on the
+      // host (exec_host) — and printed
       // at zero for the same reason the pair above is: 0 is a measurement,
       // absence is not.
       metaText += `  execs=${t.execCount || 0}`;
+      // Where an exec through exec_run runs (worded in Go); "" before a run.
+      if (t.execRunPlace) metaText += `  exec_run=${t.execRunPlace}`;
       // Run mode and how the run ended (A-D11, A-D14), rendered in Go.
       if (t.runStr) metaText += `  ${t.runStr}`;
       meta.textContent = metaText;

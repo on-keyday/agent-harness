@@ -39,7 +39,6 @@ var pureMapKinds = []protocol.TaskControlKind{
 	protocol.TaskControlKind_BoardPurge,
 	protocol.TaskControlKind_GitQuery,
 	protocol.TaskControlKind_BoardSubscribers,
-	protocol.TaskControlKind_OpenExecRun,
 	protocol.TaskControlKind_BoardRetract,
 	protocol.TaskControlKind_OpenForwardTap,
 	protocol.TaskControlKind_BoardSend,

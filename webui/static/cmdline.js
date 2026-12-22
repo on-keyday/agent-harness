@@ -809,6 +809,8 @@ async function runVerbCommandDispatch(tokens, ctx) {
         out = await ctx.execRunToOutput(b.args[0], b.trailArgs || [], {
           shell: !!b.flags.shell,
           sshdParent: !!b.flags["sshd-parent"],
+          // The runner's host (exec_host), not where the task's agent runs.
+          host: !!b.flags.host,
           // A server-defined action instead of argv; the --value words cross
           // raw and are parsed in Go.
           action: b.flags.action || "",

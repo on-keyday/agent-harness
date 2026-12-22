@@ -196,7 +196,7 @@ export function ToCondition({ cond, onChange }) {
 // OverrideRows: --scope-for. Each row is a mask plus a scope; the chips another
 // row holds are disabled (the server refuses an overlap). A condition appears
 // only where one kind applies to every bit of the row (to: for forward bits
-// and runner_admin, actions for exec_run alone), and is dropped when it no
+// and runner_admin, actions for exec_run / exec_host), and is dropped when it no
 // longer does.
 export function OverrideRows({ rows, onChange, taskList }) {
   const defs = capDefs();

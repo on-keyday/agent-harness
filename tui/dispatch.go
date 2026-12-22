@@ -540,7 +540,7 @@ func (h tuiVerbs) Exec(v verb.ExecRunAction) tea.Cmd {
 		what = "action " + v.Action
 	}
 	a.cmdresult.Append(fmt.Sprintf("exec %s: %s …", pfShortID(full), what))
-	return DoExecRun(a.client, full, v.Argv, ExecRunFlags{Shell: v.Shell, SshdParent: v.SshdParent, Action: v.Action, Values: v.Values}, a.program)
+	return DoExecRun(a.client, full, v.Argv, ExecRunFlags{Shell: v.Shell, SshdParent: v.SshdParent, Host: v.Host, Action: v.Action, Values: v.Values}, a.program)
 }
 
 func (h tuiVerbs) ExecLs(v verb.ExecRunAction) tea.Cmd {

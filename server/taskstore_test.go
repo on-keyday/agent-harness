@@ -1286,3 +1286,67 @@ func TestWALReplayRestoresParentChange(t *testing.T) {
 		t.Fatalf("d after replay: %x, want zero (detached via ABSENT creator_task_id key)", gotD.CreatorTaskID.Id)
 	}
 }
+
+// The exec place a runner reported for a run survives a WAL round trip (a
+// deliberate restart re-adopts the run and the runner does not report again),
+// a task recorded before the field replays unknown, and a resume resets it:
+// the next run's runner reports its own (exec-place spec P10).
+func TestTaskStoreExecRunPlaceReplayAndResume(t *testing.T) {
+	walPath := filepath.Join(t.TempDir(), "place.log")
+	wal, err := OpenWAL(walPath)
+	if err != nil {
+		t.Fatalf("OpenWAL: %v", err)
+	}
+	s := NewTaskStore()
+	s.SetWAL(wal)
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	legacy := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	s.Assign(id, testRunnerID("runner1"), RunnerHost{}, "/wt", nil, false)
+	if !s.SetExecRunPlace(id, protocol.ExecRunPlace_Sandbox) {
+		t.Fatal("SetExecRunPlace on a known task failed")
+	}
+	if s.SetExecRunPlace("00000000000000000000000000000000", protocol.ExecRunPlace_Host) {
+		t.Fatal("SetExecRunPlace on an unknown task succeeded")
+	}
+	replay := func() *TaskStore {
+		t.Helper()
+		events, _, err := ReadWAL(walPath)
+		if err != nil {
+			t.Fatalf("ReadWAL: %v", err)
+		}
+		s2 := NewTaskStore()
+		s2.ReplayEvents(events)
+		return s2
+	}
+	place := func(st *TaskStore, id string) protocol.ExecRunPlace {
+		t.Helper()
+		e, ok := st.Get(id)
+		if !ok {
+			t.Fatalf("task %q not found", id)
+		}
+		return e.ExecRunPlace
+	}
+	if got := place(replay(), id); got != protocol.ExecRunPlace_Sandbox {
+		t.Fatalf("replayed place %v, want sandbox", got)
+	}
+	if got := place(replay(), legacy); got != protocol.ExecRunPlace_Unknown {
+		t.Fatalf("a task with no report replays %v, want unknown", got)
+	}
+
+	s.Finish(id, 0, nil)
+	if got := place(s, id); got != protocol.ExecRunPlace_Sandbox {
+		t.Fatalf("an ended task's place %v, want it kept (sandbox)", got)
+	}
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	if got := place(s, id); got != protocol.ExecRunPlace_Unknown {
+		t.Fatalf("a resumed task's place %v, want unknown until its new run reports", got)
+	}
+	if err := wal.Close(); err != nil {
+		t.Fatalf("wal.Close: %v", err)
+	}
+	if got := place(replay(), id); got != protocol.ExecRunPlace_Unknown {
+		t.Fatalf("a resumed task replays %v, want unknown", got)
+	}
+}

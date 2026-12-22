@@ -149,6 +149,25 @@ partial/failed run do not mean that the whole suite passed.
   control (2026-12-22): with `hostEntryAdmits` (`authority/host.go`) admitting
   every host, `forward-host/local-wrong-host` fails — the forward goes
   through — and the run stops there, at the first failure.
+- Where an exec runs (`exec-place`, current revision only, in the default
+  groups): the dummy runner gets two more profiles, `authz-sealed` (isolated,
+  no exec entry) and `authz-entered` (isolated, with `exec_entry_fixture.sh`
+  as its entry, which sets a variable the probe command prints). On a plain
+  task each of `exec` (`exec_run`) and `exec --host` (`exec_host`) is refused
+  without its bit, naming it, also when the actor holds the other one, and
+  both run on the host. On the entered task `exec` runs through the entry and
+  `exec --host` does not, and `exec --host` with `exec_run` alone is refused.
+  On the sealed task `exec` with `exec_run` is refused by the runner, naming
+  `exec --host`, and its command does not run (a marker file stays absent);
+  `exec --host` is refused without `exec_host` and runs with it.
+  `exec_host=actions:<id>` runs that action with `--host` and is refused a raw
+  `exec --host`, while the unconditioned `exec_run` beside it still runs a
+  raw command through the entry. The `exec-place/ended/*` cases take one more
+  entered (sandboxed) task holding `exec_run`, `exec_host`, `file_read` and
+  `forward_local` over it: while it is live `exec`, `file ls` and a forward
+  with real bytes are each allowed; after it is cancelled `exec` is refused
+  `is not running` and its command does not run (a marker file stays absent),
+  `file ls` and the forward are refused, and `exec --host` runs on the host.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
 - Local/remote TCP and UDP forwarding with real data, raw forwarding, port
@@ -205,7 +224,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,forward-host,identity,issue,issue-scope,runner-scope`) against ONE dummy harness built from the working
+(default `bound-caps,exec-place,forward-host,identity,issue,issue-scope,runner-scope`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

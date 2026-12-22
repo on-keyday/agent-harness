@@ -69,7 +69,7 @@ func (f gateFacts) ExecOf(id uint64) (gate.ExecFacts, bool) {
 
 // execFacts is what an ExecEnd is asked about one exec.
 func execFacts(e *execRun) gate.ExecFacts {
-	ef := gate.ExecFacts{ID: e.execID, TaskHex: e.taskIDHex, RunnerID: e.runnerID, ClientCID: e.clientCID, ClientGen: e.clientGen, RunnerCID: e.runnerCID}
+	ef := gate.ExecFacts{ID: e.execID, TaskHex: e.taskIDHex, RunnerID: e.runnerID, ClientCID: e.clientCID, ClientGen: e.clientGen, RunnerCID: e.runnerCID, Host: e.host}
 	if e.action != nil {
 		ef.HasAction, ef.Action = true, e.action.id
 	}

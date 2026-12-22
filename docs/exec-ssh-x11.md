@@ -12,13 +12,14 @@ bin/harness-cli exec --shell <task-id> -- 'ls | wc -l'   # one line for the RUNN
 bin/harness-cli exec <task-id> -- make test           # exits with make's status
 bin/harness-cli exec <task-id> -- sh -c 'echo out; echo err 1>&2' 2>/dev/null
 bin/harness-cli exec -t <task-id> -- bash -l          # under a terminal, like ssh -t
+bin/harness-cli exec --host <task-id> -- podman ps    # on the runner's HOST (needs exec_host)
 bin/harness-cli exec ls [-task <task-id>] [--json]    # what is running right now
 bin/harness-cli exec kill <exec-id>                   # stop one
 bin/harness-cli exec tap <exec-id> [--chan stdin|stdout|stderr] [--text|--raw|--json]   # watch what crosses it
 ```
 
-`exec ls` prints a second line per exec — `io=pipe|pty stdin=… stdout=…
-stderr=… last=… taps=N`, zeros included — so whether bytes are moving at all
+`exec ls` prints a second line per exec — `io=pipe|pty place=task|host stdin=…
+stdout=… stderr=… last=… taps=N`, zeros included — so whether bytes are moving at all
 needs no tap. A
 tap reads the exec's payload at the server, from any client — including an exec
 the ssh gateway started for a remote editor. It needs the `exec_tap` capability
@@ -47,11 +48,59 @@ a quote. `--shell` is the other mode: the words become ONE line for the
 pipe or a redirect mean anything. The runner chooses, because a caller cannot
 know what the far side has — `harness-cli ls` shows each runner's `os=`.
 
-The target is the **worktree**, not the task's status: a task that ended with
-uncommitted work keeps its tree — `git status` and `make test` in it are exactly
-what you want then — while a task that ended clean had its tree removed and is
-refused. On a `--no-worktree` runner every task runs in the repo itself, and so
-does its exec.
+### Where it runs
+
+A bare `exec` runs **where the task's agent runs**, and needs `exec_run`:
+
+- a task whose agent profile is not isolated (every plain preset): on the
+  runner's host, as the runner's user, as it always did;
+- a task under a `sandbox-*` preset: **inside the agent's own container**, as
+  the agent's user, with the agent's environment, network rules and mounts;
+- a task whose profile declares isolation with no way in (`--runtime=firecracker`
+  today): refused.
+
+A bare `exec` reaches a task **only while it runs** (running or detached), as
+`file` and `forward` do: on an ended task, whatever its profile, it is refused
+`task … is not running`, and `exec --host` is what runs a command in the
+worktree it left.
+
+Each task's row says which of these it is, from what its runner reported when
+the run started: `exec_run=sandbox`, `host`, `refused` (isolated with no way
+in) or `unknown` (the runner sent no report: an older runner, or a task that
+was already running when its runner or server was upgraded) — on `ls`, as
+`exec_run_place` in `ls --json`, as `exec_run:` in the TUI's `d` popup, on the
+WebUI's task row and in the task sheet's 情報.
+
+`exec --host` runs on the runner's host whatever the task runs in, and needs
+`exec_host` instead — a separate bit, not implied by `exec_run` and not
+implying it. So `exec_run` over a sandboxed task hands over at most what that
+task's own agent reaches, and the host is its own grant.
+`--grant-condition exec_host=actions:<id>` opens the host to named actions only
+(see [Actions](operations.md#actions); an action whose command or inputs are
+worktree files is not a bound, since the task's agent and any `exec_run`
+holder write there). Every refusal above names `exec --host`.
+
+On a task that is not isolated the two are the same place and still two bits:
+`--host` there needs `exec_host`, and a condition on `exec_host` bounds nothing
+that an unconditioned `exec_run` over the same task cannot do.
+
+Which it is comes from the **runner's** current profile of the task's recorded
+agent, read when the exec starts; a task resumed under another agent follows
+its new profile. The value on the task's row is that reading as it was at the
+start of the run, so it can differ from what an exec does if the runner's
+profiles were changed since. `exec ls` shows `place=task|host` for each running exec.
+`ssh <task>@host <command>` always runs the bare form, so over the gateway a
+sandboxed task's command runs in its container (and `sshd-parent`, which has
+no meaning through an entry, is refused there). The WebUI's 「⌨ コマンド実行」
+and action dialogs have a checkbox for the host; the classic page's do not,
+and its command input takes `--host`. The WebUI's exec rows carry a `place=`
+badge and the TUI's execs table a `place` column. Design: `docs/superpowers/specs/2026-12-22-exec-place-design.md`.
+
+For `exec --host` the target is the **worktree**, not the task's status: a task
+that ended with uncommitted work keeps its tree — `git status` and `make test`
+in it are exactly what you want then — while a task that ended clean had its
+tree removed and is refused. On a `--no-worktree` runner every task runs in
+the repo itself, and so does its exec.
 
 It is **synchronous and dies with its caller**: Ctrl-C stops the child. The
 detached form is a task — `session new -d --oneshot --agent bash --prompt '…'`. There is no
@@ -67,7 +116,7 @@ need ever comes back it has to keep the group killable rather than skip it.
 walking its own ancestry and comparing process names. Wired on Windows only —
 elsewhere the runner refuses rather than running the command without the
 property and reporting success. A long one is
-listed by `exec ls` to a caller whose `exec_run` or `exec_tap` scope reaches its task (a row carries the argv, so seeing the task is not enough; the count `execs=N` needs no bit) and stoppable with `exec_run`, and each
+listed by `exec ls` to a caller whose `exec_tap` scope, or the scope of the bit of the exec's place (`exec_run`, or `exec_host` for one started with `--host`), reaches its task (a row carries the argv, so seeing the task is not enough; the count `execs=N` needs no bit) and stoppable with that place's bit, and each
 task's row shows how many are running: `execs=N` in `ls` and the WebUI, `Nx` in
 the TUI Obs column, `execs: N running` in the TUI `d` popup, `exec_count` in
 `ls --json`.

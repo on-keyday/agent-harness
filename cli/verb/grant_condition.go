@@ -17,7 +17,7 @@ import (
 // --scope-for override, the one whose capability list is exactly the
 // condition's.
 //
-//	--grant-condition CAPS=actions:<32 hex>[,…]             exec_run (server-defined actions)
+//	--grant-condition CAPS=actions:<32 hex>[,…]             exec_run, exec_host (server-defined actions)
 //	--grant-condition CAPS=to:<host>:<p>[-<q>|*][,<host>:…]   forward_local (the host and port the runner dials),
 //	                                                        forward_remote (the address and port the runner binds),
 //	                                                        runner_admin (dial-record candidates)
@@ -33,7 +33,7 @@ import (
 
 // GrantConditionHelp is the --grant-condition help line, shared by every verb
 // that takes it.
-const GrantConditionHelp = "bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run) or " +
+const GrantConditionHelp = "bound which object a --scope-for override's capabilities reach, as CAPS=actions:ID,… (exec_run / exec_host) or " +
 	"CAPS=to:HOST:P[-Q],HOST:P,… (forward_local: the host and port dialled; forward_remote: the address and port bound, 127.0.0.1 when the forward names none; " +
 	"runner_admin: the dial-record candidates it may write). HOST is a name, .DOMAIN, an address, ADDR/LEN (in [ ] when it holds ':') or * for every host; " +
 	"a name is never resolved, so a name entry admits names only and an address or range addresses only; the port may be * . " +

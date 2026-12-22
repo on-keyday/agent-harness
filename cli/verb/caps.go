@@ -34,6 +34,10 @@ func GrantableCaps() []protocol.Capability {
 		// of driving the session's PTY, so it neither implies nor is implied by
 		// any of them.
 		protocol.Capability_ExecRun,
+		// exec_host beside exec_run and implied by it in neither direction:
+		// the same verb, on the runner's host instead of where the task's
+		// agent runs.
+		protocol.Capability_ExecHost,
 		// exec_tap after exec_run, and implied by neither it nor exec_view:
 		// running a command and reading what crosses it are different powers.
 		protocol.Capability_ExecTap,
@@ -153,7 +157,17 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_ExecResize:
 		return "resize a session's PTY as a viewer or cowriter, while no control client is attached, on the sessions inside this bit's own scope (--scope-for exec_resize narrows it; orthogonal to the three above; control owns the size whenever it holds the seat)"
 	case protocol.Capability_ExecRun:
-		return "run a command in a task's worktree as its own process (exec), separate from the session's PTY; also stops one (exec kill) and lists the execs in its scope (exec ls rows carry the argv)"
+		return "run a command in a task's worktree as its own process (exec), separate from the session's PTY, " +
+			"WHERE THE TASK'S AGENT RUNS: inside the sandbox of a task whose agent profile is isolated " +
+			"(a profile with no way in refuses), on the runner's host when the profile is not isolated, so it hands over at most what the task's own agent reaches; " +
+			"only while the task runs (running or detached), as file and forward: refused on an ended task, whose worktree exec_host still reaches; " +
+			"also stops one (exec kill) and lists the execs in its scope (exec ls rows carry the argv). The profile is the task's current one: a resume under another agent moves it"
+	case protocol.Capability_ExecHost:
+		return "run a command in a task's worktree ON THE RUNNER'S HOST as the runner's user (exec --host), whatever the task's agent runs in: " +
+			"more than a sandboxed task's own agent reaches, and an ended task's remaining worktree too; also stops and lists those execs. " +
+			"exec_host=actions:<id> (--grant-condition) opens the host to named actions only. NOT implied by exec_run and does not imply it; " +
+			"on a task whose profile is not isolated exec_run already runs on the host, so a condition on exec_host bounds nothing a holder of unconditioned exec_run there cannot do, " +
+			"and on any task a command run through exec_run can rewrite the worktree files a host action reads (ls flags that grant warn=action_overlap:exec_run)"
 	case protocol.Capability_FileRead:
 		return "read files from task worktrees (file pull / ls)"
 	case protocol.Capability_FileWrite:
@@ -242,7 +256,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_CredentialIssue:
 		return "issue credential tasks: a key pair whose holder connects with the issued task's caps and scope (credential new / rekey); attenuated like spawn, and a credential can never hold this bit. Issuing names no task; re-key reaches only credentials in your own subtree (your descendants) within this bit's scope, and an operator hands someone else's credential over by reparenting it"
 	case protocol.Capability_ActionAdmin:
-		return "define, edit and delete server-defined actions, the named commands an ActionSet-conditioned exec_run may run (action new / edit / rm; action ls also admits exec_run). No scope; an edit is refused unless you could re-grant every task and schedule whose grant names the action, as caps set would need, and never when your own grant names it"
+		return "define, edit and delete server-defined actions, the named commands an ActionSet-conditioned exec_run or exec_host may run (action new / edit / rm; action ls also admits exec_run and exec_host). No scope; an edit is refused unless you could re-grant every task and schedule whose grant names the action, as caps set would need, and never when your own grant names it"
 	case protocol.Capability_HostLog:
 		return "read the server's and connected runners' process logs as a tail or byte range (server log, runner log). No scope: a process log mixes every task on that host"
 	case protocol.Capability_WorktreeMode:
@@ -574,6 +588,8 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_ForwardLink:   {tier: TierStrong},
 	protocol.Capability_ExecCowrite:   {tier: TierMid, impliedBy: []protocol.Capability{protocol.Capability_ExecControl}},
 	protocol.Capability_ExecRun:       {tier: TierMid},
+	// Strong: the runner's host as the runner's user, outside any sandbox.
+	protocol.Capability_ExecHost:      {tier: TierStrong},
 	protocol.Capability_FileWrite:     {tier: TierMid},
 	protocol.Capability_Cancel:        {tier: TierMid},
 	protocol.Capability_BoardPeer:     {tier: TierMid},

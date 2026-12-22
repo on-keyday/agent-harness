@@ -183,7 +183,7 @@ func (a *App) runExecRunAction(v verb.ExecRunAction) tea.Cmd {
 			return nil
 		}
 		a.cmdresult.Append(fmt.Sprintf("exec %s: %s …", pfShortID(full), execArgvLabel(v.Argv)))
-		return DoExecRun(a.client, full, v.Argv, ExecRunFlags{Shell: v.Shell, SshdParent: v.SshdParent}, a.program)
+		return DoExecRun(a.client, full, v.Argv, ExecRunFlags{Shell: v.Shell, SshdParent: v.SshdParent, Host: v.Host}, a.program)
 	}
 }
 
@@ -197,6 +197,9 @@ func (a *App) runExecRunAction(v verb.ExecRunAction) tea.Cmd {
 type ExecRunFlags struct {
 	Shell      bool
 	SshdParent bool
+	// Host runs it on the runner's host (exec_host), not where the task's
+	// agent runs (exec_run).
+	Host bool
 	// Action runs a server-defined action (name or id) instead of argv, with
 	// Values by param name; resolved and checked through the cli funnel.
 	Action string
@@ -243,6 +246,7 @@ func DoExecRun(c *cli.Client, taskID string, argv []string, flags ExecRunFlags, 
 			opts := cli.ExecRunOpts{
 				ShellLine:  flags.Shell,
 				SshdParent: flags.SshdParent,
+				Host:       flags.Host,
 				Stdout:     out,
 				Stderr:     errw,
 			}

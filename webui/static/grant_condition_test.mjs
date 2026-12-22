@@ -76,6 +76,10 @@ test("conditionKindForCaps", () => {
   eq(page.conditionKindForCaps(["runner_admin"]), "to");
   eq(page.conditionKindForCaps(["runner_admin", "forward_local"]), "to");
   eq(page.conditionKindForCaps(["exec_run"]), "actions");
+  // exec_host takes the same kind (exec-place spec P5), alone or with exec_run.
+  eq(page.conditionKindForCaps(["exec_host"]), "actions");
+  eq(page.conditionKindForCaps(["exec_run", "exec_host"]), "actions");
+  eq(page.conditionKindForCaps(["exec_host", "forward_local"]), "");
   eq(page.conditionKindForCaps(["exec_run", "forward_local"]), "");
   eq(page.conditionKindForCaps(["runner_admin", "exec_run"]), "");
   eq(page.conditionKindForCaps(["forward_link"]), "");

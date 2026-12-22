@@ -16,6 +16,8 @@ export function formatExecSummary(e) {
     id,
     title: `#${id} ${e.command || e.argvText || ""}`.trim(),
     taskShort: String(e.task_id || e.taskId || "").slice(0, 8),
+    // "task" (where the task's agent runs) or "host" (the runner's host).
+    place: e.place || "",
   };
 }
 

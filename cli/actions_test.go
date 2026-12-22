@@ -235,3 +235,14 @@ func TestBuildActionDefinitionTakesElements(t *testing.T) {
 		t.Fatalf("words and elements together: %v", err)
 	}
 }
+
+// The other place's bit is one the warning can name (exec-place spec P7): an
+// unconditioned exec_run beside exec_host=actions:<id>, or the mirror.
+func TestActionOverlapNamesTheOtherExecPlace(t *testing.T) {
+	if got := ActionOverlapLabel(protocol.Capability_ExecRun); got != "warn=action_overlap:exec_run" {
+		t.Fatalf("exec_run: %q", got)
+	}
+	if got := ActionOverlapNames(protocol.Capability_FileWrite | protocol.Capability_ExecHost); !reflect.DeepEqual(got, []string{"file_write", "exec_host"}) {
+		t.Fatalf("file_write|exec_host: %v", got)
+	}
+}

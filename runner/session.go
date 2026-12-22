@@ -953,6 +953,17 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		dir = d
 	}
 
+	// Where an exec admitted through exec_run runs for this run, for the
+	// task's listing (exec-place spec P10). The same reading the exec itself
+	// takes later (execPlaceArgv), of the profile this run starts under. Sent
+	// before TaskStarted: the server publishes the start when that arrives,
+	// and a listing read on that event should already hold the place.
+	if s.reg.serverReadsTaskExecPlace() {
+		m := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_TaskExecPlace}
+		m.SetTaskExecPlace(protocol.TaskExecPlace{TaskId: oer.TaskId, Place: s.Profiles.ExecRunPlace(string(oer.AgentProfile))})
+		_ = s.Sender.Send(m.MustAppend([]byte{byte(appwire.AppKind_RunnerControl)}))
+	}
+
 	// Step 3: TaskStarted.
 	{
 		m := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_TaskStarted}

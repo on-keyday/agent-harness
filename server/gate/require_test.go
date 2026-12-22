@@ -94,6 +94,50 @@ func TestRequireExecAnswersNotFoundForEveryRefusal(t *testing.T) {
 	}
 }
 
+// An exec is stopped through the bit of the place it runs in (exec-place spec
+// P1): exec_run does not stop one on the host, exec_host does not stop one in
+// the task's own environment, and each refusal is NotFound.
+func TestRequireExecChecksTheBitOfTheExecsPlace(t *testing.T) {
+	f, _, c, g, _ := family()
+	f.execs[1] = ExecFacts{ID: 1, TaskHex: hexOf(g)}
+	f.execs[2] = ExecFacts{ID: 2, TaskHex: hexOf(g), Host: true}
+	p := Resolve(f, TaskIdentity(c, noKey))
+	for _, tc := range []struct {
+		held        protocol.Capability
+		allowed, no uint64
+	}{
+		{protocol.Capability_ExecRun, 1, 2},
+		{protocol.Capability_ExecHost, 2, 1},
+	} {
+		withCaps(f, c, tc.held)
+		if pm, v := p.RequireExec(tc.allowed); v.Kind != Allowed || !pm.Covers(hexOf(g), tc.allowed) {
+			t.Errorf("%v holder, exec %d in its place: %+v", tc.held, tc.allowed, v)
+		}
+		if _, v := p.RequireExec(tc.no); v.Kind != NotFound {
+			t.Errorf("%v holder, exec %d in the other place: %+v", tc.held, tc.no, v)
+		}
+	}
+	// A condition on exec_host bounds the host execs alone: the action it
+	// names is stopped there, a raw argv on the host is not.
+	cond, err := authority.NewCondition(protocol.ConditionKind_ActionSet, [][16]byte{{5}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.execs[3] = ExecFacts{ID: 3, TaskHex: hexOf(g), Host: true, HasAction: true, Action: [16]byte{5}}
+	withCaps(f, c, protocol.Capability_ExecRun|protocol.Capability_ExecHost)
+	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
+		Caps: protocol.Capability_ExecHost, Base: protocol.ScopeBase_Subtree, Cond: cond}}})
+	if _, v := p.RequireExec(3); v.Kind != Allowed {
+		t.Errorf("the named action on the host: %+v", v)
+	}
+	if _, v := p.RequireExec(2); v.Kind != NotFound {
+		t.Errorf("a raw argv on the host under an ActionSet condition: %+v", v)
+	}
+	if _, v := p.RequireExec(1); v.Kind != Allowed {
+		t.Errorf("the unconditioned exec_run beside it: %+v", v)
+	}
+}
+
 // RequireRetention keeps RecordKeep's order: reach before the record is
 // looked at, so an out-of-reach caller learns nothing about it.
 func TestRequireRetentionOrder(t *testing.T) {
@@ -307,7 +351,7 @@ func TestRequireObjectAppliesTheCondition(t *testing.T) {
 	if _, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject("127.0.0.1", 9000)); v.Kind != OutsideCondition {
 		t.Errorf("port outside: %+v", v)
 	}
-	if _, v := call.RequireUnconditioned(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward); v.Kind != OutsideCondition {
+	if _, v := call.RequireUnconditioned(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal); v.Kind != OutsideCondition {
 		t.Errorf("no object through a conditioned bit: %+v", v)
 	}
 	pm, v := call.RequireObject(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ForwardLocal, ForwardObject("127.0.0.1", 8005))
@@ -327,8 +371,13 @@ func TestRequireObjectAppliesTheCondition(t *testing.T) {
 	}
 	// I-1 of the review after Task 6: the bit is the admitted kind's, not the
 	// caller's choice, and a target must come from an admission.
-	if _, v := Resolve(f, TaskIdentity(c, noKey)).RequireUnconditioned(TestPermit[Admitted]("", 0), protocol.TaskControlKind_OpenExecRun); v.Kind == Allowed {
+	if _, v := Resolve(f, TaskIdentity(c, noKey)).RequireUnconditioned(TestPermit[Admitted]("", 0), protocol.TaskControlKind_OpenExecRun, protocol.Capability_ExecRun); v.Kind == Allowed {
 		t.Error("RequireUnconditioned admitted a target no admission named")
+	}
+	// The bit is checked here too: one the caller does not hold is refused by
+	// name on a target the admission did name (exec-place spec P1).
+	if _, v := call.RequireUnconditioned(call.TargetPermit(), protocol.TaskControlKind_OpenPortForward, protocol.Capability_ExecHost); v.Kind != Denied {
+		t.Errorf("a bit the caller does not hold: %+v", v)
 	}
 }
 

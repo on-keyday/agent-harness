@@ -49,6 +49,21 @@ type AgentProfile struct {
 	// next task with no rebuild and no restart, the same trade
 	// --agentskills-dir makes.
 	StreamAdapter string
+
+	// Isolated declares that this profile's agent does not run as a plain
+	// process of the runner's user on the runner's host (a container, a VM):
+	// what the agent reaches is less than what the runner reaches. An exec
+	// admitted through exec_run must then stay inside the same place
+	// (exec-place spec P2, P3): it runs through ExecEntry, or is refused when
+	// there is none. The declaration is the profile's; nothing infers it from
+	// Bin or the profile's name.
+	Isolated bool
+	// ExecEntry is the argv prefix that runs a command where this profile's
+	// agent runs; the command's argv is appended. It is started in the task's
+	// working directory with the environment an exec gets (HARNESS_TASK_ID
+	// names the task) and must refuse when it cannot reach that place, never
+	// run the command somewhere else. Only on an Isolated profile.
+	ExecEntry []string
 }
 
 // ServesStream reports whether this profile can run an event-stream task.
@@ -96,8 +111,63 @@ func NewProfileSet(defaultP AgentProfile, extra []AgentProfile) (ProfileSet, err
 		if err := validateTypedProfile(p); err != nil {
 			return ProfileSet{}, fmt.Errorf("agent profile %q: %w", p.Name, err)
 		}
+		if len(p.ExecEntry) > 0 && !p.Isolated {
+			// Refused, not ignored: an entry on a profile that does not say it
+			// is isolated would never run, and the likeliest cause is the
+			// declaration left out — which would put exec_run on the host.
+			return ProfileSet{}, fmt.Errorf("agent profile %q: execEntry is set on a profile that is not isolated", p.Name)
+		}
+		if len(p.ExecEntry) > 0 && p.ExecEntry[0] == "" {
+			return ProfileSet{}, fmt.Errorf("agent profile %q: execEntry names no program", p.Name)
+		}
 	}
 	return ProfileSet{profiles: all}, nil
+}
+
+// ExecRunPlace is ExecPlace's answer as the value a task's listing shows
+// (exec-place spec P10): host, sandbox (isolated, through the entry) or
+// refused (ExecPlace refuses: isolated without an entry, or a profile this
+// runner does not have). A set with no profile is unknown: ExecPlace runs
+// such an exec on the host, but nothing declared that.
+func (ps ProfileSet) ExecRunPlace(name string) protocol.ExecRunPlace {
+	if len(ps.profiles) == 0 {
+		return protocol.ExecRunPlace_Unknown
+	}
+	entry, refusal := ps.ExecPlace(name)
+	switch {
+	case refusal != "":
+		return protocol.ExecRunPlace_Refused
+	case len(entry) > 0:
+		return protocol.ExecRunPlace_Sandbox
+	}
+	return protocol.ExecRunPlace_Host
+}
+
+// ExecPlace says where an exec admitted through exec_run runs for a task
+// whose recorded agent profile is name (exec-place spec P3): entry is the
+// argv prefix to run it through, empty for "on the host, where that profile's
+// agent runs too". refusal is non-empty when it must not run at all: the
+// profile is isolated and declares no entry, or it is not one of this
+// runner's, so where the task's agent ran is not known. Both are answered by
+// naming --host, which is admitted through exec_host instead.
+//
+// A set with no profile at all is an unconfigured Session (tests); a runner
+// always has its default profile.
+func (ps ProfileSet) ExecPlace(name string) (entry []string, refusal string) {
+	if len(ps.profiles) == 0 {
+		return nil, ""
+	}
+	p, err := ps.Resolve(name)
+	if err != nil {
+		return nil, fmt.Sprintf("agent profile %q is not one of this runner's, so where the task's agent runs is not known; exec --host runs on the runner's host (needs exec_host)", name)
+	}
+	if !p.Isolated {
+		return nil, ""
+	}
+	if len(p.ExecEntry) == 0 {
+		return nil, fmt.Sprintf("agent profile %q is isolated and declares no exec entry; exec --host runs on the runner's host (needs exec_host)", p.Name)
+	}
+	return p.ExecEntry, ""
 }
 
 // Resolve looks up a profile by name. An empty name resolves to the default
@@ -154,6 +224,22 @@ func (ps ProfileSet) IsolatedState() bool {
 
 // isolatedStateFlag is the agent wrapper's flag for isolated agent state.
 const isolatedStateFlag = "--isolated-state"
+
+// UndeclaredSandboxWrappers names the profiles whose bin is one of the podman
+// sandbox wrappers (`<agent>-in-podman.sh`) and which do not declare
+// Isolated. Isolation is what the profile declares, never read off a file
+// name, so such a profile's `exec` (exec_run) runs on the host; this is only
+// the startup line that says so. It is what a slot restarted from an argv
+// recorded before the declaration existed looks like (exec-place spec §9).
+func (ps ProfileSet) UndeclaredSandboxWrappers() []string {
+	var out []string
+	for _, p := range ps.profiles {
+		if !p.Isolated && strings.HasSuffix(filepath.Base(p.Bin), "-in-podman.sh") {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
 
 // UnresolvableStreamAdapters returns `<name>: "<path>": <err>` for every
 // profile whose StreamAdapter is non-empty and does not currently resolve.
@@ -226,6 +312,8 @@ type agentProfileJSON struct {
 	InteractivePrompt     string   `json:"interactivePrompt"`
 	StreamAdapter         string   `json:"streamAdapter"`
 	TranscriptStore       string   `json:"transcriptStore"`
+	Isolated              bool     `json:"isolated"`
+	ExecEntry             []string `json:"execEntry"`
 
 	// LogFormat is accepted and ignored since A3: restart.py replays a
 	// runner's argv, and an --agent-profiles written before then carries it
@@ -264,6 +352,8 @@ func ParseAgentProfilesJSON(s string) ([]AgentProfile, error) {
 			InteractivePrompt:     ip,
 			StreamAdapter:         r.StreamAdapter,
 			TranscriptStore:       r.TranscriptStore,
+			Isolated:              r.Isolated,
+			ExecEntry:             r.ExecEntry,
 		})
 	}
 	return out, nil

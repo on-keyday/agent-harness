@@ -61,6 +61,31 @@ func (r *TaskRegistry) setServerReadsHostTmp(s TaskSender) {
 	r.mu.Unlock()
 }
 
+// setServerReadsTaskExecPlace records that s's server reads
+// RunnerMessageType.task_exec_place, while s is current.
+func (r *TaskRegistry) setServerReadsTaskExecPlace(s TaskSender) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.sender == s {
+		r.readsTaskExecPlace = true
+	}
+	r.mu.Unlock()
+}
+
+// serverReadsTaskExecPlace reports whether the current connection's server
+// said it reads a TaskExecPlace. A task starts only after the hello is
+// answered, so there is no "not yet known" to wait out here.
+func (r *TaskRegistry) serverReadsTaskExecPlace() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.readsTaskExecPlace
+}
+
 // serverReads is what the current connection's server said it reads, once
 // its hello is answered; ready false before that.
 func (r *TaskRegistry) serverReads() (sender TaskSender, ready, update, maintenance bool) {

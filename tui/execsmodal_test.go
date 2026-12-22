@@ -89,6 +89,19 @@ func TestExecsModalRowShowsTheIOMode(t *testing.T) {
 	}
 }
 
+// place is its own column, after io: where the exec runs (exec-place spec P1),
+// both values shown, and the row still has one cell per column.
+func TestExecsModalRowShowsThePlace(t *testing.T) {
+	var e protocol.ExecRunInfo
+	if row := execRunInfoRow(&e, time.Now()); len(row) != len(NewExecsModal().baseCols) || row[9] != "task" {
+		t.Fatalf("exec row = %v, want place cell \"task\" at 9 and one cell per column", row)
+	}
+	e.SetHost(true)
+	if row := execRunInfoRow(&e, time.Now()); row[9] != "host" {
+		t.Fatalf("host exec row = %v, want place cell \"host\" at 9", row)
+	}
+}
+
 // An exec started from an action says which, after its command.
 func TestExecRunInfoRowNamesTheAction(t *testing.T) {
 	var e protocol.ExecRunInfo

@@ -1724,8 +1724,19 @@ def runner_flags(args) -> list[str]:
             val = guest_profiles_json(val)
         elif flag == "--transcript-helper" and val:
             val = f"{GUEST_BIN}/harness-transcript"
+        elif flag == "--agent-exec-entry" and val:
+            val = shlex.join(guest_exec_entry(shlex.split(val)))
         out += [flag, val]
     return out
+
+
+def guest_exec_entry(entry: list[str]) -> list[str]:
+    """A sandbox-* preset's exec entry (where `exec` enters the task's container) as the
+    guest has it: its program is a script of this checkout's scripts/sandbox, and the
+    guest's copy is the one `sandbox` shipped under GUEST_KIT, at the same name."""
+    if not entry:
+        return entry
+    return [f"{GUEST_KIT}/scripts/sandbox/{Path(entry[0]).name}", *entry[1:]]
 
 
 def guest_agent_bin(name: str, host_bin: str) -> str:
@@ -1749,6 +1760,8 @@ def guest_profiles_json(host_json: str) -> str:
         p["bin"] = guest_agent_bin(p.get("name", ""), p["bin"])
         if p.get("streamAdapter"):
             p["streamAdapter"] = f"{GUEST_BIN}/harness-stream-adapter"
+        if p.get("execEntry"):
+            p["execEntry"] = guest_exec_entry(p["execEntry"])
     return json.dumps(profiles)
 
 

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"sync"
 	// Aliased: this file already uses `fs` as the local name for a
 	// *flag.FlagSet (bindFlags' parameter, main's flag.CommandLine), so a plain
@@ -51,6 +52,8 @@ type mainConfig struct {
 	AgentInteractivePrompt     string
 	AgentProfilesJSON          string
 	AgentTranscriptStore       string
+	AgentIsolated              bool
+	AgentExecEntry             string
 	TranscriptHelper           string
 	StreamAdapter              string
 	WSPath                     string
@@ -132,11 +135,22 @@ func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&c.AgentInteractiveArgv, "agent-interactive-argv", c.AgentInteractiveArgv, "argv template for FRESH interactive opens; tokens {args} and {prompt} (the session's initial prompt; a token holding {prompt}, whole or as in --prompt={prompt}, is dropped when there is none, and a prompt sent to a template without it fails the task prompt_unsupported); default \"{args}\" (the bare binary) — e.g. \"chat {args} {prompt}\"")
 	fs.StringVar(&c.AgentResumeInteractiveArgv, "agent-resume-interactive-argv", c.AgentResumeInteractiveArgv, "argv template for --resume-conversation interactive opens; tokens {args} and {prompt}, as --agent-interactive-argv; default \"{args} --continue\"")
 	fs.StringVar(&c.AgentInteractivePrompt, "agent-interactive-prompt", c.AgentInteractivePrompt, "how an interactive open hands the default profile its initial prompt: argv (the default; the interactive templates' {prompt}) or typed (typed into the terminal as a bracketed paste once the agent turns bracketed paste on, for an agent whose TUI has no argv form for a first turn; the interactive templates then must not hold {prompt})")
-	fs.StringVar(&c.AgentProfilesJSON, "agent-profiles", c.AgentProfilesJSON, "JSON array of extra agent profiles: [{name,bin,oneshotArgv,resumeOneshotArgv,interactiveArgv,resumeInteractiveArgv,interactivePrompt,agentArgs,streamAdapter,transcriptStore}]; a logFormat key is ignored since A3, kept so a replayed argv still starts")
+	fs.StringVar(&c.AgentProfilesJSON, "agent-profiles", c.AgentProfilesJSON, "JSON array of extra agent profiles: [{name,bin,oneshotArgv,resumeOneshotArgv,interactiveArgv,resumeInteractiveArgv,interactivePrompt,agentArgs,streamAdapter,transcriptStore,isolated,execEntry}]; a logFormat key is ignored since A3, kept so a replayed argv still starts")
 	// Bound and discarded: restart.py replays a runner's argv, and an unknown
 	// flag would stop the replayed runner from starting (spec A-D32).
 	fs.String("agent-log-format", "", "ignored since A3; kept so a replayed argv still starts")
 	fs.StringVar(&c.AgentTranscriptStore, "agent-transcript-store", c.AgentTranscriptStore, "where the default agent profile keeps its transcripts, for `transcript ls/get`: \"\" (none) or a store kind the transcript helper knows (`harness-transcript -h` lists them: claude, codex, pi, agy, opencode, kiro, …)")
+	// Takes a value (true / false), unlike a Go bool flag: the --agents preset
+	// expansion is walked as flag/value pairs by its consumers.
+	fs.Func("agent-isolated", "true or false: the default agent profile's agent runs isolated from this host (a container, a VM): an `exec` admitted through exec_run on its tasks runs through --agent-exec-entry, or is refused when there is none; `exec --host` (exec_host) runs on this host", func(v string) error {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("want true or false, got %q", v)
+		}
+		c.AgentIsolated = b
+		return nil
+	})
+	fs.StringVar(&c.AgentExecEntry, "agent-exec-entry", c.AgentExecEntry, "argv prefix that runs a command where the default agent profile's agent runs (the command's argv is appended; started in the task's directory with HARNESS_TASK_ID set); needs --agent-isolated")
 	fs.StringVar(&c.TranscriptHelper, "transcript-helper", c.TranscriptHelper,
 		"path to the transcript helper (harness-transcript), which reads the agents' transcript stores for "+
 			"`transcript ls/get` on behalf of every profile. Empty runs "+runner.TranscriptHelperName+" from this "+
@@ -310,6 +324,11 @@ func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 		return runner.ProfileSet{}, fmt.Errorf("--agent-interactive-prompt: %w", err)
 	}
 
+	execEntry, err := parseAgentArgsFlag("--agent-exec-entry", c.AgentExecEntry)
+	if err != nil {
+		return runner.ProfileSet{}, err
+	}
+
 	// The single-agent flags above (--agent-bin/--agent-args/--agent-*-argv)
 	// define the default (first) agent profile. --agent-profiles adds extra
 	// profiles appended after it. Default profile name = basename of
@@ -327,6 +346,8 @@ func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 		InteractivePrompt:     interactivePrompt,
 		StreamAdapter:         c.StreamAdapter,
 		TranscriptStore:       c.AgentTranscriptStore,
+		Isolated:              c.AgentIsolated,
+		ExecEntry:             execEntry,
 	}
 	extraProfiles, err := runner.ParseAgentProfilesJSON(c.AgentProfilesJSON)
 	if err != nil {
@@ -338,6 +359,9 @@ func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 	}
 	if bad := profiles.UnresolvableStreamAdapters(); len(bad) > 0 {
 		fmt.Fprintf(warn, "agent-runner: event-stream adapter not resolvable now (event-stream tasks on these profiles will fail until it appears; `make build` writes it) for %v\n", bad)
+	}
+	if bad := profiles.UndeclaredSandboxWrappers(); len(bad) > 0 {
+		fmt.Fprintf(warn, "agent-runner: these profiles run a podman sandbox wrapper and do not declare isolation, so `exec` (exec_run) on their tasks runs on THIS HOST, outside the sandbox: %v; start the slot with --agents (which declares it), not from an older recorded argv\n", bad)
 	}
 	return profiles, nil
 }

@@ -46,6 +46,9 @@ type execRun struct {
 	// pty: the exec runs under a terminal (ExecRunRequest.pty). Fixed at open;
 	// the listing reports it so a row whose stderr stays 0 says why.
 	pty bool
+	// host: opened on the runner's host through exec_host (ExecRunRequest.host).
+	// Fixed at open; kill and the listing are gated by the bit of this place.
+	host bool
 	// action is the server-defined action this exec runs, nil for a raw argv.
 	// Fixed at open; the listing reports it, and kill's object gate reads its
 	// id (grant conditions spec C7, C17).

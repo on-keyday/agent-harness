@@ -62,6 +62,7 @@ func runExecAction(ctx context.Context, cid objproto.ConnectionID, run verb.Exec
 	opts := cli.ExecRunOpts{
 		ShellLine:  shellLine,
 		SshdParent: sshdParent,
+		Host:       run.Host,
 		Stdin:      stdin,
 		Stdout:     os.Stdout,
 		Stderr:     os.Stderr,
@@ -73,6 +74,7 @@ func runExecAction(ctx context.Context, cid objproto.ConnectionID, run verb.Exec
 		opts = cli.ExecRunOpts{
 			ShellLine:  shellLine,
 			SshdParent: sshdParent,
+			Host:       run.Host,
 			Pty:        true,
 			Terminal:   true,
 			Term:       os.Getenv("TERM"),

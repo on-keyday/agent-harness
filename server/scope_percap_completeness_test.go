@@ -91,10 +91,13 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	protocol.Capability_ExecCowrite: {kind: capResolvedByRoute, route: protocol.TaskControlKind_AttachSession},
 	protocol.Capability_ExecControl: {kind: capResolvedByRoute, route: protocol.TaskControlKind_AttachSession},
 
-	// exec_run names a task in both of its requests: open_exec_run carries a
-	// task id, and exec_run_kill carries an exec id that resolves to one
-	// (authorize, which this scan does not read).
-	protocol.Capability_ExecRun: {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_OpenExecRun)"},
+	// The two exec place bits name a task in both of their requests:
+	// open_exec_run carries a task id and its host flag picks the bit
+	// (authority.ExecPlaceCap), and exec_run_kill carries an exec id that
+	// resolves to one (gate.Principal.RequireExec, which this scan does not
+	// read).
+	protocol.Capability_ExecRun:  {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenExecRun},
+	protocol.Capability_ExecHost: {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenExecRun},
 
 	// exec_resize rides an attach, but its target is checked against its OWN
 	// scope when the attach decides whether the observer's resizes are honoured

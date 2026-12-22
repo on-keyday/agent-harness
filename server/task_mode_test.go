@@ -145,7 +145,7 @@ func TestRequestsCarryMode(t *testing.T) {
 	if !tr.ModePresent() || !tr.NoWorktree() {
 		t.Fatal("transcript request lost the mode")
 	}
-	env, _ := runnerExecRunMessages(&protocol.ExecRunBody{}, &protocol.ExecRunRequest{}, 1, "/r", 2, 3, [16]byte{}, m)
+	env, _ := runnerExecRunMessages(&protocol.ExecRunBody{}, &protocol.ExecRunRequest{}, 1, "/r", "", 2, 3, [16]byte{}, m)
 	if !env.ModePresent() || !env.NoWorktree() {
 		t.Fatal("exec run request lost the mode")
 	}

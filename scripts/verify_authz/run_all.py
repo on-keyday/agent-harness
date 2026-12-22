@@ -32,7 +32,7 @@ DECIDED = {
 # Case groups of features the baseline does not have: the baseline run leaves
 # them out (--skip-sections) and the comparison ignores them on the current one.
 CURRENT_ONLY = {"issue": "issue-decide/", "issue-scope": "issue-scope/", "bound-caps": "bound-caps/",
-                "runner-scope": "runner-scope/", "forward-host": "forward-host/"}
+                "runner-scope": "runner-scope/", "forward-host": "forward-host/", "exec-place": "exec-place/"}
 
 
 def main():
@@ -55,6 +55,10 @@ def main():
     profiles = json.loads(agent_profiles_json(["bash"]))
     profiles.append({"name": "authz-stream", "bin": "bash",
                      "streamAdapter": str(root / "scripts/verify_authz/stream_fixture.py")})
+    # exec-place (current only): the baseline runner ignores the two keys.
+    profiles.append({"name": "authz-sealed", "bin": "bash", "isolated": True})
+    profiles.append({"name": "authz-entered", "bin": "bash", "isolated": True,
+                     "execEntry": [str(root / "scripts/verify_authz/exec_entry_fixture.sh")]})
     baseline = work / "before"
     baseline.mkdir()
     archive = work / "before.tar"

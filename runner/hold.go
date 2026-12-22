@@ -79,6 +79,10 @@ type TaskRegistry struct {
 	// readsHostTmp: the current connection's server answered with
 	// reads_host_tmp, so its HostStats may carry the temp dir; cleared likewise.
 	readsHostTmp bool
+	// readsTaskExecPlace: the current connection's server answered with
+	// reads_task_exec_place, so a task's start is followed by a
+	// TaskExecPlace; cleared likewise.
+	readsTaskExecPlace bool
 
 	// hold is the hold currently armed, if any. Set by a HoldTasksRequest and
 	// cleared when it expires, when the children are killed, or when the
@@ -174,7 +178,7 @@ func (r *TaskRegistry) setSender(s TaskSender) {
 	}
 	r.mu.Lock()
 	r.sender, r.senderGone = s, false
-	r.sink, r.readsStreamed, r.readsUpdateTargets, r.readsMaintenanceTargets, r.readsHostTmp = controlSink{}, false, false, false, false
+	r.sink, r.readsStreamed, r.readsUpdateTargets, r.readsMaintenanceTargets, r.readsHostTmp, r.readsTaskExecPlace = controlSink{}, false, false, false, false, false
 	r.mu.Unlock()
 }
 

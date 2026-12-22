@@ -101,6 +101,8 @@ export function askConfirm(opts) {
 
 // askText({title, message, defaultValue, placeholder, validate}) →
 // Promise<string | null>. validate(value) answers an error text or "".
+// With check: {label}, a checkbox is drawn under the input and the answer is
+// {value, checked} (still null when dismissed).
 export function askText(opts) {
   return new Promise((resolve) => enqueue({ kind: "text", opts, resolve }));
 }
@@ -130,8 +132,9 @@ function ConfirmDialog({ item }) {
 function TextDialog({ item }) {
   const o = item.opts || {};
   const [value, setValue] = useState(o.defaultValue || "");
+  const [checked, setChecked] = useState(false);
   const error = o.validate ? o.validate(value) : "";
-  const ok = () => { if (!error) settle(item, value); };
+  const ok = () => { if (!error) settle(item, o.check ? { value, checked } : value); };
   return html`<${Dialog} open form size="sm" title=${o.title || "入力"} onClose=${() => settle(item, null)}
       actions=${[
         html`<${Button} key="no" onClick=${() => settle(item, null)}>${o.cancelLabel || "キャンセル"}<//>`,
@@ -141,6 +144,9 @@ function TextDialog({ item }) {
     <input class="kit-input" value=${value} placeholder=${o.placeholder || ""} autofocus
       onInput=${(e) => setValue(e.currentTarget.value)}
       onKeyDown=${(e) => { if (isKey(e)) { e.preventDefault(); ok(); } }} />
+    ${o.check ? html`<label class="kit-dialog-message">
+      <input type="checkbox" checked=${checked} onChange=${(e) => setChecked(e.currentTarget.checked)} />
+      ${" "}${o.check.label}</label>` : null}
     ${error ? html`<p class="kit-field-error">${error}</p>` : null}
   <//>`;
 }

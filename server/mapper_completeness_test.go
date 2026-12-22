@@ -155,6 +155,7 @@ func populatedTaskEntry(now time.Time) TaskEntry {
 		Status:          protocol.TaskStatus_Running,
 		AssignedTo:      testRunnerID("ws:127.0.0.1:8539-1"),
 		WorktreeDir:     "/wt",
+		ExecRunPlace:    protocol.ExecRunPlace_Sandbox,
 		CreatedAt:       now,
 		StartedAt:       &now,
 		EndedAt:         &now,
@@ -200,7 +201,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp10710": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp10770": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",

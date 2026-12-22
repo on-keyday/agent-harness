@@ -102,14 +102,26 @@ const WorktreeModeCap = protocol.Capability_WorktreeMode
 // shown; not held, none, whatever the caller's visibility of tasks.
 const RunnerViewCap = protocol.Capability_RunnerView
 
-// ExecListRunCap and ExecListTapCap are the bits whose scope a row of `exec ls`
-// is read through: a row carries the argv and the origin of an exec, so seeing
-// the task is not enough. The first is what kills an exec (ClauseExecRunKill),
-// the second what taps one.
-const (
-	ExecListRunCap = protocol.Capability_ExecRun
-	ExecListTapCap = protocol.Capability_ExecTap
-)
+// ExecPlaceCap is the bit an exec needs for where it runs (exec-place spec
+// P1): exec_host on the runner's host, exec_run where the task's agent runs.
+// It opens an exec (ClauseExecPlace), kills one (ClauseExecRunKill, by the
+// place the exec was opened with) and is the first bit a row of `exec ls` is
+// read through.
+func ExecPlaceCap(host bool) protocol.Capability {
+	if host {
+		return protocol.Capability_ExecHost
+	}
+	return protocol.Capability_ExecRun
+}
+
+// ExecPlaceCaps is both of them: what some exec's place can need.
+const ExecPlaceCaps = protocol.Capability_ExecRun | protocol.Capability_ExecHost
+
+// ExecListTapCap is the second bit whose scope a row of `exec ls` is read
+// through, beside ExecPlaceCap of the exec's place: a row carries the argv
+// and the origin of an exec, so seeing the task is not enough. It is what
+// taps one.
+const ExecListTapCap = protocol.Capability_ExecTap
 
 // ForwardListTapCap is the second bit whose scope a row of `forward ls` is read
 // through, beside ForwardCap of the forward's direction (the bit `forward kill`

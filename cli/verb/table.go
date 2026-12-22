@@ -501,7 +501,7 @@ var Verbs = []VerbSpec{
 		},
 		Examples: []string{"git file aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa README.md", "git file aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --rev HEAD~1 README.md"},
 	},
-	// --- exec (exec_run) ---
+	// --- exec (exec_run, exec_host) ---
 	{
 		Path:          []string{"exec"},
 		ModalSurfaces: []ModalSurface{{Surface: WebUI, At: "webui/index.html#action-run-modal"}, {Surface: TUI, At: "tui/action_run_form.go:ActionRunFormModel"}},
@@ -511,7 +511,10 @@ var Verbs = []VerbSpec{
 		Notes: []string{
 			"run a command in the task's WORKTREE as its own process:",
 			"stdout and stderr stay separate, and the command's own exit code becomes ours",
-			"works on a FINISHED task too, as long as its worktree is still there \u2014",
+			"it runs where the task's AGENT runs (exec_run): inside the sandbox of a sandboxed task; only while the task runs",
+			"(`ls` shows which per task: exec_run=sandbox|host|refused|unknown);",
+			"--host runs it on the runner's host as the runner's user instead (exec_host)",
+			"--host works on a FINISHED task too, as long as its worktree is still there \u2014",
 			"a task that ended with uncommitted work keeps one",
 			"dies with this process; for something to leave running, start a detached session (session new -d) instead",
 			"NOT `session exec`, which types into the session's foreground shell",
@@ -537,6 +540,11 @@ var Verbs = []VerbSpec{
 				CmdlineSurfaces: CLI,
 				SurfaceReason:   "the TUI and WebUI run an exec with no stdin path, so a terminal has nothing to read from",
 				Help:            "run it under a terminal: this terminal goes raw and becomes the child's (Ctrl+] ends the exec)"},
+			// Where it runs (exec-place spec P1). Applies to an action too:
+			// `exec_host=actions:<id>` is how the host is opened to named
+			// actions only.
+			{Name: "host", Type: FlagBool, Default: false, Field: "Host",
+				Help: "run it on the runner's HOST as the runner's user (needs exec_host), not where the task's agent runs (exec_run): the two differ on a sandboxed task"},
 			// A server-defined action instead of a command (grant conditions
 			// spec C8): what an ActionSet-conditioned exec_run may run.
 			{Name: "action", Type: FlagString, Default: "", Field: "Action",
@@ -552,7 +560,7 @@ var Verbs = []VerbSpec{
 			// kill". ls, kill and tap are sub-verbs, and the run flags do not apply
 			// to them, so naming one here is a mistake rather than a task id.
 			if sub := b.Args[0]; sub == "ls" || sub == "kill" || sub == "tap" {
-				return fmt.Errorf("exec: %q is a sub-verb; --shell / --sshd-parent / -t do not apply to it", sub)
+				return fmt.Errorf("exec: %q is a sub-verb; --shell / --sshd-parent / -t / --host do not apply to it", sub)
 			}
 			// An action is the whole command, and runs with no shell, terminal
 			// or stdin whatever is asked (C17): naming those beside it is a
@@ -571,7 +579,7 @@ var Verbs = []VerbSpec{
 			}
 			return nil
 		},
-		Examples: []string{"exec aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -- ls -la", "exec --action deploy --value env=prod aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		Examples: []string{"exec aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -- ls -la", "exec --action deploy --value env=prod aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "exec --host aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -- podman ps"},
 	},
 	{
 		Path: []string{"exec", "ls"},

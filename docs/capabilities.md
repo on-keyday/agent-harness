@@ -11,7 +11,7 @@ keeping a session's PTY record — switching recording on or keeping a record lo
 deleting one, switching recording off or shortening its retention (`record_delete`),
 reading the agents' own transcripts of a task's working directory (`transcript_read`),
 creating, editing, running and deleting a server-kept cron schedule and unbinding a task from one (`schedule_edit` / `schedule_run`, see [Schedules](schedules.md)), reading server-kept issues and nothing else (`issue_view`), filing, editing and closing them (`issue_edit`) and answering one — which starts a task (`issue_decide`, which also needs `spawn`, or `resume` for `decide --task`, which resumes an ended task; see [Issues](issues.md)), issuing or re-keying a credential task (`credential_issue`, see [Credential tasks](credentials.md)) and
-defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`), choosing a task's worktree mode and skill injection instead of its root's (`worktree_mode`, no scope; `session new` / `schedule new` `--worktree` / `--no-worktree` / `--inject` / `--no-inject`, see [Runner roots](operations.md#runner-roots)), seeing the runners (`runner_view`, no scope; see **Seeing runners** below), moving a task's parent link inside the holder's own subtree (`reparent`, see **Moving a parent link** below)) — and a **target scope** bounding WHICH tasks those
+defining, editing and deleting server-defined actions (`action_admin`, no scope; `action ls` also admits `exec_run` or `exec_host`; see [Actions](operations.md#actions)), reading the server's and connected runners' process logs (`host_log`, no scope; `server log`, `runner log`), choosing a task's worktree mode and skill injection instead of its root's (`worktree_mode`, no scope; `session new` / `schedule new` `--worktree` / `--no-worktree` / `--inject` / `--no-inject`, see [Runner roots](operations.md#runner-roots)), seeing the runners (`runner_view`, no scope; see **Seeing runners** below), moving a task's parent link inside the holder's own subtree (`reparent`, see **Moving a parent link** below)) — and a **target scope** bounding WHICH tasks those
 capabilities may be pointed at.
 
 Attaching to a session is three capabilities, not one, because the three
@@ -42,6 +42,28 @@ inside `exec_resize`'s own scope, so `--caps exec_cowrite,exec_resize
 the three it is; it keeps the same bit, so every task already holding it
 kept exactly the power it had. Watching a worker no longer implies being
 able to type into it or kick the operator off it.
+
+Running a command in a task's worktree (`exec`) is two capabilities, one per
+place, and neither implies the other:
+
+| cap | what it allows |
+| --- | --- |
+| `exec_run` | run it **where the task's agent runs**: inside the sandbox of a task under a `sandbox-*` preset, on the runner's host for a task whose agent profile is not isolated. Over a sandboxed task it reaches at most what that task's own agent reaches. Only while the task runs (running or detached), like `file_read` / `file_write` and the forward bits: on an ended task it is refused |
+| `exec_host` | run it **on the runner's host**, as the runner's user, whatever the task runs in (`exec --host`), an ended task's remaining worktree included. `--grant-condition exec_host=actions:<id>` bounds it to named actions |
+
+A task's row shows which place `exec_run` leads to for it (`exec_run=sandbox`,
+`host`, `refused` or `unknown`; see [Where it runs](exec-ssh-x11.md#where-it-runs)).
+Each also lists (`exec ls`) and stops (`exec kill`) the execs of its own
+place. On a task that is not isolated both run in the same place, so a
+condition on `exec_host` bounds nothing an unconditioned `exec_run` over the
+same task cannot do. On any task, a command run through `exec_run` can rewrite
+the worktree files a host action reads, so a grant holding
+`exec_host=actions:<id>` beside an unconditioned `exec_run` over the same task
+shows `warn=action_overlap:exec_run`; and a host action that reads the
+worktree is only as narrow as that task's own agent, which writes there too.
+`exec_host` was added on 2026-12-22: a task granted `all`
+before then holds the old number, keeps `exec_run`, and does not hold it. See
+[Where it runs](exec-ssh-x11.md#where-it-runs).
 
 Creating a task and bringing one back are separate grants:
 
@@ -132,7 +154,9 @@ does not hold sits inert until `caps set` grants it.
 `--grant-condition CAPS=COND` narrows one override further: it bounds which
 OBJECT inside a target the override's capabilities reach. It attaches to the
 `--scope-for` whose capability list is exactly CAPS, so the same command line
-carries both. `actions:<32-hex>[,…]` applies to `exec_run` (see **Actions**).
+carries both. `actions:<32-hex>[,…]` applies to `exec_run` and
+`exec_host`, one or both in one override (see
+[Actions](operations.md#actions)).
 
 `to:HOST:PORT[,HOST:PORT…]` applies to `forward_local`, `forward_remote` and
 `runner_admin`, alone or together, and bounds a host and a port as a pair:

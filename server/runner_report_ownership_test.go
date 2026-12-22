@@ -10,7 +10,7 @@ import (
 )
 
 func TestRunnerReportsRequireCurrentAssignment(t *testing.T) {
-	for _, kind := range []protocol.RunnerMessageType{protocol.RunnerMessageType_TaskAccepted, protocol.RunnerMessageType_TaskStarted, protocol.RunnerMessageType_TaskFinished} {
+	for _, kind := range []protocol.RunnerMessageType{protocol.RunnerMessageType_TaskAccepted, protocol.RunnerMessageType_TaskStarted, protocol.RunnerMessageType_TaskExecPlace, protocol.RunnerMessageType_TaskFinished} {
 		for _, sender := range []string{"owner", "other runner", "unregistered", "displaced", "no reservation"} {
 			t.Run(kind.String()+"/"+sender, func(t *testing.T) {
 				reg, tasks := NewRegistry(), NewTaskStore()
@@ -47,6 +47,8 @@ func TestRunnerReportsRequireCurrentAssignment(t *testing.T) {
 					report := protocol.TaskStarted{TaskId: tid}
 					report.SetWorktreeDir([]byte("/reported"))
 					msg.SetTaskStarted(report)
+				case protocol.RunnerMessageType_TaskExecPlace:
+					msg.SetTaskExecPlace(protocol.TaskExecPlace{TaskId: tid, Place: protocol.ExecRunPlace_Sandbox})
 				case protocol.RunnerMessageType_TaskFinished:
 					msg.SetTaskFinished(protocol.TaskFinished{TaskId: tid})
 				}
@@ -54,7 +56,7 @@ func TestRunnerReportsRequireCurrentAssignment(t *testing.T) {
 				task, _ := tasks.Get(taskID)
 				_, ticketExists := boardTaskTicket(board, identity, tid)
 				if sender != "owner" {
-					if changes != 0 || started != 0 || task.Status != protocol.TaskStatus_Running || task.WorktreeDir != "/original" || !ticketExists {
+					if changes != 0 || started != 0 || task.Status != protocol.TaskStatus_Running || task.WorktreeDir != "/original" || task.ExecRunPlace != protocol.ExecRunPlace_Unknown || !ticketExists {
 						t.Fatalf("non-owner changed state: changes=%d started=%d task=%+v ticket=%v", changes, started, task, ticketExists)
 					}
 					return
@@ -64,6 +66,9 @@ func TestRunnerReportsRequireCurrentAssignment(t *testing.T) {
 				}
 				if kind == protocol.RunnerMessageType_TaskFinished && (task.Status != protocol.TaskStatus_Succeeded || ticketExists) {
 					t.Fatal("owner completion did not finish task and revoke ticket")
+				}
+				if kind == protocol.RunnerMessageType_TaskExecPlace && task.ExecRunPlace != protocol.ExecRunPlace_Sandbox {
+					t.Fatal("owner's exec place report was not recorded")
 				}
 				if kind == protocol.RunnerMessageType_TaskStarted && (task.WorktreeDir != "/reported" || started != 1) {
 					t.Fatal("owner startup did not update worktree and callback")

@@ -93,6 +93,9 @@ var weakerFirst = [][]protocol.Capability{
 	// the bit that grants less outside this request: exec_run reads actions
 	// and runs them, action_admin also defines and deletes them for every
 	// holder; record_persist keeps a record longer, record_delete removes it.
-	{protocol.Capability_ExecRun, protocol.Capability_ActionAdmin},
+	// exec_host beside exec_run reads actions too (ActionList) and stops execs
+	// (ExecRunKill); it runs on the host, exec_run at most where the task's
+	// agent runs.
+	{protocol.Capability_ExecRun, protocol.Capability_ExecHost, protocol.Capability_ActionAdmin},
 	{protocol.Capability_RecordPersist, protocol.Capability_RecordDelete},
 }

@@ -145,6 +145,13 @@ func execPtyEnv(env []string, req *protocol.RunnerExecRunRequest, term []byte) [
 
 // handleExecRun runs one argv in a task's worktree and reports the outcome.
 //
+// Where it runs (exec-place spec P3): host=1 was admitted through exec_host
+// and runs on this host. host=0 was admitted through exec_run and runs where
+// the task's agent runs, which this runner's own profiles decide
+// (ProfileSet.ExecPlace) — through the profile's exec entry when it is
+// isolated, on this host when it is not, and not at all when it is isolated
+// with no entry.
+//
 // The data plane is the call the event-stream task kind already makes
 // (runner/streamtask.go): ptyEnabled=false unless the request sets pty, so
 // stdout and stderr arrive as separate frame types instead of interleaved on
@@ -216,18 +223,11 @@ func (s *Session) handleExecRun(ctx context.Context, req *protocol.RunnerExecRun
 		return
 	}
 
-	argv := make([]string, 0, len(body.Argv.Argv))
-	for i := range body.Argv.Argv {
-		argv = append(argv, string(body.Argv.Argv[i].Arg))
-	}
-	if req.ShellLine() {
-		var serr error
-		argv, serr = shellLineArgv(argv, req.SshdParent())
-		if serr != nil {
-			_ = stream.CloseBoth()
-			finish(protocol.ExecEventKind_Failed, -1, serr.Error())
-			return
-		}
+	argv, why := execPlaceArgv(s.Profiles, req, &body)
+	if why != "" {
+		_ = stream.CloseBoth()
+		finish(protocol.ExecEventKind_Failed, -1, why)
+		return
 	}
 	// The child sees what a task in this tree sees. Needing something else is
 	// what `env VAR=x <cmd>` in the argv is for.
@@ -322,4 +322,39 @@ func (s *Session) handleCloseExecRun(req *protocol.CloseExecRunRequest) {
 	if cancel := s.execCancels.take(req.ExecId); cancel != nil {
 		cancel()
 	}
+}
+
+// execPlaceArgv is the argv this host runs for an exec, or why it must not
+// run (exec-place spec P3). A host exec (req.Host, admitted through
+// exec_host) is the request's argv as it is. Any other runs where the task's
+// agent runs, which the runner reads from its own profile of the task's
+// recorded name (ProfileSet.ExecPlace): through that profile's entry, on the
+// host when the profile is not isolated, and not at all when the profile is
+// isolated with no entry or is not this runner's.
+func execPlaceArgv(profiles ProfileSet, req *protocol.RunnerExecRunRequest, body *protocol.RunnerExecRunBody) (argv []string, refusal string) {
+	var entry []string
+	if !req.Host() {
+		entry, refusal = profiles.ExecPlace(string(body.AgentProfile))
+		if refusal != "" {
+			return nil, refusal
+		}
+	}
+	argv = make([]string, 0, len(entry)+len(body.Argv.Argv))
+	for i := range body.Argv.Argv {
+		argv = append(argv, string(body.Argv.Argv[i].Arg))
+	}
+	if req.ShellLine() {
+		if len(entry) > 0 && req.SshdParent() {
+			// The shim is a copy of THIS host's shell; behind an exec entry
+			// the command's parent is a process of another place.
+			return nil, "sshd_parent is not available through an exec entry"
+		}
+		var err error
+		if argv, err = shellLineArgv(argv, req.SshdParent()); err != nil {
+			return nil, err.Error()
+		}
+	}
+	// The entry is this host's program; what it runs, where the task's agent
+	// runs, is the argv after it — a shell line's `sh -c` included.
+	return append(append([]string(nil), entry...), argv...), ""
 }

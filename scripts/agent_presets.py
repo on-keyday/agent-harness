@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 from pathlib import Path
 
@@ -111,7 +112,8 @@ _TRANSCRIPT_HELPER = str(bin_path("harness-transcript"))
 #
 # name -> {bin, oneshotArgv, resumeOneshotArgv, interactiveArgv,
 # resumeInteractiveArgv, interactivePrompt, streamAdapter, transcriptStore,
-# agentArgs}. interactivePrompt is how a PTY open hands over that prompt:
+# agentArgs}, plus isolated and execEntry, which are not written per entry
+# but set for the whole table below the sandbox derivation's comment. interactivePrompt is how a PTY open hands over that prompt:
 # "argv" fills the interactive templates' {prompt}; "typed" types it into the
 # terminal once the agent turns bracketed paste on, for an agent whose TUI has
 # no argv form for a first turn, and its interactive templates then hold no
@@ -521,10 +523,32 @@ _SANDBOX_AGENT_ARGS = {
     "kiro": "--trust-all-tools",
 }
 
+# Where an `exec` runs (docs/superpowers/specs/2026-12-22-exec-place-design.md,
+# P2-P4). `isolated` declares that the preset's agent does not run as a plain
+# process of the runner's user on the runner's host, and `execEntry` is the
+# argv prefix that runs a command where that agent runs. Every sandbox-*
+# preset gets both HERE and nowhere else, so a sandbox preset cannot exist
+# without the declaration: an exec admitted through exec_run on its tasks
+# enters the task's container (exec-in-podman.sh) or is refused, and only
+# `exec --host` (exec_host) runs on the host. An unsandboxed preset declares
+# neither: its agent runs on the host, so exec_run does too.
+#
+# One entry serves every sandbox preset because it finds the container by the
+# task's label, not by the agent. Under --runtime=firecracker there is no
+# container to enter and the entry refuses, which leaves exec_run refused
+# there (fail-closed) until that runtime has an entry of its own.
+_SANDBOX_EXEC_ENTRY = [str(_SANDBOX_DIR / "exec-in-podman.sh"), "--"]
+
+for _entry in KNOWN_AGENT_PRESETS.values():
+    _entry["isolated"] = False
+    _entry["execEntry"] = []
+
 for _base, _args in _SANDBOX_AGENT_ARGS.items():
     _entry = dict(KNOWN_AGENT_PRESETS[_base])
     _entry["bin"] = str(_SANDBOX_DIR / f"{_base}-in-podman.sh")
     _entry["agentArgs"] = _args
+    _entry["isolated"] = True
+    _entry["execEntry"] = list(_SANDBOX_EXEC_ENTRY)
     KNOWN_AGENT_PRESETS[f"sandbox-{_base}"] = _entry
 
 # Back-compat: `sandbox` is what the claude-only kit was called, and existing
@@ -544,6 +568,8 @@ _CONFLICTING_FLAGS = (
     "--agent-interactive-prompt",
     "--agent-stream-adapter",
     "--agent-transcript-store",
+    "--agent-isolated",
+    "--agent-exec-entry",
     "--agent-profiles",
     "--transcript-helper",
 )
@@ -639,6 +665,8 @@ def agent_profiles_json(names: list[str]) -> str:
                 "streamAdapter": p["streamAdapter"],
                 "transcriptStore": p["transcriptStore"],
                 "agentArgs": p["agentArgs"].split(),
+                "isolated": p["isolated"],
+                "execEntry": list(p["execEntry"]),
             }
         )
     return json.dumps(profiles)
@@ -665,12 +693,15 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     transcriptStore. ``--agent-args`` is
     emitted only when the default preset carries agentArgs (a sandbox-*
     preset), because emitting it empty would collide with a caller's own.
+    ``--agent-isolated`` and ``--agent-exec-entry`` are emitted only for an
+    isolated default (a sandbox-* preset): where an `exec` on its tasks runs.
 
     Any REMAINING names are serialized into a single ``--agent-profiles``
     JSON array flag, matching the wire shape
     runner.ParseAgentProfilesJSON expects: objects with
     name/bin/oneshotArgv/resumeOneshotArgv/interactiveArgv/
-    resumeInteractiveArgv/interactivePrompt/streamAdapter/transcriptStore/agentArgs,
+    resumeInteractiveArgv/interactivePrompt/streamAdapter/transcriptStore/agentArgs/
+    isolated/execEntry,
     argv fields as
     JSON string arrays (runner/agent_profile.go).
 
@@ -744,6 +775,14 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     ]
     if default["agentArgs"]:
         out += ["--agent-args", default["agentArgs"]]
+    # Emitted only for an isolated default, like --agent-args. The flag takes
+    # a value so that this list stays flag/value pairs, which its consumers
+    # walk two at a time (kvm-runner's runner_flags); an entry is shlex-joined
+    # because agent-runner shlex-splits it (parseAgentArgsFlag).
+    if default["isolated"]:
+        out += ["--agent-isolated", "true"]
+    if default["execEntry"]:
+        out += ["--agent-exec-entry", shlex.join(default["execEntry"])]
 
     extra_names = names[1:]
     if extra_names:

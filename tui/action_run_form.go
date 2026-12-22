@@ -14,7 +14,9 @@ import (
 
 // ActionRunFormModel runs a server-defined action against one task (the tasks
 // table's !): ←/→ picks the action on the first row, then one row per param —
-// ←/→ cycles a choice, a token is typed — and enter on the last row runs it.
+// ←/→ cycles a choice, a token is typed — then where it runs (the task's own
+// environment through exec_run, or the runner's host through exec_host), and
+// enter on the last row runs it.
 // A token is checked with Go's rule before anything is sent, and the run is
 // the exec path `exec --action` takes.
 type ActionRunFormModel struct {
@@ -26,10 +28,13 @@ type ActionRunFormModel struct {
 	ai      int
 	choice  map[string]int
 	tokens  map[string]string
-	cur     int
-	input   textinput.Model
-	err     string
-	w, h    int
+	// host: run on the runner's host (exec --host) instead of where the
+	// task's agent runs. Kept across an action change: it is about the task.
+	host  bool
+	cur   int
+	input textinput.Model
+	err   string
+	w, h  int
 }
 
 func NewActionRunForm() ActionRunFormModel {
@@ -70,7 +75,11 @@ func (m *ActionRunFormModel) action() *cli.ActionView {
 	return &m.views[m.ai]
 }
 
-// row 0 is the action; 1..len(params) the params; the last row runs.
+// Host reports the place row's choice: the runner's host.
+func (m *ActionRunFormModel) Host() bool { return m.host }
+
+// row 0 is the action; 1..len(params) the params; then the place; the last
+// row runs.
 func (m *ActionRunFormModel) param() *cli.ActionParamView {
 	a := m.action()
 	if a == nil || m.cur < 1 || m.cur > len(a.Params) {
@@ -81,7 +90,7 @@ func (m *ActionRunFormModel) param() *cli.ActionParamView {
 
 func (m *ActionRunFormModel) rowCount() int {
 	if a := m.action(); a != nil {
-		return len(a.Params) + 2
+		return len(a.Params) + 3
 	}
 	return 1
 }
@@ -133,6 +142,10 @@ func (m *ActionRunFormModel) Update(msg tea.KeyMsg) bool {
 				m.ai = (m.ai + n - 1) % n
 			}
 			m.resetValues()
+		}
+	case m.cur == m.rowCount()-2:
+		if msg.String() == "left" || msg.String() == "right" {
+			m.host = !m.host
 		}
 	case m.cur == m.rowCount()-1:
 		if msg.Type == tea.KeyEnter {
@@ -221,7 +234,12 @@ func (m *ActionRunFormModel) View() string {
 				b.WriteString(fmt.Sprintf("%s%-7s %s\n", mark(i+1), p.Name, m.tokens[p.Name]))
 			}
 		}
-		b.WriteString(mark(len(a.Params)+1) + "[ run ]\n")
+		place := "the task's environment (exec_run)"
+		if m.host {
+			place = "the runner's host (exec_host)"
+		}
+		b.WriteString(mark(len(a.Params)+1) + "where   ◂ " + place + " ▸\n")
+		b.WriteString(mark(len(a.Params)+2) + "[ run ]\n")
 		if m.err != "" {
 			b.WriteString(ErrorStyle.Render(m.err) + "\n")
 		}

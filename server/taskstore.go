@@ -97,6 +97,13 @@ type TaskEntry struct {
 	// such a query then finds no runner for, as before.
 	AssignedHost RunnerHost
 	WorktreeDir  string
+	// ExecRunPlace is where an exec admitted through exec_run runs for the
+	// current run, as its runner reported after starting it (exec-place spec
+	// P10). Unknown until then, and from a runner that sends no report; a
+	// resume resets it. Kept after the run ends: it then says where the
+	// ended run's agent ran. For display only — the runner decides each exec
+	// itself (P3), and no gate reads this.
+	ExecRunPlace protocol.ExecRunPlace
 	CreatedAt    time.Time
 	StartedAt    *time.Time
 	EndedAt      *time.Time
@@ -902,6 +909,7 @@ func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt s
 	e.AssignedTo = protocol.RunnerID{}
 	e.AssignedHost = RunnerHost{}
 	e.WorktreeDir = ""
+	e.ExecRunPlace = protocol.ExecRunPlace_Unknown
 	e.StartedAt = nil
 	e.EndedAt = nil
 	e.ExitCode = nil
@@ -1320,6 +1328,29 @@ func (s *TaskStore) SetWorktreeDir(id, wt string) bool {
 	return true
 }
 
+// SetExecRunPlace records where an exec admitted through exec_run runs for
+// the task's current run (TaskEntry.ExecRunPlace), from its runner's report
+// after the start. Written to the WAL: a server restarted on purpose
+// re-adopts the run, and the runner does not report again.
+func (s *TaskStore) SetExecRunPlace(id string, place protocol.ExecRunPlace) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok {
+		return false
+	}
+	if t.ExecRunPlace == place {
+		return true
+	}
+	t.ExecRunPlace = place
+	if s.wal != nil {
+		if err := s.wal.Write(WALEvent{Type: "task_exec_place", TaskID: id, ExecRunPlace: uint8(place), Ts: time.Now().UnixNano()}); err != nil {
+			slog.Error("WAL write failed", "op", "task_exec_place", "task_id", id, "err", err)
+		}
+	}
+	return true
+}
+
 // SetResumeConversation records whether this queued/run task should ask the
 // runner to resume agent-side conversation state when it starts.
 func (s *TaskStore) SetResumeConversation(id string, resumeConversation bool) bool {
@@ -1716,6 +1747,10 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				t.EndReason = protocol.EndReason(ev.EndReason)
 				t.DeadlineAt, t.QueueDeadlineAt = 0, 0
 			}
+		case "task_exec_place":
+			if t, ok := s.tasks[ev.TaskID]; ok {
+				t.ExecRunPlace = protocol.ExecRunPlace(ev.ExecRunPlace)
+			}
 		case "task_work_mode":
 			if t, ok := s.tasks[ev.TaskID]; ok && ev.Mode != nil {
 				m := *ev.Mode
@@ -1751,6 +1786,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				t.AssignedTo = protocol.RunnerID{}
 				t.AssignedHost = RunnerHost{}
 				t.WorktreeDir = ""
+				t.ExecRunPlace = protocol.ExecRunPlace_Unknown
 				t.StartedAt = nil
 				t.EndedAt = nil
 				t.ExitCode = nil

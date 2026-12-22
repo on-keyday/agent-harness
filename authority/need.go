@@ -48,7 +48,7 @@ const (
 	ClauseControlSeat                       // an attached open's AttachModeCap(control)
 	ClauseRecordOn                          // RecordOnCap, asked by an open, a schedule or an issue decision
 	ClauseNotify                            // an await's sink=notify
-	ClauseExecRunKill                       // exec_run, answered not_found
+	ClauseExecRunKill                       // exec_run or exec_host, answered not_found
 	ClauseRecordKeep                        // record_persist or record_delete
 	ClauseScheduleSpawn                     // SchedulePower / ScheduleRunPower: spawn
 	ClauseScheduleResume                    // SchedulePower: resume
@@ -56,6 +56,7 @@ const (
 	ClauseIssueRead                         // IssueList / IssueShow / IssueStats: issue_view, issue_edit or issue_decide
 	ClauseIssueSpawn                        // IssueDecide: spawn (a decision creates a task)
 	ClauseIssueResume                       // IssueDecide with task: resume (a decision resumes an ended task)
+	ClauseExecPlace                         // OpenExecRun: ExecPlaceCap(host)
 )
 
 // Later is a requirement the request alone cannot decide; the handler decides
@@ -153,6 +154,9 @@ type Need struct {
 // ops because it is read-only by construction — there is no write direction to
 // discriminate. It is also the one task-scoped kind that does NOT require
 // Running/Detached; see the server's handleGitQuery for why.
+//
+// OpenExecRun is absent because its bit depends on the request's host flag
+// (ExecPlaceCap): exec_run where the task's agent runs, exec_host on the host.
 //
 // OpenInteractive is absent because its bit depends on the request: a zero
 // resume_task_id creates a task (spawn), a non-zero one resumes (resume, or
@@ -265,7 +269,6 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_BoardSend:        protocol.Capability_BoardSend,
 	protocol.TaskControlKind_BoardWake:        protocol.Capability_BoardSend,
 	protocol.TaskControlKind_GitQuery:         protocol.Capability_FileRead,
-	protocol.TaskControlKind_OpenExecRun:      protocol.Capability_ExecRun,
 	// OpenForwardTap sits in this map, and NOT inline like KillPortForward's,
 	// because it is direction-INDEPENDENT: reading the payload of a -R forward
 	// is the same power as reading a -L one, so the bit is known without the
@@ -441,11 +444,14 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 		})
 	case protocol.TaskControlKind_OpenPortForward:
 		n.Clauses = append(n.Clauses, same(ClauseForwardOpen, protocol.Capability_ForwardLocal))
+	case protocol.TaskControlKind_OpenExecRun:
+		n.Clauses = append(n.Clauses, same(ClauseExecPlace, ExecPlaceCap(bodyOf(req.OpenExecRun()).Host())))
 	case protocol.TaskControlKind_ActionList:
-		// Who may define actions, and who may run them, may read them (C13).
+		// Who may define actions, and who may run them (in either place), may
+		// read them (C13).
 		n.Clauses = append(n.Clauses, Clause{
 			ID:     ClauseActionRead,
-			AnyOf:  protocol.Capability_ActionAdmin | protocol.Capability_ExecRun,
+			AnyOf:  protocol.Capability_ActionAdmin | ExecPlaceCaps,
 			Report: protocol.Capability_ExecRun,
 		})
 	case protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow, protocol.TaskControlKind_IssueStats:
@@ -521,7 +527,9 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_ExecRunKill:
 		// Never PermissionDenied: a missing bit answers NotFound, so a refusal
 		// cannot confirm that an exec the caller may not see exists.
-		n.Clauses = append(n.Clauses, Clause{ID: ClauseExecRunKill, AnyOf: protocol.Capability_ExecRun})
+		// Which of the two is the exec's own place, known after the registry
+		// lookup (gate.Principal.RequireExec).
+		n.Clauses = append(n.Clauses, Clause{ID: ClauseExecRunKill, AnyOf: ExecPlaceCaps})
 	case protocol.TaskControlKind_RecordKeep:
 		both := protocol.Capability_RecordPersist | protocol.Capability_RecordDelete
 		n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordKeep, AnyOf: both, Report: protocol.Capability_RecordPersist})
@@ -655,6 +663,8 @@ func ScopeBit(req *protocol.TaskControlRequest, held protocol.Capability) (proto
 		return FileTransferCap(bodyOf(req.OpenFileTransfer()).Direction), true
 	case protocol.TaskControlKind_OpenPortForward:
 		return ForwardCap(protocol.PortForwardDirection_Local), true
+	case protocol.TaskControlKind_OpenExecRun:
+		return ExecPlaceCap(bodyOf(req.OpenExecRun()).Host()), true
 	case protocol.TaskControlKind_RegisterPortForward:
 		return ForwardCap(bodyOf(req.RegisterPortForward()).Direction), true
 	case protocol.TaskControlKind_RecordSwitch:
@@ -758,6 +768,14 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 				var rs protocol.RecordSwitchRequest
 				rs.SetOn(on)
 				r.SetRecordSwitch(rs)
+			}))
+		}
+	case protocol.TaskControlKind_OpenExecRun:
+		for _, host := range []bool{false, true} {
+			out = append(out, mk(func(r *protocol.TaskControlRequest) {
+				var er protocol.ExecRunRequest
+				er.SetHost(host)
+				r.SetOpenExecRun(er)
 			}))
 		}
 	case protocol.TaskControlKind_RestoreTasks:

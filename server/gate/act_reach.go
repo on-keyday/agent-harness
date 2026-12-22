@@ -11,20 +11,22 @@ import (
 // through the bit that acts on the exec, not through task visibility (the
 // issue tracker's reads follow the same rule; issue_reach.go):
 //
-//   - exec_run, admitted as ExecRunKill admits it: an action's exec only where
-//     the caller's condition admits that action, a raw argv's only through an
-//     unconditioned bit;
+//   - the bit of the exec's place (exec_host for one opened on the host,
+//     exec_run otherwise), admitted as ExecRunKill admits it: an action's
+//     exec only where the caller's condition admits that action, a raw
+//     argv's only through an unconditioned bit;
 //   - exec_tap, over the exec's task: tapping reads more than the row does,
 //     and it needs the id.
 //
 // A visibility rank, a view-only id and an id another bit's grant names are
 // none of these.
 func (p Principal) ExecListed(e ExecFacts) bool {
+	place := authority.ExecPlaceCap(e.Host)
 	if e.HasAction {
-		if p.AuthorizeObject(authority.ExecListRunCap, e.TaskHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: e.Action}) {
+		if p.AuthorizeObject(place, e.TaskHex, authority.Object{Kind: protocol.ConditionKind_ActionSet, Action: e.Action}) {
 			return true
 		}
-	} else if p.Authorize(authority.ExecListRunCap, e.TaskHex) {
+	} else if p.Authorize(place, e.TaskHex) {
 		return true
 	}
 	return p.Authorize(authority.ExecListTapCap, e.TaskHex)

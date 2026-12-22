@@ -192,6 +192,10 @@ type WALEvent struct {
 	// task_cancelled / task_finished / task_failed: EndReason, and
 	// task_cancelled CancelledBy (hex task id; empty = operator). Every zero
 	// value is a foreground task with no end reason, as before the fields.
+	// task_exec_place: ExecRunPlace, a protocol.ExecRunPlace as its number
+	// (a number, not a wire-encoded format: a .bgn change cannot make an old
+	// record unreadable). 0 = unknown.
+	ExecRunPlace    uint8  `json:"exec_run_place,omitempty"`
 	RunMode         uint8  `json:"run_mode,omitempty"`
 	TurnEnd         uint8  `json:"turn_end,omitempty"`
 	DeadlineMs      int64  `json:"deadline_ms,omitempty"`
@@ -296,6 +300,7 @@ type walEventJSON struct {
 	AuthorityAt                 int64              `json:"authority_at,omitempty"`
 	ParentChangedBy             string             `json:"parent_changed_by,omitempty"`
 	ParentChangedAt             int64              `json:"parent_changed_at,omitempty"`
+	ExecRunPlace                uint8              `json:"exec_run_place,omitempty"`
 	RunMode                     uint8              `json:"run_mode,omitempty"`
 	TurnEnd                     uint8              `json:"turn_end,omitempty"`
 	DeadlineMs                  int64              `json:"deadline_ms,omitempty"`
@@ -377,6 +382,7 @@ func (e WALEvent) MarshalJSON() ([]byte, error) {
 		AuthorityAt:                 e.AuthorityAt,
 		ParentChangedBy:             e.ParentChangedBy,
 		ParentChangedAt:             e.ParentChangedAt,
+		ExecRunPlace:                e.ExecRunPlace,
 		RunMode:                     e.RunMode,
 		TurnEnd:                     e.TurnEnd,
 		DeadlineMs:                  e.DeadlineMs,
@@ -461,6 +467,7 @@ func (e *WALEvent) UnmarshalJSON(b []byte) error {
 	e.AuthorityAt = j.AuthorityAt
 	e.ParentChangedBy = j.ParentChangedBy
 	e.ParentChangedAt = j.ParentChangedAt
+	e.ExecRunPlace = j.ExecRunPlace
 	e.RunMode = j.RunMode
 	e.TurnEnd = j.TurnEnd
 	e.DeadlineMs = j.DeadlineMs

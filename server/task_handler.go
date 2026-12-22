@@ -660,9 +660,10 @@ func (h *TaskHandler) serveGitQuery(c *call) {
 func (h *TaskHandler) serveOpenExecRun(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	// The gate admitted exec_run and the task in its scope with exec_run's
-	// grant condition left unapplied: the object (an action, or a raw argv) is
-	// only known once the body is read, and execGate decides it (C7).
+	// The gate admitted the bit of the exec's place (exec_run, or exec_host
+	// for host) and the task in its scope with the bit's grant condition left
+	// unapplied: the object (an action, or a raw argv) is only known once the
+	// body is read, and execGate decides it (C7).
 	er := req.OpenExecRun()
 	if er == nil {
 		slog.Error("TaskHandler: OpenExecRun variant is nil")
@@ -3063,6 +3064,7 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 	info.CredentialExpiresAt = unixNano(t.ExpiresAt)
 	info.CredentialLastUsedAt = unixNano(t.LastUsedAt)
 	info.SetName([]byte(t.Name))
+	info.ExecRunPlace = t.ExecRunPlace
 	return info
 }
 
@@ -3086,6 +3088,8 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 //   - Progress / Title — what the parent says it is doing and what its
 //     program titled itself are as much "what it was told to do" as the
 //     prompt.
+//   - ExecRunPlace — whether the parent runs in a sandbox is how it was
+//     launched, left out with AgentProfile.
 //
 // Capabilities, CreatorTaskId, the origin kinds and the timestamps stay.
 // Spawn-time attenuation guarantees caps_parent ⊇ caps_self for links Create

@@ -28,8 +28,8 @@ func TestEveryGrantableCapHasATier(t *testing.T) {
 
 func TestAuditOrderIsStrongFirstAndComplete(t *testing.T) {
 	order := AuditOrder()
-	if len(order) != len(granularCaps()) || len(order) != 43 {
-		t.Fatalf("AuditOrder has %d bits, want 43 (every granular bit)", len(order))
+	if len(order) != len(granularCaps()) || len(order) != 44 {
+		t.Fatalf("AuditOrder has %d bits, want 44 (every granular bit)", len(order))
 	}
 	if order[0] != protocol.Capability_Spawn {
 		t.Errorf("AuditOrder()[0] = %s, want spawn", order[0])

@@ -91,6 +91,15 @@ test("B6 / IA §5.4: 情報 prints the zeros the old row printed", () => {
   assert.ok(!("cowrite" in ended), "cowrite / viewer belong to a live session");
 });
 
+test("exec-place P10: 情報 shows where exec_run runs, unknown included, and no row before a first run", () => {
+  const of = (o) => Object.fromEntries(infoRows(T(o), "").map((r) => [r.label, r.value]));
+  assert.equal(of({ execRunPlace: "sandbox" }).exec_run, "sandbox");
+  assert.equal(of({ execRunPlace: "host" }).exec_run, "host");
+  assert.equal(of({ execRunPlace: "refused" }).exec_run, "refused");
+  assert.equal(of({ execRunPlace: "unknown" }).exec_run, "unknown");
+  assert.ok(!("exec_run" in of({ execRunPlace: "" })), "a task that has started no run has nothing to place");
+});
+
 test("D2: the one-shot note on a foreground one-shot that ended", () => {
   assert.match(oneshotNote(T({ status: "Failed", oneshot: true })), /--oneshot は引き継がない/);
   assert.equal(oneshotNote(T({ status: "Failed", oneshot: true, runMode: "background" })), "");

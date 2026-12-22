@@ -43,6 +43,9 @@ enum RunnerMessageType:
                                    # runner's roots file (maintenance operations); only
                                    # toward a server whose answer set reads_maintenance_targets
     maintenance_ended              # appended: a maintenance operation this runner started ended
+    task_exec_place                # appended: where an exec admitted through exec_run runs for
+                                   # a task this runner just started (exec-place spec P10); only
+                                   # toward a server whose answer set reads_task_exec_place
 
 enum RunnerRequestType:
     :u8
@@ -638,7 +641,10 @@ format RunnerHelloResponse:
     # other server (a HostStats is embedded in RunnerInfo, so an older
     # server's decoder must never meet the appended fields).
     reads_host_tmp :u1
-    reserved2 :u2
+    # 1 = this server reads RunnerMessageType.task_exec_place; a runner sends
+    # it toward no other server (exec-place spec P10).
+    reads_task_exec_place :u1
+    reserved2 :u1
     if accepted_bitmap_present == 1:
         accepted_bitmap_len :u16
         accepted_bitmap :[accepted_bitmap_len]u8
@@ -650,6 +656,25 @@ format TaskStarted:
     task_id :TaskID
     worktree_dir_len :u16
     worktree_dir :[worktree_dir_len]u8
+
+# ExecRunPlace is where an exec admitted through exec_run runs for one task:
+# the runner's reading of the agent profile the task's current run started
+# under (runner.ProfileSet.ExecPlace), reported once per start. unknown is a
+# task that has not started a run, or whose runner predates the report.
+enum ExecRunPlace:
+    :u8
+    unknown = 0, "unknown"
+    host    = 1, "host"       # the profile is not isolated: the runner's host
+    sandbox = 2, "sandbox"    # isolated with an exec entry: inside the agent's sandbox
+    refused = 3, "refused"    # isolated with no entry, or a profile the runner lacks: exec_run
+                              # is refused there and exec_host is required
+
+# TaskExecPlace is sent just before a task's TaskStarted (a message of its
+# own, not a field of TaskStarted, so that a server and a runner of different
+# builds still start tasks: neither decodes a format the other changed).
+format TaskExecPlace:
+    task_id :TaskID
+    place :ExecRunPlace
 
 format TaskFinished:
     task_id :TaskID
@@ -682,6 +707,7 @@ format RunnerMessage:
         RunnerMessageType.update_ended => update_ended :UpdateEnded
         RunnerMessageType.maintenance_targets => maintenance_targets :MaintenanceTargets
         RunnerMessageType.maintenance_ended => maintenance_ended :MaintenanceEnded
+        RunnerMessageType.task_exec_place => task_exec_place :TaskExecPlace
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -1906,6 +1932,11 @@ format TaskInfo:
     parent_changed_by :TaskID
     parent_changed_by_hidden :u1
     reserved_parent_changed :u7
+    # Appended (exec-place spec P10): where an exec admitted through exec_run
+    # runs for this task, as its runner reported at the start of the current
+    # run; unknown before a run has started and from a runner that predates
+    # the report. It says nothing of exec_host, which is always the host.
+    exec_run_place :ExecRunPlace
 
 format ListResult:
     # Server-initiated send-stream id; client reads ListResultBody bytes
@@ -6088,6 +6119,18 @@ enum Capability:
     # purpose does not also gain "restart the server" (maintenance-operations
     # spec D9, operator 2026-12-19). No scope. Default-off, appended.
     server_maint   = 0x40000000000, "server_maint"
+    # exec_host runs a command on the RUNNER'S HOST as the runner's user, in
+    # the task's worktree, whatever the task's own agent runs in
+    # (ExecRunRequest.host; `exec --host`), and stops one. exec_run is the
+    # other half: it runs where the task's agent runs, so on a task whose
+    # agent profile is isolated (a sandbox) it stays inside that, and what it
+    # hands over is at most what the task's own agent reaches. On a task
+    # whose profile is not isolated the two run in the same place. Scoped
+    # like exec_run and conditionable the same way (`exec_host=actions:<id>`
+    # bounds what runs on the host to named actions). Neither bit implies the
+    # other. Default-off, appended. See
+    # docs/superpowers/specs/2026-12-22-exec-place-design.md
+    exec_host      = 0x80000000000, "exec_host"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -6100,14 +6143,15 @@ enum Capability:
     # 0x3ffffffff, worktree_mode; nor, at 0x7ffffffff, issue_edit and
     # issue_decide; nor, at 0x1fffffffff, runner_view; nor, at 0x3fffffffff,
     # issue_view; nor, at 0x7fffffffff, reparent; nor, at 0xffffffffff,
-    # workspace_view and workspace_edit; nor, at 0x3ffffffffff, server_maint).
+    # workspace_view and workspace_edit; nor, at 0x3ffffffffff, server_maint;
+    # nor, at 0x7ffffffffff, exec_host).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x7ffffffffff, "all"
+    all            = 0xfffffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,
@@ -6212,7 +6256,7 @@ format ActionID:
 # the server refuses any other pairing at write.
 enum ConditionKind:
     :u8
-    action_set = 1, "action_set"   # exec_run: which actions it may run
+    action_set = 1, "action_set"   # exec_run / exec_host: which actions it may run
     port_range = 2, "port_range"   # forward_local (target_port) / forward_remote (bind_port), C14
     host_set   = 3, "host_set"     # runner_admin: the host (and port) of every dial-record candidate
     # forward_local (target host and port), forward_remote (bind address and
@@ -7427,7 +7471,14 @@ format ExecRunRequest:
     #
     # Declared after sshd_parent for shell_line's reason above.
     pty :u1
-    reserved :u4
+    # host=1 runs the command on the runner's host as the runner's user, and
+    # needs exec_host in place of exec_run. host=0 runs it where the task's
+    # agent runs: through the exec entry of the task's agent profile when that
+    # profile is isolated, on the host when it is not; an isolated profile
+    # with no exec entry refuses it (the runner decides, from its own
+    # profiles: exec-place spec P3). Declared last for shell_line's reason.
+    host :u1
+    reserved :u3
     # A client-initiated send-stream carrying ExecRunBody until EOF. The command
     # rides here rather than inline because an argv has no bound that fits one
     # UDP datagram — Zed's remote terminal is a 2802-byte line, and an
@@ -7487,6 +7538,12 @@ enum ExecRunStatus:
     # number). The client checks values against the definition it read, so
     # this is an edit that landed between that read and the run. Appended.
     bad_action_values
+    # An exec admitted through exec_run (host = 0) names a task that is not
+    # running or detached: exec_run is bound to the task's run, as file
+    # transfer and forwards are (exec-place spec P11). Answered only for a
+    # target already in the caller's exec_run reach. The same target's worktree
+    # is still reached with host = 1, through exec_host. Appended.
+    task_ended
 
 format ExecRunResponse:
     status :ExecRunStatus
@@ -7526,7 +7583,11 @@ format RunnerExecRunRequest:
     # server from before it, and the runner takes the root's own mode.
     mode_present :u1
     no_worktree :u1
-    reserved :u2
+    # Relayed verbatim; see ExecRunRequest.host. 1 = the server admitted this
+    # exec through exec_host: run it on the host. 0 = admitted through
+    # exec_run: run it where the task's agent runs, or refuse.
+    host :u1
+    reserved :u1
     # A server-initiated send-stream carrying RunnerExecRunBody until EOF.
     # AssignTask.stream_id's pattern, for ExecRunRequest.payload_stream_id's
     # reason.
@@ -7545,6 +7606,14 @@ format RunnerExecRunBody:
     # Relayed verbatim; see ExecRunBody.term.
     term_len :u8
     term :[term_len]u8
+    # The task's recorded agent profile (empty = the runner's default), from
+    # the SERVER's task record for repo_path's reason. With host=0 the runner
+    # resolves it against its own profiles to find where the task's agent
+    # runs. Not optional: a runner from before it cannot decode this body and
+    # reports the exec failed, so no build runs a host=0 exec on the host of
+    # an isolated task by not knowing the field.
+    agent_profile_len :u8
+    agent_profile :[agent_profile_len]u8
 
 format ExecRunFinished:
     exec_id :u64
@@ -7574,7 +7643,8 @@ format ExecRunInfo:
     taps                  :u16 # taps open on this exec RIGHT NOW
     pty                   :u1  # runs under a PTY: stdout carries everything, stderr stays 0
     action_present        :u1  # started from a server-defined action
-    reserved              :u6
+    host                  :u1  # admitted through exec_host (ExecRunRequest.host)
+    reserved              :u5
     # Which action, and which revision of it, this exec runs: an invocation
     # does not pin a revision, so the row records the one that ran (C17).
     if action_present == 1:

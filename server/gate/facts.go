@@ -114,4 +114,7 @@ type ExecFacts struct {
 	RunnerCID string // the runner connection it was opened on
 	HasAction bool
 	Action    [16]byte
+	// Host: opened on the runner's host through exec_host (ExecRunRequest.host),
+	// not where the task's agent runs through exec_run.
+	Host bool
 }

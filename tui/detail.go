@@ -649,6 +649,11 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	if proc {
 		fmt.Fprintf(&sb, "execs:         %d running\n", t.ExecCount)
 	}
+	// Where an exec through exec_run runs, once the task has started a run;
+	// every value printed, "unknown" included.
+	if p := cli.TaskExecRunPlace(&t); p != "" {
+		fmt.Fprintf(&sb, "exec_run:      %s\n", p)
+	}
 	fmt.Fprintf(&sb, "created:       %s\n", formatNanoTs(t.CreatedAt))
 	if t.StartedAt > 0 {
 		fmt.Fprintf(&sb, "started:       %s\n", formatNanoTs(t.StartedAt))

@@ -349,10 +349,14 @@ func (a *App) inActionRunForm(msg tea.KeyMsg) tea.Cmd {
 	if err != nil {
 		return nil
 	}
-	id := a.actionRunForm.taskID
+	id, host := a.actionRunForm.taskID, a.actionRunForm.Host()
 	a.actionRunForm.Close()
-	a.cmdresult.Append(fmt.Sprintf("exec %s: action %s …", pfShortID(id), name))
-	return DoExecRun(a.client, id, nil, ExecRunFlags{Action: name, Values: values}, a.program)
+	where := ""
+	if host {
+		where = " (on the host)"
+	}
+	a.cmdresult.Append(fmt.Sprintf("exec %s: action %s%s …", pfShortID(id), name, where))
+	return DoExecRun(a.client, id, nil, ExecRunFlags{Action: name, Values: values, Host: host}, a.program)
 }
 
 // Armed await-idle watcher list: inExecsModal's keys, against

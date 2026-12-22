@@ -334,6 +334,17 @@ only those, with `exec --action`. A raw `exec <task-id> -- <argv>` from that
 holder is refused `outside_condition`. An unconditioned `exec_run` may run
 actions too.
 
+The same condition applies to `exec_host`, the bit `exec --host` needs (the
+runner's host instead of where the task's agent runs; see
+[Where it runs](exec-ssh-x11.md#where-it-runs)):
+`--caps exec_run,exec_host --scope-for exec_host=ids:<target-id>
+--grant-condition exec_host=actions:<id>` lets its holder run anything inside
+the target's own environment and, on the host, only that action
+(`exec --host --action deploy <target-id>`). Each condition bounds its own
+bit's place. That grant is flagged `warn=action_overlap:exec_run` (below): it
+keeps its holder off the host only if the action's command and inputs are not
+files of the worktree.
+
 ```bash
 bin/harness-cli action new --name deploy --param env=choice:staging,prod \
     --param ref=token -- ./deploy.sh --env {env} --ref {ref}
@@ -357,7 +368,7 @@ bin/harness-cli action rm deploy
 - **No shell, no terminal, no stdin**, whatever is asked: `--shell`, `-t` and
   `--sshd-parent` are refused beside `--action`.
 - **Capabilities.** `action_admin` (no scope) defines, edits and deletes;
-  `action ls` needs `action_admin` or `exec_run`. `action ls` prints the full
+  `action ls` needs `action_admin`, `exec_run` or `exec_host`. `action ls` prints the full
   32-hex id, the form `--grant-condition` takes. An id is 16 random bytes, so
   re-creating an action under the same name gives a NEW id that no old grant
   names. Deleting needs `action_admin` only; a grant naming a deleted action
@@ -369,25 +380,37 @@ bin/harness-cli action rm deploy
   re-grant every holder as `caps set` would need. For each task whose grant
   names the action — finished ones included — that means a strict descendant
   inside the editor's `resume` scope, every target of whose `exec_run` the
-  editor's own unconditioned `exec_run` reaches; for each such schedule, what
+  editor's own unconditioned `exec_run` reaches (and, where the holder's
+  `exec_host` is bounded to actions, the same of the editor's `exec_host`);
+  for each such schedule, what
   a flag-less `schedule edit` of it by the editor needs. An editor whose own grant names
   the action is always refused. The operator may always edit.
 - **An action is only as narrow as the files it reads.** A holder that can
   also write the worktree or type into the task's session can change what the
-  command does. A grant holding an `actions:`-conditioned `exec_run` together
-  with `file_write`, `exec_cowrite` or `exec_control` over a target the
-  `exec_run` also reaches shows `warn=action_overlap:<bits>` on its `ls` and
-  `whoami` rows (`action_overlap` in `--json`).
+  command does. A grant holding an `actions:`-conditioned `exec_run` (or
+  `exec_host`) together
+  with `file_write`, `exec_cowrite` or `exec_control` over a target that
+  bit also reaches shows `warn=action_overlap:<bits>` on its `ls` and
+  `whoami` rows (`action_overlap` in `--json`). The other exec bit counts
+  too: an unconditioned `exec_run` beside `exec_host=actions:<id>` over the
+  same task shows `warn=action_overlap:exec_run` (a command in the task's
+  environment can rewrite the script the host action runs), and the mirror
+  shows `exec_host`. **A host action must not run or read files from the
+  worktree** if it is meant to keep a sandboxed task off the host: the task's
+  own agent writes there.
 - **Listing.** `exec ls` shows `action=<name>@r<revision>` on an exec started
   from an action; `--json` carries `action_id`, `action_revision` and
   `action_name`.
 - **On the TUI and the WebUI.** Actions have screens of their own, not only
   the command line. WebUI: **⚙ Actions** beside 🔑 Credentials lists, defines,
   edits and deletes them (params and the command as rows, the first word
-  always written out); a task's sheet has **▶ action を実行**; and a re-grant or
-  Compose override of exactly `exec_run` picks its `actions:` condition from a
+  always written out); a task's sheet has **▶ action を実行** (the new page's
+  dialog has a checkbox to run it on the runner's host); and a re-grant or
+  Compose override of `exec_run` and / or `exec_host` alone picks its
+  `actions:` condition from a
   checklist of names. TUI: `M` opens the Actions screen (`n` new, `e` edit,
-  `x` delete), `!` on the tasks table runs one against the selected task, and
+  `x` delete), `!` on the tasks table runs one against the selected task (its
+  `where` row picks the task's environment or the runner's host), and
   the `a` re-grant picker edits per-capability overrides (`o` adds one, `x`
   drops it), with the same action checklist. Runner keys and dial records
   have one screen on each: **🔐 Runner keys** in the WebUI's Runners heading,

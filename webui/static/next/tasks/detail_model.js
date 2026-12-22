@@ -203,6 +203,9 @@ export function infoRows(t, held, level) {
     if (t.liveTerminal) add("rec", t.recording ? "on" : "off");
   }
   add("execs", t.execCount || 0);
+  // Where an exec through exec_run runs (worded in Go, cli.TaskExecRunPlace):
+  // every value shown, "unknown" included; no row before a first run.
+  if (t.execRunPlace) add("exec_run", t.execRunPlace);
   if (t.runStr) add("run", t.runStr);
   if (t.errorMsg) add("err", t.errorMsg, "danger");
   if (t.kind !== "Credential") add("extra args", extraArgsLabel(t.extraArgs));

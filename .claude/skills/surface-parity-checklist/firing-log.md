@@ -5420,3 +5420,51 @@ omitted: 13 (whoami was not run live; it prints through ConditionsLabel like ls,
          the same ToCondition component as the re-grant dialogs that were).
 n/a:     2, 3, 4, 7, 10, 14, 16, 18, 18a, 21, 25, 27, 28a, 30, 31, 34, 38, S1–S6.
 missed:  none found yet.
+
+## 2026-12-22 — exec's place: exec_run where the task's agent runs, exec_host on the host
+
+done:    1 (`exec --host` in cli/verb/table.go, notes and an example; actions_gen.go regenerated),
+         2 (--host beside --action allowed, the action's own refusals unchanged; sshd_parent
+         through an entry is refused by the runner, where the entry is known), 3/4/5 (TUI: no new
+         key; the `!` action form gains a `where` row, the authority picker offers the actions
+         checklist for any subset of exec_run/exec_host; seen live in a dummy PTY), 6/34a (WebUI
+         next: a checkbox in the action dialog and in the task sheet's コマンド実行 dialog, which
+         kit/dialog.js askText now takes as `check`; the override checklist for exec_run/exec_host;
+         seen live), 7/8 (cmdline.js and the wasm bridge carry `host`; js-test), 10/30 (the runner's
+         refusal names `exec --host`; the next task sheet's command dialog dropped its result line,
+         so the refusal was silent there: it echoes it now, seen live), 15 (caps.go: exec_host's
+         entry, exec_run's rewritten for where it runs, action_admin's names both; tier strong),
+         11/12/13/17/19/20/23 (exec_host is a catalog bit, so every caps display prints it from
+         the catalog; `exec ls` text, --json and the wasm row carry place=task|host), 24 (the same
+         flag on raw exec, --action, --shell, -t; exec ls / kill / tap and action ls / edit gated
+         by the exec's place; server/exec_place_test.go), 25 (host is one bit: absent = the task's
+         environment, which is also what an older client sends), 27 (ExecRunOpts.Host is the one
+         field every client build sets), 28 (nothing persisted in the changed formats; a grant
+         saved as the old `all` keeps exec_run and does not gain exec_host), 28a (builds counted:
+         cmd/harness-cli/exec.go x2, tui/dispatch.go, tui/overlays.go action form, wasm execRun;
+         the ssh gateway's build sets no host: see omitted), 29 (TUI echo says "(on the host)",
+         WebUI echo spells --host), 33 (--host without exec_host is a denial naming the bit),
+         34 (execs modal: `place` is a fixed column after `io`, rows and columns from one
+         function; test updated), 35 (capabilities.md, exec-ssh-x11.md, operations.md, tui.md;
+         README.md names no capability and no exec verb), 36 (supervising-workers embed + both
+         mirrors), 37 (docs/superpowers/specs/2026-12-22-exec-place-design.md), 39 (its §8
+         Surfaces rows, each checked live against a dummy harness with a non-isolated, an
+         isolated-with-entry and an isolated-without-entry profile).
+         S1 (isolated / execEntry derived for every sandbox-* twin in one loop of
+         agent_presets.py; --agent-isolated takes a value so the expansion stays flag/value pairs:
+         kvm-runner's runner_flags walks it two at a time and the bare flag broke it, caught by
+         scripts-test), S5 (exec-in-podman.sh takes the task id from HARNESS_TASK_ID and copies
+         the agent process's environment), S6 (scripts/sandbox/README.md: the exec section and
+         the upgrade step for slots replaying a recorded argv; probe_exec.sh measures user, cwd,
+         environment, capability bounding set, exit code, stdin, refusal and stop on runc, runc
+         without firewall and gVisor).
+omitted: 6 (classic WebUI page: its action modal has no host control, kernel/ratchet_test.mjs
+         freezes its createElement count; its command input takes --host), 9 (no session default
+         for the place: an exec names it each time), 28a (ssh gateway: no way to ask for the host,
+         so `ssh` to an isolated task runs through the entry or is refused; recorded in the spec's
+         open items), S6 (.claude/commands/runner-up.md: its preset table says nothing of exec and
+         was left as is; probe_exec.sh was not run under --runtime=firecracker, where the entry
+         refuses by design; a KVM guest's rewritten entry path is unit-tested, not run in a guest).
+n/a:     14, 16, 18, 18a, 21, 22, 26, 31, 32, 38, S2, S3, S4.
+missed:  28a/10, found by the live walk the same day: the next task sheet's raw command dialog had
+         no host control and printed no result line. Both fixed before the commit.

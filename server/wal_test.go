@@ -176,6 +176,7 @@ func TestWALEventJSONRoundTripCopiesEveryField(t *testing.T) {
 		ResumeConversation:          true,
 		SkillsInjected:              true,
 		WorktreeDir:                 "/wt",
+		ExecRunPlace:                uint8(protocol.ExecRunPlace_Sandbox),
 		ExitCode:                    &ec,
 		DiffInfo:                    []byte("diff"),
 		BoundRunnerID:               "ws:127.0.0.1:8539-1",

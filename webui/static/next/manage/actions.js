@@ -131,6 +131,9 @@ function ActionRun({ task, onClose }) {
   const [pick, setPick] = useState(0);
   const [values, setValues] = useState({});
   const [err, setErr] = useState("");
+  // Where it runs: the task's own environment (exec_run) unless ticked, then
+  // the runner's host (exec_host).
+  const [host, setHost] = useState(false);
   const m = st.data ? actionRunModel(st.data.views) : null;
   const a = m && !m.empty ? m.actions[Math.min(pick, m.actions.length - 1)] : null;
   const vals = a ? Object.fromEntries(a.params.map((p) => [p.name, values[p.name] !== undefined ? values[p.name] : (p.kind === "select" ? p.choices[0] : undefined)])) : {};
@@ -138,9 +141,9 @@ function ActionRun({ task, onClose }) {
     const r = actionRunValueSpecs(a, vals);
     if (r.error) { setErr(r.error); return; }
     onClose();
-    echo(`> exec ${task.id.slice(0, 12)}… --action ${a.name} ${r.specs.map((s) => `--value ${s}`).join(" ")}`);
+    echo(`> exec ${host ? "--host " : ""}${task.id.slice(0, 12)}… --action ${a.name} ${r.specs.map((s) => `--value ${s}`).join(" ")}`);
     try {
-      const out = await invoke("execToOutput", task.id, [], { action: a.name, valueSpecs: r.specs });
+      const out = await invoke("execToOutput", task.id, [], { action: a.name, valueSpecs: r.specs, host });
       if (typeof out === "string") report(out);
     } catch (e) {
       report(`exec error: ${errorText(e)}`, "error");
@@ -166,6 +169,9 @@ function ActionRun({ task, onClose }) {
               autocomplete="off" spellcheck="false" onInput=${(e) => { setValues({ ...values, [p.name]: e.currentTarget.value }); setErr(""); }}
               onKeyDown=${(e) => { if (isKey(e)) { e.preventDefault(); run(); } }} />`}
       </label>`)}
+      <label class="manage-inline-field">
+        <input type="checkbox" checked=${host} onChange=${(e) => setHost(e.currentTarget.checked)} />
+        runner のホストで実行 (exec_host; 既定は task の環境 = exec_run)</label>
       ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     </div>` : null}
   <//>`;

@@ -36,7 +36,7 @@ type pickerOverride struct {
 	base        protocol.ScopeBase
 	excludeSelf bool
 	selected    map[string]bool
-	actions     []string // exec_run: the checked action ids, in order
+	actions     []string // exec_run / exec_host: the checked action ids, in order
 	to          string   // forward bits and runner_admin: the items after "to:" (HOST:PORT,…); "" = no condition
 	// unknown: marked conditioned with no body in hand. It reaches nothing
 	// (C7), so it is not editable here — an edit would drop the marker and
@@ -45,11 +45,11 @@ type pickerOverride struct {
 }
 
 // condKind is the condition kind that applies to every bit of caps: "actions"
-// for exactly exec_run, "to" (a host_port_set) for forward_local,
+// for the exec place bits only (exec_run, exec_host), "to" (a host_port_set) for forward_local,
 // forward_remote and runner_admin in any combination, "" otherwise.
 func condKind(caps protocol.Capability) string {
 	switch {
-	case caps == protocol.Capability_ExecRun:
+	case caps != 0 && caps&^authority.ExecPlaceCaps == 0:
 		return "actions"
 	case caps != 0 && caps&^authority.ApplicableBits(protocol.ConditionKind_HostPortSet) == 0:
 		return "to"

@@ -112,13 +112,13 @@ func TestListingRowReadsAnswerOnlyForShownRows(t *testing.T) {
 // dispatch and the edit) refuses rather than counting no holders.
 func TestActionHoldersRefuseWithoutActionAdmin(t *testing.T) {
 	h := newTestHandler(t)
-	editor := findingTask(t, h, protocol.TaskID{}, authority.Grant{Caps: requiredCentral(protocol.TaskControlKind_OpenExecRun)})
+	editor := findingTask(t, h, protocol.TaskID{}, authority.Grant{Caps: protocol.Capability_ExecRun})
 	cid := bindPrincipal(t, h, editor)
 	who := caller{Principal: pOf(h, cid), cid: cid}
 	action := [16]byte{7}
 	holder := findingTask(t, h, protocol.TaskID{}, authority.Grant{})
 	h.Tasks.mu.Lock()
-	h.Tasks.tasks[holder].Scope.Overrides = []authority.ScopeOverride{{Caps: requiredCentral(protocol.TaskControlKind_OpenExecRun),
+	h.Tasks.tasks[holder].Scope.Overrides = []authority.ScopeOverride{{Caps: protocol.Capability_ExecRun,
 		Cond: &authority.Condition{Kind: protocol.ConditionKind_ActionSet, Actions: [][16]byte{action}}}}
 	h.Tasks.mu.Unlock()
 	if refused, _ := h.actionEditRefusals(who, action); refused == 0 {

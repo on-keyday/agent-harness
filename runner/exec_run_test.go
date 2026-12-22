@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -331,5 +332,113 @@ func TestExecRunReportsABodyReadFailure(t *testing.T) {
 	}
 	if !data.closed {
 		t.Error("the data stream was left open")
+	}
+}
+
+func execPlaceReq(t *testing.T, host bool, profile string, argv ...string) (*protocol.RunnerExecRunRequest, *protocol.RunnerExecRunBody) {
+	t.Helper()
+	req := &protocol.RunnerExecRunRequest{}
+	req.SetHost(host)
+	body := &protocol.RunnerExecRunBody{}
+	for _, a := range argv {
+		var one protocol.ExecArg
+		one.SetArg([]byte(a))
+		body.Argv.Argv = append(body.Argv.Argv, one)
+	}
+	body.Argv.ArgvLen = uint16(len(body.Argv.Argv))
+	body.SetAgentProfile([]byte(profile))
+	return req, body
+}
+
+// Where an exec runs is the runner's own reading of the task's profile
+// (exec-place spec P3): through the entry of an isolated profile, on the host
+// for one that is not isolated, and nowhere when the profile is isolated with
+// no entry or is not this runner's. --host is the request's argv as it is,
+// whatever the profile says: the server admitted it through exec_host.
+func TestExecPlaceArgv(t *testing.T) {
+	ps, err := NewProfileSet(AgentProfile{Name: "plain", Bin: "plain"}, []AgentProfile{
+		{Name: "boxed", Bin: "launch", Isolated: true, ExecEntry: []string{"/opt/enter", "--"}},
+		{Name: "sealed", Bin: "launch", Isolated: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, profile string
+		host          bool
+		want          []string
+		refusal       string
+	}{
+		{"not isolated: the host is the task's place", "plain", false, []string{"ls", "-la"}, ""},
+		{"the recorded default profile", "", false, []string{"ls", "-la"}, ""},
+		{"isolated with an entry: through it", "boxed", false, []string{"/opt/enter", "--", "ls", "-la"}, ""},
+		{"isolated with no entry: refused", "sealed", false, nil, "exec --host"},
+		{"a profile this runner does not have: refused", "gone", false, nil, "exec --host"},
+		{"--host on an isolated profile: the argv as it is", "boxed", true, []string{"ls", "-la"}, ""},
+		{"--host with no entry", "sealed", true, []string{"ls", "-la"}, ""},
+		{"--host on a profile this runner does not have", "gone", true, []string{"ls", "-la"}, ""},
+	} {
+		req, body := execPlaceReq(t, tc.host, tc.profile, "ls", "-la")
+		got, why := execPlaceArgv(ps, req, body)
+		if tc.refusal != "" {
+			if got != nil || !strings.Contains(why, tc.refusal) {
+				t.Errorf("%s: argv %q, refusal %q; want a refusal naming %q", tc.name, got, why, tc.refusal)
+			}
+			continue
+		}
+		if why != "" || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: argv %q (refusal %q), want %q", tc.name, got, why, tc.want)
+		}
+	}
+}
+
+// A shell line is wrapped for the shell first and the entry goes in front of
+// that, so the shell that reads the line is the one where the task's agent
+// runs, not this host's.
+func TestExecPlaceArgvPutsTheEntryBeforeTheShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapped form asserted here is the POSIX one")
+	}
+	ps, err := NewProfileSet(AgentProfile{Name: "boxed", Bin: "launch", Isolated: true, ExecEntry: []string{"/opt/enter", "--"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, body := execPlaceReq(t, false, "boxed", "ls | wc -l")
+	req.SetShellLine(true)
+	got, why := execPlaceArgv(ps, req, body)
+	if want := []string{"/opt/enter", "--", "sh", "-c", "ls | wc -l"}; why != "" || !reflect.DeepEqual(got, want) {
+		t.Errorf("argv %q (refusal %q), want %q", got, why, want)
+	}
+	req.SetSshdParent(true)
+	if got, why := execPlaceArgv(ps, req, body); got != nil || !strings.Contains(why, "sshd_parent") {
+		t.Errorf("sshd_parent through an entry: argv %q, refusal %q", got, why)
+	}
+}
+
+// The value a task's listing shows is ExecPlace's own answer (exec-place spec
+// P10): a profile the exec would be refused under reads refused, never host.
+func TestProfileSetExecRunPlace(t *testing.T) {
+	ps, err := NewProfileSet(AgentProfile{Name: "plain", Bin: "plain"}, []AgentProfile{
+		{Name: "boxed", Bin: "launch", Isolated: true, ExecEntry: []string{"/opt/enter", "--"}},
+		{Name: "sealed", Bin: "launch", Isolated: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]protocol.ExecRunPlace{
+		"plain": protocol.ExecRunPlace_Host, "": protocol.ExecRunPlace_Host,
+		"boxed": protocol.ExecRunPlace_Sandbox, "sealed": protocol.ExecRunPlace_Refused,
+		"gone": protocol.ExecRunPlace_Refused,
+	} {
+		if got := ps.ExecRunPlace(name); got != want {
+			t.Errorf("profile %q: %v, want %v", name, got, want)
+		}
+		_, refusal := ps.ExecPlace(name)
+		if (refusal != "") != (want == protocol.ExecRunPlace_Refused) {
+			t.Errorf("profile %q: listing says %v but ExecPlace's refusal is %q", name, want, refusal)
+		}
+	}
+	if got := (ProfileSet{}).ExecRunPlace(""); got != protocol.ExecRunPlace_Unknown {
+		t.Errorf("a set with no profile: %v, want unknown", got)
 	}
 }

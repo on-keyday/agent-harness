@@ -413,7 +413,8 @@ func (c *Client) RunActionRemove(ctx context.Context, ref string) (string, bool,
 // order; [] (never nil) when there is none, so a JSON row always carries it.
 func ActionOverlapNames(bits protocol.Capability) []string {
 	out := []string{}
-	for _, b := range []protocol.Capability{protocol.Capability_FileWrite, protocol.Capability_ExecCowrite, protocol.Capability_ExecControl} {
+	for _, b := range []protocol.Capability{protocol.Capability_FileWrite, protocol.Capability_ExecCowrite, protocol.Capability_ExecControl,
+		protocol.Capability_ExecRun, protocol.Capability_ExecHost} {
 		if bits&b != 0 {
 			out = append(out, b.String())
 		}
@@ -422,8 +423,9 @@ func ActionOverlapNames(bits protocol.Capability) []string {
 }
 
 // ActionOverlapLabel is the row's warning (grant conditions spec, § Surfaces):
-// the grant holds an ActionSet-conditioned exec_run and, over a target it also
-// reaches, bits that can change what the action runs. "" when there is none —
+// the grant holds an ActionSet-conditioned exec_run or exec_host and, over a
+// target it also reaches, bits that can change what the action runs (the
+// other of the two among them, when held without such a condition). "" when there is none —
 // the warning is about a grant that has this shape, and most do not.
 func ActionOverlapLabel(bits protocol.Capability) string {
 	if bits == 0 {

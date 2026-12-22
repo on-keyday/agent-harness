@@ -4,7 +4,7 @@ import { echo } from "../kernel/command.js";
 import { createLineSink, formatExecResult } from "./exec_model.js";
 
 export async function execToOutput(taskId, argv, flags = {}) {
-  const { shell = false, sshdParent = false, action = "", valueSpecs = [] } = flags || {};
+  const { shell = false, sshdParent = false, host = false, action = "", valueSpecs = [] } = flags || {};
   const out = createLineSink("1| ", (line) => echo(line));
   const err = createLineSink("2| ", (line) => echo(line));
   const argvText = action ? "" : harness.execArgvText(argv || []);
@@ -14,6 +14,8 @@ export async function execToOutput(taskId, argv, flags = {}) {
       onStderr: (c) => err.write(c),
       shell,
       sshdParent,
+      // The runner's host (exec_host), not where the task's agent runs.
+      host,
       ...(action ? { action, valueSpecs } : {}),
     });
     out.flush();

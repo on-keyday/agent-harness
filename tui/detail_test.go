@@ -195,3 +195,25 @@ func TestFormatRunnerDetailNamesTheRelayOfARelayedRecordRunner(t *testing.T) {
 		t.Errorf("one-shot via runner lost its relay:\n%s", got)
 	}
 }
+
+// The detail popup says where an exec through exec_run runs for a task that
+// has started a run, "unknown" included, and has no such row before one
+// (exec-place spec P10).
+func TestFormatTaskDetailExecRunPlace(t *testing.T) {
+	for _, tc := range []struct {
+		info protocol.TaskInfo
+		want string
+	}{
+		{protocol.TaskInfo{StartedAt: 1, ExecRunPlace: protocol.ExecRunPlace_Sandbox}, "exec_run:      sandbox\n"},
+		{protocol.TaskInfo{StartedAt: 1, ExecRunPlace: protocol.ExecRunPlace_Host}, "exec_run:      host\n"},
+		{protocol.TaskInfo{StartedAt: 1, ExecRunPlace: protocol.ExecRunPlace_Refused}, "exec_run:      refused\n"},
+		{protocol.TaskInfo{StartedAt: 1}, "exec_run:      unknown\n"},
+	} {
+		if got := formatTaskDetail(tc.info, nil, nil); !strings.Contains(got, tc.want) {
+			t.Errorf("place %v: detail lacks %q:\n%s", tc.info.ExecRunPlace, tc.want, got)
+		}
+	}
+	if got := formatTaskDetail(protocol.TaskInfo{}, nil, nil); strings.Contains(got, "exec_run:") {
+		t.Errorf("a task that has started no run shows a place:\n%s", got)
+	}
+}

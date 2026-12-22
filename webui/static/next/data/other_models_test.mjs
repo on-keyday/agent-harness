@@ -1,7 +1,7 @@
 import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseRawHexInput, encodeRawTextInput, formatRawChunks, parseHttpHeaders } from "./conns_model.js";
+import { parseRawHexInput, encodeRawTextInput, formatRawChunks, parseHttpHeaders, formatExecSummary } from "./conns_model.js";
 import { createLineSink, formatExecResult } from "./exec_model.js";
 
 test("conns_model parses hex, encodes text, and parses HTTP headers", () => {
@@ -20,4 +20,13 @@ test("exec_model createLineSink handles split multi-byte UTF-8 chunks and traili
   sink.flush();
   assert.deepEqual(lines, ["1| あいう", "1| 残り"]);
   assert.equal(formatExecResult("1234567890abcdef", "ls", "", { exited: true, exitCode: 0 }), "exec 1234567890ab…: ls: exit 0");
+});
+
+test("conns_model formatExecSummary carries the exec's place", () => {
+  const row = { exec_id: 7, task_id: "7ab82e66f6bee986dc5400944ae7c3b3", command: "sleep 30" };
+  assert.deepEqual(formatExecSummary({ ...row, place: "host" }),
+    { id: 7, title: "#7 sleep 30", taskShort: "7ab82e66", place: "host" });
+  assert.equal(formatExecSummary({ ...row, place: "task" }).place, "task");
+  // A row from a build before the field: no badge, not a guessed place.
+  assert.equal(formatExecSummary(row).place, "");
 });

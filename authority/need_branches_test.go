@@ -133,6 +133,15 @@ func TestRequestNeedBranches(t *testing.T) {
 			Need{Class: NeedBits, Clauses: []Clause{cl(cRead|cWrite, cRead)}}},
 		{"open port forward", reqOf(protocol.TaskControlKind_OpenPortForward),
 			Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ForwardLocal)}}},
+		// The place picks the bit (exec-place spec P1): neither admits the other.
+		{"exec where the agent runs", req(protocol.TaskControlKind_OpenExecRun, func(r *protocol.TaskControlRequest) {
+			r.SetOpenExecRun(protocol.ExecRunRequest{})
+		}), Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ExecRun)}}},
+		{"exec on the host", req(protocol.TaskControlKind_OpenExecRun, func(r *protocol.TaskControlRequest) {
+			var er protocol.ExecRunRequest
+			er.SetHost(true)
+			r.SetOpenExecRun(er)
+		}), Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ExecHost)}}},
 		{"register remote", req(protocol.TaskControlKind_RegisterPortForward, func(r *protocol.TaskControlRequest) {
 			r.SetRegisterPortForward(protocol.RegisterPortForwardRequest{Direction: protocol.PortForwardDirection_Remote})
 		}), Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ForwardRemote)}}},
@@ -170,9 +179,10 @@ func TestRequestNeedBranches(t *testing.T) {
 			Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_Cancel)}, Later: []Later{scheduleBinding}}},
 		{"kill forward", reqOf(protocol.TaskControlKind_KillPortForward),
 			Need{Class: NeedBits, Later: []Later{{What: "forward direction", Possible: cFwdAll}}}},
-		// Never PermissionDenied: a missing bit answers NotFound.
+		// Never PermissionDenied: a missing bit answers NotFound. Either place
+		// bit may stop an exec; which one is the exec's own place (RequireExec).
 		{"exec kill", reqOf(protocol.TaskControlKind_ExecRunKill),
-			Need{Class: NeedBits, Clauses: []Clause{cl(protocol.Capability_ExecRun, 0)}}},
+			Need{Class: NeedBits, Clauses: []Clause{cl(ExecPlaceCaps, 0)}}},
 		{"record keep", reqOf(protocol.TaskControlKind_RecordKeep),
 			Need{Class: NeedBits, Clauses: []Clause{cl(cPersist|cDelete, cPersist)},
 				Later: []Later{{What: "record retention", Possible: cPersist | cDelete}}}},
@@ -262,6 +272,15 @@ func TestScopeBit(t *testing.T) {
 	}), 0, protocol.Capability_Prune, true)
 	check("record keep", reqOf(protocol.TaskControlKind_RecordKeep), 0, cPersist|cDelete, true)
 	check("exact resume", open(protocol.TaskID{Id: [16]byte{7}}, true, true, false), 0, cResume|cExact, true)
+
+	check("exec where the agent runs", req(protocol.TaskControlKind_OpenExecRun, func(r *protocol.TaskControlRequest) {
+		r.SetOpenExecRun(protocol.ExecRunRequest{})
+	}), protocol.Capability_All, protocol.Capability_ExecRun, true)
+	check("exec on the host", req(protocol.TaskControlKind_OpenExecRun, func(r *protocol.TaskControlRequest) {
+		var er protocol.ExecRunRequest
+		er.SetHost(true)
+		r.SetOpenExecRun(er)
+	}), protocol.Capability_All, protocol.Capability_ExecHost, true)
 
 	check("cancel (central)", reqOf(protocol.TaskControlKind_Cancel), protocol.Capability_All, 0, false)
 	check("fresh spawn (no target)", open(protocol.TaskID{}, false, true, false), protocol.Capability_All, 0, false)
