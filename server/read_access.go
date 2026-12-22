@@ -167,8 +167,16 @@ func (h *TaskHandler) visibleTasks(v gate.VisibleSet) []TaskEntry {
 // its enrollment key's label, for a caller that holds runner_view, and none
 // otherwise, whatever its visibility of tasks (runner-view spec D1, D3).
 func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
+	out, _ := h.runnersAndOrdersFor(rv)
+	return out
+}
+
+// runnersAndOrdersFor is runnersFor with each row's BuildOrder beside it, in
+// the rows' order (ListResultBody.runner_build_orders): what the runner's
+// hello carried, stamped 0 for a runner whose hello carried none.
+func (h *TaskHandler) runnersAndOrdersFor(rv gate.RunnerView) ([]protocol.RunnerInfo, []protocol.BuildOrder) {
 	if !rv.Sees() {
-		return nil
+		return nil, nil
 	}
 	runners := h.Registry.List()
 	var keys []RunnerKeyRecord
@@ -177,8 +185,12 @@ func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
 	}
 	rows := maintUpdaterRows(runners, keys)
 	out := make([]protocol.RunnerInfo, len(runners))
+	orders := make([]protocol.BuildOrder, len(runners))
 	for i, r := range runners {
 		out[i] = toRunnerInfo(r)
+		if r.BuildOrder != nil {
+			orders[i] = *r.BuildOrder
+		}
 		if r.Key != nil && h.RunnerKeys != nil {
 			if rec, ok := h.RunnerKeys.Lookup(r.Key); ok {
 				out[i].SetKeyLabel([]byte(rec.Label))
@@ -215,7 +227,7 @@ func (h *TaskHandler) runnersFor(rv gate.RunnerView) []protocol.RunnerInfo {
 			}
 		}
 	}
-	return out
+	return out, orders
 }
 
 // lacksRootRefusal is why an open or a schedule naming runners finds no

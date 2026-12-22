@@ -375,18 +375,30 @@ func writeHostDetail(sb *strings.Builder, h cli.HostReading, diskWhat string) {
 
 // formatServerHostDetail is the detail popup of the runners table's server
 // row: the server's reading of its own machine.
-func formatServerHostDetail(h cli.HostReading, build string, maint *protocol.MaintenanceInfo) string {
+func formatServerHostDetail(h cli.HostReading, build, order string, maint *protocol.MaintenanceInfo) string {
 	var sb strings.Builder
 	sb.WriteString("the machine the harness server runs on\n")
 	fmt.Fprintf(&sb, "build:         %s\n", build)
+	// Its place in the history (cli.Build.OrderDetail), which each runner's
+	// "vs server" line is counted from.
+	fmt.Fprintf(&sb, "build order:   %s\n", order)
 	writeHostDetail(&sb, h, cli.ServerDiskWhat)
 	formatMaintDetail(&sb, maint, true)
 	return sb.String()
 }
 
-// formatRunnerDetail renders a multi-line, label:value description of a
-// RunnerInfo for the detail popup.
+// formatRunnerDetail is formatRunnerDetailVs for a runner with no order and
+// no server build to compare its own with.
 func formatRunnerDetail(r protocol.RunnerInfo) string {
+	b := cli.BuildOfRunner(r, nil)
+	return formatRunnerDetailVs(r, b, b.Vs(cli.Build{}))
+}
+
+// formatRunnerDetailVs renders a multi-line, label:value description of a
+// RunnerInfo for the detail popup; build is its build with its order
+// (RunnersModel.RunnerBuild) and vs that build against the server's
+// (RunnersModel.RunnerBuildRelation).
+func formatRunnerDetailVs(r protocol.RunnerInfo, build cli.Build, vs cli.BuildRelation) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "status:        %s\n", cli.RunnerStatusWord(r.Status))
 	fmt.Fprintf(&sb, "id:            %s\n", r.Id.Hex())
@@ -402,6 +414,10 @@ func formatRunnerDetail(r protocol.RunnerInfo) string {
 	// The commit this runner PROCESS runs, in full: whether it already has a
 	// landed change, which only a restart (that ends its agents) changes.
 	fmt.Fprintf(&sb, "build:         %s\n", cli.RunnerRevisionDetail(r))
+	// Where that commit sits in the history, and how it stands to the
+	// server's: both always printed, an unknown one as unknown.
+	fmt.Fprintf(&sb, "build order:   %s\n", build.OrderDetail())
+	fmt.Fprintf(&sb, "vs server:     %s\n", vs.Detail())
 	fmt.Fprintf(&sb, "key:           %s (%s)\n", string(r.KeyLabel), cli.KeyPrefix16(r.Key[:]))
 	// What its machine offers and how each operation last ended
 	// (maintenance operations); "none" is a reading.

@@ -473,9 +473,10 @@ func RefreshSnapshot(c *cli.Client, finished uint32) tea.Cmd {
 		if err != nil {
 			return SnapshotMsg{Err: err}
 		}
+		serverOrder, runnerOrders := cli.BuildOrders(lr)
 		return SnapshotMsg{Runners: lr.Runners, Tasks: lr.Tasks, FinishedOmitted: lr.FinishedOmitted, RunnersWithheld: lr.RunnersWithheld(), ServerHost: cli.ServerHostReading(lr),
 			ServerMaint: lr.ServerMaintenance(), ServerRev: cli.ServerRevisionStr(lr, 8), ServerRevDetail: cli.ServerRevisionDetail(lr),
-			ServerBuild: serverBuildOf(lr)}
+			ServerBuild: serverBuildOf(lr), ServerOrder: serverOrder, RunnerOrders: runnerOrders}
 	}
 }
 

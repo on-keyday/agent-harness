@@ -96,7 +96,7 @@ type Config struct {
 	// HostStats, when set, reports this runner's machine; each connection
 	// tells it once its hello is answered (OnConnected), so the server has a
 	// reading at once rather than up to HostStatsInterval later.
-	HostStats *HostStatsReporter
+	HostStats    *HostStatsReporter
 	AllowedRoots []string // absolute repo paths this runner serves; a task's repo must equal one
 	MaxTasks     int      // maximum concurrent tasks (0 → defaults to 1)
 	Hostname     string   // hostname reported in Hello (empty → no hostname sent)
@@ -643,17 +643,10 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	return h, nil
 }
 
-// runnerBuild is the hello's RunnerBuild for a stamp. A revision longer than
-// the u8 length (never, for a git hash) is cut rather than failing the hello.
+// runnerBuild is the hello's RunnerBuild for a stamp (protocol.BuildFromStamp,
+// the mapping the server uses for its own row).
 func runnerBuild(s buildinfo.Stamp) protocol.RunnerBuild {
-	var b protocol.RunnerBuild
-	rev := s.Revision
-	if len(rev) > 255 {
-		rev = rev[:255]
-	}
-	b.SetRevision([]byte(rev))
-	b.SetDirty(s.Modified)
-	return b
+	return protocol.BuildFromStamp(s)
 }
 
 // buildRunnerHello constructs the RunnerHello from the given Config, identical
@@ -664,8 +657,12 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	// slot already runs a landed change is read from `ls`, not from the host.
 	// Version 3 carries features: what this build answers that an older one
 	// would answer in a shape a client cannot tell from a cut stream.
-	hh := protocol.RunnerHello{Version: 3, RunnerId: cfg.RunnerID}
-	hh.SetBuild(runnerBuild(buildinfo.Read()))
+	// Version 4 carries build_order: where that commit sits in the history,
+	// so `ls` says whether this slot is behind or ahead of the server.
+	hh := protocol.RunnerHello{Version: 4, RunnerId: cfg.RunnerID}
+	stamp := buildinfo.Read()
+	hh.SetBuild(runnerBuild(stamp))
+	hh.SetBuildOrder(protocol.OrderFromStamp(stamp))
 	var features protocol.RunnerFeatures
 	features.SetTranscriptMessages(true)
 	features.SetTranscriptTiming(true)

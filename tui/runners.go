@@ -31,6 +31,10 @@ type RunnersModel struct {
 	// serverBuild its value, nil when the listing carried none.
 	serverRev, serverRevDetail string
 	serverBuild                *protocol.RunnerBuild
+	// serverOrder / runnerOrders are each build's place in the history
+	// (SetBuildOrders): nil / no entry for a build with none.
+	serverOrder  *protocol.BuildOrder
+	runnerOrders map[protocol.RunnerID]*protocol.BuildOrder
 }
 
 // idColumnMinWidth is the PANEL width at which the runners table can afford the
@@ -174,16 +178,50 @@ func (m *RunnersModel) SetServerBuild(rev, detail string, b *protocol.RunnerBuil
 	m.rebuild()
 }
 
-// runnerRevCell is a runner's Rev cell: its build, led by "≠" when it is not
-// the server's -- the server is taken as the newest, so a runner still to
-// update. In front, so a cut cell keeps it.
+// runnerRevCell is a runner's Rev cell: its build, led by how it stands to
+// the server's -- "↓3 " three commits older, "↑2 " two newer, "≠" diverged
+// or differing with no known order (the detail popup says which). Nothing
+// leads the server's own build or one that cannot be compared. In front, so a
+// cut cell keeps it.
 func (m *RunnersModel) runnerRevCell(r protocol.RunnerInfo) string {
 	rev := cli.RunnerRevisionStr(r, 8)
-	if cli.RunnerBuildVs(r, m.serverBuild != nil, m.serverBuild) == cli.BuildDiffersFromServer {
+	rel := m.RunnerBuildRelation(r)
+	switch rel.Kind {
+	case cli.BuildOlderThanServer:
+		return fmt.Sprintf("↓%d %s", rel.Commits, rev)
+	case cli.BuildNewerThanServer:
+		return fmt.Sprintf("↑%d %s", rel.Commits, rev)
+	case cli.BuildDivergedFromServer, cli.BuildDiffersFromServer:
 		return "≠" + rev
 	}
 	return rev
 }
+
+// SetBuildOrders sets each build's place in the history (cli.BuildOrders),
+// which the Rev cells' direction and the detail popups are read from.
+func (m *RunnersModel) SetBuildOrders(server *protocol.BuildOrder, runners map[protocol.RunnerID]*protocol.BuildOrder) {
+	m.serverOrder, m.runnerOrders = server, runners
+	m.rebuild()
+}
+
+// RunnerBuild / ServerBuild are a runner's and the server's build with its
+// order, as the last SetServerBuild and SetBuildOrders left them.
+func (m *RunnersModel) RunnerBuild(r protocol.RunnerInfo) cli.Build {
+	return cli.BuildOfRunner(r, m.runnerOrders[r.Id])
+}
+
+func (m *RunnersModel) ServerBuild() cli.Build {
+	return cli.Build{Reported: m.serverBuild != nil, B: m.serverBuild, Order: m.serverOrder}
+}
+
+// RunnerBuildRelation is r's build against the server's.
+func (m *RunnersModel) RunnerBuildRelation(r protocol.RunnerInfo) cli.BuildRelation {
+	return m.RunnerBuild(r).Vs(m.ServerBuild())
+}
+
+// ServerBuildOrderDetail is the server's place in the history, in the detail
+// popup's form (cli.Build.OrderDetail).
+func (m *RunnersModel) ServerBuildOrderDetail() string { return m.ServerBuild().OrderDetail() }
 
 // ServerBuildDetail is the server's build in the detail popup's form.
 func (m *RunnersModel) ServerBuildDetail() string { return m.serverRevDetail }

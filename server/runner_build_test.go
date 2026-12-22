@@ -80,3 +80,57 @@ func TestRunnerBuildFromHelloToRunnerInfo(t *testing.T) {
 		})
 	}
 }
+
+func testBuildOrder(count uint32, onTrunk bool) protocol.BuildOrder {
+	var o protocol.BuildOrder
+	o.SetStamped(true)
+	o.SetOnTrunk(onTrunk)
+	o.CommitCount = count
+	o.CommitTime = 1789019639
+	return o
+}
+
+// A runner's build order rides its hello to the registry, through the gate's
+// exact decode. A version-3 runner -- one from before the order -- registers
+// as it did and its entry has none; so does a version-4 runner whose build
+// was not stamped with one.
+func TestRunnerBuildOrderFromHelloToTheRegistry(t *testing.T) {
+	hello := func(version uint8, o *protocol.BuildOrder) protocol.RunnerHello {
+		h := protocol.RunnerHello{Version: version, MaxTasks: 1}
+		if !h.SetBuild(*testRunnerBuild("0123456789abcdef0123456789abcdef01234567", false)) || !h.SetFeatures(protocol.RunnerFeatures{}) {
+			t.Fatal("SetBuild / SetFeatures refused")
+		}
+		if o != nil && !h.SetBuildOrder(*o) {
+			t.Fatal("SetBuildOrder refused")
+		}
+		return h
+	}
+	stamped, unstamped := testBuildOrder(3974, true), protocol.BuildOrder{}
+	cid := tcid("ws:127.0.0.1:8539-1")
+	for _, tc := range []struct {
+		name    string
+		hello   protocol.RunnerHello
+		carried bool
+		stamped bool
+	}{
+		{"a runner stamped with its order", hello(4, &stamped), true, true},
+		{"a runner not stamped with one", hello(4, &unstamped), true, false},
+		{"a runner from before the order", hello(3, nil), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := runnerEntryFromHello(cid, decodeHelloAsServer(t, tc.hello), 1, time.Now())
+			if e.Build == nil {
+				t.Fatal("the build did not reach the entry")
+			}
+			if (e.BuildOrder != nil) != tc.carried {
+				t.Fatalf("entry order = %+v, want carried=%t", e.BuildOrder, tc.carried)
+			}
+			if tc.carried && e.BuildOrder.Stamped() != tc.stamped {
+				t.Fatalf("entry order stamped = %t, want %t", e.BuildOrder.Stamped(), tc.stamped)
+			}
+			if tc.stamped && (e.BuildOrder.CommitCount != 3974 || !e.BuildOrder.OnTrunk() || e.BuildOrder.CommitTime != 1789019639) {
+				t.Fatalf("entry order = %+v", e.BuildOrder)
+			}
+		})
+	}
+}

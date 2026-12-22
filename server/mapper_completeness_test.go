@@ -201,7 +201,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp10770": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp10805": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",
@@ -456,6 +456,7 @@ func TestWhoamiResponseMapsEveryField(t *testing.T) {
 	// test is for.
 	h.ServerRevision = "ad55e3f52700aaad9b8b441657df90dce7cb6614"
 	h.ServerDirty = true
+	h.ServerOrder = testBuildOrder(3974, true)
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Whoami, RequestId: 1}}
 	req.SetWhoami(protocol.WhoAmIRequest{})

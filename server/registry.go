@@ -57,7 +57,11 @@ type RunnerEntry struct {
 	// (RunnerHello.build); nil for a runner whose hello predates it, which a
 	// client shows as unreported. Fixed for the process's life, never mutated
 	// after Add, so snapshot shares it.
-	Build        *protocol.RunnerBuild
+	Build *protocol.RunnerBuild
+	// BuildOrder is where that commit sits in the history
+	// (RunnerHello.build_order); nil for a runner whose hello predates it. As
+	// Build, never mutated after Add.
+	BuildOrder   *protocol.BuildOrder
 	AllowedRoots []string // POSIX '/'-paths, path.Clean'd at Hello receipt (wire-format)
 	MaxTasks     int      // from RunnerHello.max_tasks (>=1)
 	AgentBin     string   // from RunnerHello.agent_bin (basename of --agent-bin)

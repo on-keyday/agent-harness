@@ -5508,3 +5508,33 @@ n/a:     2, 3, 4, 5, 7, 8, 9, 18, 18a, 19, 22, 26, 27, 33, 34, 38, S1–S6 (no p
 missed:  25/28a, found by the pre-commit review: the parent row kept started_at and zeroed the
          place, so a confined task read exec_run=unknown for its creator. Fixed before the
          commit with the withheld value.
+
+## 2026-12-22 — a build's place in the history: each runner's build against the server's
+
+done:    11 (`ls` runner rows, flat and tree: `vs-server=` after `rev=`; the server line ends
+         with `commit=`, `unknown` printed, never elided), 12/14 (`ls --json`: `build_order`,
+         `build_vs_server`, `build_vs_server_commits` per runner, always present;
+         `server_build.order`, null when none), 13 (`whoami`: `commit=` after `server=` on the
+         operator and the task form; `--json` `server_order`), 18 (TUI runner detail:
+         `build order:` and `vs server:`; server detail: `build order:`), 18a (TUI runners
+         table: the `Rev` cell leads with `↓N ` / `↑N ` / `≠`; no new column, the width
+         threshold is unchanged), 17/20 (WebUI next: the per-build summary lines, the card
+         badge and the `build order` / `vs server` rows; legacy page: `vs-server=` on the
+         runner row), 23 (the wasm snapshot carries the relation and both detail strings from
+         the cli functions), 25 (five answers besides `same`: an order is compared only when
+         both sides carry one and both are on the trunk; absent is `differs` or `unknown`,
+         never a direction), 28a (the hello's order reaches the registry in
+         runnerEntryFromHello and the listing in runnersAndOrdersFor; whoami's completeness
+         test covers server_order), 31 (a zero distance and an absent order are printed),
+         32 (label, token and detail come from cli.BuildRelation and cli.Build on all three;
+         build_model.js maps the kind to a tone and restates no text), 35 (docs/operations.md),
+         39 (every cell seen live on a dummy harness with seven runners: same, 3 older,
+         2 newer, off-trunk, stamped without an order, unstamped, and a runner built from the
+         previous trunk commit; CLI, TUI in a PTY, WebUI next at 1280 and 390, legacy page).
+omitted: 16 (no new TUI column), 36 (no skill text names `rev=`), the TUI detail of the
+         off-trunk runner was not opened live (unit-tested), the Windows build was not run
+         (it goes through the same Makefile variables).
+n/a:     1–10, 15, 19, 21, 22, 24, 26, 27, 28, 29, 30, 33, 34, 34a, 37, 38, S1–S6.
+missed:  a wire-shape defect, found by the live walk: the order was first put inside
+         RunnerBuild, which sits inside each RunnerInfo, so a client from before the change
+         misread every later runner row. It now rides at the end of each message.

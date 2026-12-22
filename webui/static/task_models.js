@@ -416,7 +416,12 @@ function renderRunnerRows(container, runners, via) {
     const load = span(m.full ? "runner-load is-full" : "runner-load", m.load);
     const rev = span("runner-os", `rev=${m.rev}`);
     rev.title = m.revDetail;
-    line1.append(dot, st, span("runner-host", m.host), load, span("runner-os", m.os), rev);
+    // How the build stands to the server's, as `ls` prints vs-server=
+    // (cli.BuildRelation.Token: same / 3-older / 2-newer / diverged / differs
+    // / unknown), its sentence and the build's place in the history on hover.
+    const vs = span("runner-os", `vs-server=${r.revVsToken || "unknown"}`);
+    vs.title = [r.revVsDetail, r.revOrder].filter(Boolean).join("\n");
+    line1.append(dot, st, span("runner-host", m.host), load, span("runner-os", m.os), rev, vs);
     if (v.onLog) {
       const logBtn = document.createElement("button");
       logBtn.type = "button";

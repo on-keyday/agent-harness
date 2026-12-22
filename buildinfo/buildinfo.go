@@ -27,7 +27,11 @@
 // reported revision is being able to trust it.
 package buildinfo
 
-import "runtime/debug"
+import (
+	"runtime/debug"
+	"strconv"
+	"time"
+)
 
 // stampedRevision / stampedTime / stampedDirty are set with -ldflags -X by
 // `make build` (and therefore by `make release`), from the tree actually being
@@ -42,10 +46,20 @@ import "runtime/debug"
 // revision does not describe this binary". Restricted to tracked changes it
 // answers the question actually being asked: does this binary differ from the
 // commit it claims.
+//
+// stampedCount / stampedTrunk place the commit in the repository's history,
+// which a revision cannot (a hash carries no order). stampedCount is
+// `git rev-list --count HEAD`, left empty in a shallow clone, where the count
+// is of the clone and not of the history. stampedTrunk is "1" when the built
+// commit is on the first-parent chain of the trunk branch, "0" when it is
+// not, and empty when the checkout has no trunk ref to ask. Either one empty
+// means no order: Read reports none and never derives one.
 var (
 	stampedRevision string
 	stampedTime     string
 	stampedDirty    string
+	stampedCount    string
+	stampedTrunk    string
 )
 
 // Stamp is what a binary can say about its own provenance. The JSON tags are
@@ -56,6 +70,40 @@ type Stamp struct {
 	Modified bool   `json:"modified"`
 	Module   string `json:"module,omitempty"`
 	Go       string `json:"go,omitempty"`
+	// Order is where Revision sits in the repository's history; nil when the
+	// build was not stamped with it (a bare `go build`, a shallow clone, a
+	// checkout with no trunk ref).
+	Order *Order `json:"order,omitempty"`
+}
+
+// Order is a commit's place in the history. Of two builds that are both
+// OnTrunk, the larger CommitCount is the later commit. A build that is not
+// OnTrunk was made from another branch, and its count is not comparable with
+// a trunk build's.
+type Order struct {
+	CommitCount uint32 `json:"commit_count"`
+	OnTrunk     bool   `json:"on_trunk"`
+}
+
+// CommitUnix is Time in unix seconds, 0 when there is none or it does not
+// parse.
+func (s Stamp) CommitUnix() int64 {
+	t, err := time.Parse(time.RFC3339, s.Time)
+	if err != nil {
+		return 0
+	}
+	return t.Unix()
+}
+
+func stampedOrder() *Order {
+	n, err := strconv.ParseUint(stampedCount, 10, 32)
+	if err != nil || n == 0 {
+		return nil
+	}
+	if stampedTrunk != "0" && stampedTrunk != "1" {
+		return nil
+	}
+	return &Order{CommitCount: uint32(n), OnTrunk: stampedTrunk == "1"}
 }
 
 // Read returns this binary's stamp. Every field is best-effort: a binary built
@@ -89,6 +137,9 @@ func Read() Stamp {
 		s.Revision = stampedRevision
 		s.Time = stampedTime
 		s.Modified = stampedDirty == "1"
+		// Only beside the stamped revision: Go's vcs.* settings carry no
+		// count, and a count next to their revision would describe two trees.
+		s.Order = stampedOrder()
 	}
 	return s
 }
@@ -105,6 +156,13 @@ func (s Stamp) Line(prog string) string {
 	state := "clean"
 	if s.Modified {
 		state = "DIRTY (uncommitted changes; revision does not describe this binary)"
+	}
+	if s.Order != nil {
+		where := "on the trunk"
+		if !s.Order.OnTrunk {
+			where = "not on the trunk"
+		}
+		state += "  commit #" + strconv.FormatUint(uint64(s.Order.CommitCount), 10) + " (" + where + ")"
 	}
 	if s.Time == "" {
 		return prog + " " + rev + "  " + state

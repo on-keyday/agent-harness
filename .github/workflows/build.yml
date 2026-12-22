@@ -21,7 +21,12 @@ jobs:
           - { os: linux,   arch: arm64, archive: tar.gz }
           - { os: windows, arch: amd64, archive: zip    }
     steps:
+      # The whole history, not the default depth 1: the Makefile stamps the
+      # commit's count and whether it is on the trunk, and stamps neither in
+      # a shallow clone (the binaries would then report no build order).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

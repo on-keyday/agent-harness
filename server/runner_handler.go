@@ -785,6 +785,11 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		cp := *b
 		build = &cp
 	}
+	var buildOrder *protocol.BuildOrder
+	if o := hello.BuildOrder(); o != nil {
+		cp := *o
+		buildOrder = &cp
+	}
 	var rootModes []protocol.TaskWorkMode
 	if m := hello.RootModes(); hello.RootModesPresent() && m != nil {
 		rootModes = append([]protocol.TaskWorkMode{}, *m...)
@@ -796,6 +801,7 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		Hostname:       string(hello.Hostname),
 		GOOS:           string(hello.Goos),
 		Build:          build,
+		BuildOrder:     buildOrder,
 		AllowedRoots:   roots,
 		MaxTasks:       maxTasks,
 		AgentBin:       string(hello.AgentBin),

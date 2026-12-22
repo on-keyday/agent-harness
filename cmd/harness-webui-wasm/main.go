@@ -1950,14 +1950,24 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"rev":       cli.RunnerRevisionStr(r, 12),
 					"revDetail": cli.RunnerRevisionDetail(r),
 					// revShort is the card's badge (8 hex); revVsServer is
-					// cli.RunnerBuildVsServer: "same" / "differs" / "unknown".
-					"revShort":    cli.RunnerRevisionStr(r, 8),
-					"revVsServer": cli.RunnerBuildVsServer(r, lr),
-					"status":      r.Status.String(),
-					"tasks":       float64(r.ActiveTasksLen),
-					"maxTasks":    float64(r.MaxTasks),
-					"roots":       roots,
-					"rootLabels":  rootLabels,
+					// cli.RunnerBuildRelation's kind: "same" / "older" /
+					// "newer" / "diverged" / "differs" / "unknown", with its
+					// short label ("3 older"), `ls`'s row token ("3-older"),
+					// its sentence and the commit distance as a number.
+					// revOrder is the build's place in the history
+					// (cli.Build.OrderDetail).
+					"revShort":     cli.RunnerRevisionStr(r, 8),
+					"revVsServer":  cli.RunnerBuildRelation(r, lr).Kind,
+					"revVsLabel":   cli.RunnerBuildRelation(r, lr).Label(),
+					"revVsToken":   cli.RunnerBuildRelation(r, lr).Token(),
+					"revVsDetail":  cli.RunnerBuildRelation(r, lr).Detail(),
+					"revVsCommits": float64(cli.RunnerBuildRelation(r, lr).Commits),
+					"revOrder":     cli.RunnerBuildIn(r, lr).OrderDetail(),
+					"status":       r.Status.String(),
+					"tasks":        float64(r.ActiveTasksLen),
+					"maxTasks":     float64(r.MaxTasks),
+					"roots":        roots,
+					"rootLabels":   rootLabels,
 					// Why the last reread of its roots file failed, "" when
 					// it read well (roots-reload spec R4).
 					"rootsFileError":   runnerRootsFileError(r),
@@ -2303,6 +2313,8 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				// with the server card (serverHost or serverMaint).
 				"serverRevDetail": cli.ServerRevisionDetail(lr),
 				"serverRevShort":  cli.ServerRevisionStr(lr, 8),
+				// Its place in the history, as a runner's revOrder.
+				"serverRevOrder": cli.ServerBuildIn(lr).OrderDetail(),
 				// The builds the machines run, one group per build, the
 				// server's first (cli.BuildGroups).
 				"buildGroups": buildGroupsJS(cli.BuildGroups(lr)),
@@ -7061,7 +7073,8 @@ func runnerRootsFileError(r protocol.RunnerInfo) string {
 }
 
 // buildGroupsJS is cli.BuildGroups for the page: [{rev, server,
-// uncomparable, members}].
+// uncomparable, members, vs, vsLabel}] -- vs the group's relation to the
+// server's build (its kind), vsLabel its short label ("3 older").
 func buildGroupsJS(gs []cli.BuildGroup) []any {
 	out := make([]any, 0, len(gs))
 	for _, g := range gs {
@@ -7069,7 +7082,8 @@ func buildGroupsJS(gs []cli.BuildGroup) []any {
 		for _, m := range g.Members {
 			members = append(members, m)
 		}
-		out = append(out, map[string]any{"rev": g.Rev, "server": g.Server, "uncomparable": g.Uncomparable, "members": members})
+		out = append(out, map[string]any{"rev": g.Rev, "server": g.Server, "uncomparable": g.Uncomparable, "members": members,
+			"vs": g.Vs.Kind, "vsLabel": g.Vs.Label()})
 	}
 	return out
 }

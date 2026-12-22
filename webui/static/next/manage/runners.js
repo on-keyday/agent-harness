@@ -188,7 +188,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       html`<${Badge} key="s" tone=${statusTone(m.status)}>${m.status}<//>`,
       html`<${Badge} key="l" tone=${m.full ? "warn" : "neutral"}>${m.load}<//>`,
       html`<${Badge} key="o">${m.os}<//>`,
-      ((b) => html`<${Badge} key="b" tone=${b.tone} title=${b.title}>${b.text}<//>`)(buildBadge(r.revShort, r.revVsServer)),
+      ((b) => html`<${Badge} key="b" tone=${b.tone} title=${b.title}>${b.text}<//>`)(buildBadge(r.revShort, r.revVsServer, r.revVsLabel, r.revVsDetail)),
     ]} actions=${[
       html`<${MaintMenu} key="maint" machine=${{ runner: r }} runners=${runners} tasks=${tasks} />`,
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
@@ -201,6 +201,8 @@ function RunnerCard({ r, tasks, runners, onLog }) {
     <dl class="manage-kv">
       <dt>id</dt><dd><code>${m.id}…</code></dd>
       <dt>build</dt><dd><code>${m.revDetail}</code></dd>
+      <dt>build order</dt><dd>${r.revOrder || "-"}</dd>
+      <dt>vs server</dt><dd>${r.revVsDetail || "-"}</dd>
       <dt>key</dt><dd>${m.key}</dd>
       <${MaintRecords} text=${m.maint} records=${m.lastMaint} />
       <dt>binding</dt><dd>${m.binding}</dd>
@@ -341,6 +343,7 @@ export function RunnersView() {
   const serverMaint = useStore((s) => (s.snap && s.snap.serverMaint) || null);
   const serverRevDetail = useStore((s) => (s.snap && s.snap.serverRevDetail) || "");
   const serverRevShort = useStore((s) => (s.snap && s.snap.serverRevShort) || "");
+  const serverRevOrder = useStore((s) => (s.snap && s.snap.serverRevOrder) || "");
   const builds = buildGroupLines(useStore((s) => (s.snap && s.snap.buildGroups) || null));
   const serverBuild = buildBadge(serverRevShort, builds.some((g) => g.tone === "ok") ? "same" : "unknown");
   const keys = useLoad(() => harness.runnerKeyViews(), []);
@@ -355,8 +358,8 @@ export function RunnersView() {
       <span class="manage-label">接続中 (${runners.length})</span>
       <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
     </div>
-    ${builds.length ? html`<div class="manage-builds" title="the builds the machines run; the server is taken as the newest, so another build is one still to update">
-      ${builds.map((g) => html`<div key=${g.rev}><${Badge} tone=${g.tone}>${g.rev}<//> <span class="manage-note">${g.members}</span></div>`)}
+    ${builds.length ? html`<div class="manage-builds" title="the builds the machines run, each against the server: older or newer by its commit count, or differing with no known order">
+      ${builds.map((g) => html`<div key=${g.rev}><${Badge} tone=${g.tone}>${g.rev}<//>${g.note ? html` <strong>${g.note}</strong>` : null} <span class="manage-note">${g.members}</span></div>`)}
     </div>` : null}
     ${serverHost || serverMaint ? html`<div class="manage-cards"><${Card} title="server" accent=${machineAccent(serverHost)}
         badges=${[html`<span key="w" class="manage-note">the machine the harness server runs on</span>`,
@@ -365,6 +368,7 @@ export function RunnersView() {
       <${MachineGauges} machine=${serverHost} />
       <dl class="manage-kv">
         <dt>build</dt><dd><code>${serverRevDetail}</code></dd>
+        <dt>build order</dt><dd>${serverRevOrder || "-"}</dd>
         ${serverMaint ? html`<${MaintRecords} text=${serverMaint.text} records=${serverMaint.records || []} />` : null}
       </dl>
     <//></div>` : null}

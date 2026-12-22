@@ -234,8 +234,8 @@ func TestBuildRunnerHello(t *testing.T) {
 	if hh.MaxTasks != 3 {
 		t.Errorf("MaxTasks: want 3, got %d", hh.MaxTasks)
 	}
-	if hh.Version != 3 {
-		t.Errorf("Version: want 3, got %d", hh.Version)
+	if hh.Version != 4 {
+		t.Errorf("Version: want 4, got %d", hh.Version)
 	}
 	if len(hh.AllowedRoots) != 2 {
 		t.Fatalf("AllowedRoots len: want 2, got %d", len(hh.AllowedRoots))
@@ -308,8 +308,8 @@ func TestRunnerMergedHandshakeEncodesRoleRunner(t *testing.T) {
 		t.Error("RunnerAuth.Sig does not verify over this connection's transcript")
 	}
 	rh := &auth.Hello
-	if rh.Version != 3 || rh.Build() == nil {
-		t.Errorf("RunnerHello.Version: got %d (build %v), want 3 with a build", rh.Version, rh.Build())
+	if rh.Version != 4 || rh.Build() == nil || rh.BuildOrder() == nil {
+		t.Errorf("RunnerHello.Version: got %d (build %v, order %v), want 4 with a build and its order", rh.Version, rh.Build(), rh.BuildOrder())
 	}
 	if rh.MaxTasks != 2 {
 		t.Errorf("RunnerHello.MaxTasks: got %d, want 2", rh.MaxTasks)

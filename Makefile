@@ -56,8 +56,28 @@ LDFLAGS ?=
 STAMP_REV   := $(shell git rev-parse HEAD 2>/dev/null)
 STAMP_TIME  := $(shell TZ=UTC git show -s --format=%cd --date=iso-strict-local HEAD 2>/dev/null)
 STAMP_DIRTY := $(shell test -n "$$(git status --porcelain --untracked-files=no 2>/dev/null)" && echo 1 || echo 0)
+# Where the commit sits in the history, which the revision cannot say (a hash
+# carries no order): `ls` compares each runner's with the server's.
+#
+# STAMP_COUNT is the commits reachable from HEAD. Empty in a shallow clone,
+# where the same command counts the clone and not the history (1 for a depth-1
+# checkout).
+#
+# STAMP_TRUNK is 1 when HEAD is on the first-parent chain of a trunk ref, 0
+# when a trunk ref exists and HEAD is on none, empty when there is no trunk ref
+# to ask. First-parent and not plain ancestry: the trunk holds merge commits,
+# and a commit that reached it through a merge's second parent has a count that
+# says nothing about its place among the trunk's own commits. Along the
+# first-parent chain every step adds at least one commit, so the larger count
+# is the later commit.
+#
+# Either one empty stamps no order, and the binary then reports none
+# (buildinfo.stampedOrder): unknown, not a derived guess.
+STAMP_TRUNK_REFS ?= main origin/main
+STAMP_COUNT := $(shell test "$$(git rev-parse --is-shallow-repository 2>/dev/null)" = false && git rev-list --count HEAD 2>/dev/null)
+STAMP_TRUNK := $(shell for r in $(STAMP_TRUNK_REFS); do git rev-parse -q --verify "$$r^{commit}" >/dev/null 2>&1 || continue; found=1; if git rev-list --first-parent "$$r" 2>/dev/null | grep -qx "$(STAMP_REV)"; then echo 1; exit 0; fi; done; test -n "$$found" && echo 0)
 STAMP_PKG   := github.com/on-keyday/agent-harness/buildinfo
-STAMP_LDFLAGS := -X $(STAMP_PKG).stampedRevision=$(STAMP_REV) -X $(STAMP_PKG).stampedTime=$(STAMP_TIME) -X $(STAMP_PKG).stampedDirty=$(STAMP_DIRTY)
+STAMP_LDFLAGS := -X $(STAMP_PKG).stampedRevision=$(STAMP_REV) -X $(STAMP_PKG).stampedTime=$(STAMP_TIME) -X $(STAMP_PKG).stampedDirty=$(STAMP_DIRTY) -X $(STAMP_PKG).stampedCount=$(STAMP_COUNT) -X $(STAMP_PKG).stampedTrunk=$(STAMP_TRUNK)
 
 GOROOT := $(shell go env GOROOT)
 WASM_EXEC := $(GOROOT)/lib/wasm/wasm_exec.js

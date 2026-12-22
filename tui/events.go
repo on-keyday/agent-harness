@@ -39,7 +39,11 @@ type SnapshotMsg struct {
 	ServerRev, ServerRevDetail string
 	// ServerBuild is the server's build, nil when the list carried none.
 	ServerBuild *protocol.RunnerBuild
-	Err         error
+	// ServerOrder / RunnerOrders are each build's place in the history
+	// (cli.BuildOrders): nil / no entry for a build with none.
+	ServerOrder  *protocol.BuildOrder
+	RunnerOrders map[protocol.RunnerID]*protocol.BuildOrder
+	Err          error
 }
 
 // AuditSchedulesMsg is the answer of DoAuditSchedules: the details of the

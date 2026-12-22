@@ -63,16 +63,48 @@ whoever sees the runners (`runner_view`): `ls` prints `rev=<12 hex>` on the
 `build:` in its detail, the WebUI's server card `build`. `whoami` prints it
 too, to any caller.
 
-**Which machines still need updating.** The server is updated first, so its
-build is taken as the newest, and a runner on any other build is one still to
-update. Only equality is known: a revision carries no order, so a runner newer
-than the server reads the same. The WebUI's Runners screen opens with one line
-per build in use, the server's first (green), every other one amber with the
-machines on it, and each card carries its build as a badge (`<8 hex> ≠ server`
-in amber when it differs). The TUI's `Rev` cell leads with `≠` for a runner
-not on the server's build. A side that reported no build, or was built without
-VCS stamping, is compared with nothing. `ls` prints `rev=` on every row and on
-the server line, side by side.
+**Which machines still need updating.** A revision carries no order, so the
+build also carries its place in the history: `make build` stamps the commit
+count (`git rev-list --count HEAD`) and whether the commit is on the trunk's
+first-parent chain (`STAMP_TRUNK_REFS`, default `main origin/main`), and a
+runner's hello and the server's row carry both with the commit time. Each
+runner's build is then one of, against the server's:
+
+| reads | meaning |
+| --- | --- |
+| `same` | the server's build |
+| `N older` / `N newer` | both builds are on the trunk; the runner is N commits behind / ahead of the server |
+| `diverged` | both carry an order, and one was built off the trunk (a task branch), or the counts are equal and the commits are not |
+| `differs` | not the server's build, and which is older is not known: one side carries no order, or it is the same commit with a dirty tree |
+| `unknown` | one side reported no build, or was built without VCS stamping |
+
+A build carries no order when it was made by a bare `go build`, in a shallow
+clone, or in a checkout with none of the trunk refs, and when the runner or
+server is older than the field: it reads `differs` or `unknown`, never a
+direction. `dirty` stays its own mark (`+dirty` on `rev=`).
+
+The order rides at the end of the runner's hello (version 4), of the listing
+and of the `whoami` answer. A runner from before it registers as it did and
+reads `differs`. Across the update itself the usual skew holds: a runner of
+this build is refused by an older server until the server is updated (above),
+and a `harness-cli` or `harness-tui` from before the change cannot read this
+server's listing (`ls` fails with `decode ListResultBody`) until it is rebuilt.
+
+Where it shows: `ls` prints `vs-server=` on every runner row (`same`,
+`3-older`, `2-newer`, `diverged`, `differs`, `unknown`) and `commit=#<count>`
+at the end of the `server` line (`#<count>(off-trunk)`, `unknown`);
+`ls --json` has `build_order` (`commit_count`, `on_trunk`, `commit_time` in
+unix seconds; null when none), `build_vs_server` and
+`build_vs_server_commits` per runner and `server_build.order`; `whoami`
+prints `commit=` after `server=` (`--json`: `server_order`); `<binary>
+version` prints `commit #<count> (on the trunk)`. The TUI's `Rev` cell leads
+with `↓3 ` (three older), `↑2 ` (two newer) or `≠` (diverged, or differing with
+no known order), and the runner detail has `build order:` and `vs server:`
+lines, the server detail `build order:`. The WebUI's Runners screen opens
+with one line per build in use, the server's first (green), each other one
+with how it stands (`3 older` amber, `2 newer` blue), and each card carries
+its build as a badge (`<8 hex> · 3 older`, `<8 hex> ≠ server` when the order
+is not known) with `build order` and `vs server` in its details.
 
 Implementation notes: the `.sh` entry points are thin shims over the
 canonical cross-platform Python (`scripts/{runner,server,restart}.py`),

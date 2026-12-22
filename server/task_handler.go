@@ -235,6 +235,11 @@ type TaskHandler struct {
 	// Server.New wires both; a test can set them.
 	ServerRevision string
 	ServerDirty    bool
+	// ServerOrder is that build's place in the history
+	// (protocol.OrderFromStamp); stamped 0 when the binary carries none,
+	// which whoami and the listing send as it is and a client shows as
+	// unknown.
+	ServerOrder protocol.BuildOrder
 	// ServerMaint is the server's own maintenance operations
 	// (<data-dir>/maintenance.json); nil without a data dir.
 	ServerMaint *serverMaint
@@ -2652,8 +2657,9 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 	// question is that task.
 	rv := p.RunnerView()
 	var runnerInfos []protocol.RunnerInfo
+	var runnerOrders []protocol.BuildOrder
 	if !one {
-		runnerInfos = h.runnersFor(rv)
+		runnerInfos, runnerOrders = h.runnersAndOrdersFor(rv)
 	}
 	filteredTasks := tasks
 	redactedHex := ""
@@ -2786,6 +2792,11 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 		b.SetDirty(h.ServerDirty)
 		body.SetServerBuildPresent(true)
 		body.SetServerBuild(b)
+		// Each build's place in the history, at the end of the body: the
+		// server's and one per runner row, in the rows' order.
+		body.SetBuildOrdersPresent(true)
+		body.SetServerBuildOrder(h.ServerOrder)
+		body.SetRunnerBuildOrders(runnerOrders)
 	}
 
 	bodyBytes, err := body.EncodeCopy(nil)

@@ -224,6 +224,13 @@ format RunnerHello:
     # no_identity until it is updated, so the server is updated first.
     if version >= 3:
         features :RunnerFeatures
+    # Appended after features, the end of the message, gated on version as the
+    # two above and with the same consequence: a runner from before it sends
+    # version 3 and a new server registers it with no order, which every
+    # client shows as unknown; a server from before it refuses a version-4
+    # hello no_identity until it is updated, so the server is updated first.
+    if version >= 4:
+        build_order :BuildOrder
 
 # RunnerFeatures: requests this runner answers that an older one does not,
 # where an older one would answer something a client cannot tell from a cut
@@ -254,6 +261,29 @@ format RunnerBuild:
     revision :[revision_len]u8
     dirty :u1
     reserved :u7
+
+# BuildOrder is where a build's commit sits in the repository's history, which
+# a revision cannot say (a hash carries no order). Stamped at link time
+# (buildinfo), and carried apart from RunnerBuild, at the END of each message
+# that has it, so that a peer from before it reads that message as it did.
+#
+# stamped: 0 = this build carries no order (a bare `go build`, a shallow
+# clone, a checkout with no trunk ref) and the other fields are 0. A reader
+# shows that, and an order that never arrived, as unknown: nothing derives one.
+# commit_count is `git rev-list --count HEAD` in a full clone: along the
+# trunk's first-parent chain it grows by at least one per commit, so of two
+# builds that are both on_trunk the larger count is the later commit and the
+# difference is the commits between them. on_trunk: the built commit was on
+# the first-parent chain of the trunk branch as the build host saw it; 0 =
+# built from another branch, where the count is not comparable with a trunk
+# build's. commit_time is the commit's committer time in unix seconds, 0 when
+# the stamp had none.
+format BuildOrder:
+    stamped :u1
+    on_trunk :u1
+    reserved :u6
+    commit_count :u32
+    commit_time :u64
 
 # RunnerHelloBody is what a hello with body_streamed carries on its stream:
 # every list whose length the runner's configuration decides. held.hold_id is
@@ -1980,7 +2010,16 @@ format ListResultBody:
     # server_revision), under the same runner_view gate, so the server row
     # carries a rev= as the runner rows do. Appended.
     server_build_present :u1
-    reserved :u4
+    # 1 = server_build_order and runner_build_orders follow, the end of the
+    # body: the server's BuildOrder and one per entry of runners, in the same
+    # order (the hello's build_order; stamped 0 for a runner whose hello
+    # carried none). Under the same runner_view gate as server_build. At the
+    # end and not inside RunnerInfo: one order per row beside the rows, not a
+    # field of a format other messages also embed. A client from before it
+    # decodes the body exactly and so refuses the longer one, as with every
+    # earlier field appended here. Appended.
+    build_orders_present :u1
+    reserved :u3
     if server_host_stats_present == 1:
         server_host_stats :HostStats
         server_host_stats_age_ms :u64   # as RunnerInfo.host_stats_age_ms
@@ -1988,6 +2027,9 @@ format ListResultBody:
         server_maintenance :MaintenanceInfo
     if server_build_present == 1:
         server_build :RunnerBuild
+    if build_orders_present == 1:
+        server_build_order :BuildOrder
+        runner_build_orders :[runners_len]BuildOrder
 
 # RunnerSelectorKind tags which selector variant is active.
 enum RunnerSelectorKind:
@@ -3463,7 +3505,11 @@ format WhoAmIResponse:
     # "the revision is not evidence about this binary" — check the BEHAVIOUR.
     # It is NOT a reason to widen the suspect list for a defect.
     server_dirty :u1
-    reserved3 :u7
+    # 1 = server_order follows at the end of the message: the server's
+    # BuildOrder. Took a reserved bit, so a server from before it sends 0 and
+    # the client reads no order: unknown.
+    server_order_present :u1
+    reserved3 :u6
     # The caller's delegation bound: what it may write onto the tasks it
     # spawns or re-grants. An operator's is unbounded (all, global), as its
     # capabilities are.
@@ -3486,6 +3532,9 @@ format WhoAmIResponse:
     # Appended: TaskInfo.action_overlap for the principal's own grant. Inline,
     # a fixed 8 bytes.
     action_overlap :Capability
+    # Appended: see server_order_present.
+    if server_order_present == 1:
+        server_order :BuildOrder
 # await_idle: one-shot idle-edge watch on an interactive session's PTY output.
 # Fires when now - last_output >= threshold (byte-level quiescence; measured
 # claude busy-side max gap is ~0.5s, so the 2500ms default has wide margin),

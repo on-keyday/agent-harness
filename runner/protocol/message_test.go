@@ -43,6 +43,15 @@ func TestRunnerHelloRoundTrip(t *testing.T) {
 		t.Fatal("SetFeatures returned false unexpectedly")
 	}
 
+	// version >= 4 carries a build order; one with none set does not encode.
+	if _, err := orig.Append(nil); err == nil {
+		t.Fatal("a version-4+ hello with no build order encoded")
+	}
+	wantOrder := testBuildOrder(3974, true)
+	if !orig.SetBuildOrder(wantOrder) {
+		t.Fatal("SetBuildOrder returned false unexpectedly")
+	}
+
 	buf := orig.MustAppend(nil)
 
 	var decoded RunnerHello
@@ -80,6 +89,9 @@ func TestRunnerHelloRoundTrip(t *testing.T) {
 	}
 	if f := decoded.Features(); f == nil || !f.TranscriptMessages() {
 		t.Errorf("Features: got %+v, want transcript_messages", f)
+	}
+	if o := decoded.BuildOrder(); o == nil || *o != wantOrder {
+		t.Errorf("BuildOrder: got %+v, want %+v", o, wantOrder)
 	}
 }
 

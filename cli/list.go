@@ -314,6 +314,9 @@ func writeServerHostLine(lr *protocol.ListResultBody, out io.Writer) {
 	if lr.ServerMaintenancePresent() {
 		line += maintRowSuffix(lr.ServerMaintenance(), true)
 	}
+	// Its place in the history, which the runner rows' vs-server= is counted
+	// from; "unknown" when the server reported none. Last on the line.
+	line += "  commit=" + ServerBuildIn(lr).CommitToken()
 	fmt.Fprintln(out, line)
 }
 
@@ -335,11 +338,12 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  vs-server=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
 			RunnerRevisionStr(r, 12),
+			RunnerBuildRelation(r, lr).Token(),
 			len(r.ActiveTasks),
 			r.MaxTasks,
 			RunnerHostReading(r).Fields(),
@@ -621,11 +625,12 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  vs-server=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
 			RunnerRevisionStr(r, 12),
+			RunnerBuildRelation(r, lr).Token(),
 			len(r.ActiveTasks),
 			r.MaxTasks,
 			RunnerHostReading(r).Fields(),
@@ -691,6 +696,15 @@ type runnerJSON struct {
 	BuildReported bool   `json:"build_reported"`
 	BuildRevision string `json:"build_revision"`
 	BuildDirty    bool   `json:"build_dirty"`
+	// BuildOrder is the build's place in the history; null when the runner
+	// reported none (older than the field, or not stamped with it).
+	// BuildVsServer is the build against the server's (the Build* constants:
+	// same / older / newer / diverged / differs / unknown), and
+	// BuildVsServerCommits by how many commits for older and newer, 0
+	// otherwise. Always present.
+	BuildOrder           *buildOrderJSON `json:"build_order"`
+	BuildVsServer        string          `json:"build_vs_server"`
+	BuildVsServerCommits uint32          `json:"build_vs_server_commits"`
 	// HostStats is the runner's machine (HostReading.JSON); null when it has
 	// reported none.
 	HostStats      *HostStatsJSON `json:"host_stats"`
@@ -1062,30 +1076,33 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			roots[i] = string(ar.Path)
 		}
 		doc.Runners = append(doc.Runners, runnerJSON{
-			Id:             r.Id.Hex(),
-			Cid:            RunnerCIDStr(r.Cid),
-			Status:         runnerStatusJSON(r.Status),
-			Hostname:       string(r.Hostname),
-			GOOS:           RunnerGOOSStr(r.Goos),
-			BuildReported:  r.BuildReported(),
-			BuildRevision:  runnerBuildRevision(r),
-			BuildDirty:     runnerBuildDirty(r),
-			HostStats:      RunnerHostReading(r).JSON(),
-			ActiveTasks:    len(r.ActiveTasks),
-			MaxTasks:       r.MaxTasks,
-			Agents:         agentProfileNames(r.AgentProfiles, string(r.AgentBin)),
-			SkillsInjected: r.SkillsInjected(),
-			Roots:          roots,
-			RootModes:      rootModesJSON(r),
-			RootsFileError: runnerRootsFileError(r),
-			Key:            hex.EncodeToString(r.Key[:]),
-			KeyLabel:       string(r.KeyLabel),
-			Maintenance:    maintenanceJSON(r.Maintenance(), false),
-			Link:           r.Link.String(),
-			LinkRecord:     runnerLinkRecordJSON(r),
-			LinkVia:        RunnerLinkViaHex(r),
-			LinkTarget:     string(r.LinkTarget),
-			BoundTasks:     boundTasksJSON(r.Bound),
+			Id:                   r.Id.Hex(),
+			Cid:                  RunnerCIDStr(r.Cid),
+			Status:               runnerStatusJSON(r.Status),
+			Hostname:             string(r.Hostname),
+			GOOS:                 RunnerGOOSStr(r.Goos),
+			BuildReported:        r.BuildReported(),
+			BuildRevision:        runnerBuildRevision(r),
+			BuildDirty:           runnerBuildDirty(r),
+			BuildOrder:           buildOrderOf(RunnerBuildIn(r, lr)),
+			BuildVsServer:        RunnerBuildRelation(r, lr).Kind,
+			BuildVsServerCommits: RunnerBuildRelation(r, lr).Commits,
+			HostStats:            RunnerHostReading(r).JSON(),
+			ActiveTasks:          len(r.ActiveTasks),
+			MaxTasks:             r.MaxTasks,
+			Agents:               agentProfileNames(r.AgentProfiles, string(r.AgentBin)),
+			SkillsInjected:       r.SkillsInjected(),
+			Roots:                roots,
+			RootModes:            rootModesJSON(r),
+			RootsFileError:       runnerRootsFileError(r),
+			Key:                  hex.EncodeToString(r.Key[:]),
+			KeyLabel:             string(r.KeyLabel),
+			Maintenance:          maintenanceJSON(r.Maintenance(), false),
+			Link:                 r.Link.String(),
+			LinkRecord:           runnerLinkRecordJSON(r),
+			LinkVia:              RunnerLinkViaHex(r),
+			LinkTarget:           string(r.LinkTarget),
+			BoundTasks:           boundTasksJSON(r.Bound),
 		})
 	}
 
@@ -1586,6 +1603,24 @@ func nonNilArgs(a []string) []string {
 type serverBuildJSON struct {
 	Revision string `json:"revision"`
 	Dirty    bool   `json:"dirty"`
+	// Order as runnerJSON.BuildOrder: null when the server reported none.
+	Order *buildOrderJSON `json:"order"`
+}
+
+// buildOrderJSON is a RunnerBuild's order: the commit count, whether the
+// commit was on the trunk, and the commit time in unix seconds (0: none).
+type buildOrderJSON struct {
+	CommitCount uint32 `json:"commit_count"`
+	OnTrunk     bool   `json:"on_trunk"`
+	CommitTime  uint64 `json:"commit_time"`
+}
+
+func buildOrderOf(b Build) *buildOrderJSON {
+	o := b.Order
+	if o == nil {
+		return nil
+	}
+	return &buildOrderJSON{CommitCount: o.CommitCount, OnTrunk: o.OnTrunk(), CommitTime: o.CommitTime}
 }
 
 func serverBuildOf(lr *protocol.ListResultBody) *serverBuildJSON {
@@ -1593,5 +1628,5 @@ func serverBuildOf(lr *protocol.ListResultBody) *serverBuildJSON {
 	if !lr.ServerBuildPresent() || b == nil {
 		return nil
 	}
-	return &serverBuildJSON{Revision: string(b.Revision), Dirty: b.Dirty()}
+	return &serverBuildJSON{Revision: string(b.Revision), Dirty: b.Dirty(), Order: buildOrderOf(ServerBuildIn(lr))}
 }

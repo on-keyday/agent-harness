@@ -152,11 +152,11 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 		// it), so a script can compare it against a sha without parsing the
 		// "unknown …" prose the text form prints.
 		_, err = fmt.Fprintf(out,
-			"{\"operator\":%t,\"principal_task_id\":%q,\"creator_task_id\":%q,\"capabilities\":%q,\"scope\":%q,\"scope_by_cap\":%s,\"conditions_by_cap\":%s,\"action_overlap\":%s,\"delegate_caps\":%q,\"delegate_scope\":%q,\"spawn_depth\":%s,\"max_descendants\":%s,\"descendants\":%d,\"spawn_room\":%s,\"server_revision\":%q,\"server_dirty\":%t,\"principal_kind\":%q,\"credential_expires_at\":%q}\n",
+			"{\"operator\":%t,\"principal_task_id\":%q,\"creator_task_id\":%q,\"capabilities\":%q,\"scope\":%q,\"scope_by_cap\":%s,\"conditions_by_cap\":%s,\"action_overlap\":%s,\"delegate_caps\":%q,\"delegate_scope\":%q,\"spawn_depth\":%s,\"max_descendants\":%s,\"descendants\":%d,\"spawn_room\":%s,\"server_revision\":%q,\"server_dirty\":%t,\"server_order\":%s,\"principal_kind\":%q,\"credential_expires_at\":%q}\n",
 			operator, taskHex, creatorHex, CapsLabel(resp.Capabilities), ScopeLabel(resp.Scope), byCap, condByCap, overlap,
 			CapsLabel(resp.DelegateCaps), ScopeLabel(resp.DelegateScope),
 			limitJSONText(resp.SpawnDepth), limitJSONText(resp.MaxDescendants), resp.Descendants, limitJSONText(resp.SpawnRoom),
-			string(resp.ServerRevision), resp.ServerDirty(), whoamiKindWord(resp), whoamiCredentialExpiry(resp))
+			string(resp.ServerRevision), resp.ServerDirty(), whoamiServerOrderJSON(resp), whoamiKindWord(resp), whoamiCredentialExpiry(resp))
 		return err
 	}
 	caps := "caps=" + CapsLabel(resp.Capabilities)
@@ -182,7 +182,7 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 	caps += "  spawn-depth=" + authority.LimitLabel(resp.SpawnDepth) + " max-descendants=" + authority.LimitLabel(resp.MaxDescendants) +
 		" descendants=" + strconv.FormatUint(uint64(resp.Descendants), 10) + " room=" + authority.LimitLabel(resp.SpawnRoom)
 	if operator {
-		_, err := fmt.Fprintf(out, "operator  %s\nserver=%s\n", caps, ServerRevisionLabel(resp))
+		_, err := fmt.Fprintf(out, "operator  %s\nserver=%s  commit=%s\n", caps, ServerRevisionLabel(resp), whoamiServerCommit(resp))
 		return err
 	}
 	by := ""
@@ -194,8 +194,8 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 	if resp.PrincipalKind == protocol.ClientKind_Credential {
 		by += "  kind=credential expires=" + whoamiCredentialExpiry(resp)
 	}
-	_, err := fmt.Fprintf(out, "task=%s%s  %s\nserver=%s\n",
-		hex.EncodeToString(resp.PrincipalTaskId.Id[:]), by, caps, ServerRevisionLabel(resp))
+	_, err := fmt.Fprintf(out, "task=%s%s  %s\nserver=%s  commit=%s\n",
+		hex.EncodeToString(resp.PrincipalTaskId.Id[:]), by, caps, ServerRevisionLabel(resp), whoamiServerCommit(resp))
 	return err
 }
 
@@ -223,4 +223,35 @@ func limitJSONText(l protocol.SpawnLimit) string {
 		return "null"
 	}
 	return strconv.FormatUint(uint64(l.Value()), 10)
+}
+
+// whoamiServerBuild is the response's server build as a listing's
+// (ServerBuildIn), so whoami and `ls` render one build through one function.
+func whoamiServerBuild(resp protocol.WhoAmIResponse) Build {
+	var b protocol.RunnerBuild
+	b.SetRevision(resp.ServerRevision)
+	b.SetDirty(resp.ServerDirty())
+	return Build{Reported: true, B: &b, Order: stampedOrder(resp.ServerOrder())}
+}
+
+// whoamiServerCommit is the server's place in the history, as the `ls` server
+// line's commit= ("#3974", "#3975(off-trunk)", "unknown"). Never elided: a
+// server from before the field and a build not stamped with it both read
+// unknown.
+func whoamiServerCommit(resp protocol.WhoAmIResponse) string {
+	return whoamiServerBuild(resp).CommitToken()
+}
+
+// whoamiServerOrderJSON is server_order: `ls --json`'s server_build.order,
+// null when the server reported none.
+func whoamiServerOrderJSON(resp protocol.WhoAmIResponse) string {
+	o := buildOrderOf(whoamiServerBuild(resp))
+	if o == nil {
+		return "null"
+	}
+	b, err := json.Marshal(o)
+	if err != nil {
+		return "null"
+	}
+	return string(b)
 }

@@ -71,6 +71,9 @@ func (h *TaskHandler) handleWhoami(c *call) {
 	// whose own binary is bind-mounted and frozen.
 	w.SetServerRevision([]byte(h.ServerRevision))
 	w.SetServerDirty(h.ServerDirty)
+	// Always sent, stamped or not: an unstamped build says so itself.
+	w.SetServerOrderPresent(true)
+	w.SetServerOrder(h.ServerOrder)
 	resp.SetWhoami(w)
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 	conn.SendMessage(out) //nolint:errcheck
