@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -446,5 +447,43 @@ func TestWriteWhoAmIReportsTheServerOrder(t *testing.T) {
 		check("a server not stamped with an order", "server="+revNew+"  commit=unknown\n", `"server_order":null`)
 		resp.SetServerOrder(*testOrder(3974, true))
 		check("a stamped server", "server="+revNew+"  commit=#3974\n", `"server_order":{"commit_count":3974,"on_trunk":true,"commit_time":1789019639}`)
+	}
+}
+
+// The listing's order is a Go map's on an older server: neither the groups nor
+// their members may follow it.
+func TestBuildGroupsDoNotFollowTheListingOrder(t *testing.T) {
+	rs := []protocol.RunnerInfo{runnerBuilt("host-a", revOld, false), runnerBuilt("host-b", strings.Repeat("a", 40), false),
+		runnerBuilt("host-c", revNew, false), runnerBuilt("host-d", revNew, false)}
+	groups := func(order ...int) []BuildGroup {
+		lr := serverBuildList(revNew, false)
+		for _, i := range order {
+			lr.Runners = append(lr.Runners, rs[i])
+		}
+		lr.RunnersLen = uint16(len(lr.Runners))
+		return BuildGroups(lr)
+	}
+	want := groups(0, 1, 2, 3)
+	if len(want) != 3 || !reflect.DeepEqual(want[0].Members, []string{"server", "host-c", "host-d"}) || want[1].Members[0] != "host-a" {
+		t.Fatalf("groups %+v", want)
+	}
+	for _, order := range [][]int{{3, 2, 1, 0}, {1, 3, 0, 2}} {
+		if got := groups(order...); !reflect.DeepEqual(got, want) {
+			t.Errorf("listed %v:\n %+v\nwant\n %+v", order, got, want)
+		}
+	}
+}
+
+// A client's own build stands to the server's as a runner's does.
+func TestBuildOfStamp(t *testing.T) {
+	lr := serverBuildList(revNew, false)
+	lr.SetBuildOrdersPresent(true)
+	lr.SetServerBuildOrder(*testOrder(10, true))
+	b := BuildOfStamp(buildinfo.Stamp{Revision: revOld, Order: &buildinfo.Order{CommitCount: 7, OnTrunk: true}})
+	if got := b.Vs(ServerBuildIn(lr)).Label(); got != "3 older" || b.RevisionStr(8) != "724502ad" {
+		t.Errorf("%q %q", got, b.RevisionStr(8))
+	}
+	if b := BuildOfStamp(buildinfo.Stamp{}); b.RevisionStr(8) != "unstamped" || b.Vs(ServerBuildIn(lr)).Kind != BuildUncomparable || b.Order != nil {
+		t.Errorf("unstamped: %+v", b)
 	}
 }

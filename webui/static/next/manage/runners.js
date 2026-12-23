@@ -347,6 +347,8 @@ export function RunnersView() {
   const serverRevOrder = useStore((s) => (s.snap && s.snap.serverRevOrder) || "");
   const builds = buildGroupLines(useStore((s) => (s.snap && s.snap.buildGroups) || null));
   const serverBuild = buildBadge(serverRevShort, builds.some((g) => g.tone === "ok") ? "same" : "unknown");
+  const page = useStore((s) => (s.snap && s.snap.pageBuild) || null);
+  const pageBadge = page && buildBadge(page.revShort, page.revVsServer, page.revVsLabel, page.revVsDetail);
   const keys = useLoad(() => harness.runnerKeyViews(), []);
   const dials = useLoad(() => harness.runnerDialViews(), []);
   const [log, setLog] = useState(null);
@@ -360,6 +362,9 @@ export function RunnersView() {
       <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
     </div>
     ${limited ? html`<p class="manage-note">${limited}</p>` : null}
+    ${page ? html`<div title=${`${page.revDetail}\n${page.revOrder}\n${pageBadge.title}`}>
+      <${Badge} tone=${pageBadge.tone}>${pageBadge.text}<//> <span class="manage-note">WebUI (このページが読み込んだ wasm)</span>
+    </div>` : null}
     ${builds.length ? html`<div class="manage-builds" title="the builds the machines run, each against the server: older or newer by its commit count, or differing with no known order">
       ${builds.map((g) => html`<div key=${g.rev}><${Badge} tone=${g.tone}>${g.rev}<//>${g.note ? html` <strong>${g.note}</strong>` : null} <span class="manage-note">${g.members}</span></div>`)}
     </div>` : null}

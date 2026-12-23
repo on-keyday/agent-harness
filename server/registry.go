@@ -1,11 +1,15 @@
 package server
 
 import (
+	"bytes"
+	"cmp"
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
 	"maps"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -928,7 +932,9 @@ func (r *Registry) GetByConnectionID(cid objproto.ConnectionID) (*RunnerEntry, b
 	return entry, true
 }
 
-// List returns value snapshots of all entries in arbitrary order.
+// List returns value snapshots of all entries by hostname, then runner key,
+// then connection id: every listing a client shows is built from it, and in the
+// map's order its rows moved on each poll.
 // The returned slice is independent of the internal map.
 func (r *Registry) List() []RunnerEntry {
 	r.mu.RLock()
@@ -937,5 +943,9 @@ func (r *Registry) List() []RunnerEntry {
 	for _, e := range r.runners {
 		result = append(result, e.snapshot())
 	}
+	slices.SortFunc(result, func(a, b RunnerEntry) int {
+		return cmp.Or(strings.Compare(a.Hostname, b.Hostname), bytes.Compare(a.Key, b.Key),
+			strings.Compare(a.ID.String(), b.ID.String()))
+	})
 	return result
 }

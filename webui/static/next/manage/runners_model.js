@@ -1,11 +1,11 @@
 // Runners as the 新規作成 selects and the Runners screen need them (ported from
 // selects.js, which next/ does not load: architecture spec §4.7).
 
-// runnersInOrder: sorted by (hostname, connectedAt, joined roots), so a Go map's
+// runnersInOrder: sorted by (hostname, connectedAt, joined roots, id), so a Go map's
 // random iteration order does not shuffle the rows on every poll
 // (selects.js sortRunners).
 export function runnersInOrder(runners) {
-  const key = (r) => [r.hostname || "", Number(r.connectedAt || 0), Array.isArray(r.roots) ? r.roots.join(",") : ""];
+  const key = (r) => [r.hostname || "", Number(r.connectedAt || 0), Array.isArray(r.roots) ? r.roots.join(",") : "", r.id || ""];
   return [...(runners || [])].sort((a, b) => {
     const ka = key(a);
     const kb = key(b);

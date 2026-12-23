@@ -84,9 +84,10 @@ WASM_EXEC := $(GOROOT)/lib/wasm/wasm_exec.js
 
 all: build
 
-# Build the wasm module and refresh wasm_exec.js from the current Go SDK.
+# Build the wasm module and refresh wasm_exec.js from the current Go SDK. It
+# carries the same stamp as the binaries: the WebUI shows which build it is.
 webui-build:
-	GOOS=js GOARCH=wasm go build -o webui/static/main.wasm ./cmd/harness-webui-wasm/
+	GOOS=js GOARCH=wasm go build -ldflags="$(STAMP_LDFLAGS)" -o webui/static/main.wasm ./cmd/harness-webui-wasm/
 	cp "$(WASM_EXEC)" webui/static/wasm_exec.js
 
 # Build all native binaries into bin/. Requires webui-build first

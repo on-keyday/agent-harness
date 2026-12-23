@@ -33,6 +33,7 @@ import (
 	"github.com/on-keyday/agent-harness/actiondef"
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/connauth"
@@ -2330,6 +2331,9 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				// The builds the machines run, one group per build, the
 				// server's first (cli.BuildGroups).
 				"buildGroups": buildGroupsJS(cli.BuildGroups(lr)),
+				// This page's own build: the wasm the browser loaded, which
+				// stays the old one until a reload.
+				"pageBuild": pageBuildJS(lr),
 			}))
 		}()
 		return nil
@@ -7090,6 +7094,18 @@ func runnerRootsFileError(r protocol.RunnerInfo) string {
 		return string(*e)
 	}
 	return ""
+}
+
+// pageBuildJS is the running wasm's own build and how it stands to the
+// server's, in a runner row's words (revShort / revVsServer / revVsLabel /
+// revVsDetail / revDetail / revOrder).
+func pageBuildJS(lr *protocol.ListResultBody) map[string]any {
+	b := cli.BuildOfStamp(buildinfo.Read())
+	vs := b.Vs(cli.ServerBuildIn(lr))
+	return map[string]any{
+		"revShort": b.RevisionStr(8), "revDetail": b.RevisionDetail("WebUI"), "revOrder": b.OrderDetail(),
+		"revVsServer": vs.Kind, "revVsLabel": vs.Label(), "revVsDetail": vs.Detail(),
+	}
 }
 
 // buildGroupsJS is cli.BuildGroups for the page: [{rev, server,

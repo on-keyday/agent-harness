@@ -19,6 +19,7 @@ import { TaskPick } from "../kit/task_pick.js";
 import { useStore } from "../kernel/use_store.js";
 import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, toConditionModel, conditionFromTo, toItemsToAdd, runnerConditionModel, toggleRunnerItem, shownRunnersModel, toggleShownRunner } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
+import { runnersInOrder } from "./runners_model.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
   PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, allMaskOf, withoutNames, groupCaps,
@@ -204,7 +205,7 @@ export function ToCondition({ cond, onChange }) {
 // RunnerCondition: a runner_maint override's condition, as a checklist of
 // operations per machine. Nothing checked = no condition.
 export function RunnerCondition({ cond, onChange }) {
-  const m = runnerConditionModel(useStore(snapRunners), cond);
+  const m = runnerConditionModel(runnersInOrder(useStore(snapRunners)), cond);
   return html`<div class="manage-checklist">
     <span class="manage-label" title=${conditionInputHint("runners").title}>条件: 対象の runner と操作(任意)</span>
     <p class="manage-note">名指しした runner には scope に関係なく届く。何も選ばなければ条件なし(scope が届く runner のすべての操作)。</p>
@@ -220,7 +221,7 @@ export function RunnerCondition({ cond, onChange }) {
 // ShownRunnersCondition: a runner_view override's condition, as a checklist of
 // runners. Nothing checked = no condition: every runner is shown.
 export function ShownRunnersCondition({ cond, onChange }) {
-  const m = shownRunnersModel(useStore(snapRunners), cond);
+  const m = shownRunnersModel(runnersInOrder(useStore(snapRunners)), cond);
   return html`<div class="manage-checklist">
     <span class="manage-label" title=${conditionInputHint("shown").title}>条件: 見せる runner(任意、最大 8)</span>
     <p class="manage-note">選んだ runner だけが見える。何も選ばなければ条件なし(どの runner も見える)。</p>

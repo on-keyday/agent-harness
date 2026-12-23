@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"bytes"
+	"cmp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -147,6 +151,19 @@ func ServerBuildIn(lr *protocol.ListResultBody) Build {
 	return Build{Reported: lr.ServerBuildPresent(), B: lr.ServerBuild(), Order: server}
 }
 
+// BuildOfStamp is a process's own build, from its buildinfo.Read(): a client
+// comparing itself with the server it is connected to.
+func BuildOfStamp(s buildinfo.Stamp) Build {
+	b, o := protocol.BuildFromStamp(s), protocol.OrderFromStamp(s)
+	return Build{Reported: true, B: &b, Order: stampedOrder(&o)}
+}
+
+// RevisionStr is the build as a short rev= (RunnerRevisionStr's form).
+func (b Build) RevisionStr(hexLen int) string { return buildRevisionStr(b.Reported, b.B, hexLen) }
+
+// RevisionDetail is its long form; who names the program.
+func (b Build) RevisionDetail(who string) string { return buildRevisionDetail(b.Reported, b.B, who) }
+
 // key is what two builds are compared by: the revision, and dirty (a dirty
 // tree is not that commit); "" when there is nothing to compare.
 func (b Build) key() string {
@@ -243,7 +260,9 @@ type BuildGroup struct {
 
 // BuildGroups is the builds lr's machines run, one group per build: the
 // server's first, then by how many machines run it, the uncomparable last.
-// Members are "server" and runner hostnames, in listing order.
+// Members are "server" and then runner hostnames in order, and groups of one
+// size follow their first member, so nothing moves while the machines and their
+// builds stay the same, whatever order the listing came in.
 func BuildGroups(lr *protocol.ListResultBody) []BuildGroup {
 	byKey := map[string]*BuildGroup{}
 	var order []string
@@ -271,7 +290,12 @@ func BuildGroups(lr *protocol.ListResultBody) []BuildGroup {
 		rev := ServerRevisionStr(lr, 8)
 		add(keyOf(server, rev), rev, "server", true, server.Vs(server))
 	}
-	for _, r := range lr.Runners {
+	runners := slices.Clone(lr.Runners)
+	slices.SortFunc(runners, func(a, b protocol.RunnerInfo) int {
+		return cmp.Or(bytes.Compare(a.Hostname, b.Hostname), bytes.Compare(a.Key[:], b.Key[:]),
+			bytes.Compare(a.Id.Id[:], b.Id.Id[:]))
+	})
+	for _, r := range runners {
 		rev := RunnerRevisionStr(r, 8)
 		b := BuildOfRunner(r, runnerOrders[r.Id])
 		// One commit can reach two machines with and without its order (one

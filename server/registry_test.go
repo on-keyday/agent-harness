@@ -442,3 +442,22 @@ func TestSetLinkKeepsAndClearsTheRelay(t *testing.T) {
 		t.Fatalf("a direct connection kept LinkVia %s", got.LinkVia.Hex())
 	}
 }
+
+// The map's order would move the rows of every listing on each poll.
+func TestRegistryListIsOrdered(t *testing.T) {
+	r := NewRegistry()
+	for _, e := range []struct{ id, host, key string }{
+		{"5", "c", ""}, {"4", "b", "k2"}, {"3", "b", "k1"}, {"2", "a", ""}, {"1", "a", ""},
+	} {
+		r.Add(&RunnerEntry{ID: tcid(e.id), Hostname: e.host, Key: []byte(e.key), MaxTasks: 1, ActiveTasks: map[string]struct{}{}})
+	}
+	for range 20 {
+		var got []string
+		for _, e := range r.List() {
+			got = append(got, e.Hostname+string(e.Key))
+		}
+		if want := "[a a bk1 bk2 c]"; fmt.Sprint(got) != want {
+			t.Fatalf("%v, want %s", got, want)
+		}
+	}
+}
