@@ -7,6 +7,7 @@
 // tells the page it is in. The drawing is checked in the browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPage } from "./harness_env.mjs";
@@ -90,6 +91,84 @@ test("previewShimSource escapes < in the config it splices", () => {
   assert.ok(!src.includes("</script><script>alert(1)"),
     "a literal </script> in the path must not survive into the shim");
   assert.match(src, /\\u003c/);
+});
+
+// The two halves of the pinned API, run against each other: the shim's own text
+// in a fake iframe, answered by previewFetchAnswerer. Messages cross as
+// structured clones, as postMessage makes them.
+page.URL = URL; // harness_env.mjs stubs it with an object that cannot be constructed
+function pinnedPage(doFetch, pin = page.parsePinnedTarget("127.0.0.1:8791")) {
+  const listeners = [];
+  const parent = {};
+  const window = { addEventListener: (_t, f) => listeners.push(f) };
+  const state = { pin, sent: [] };
+  const toPage = (data) => { const c = structuredClone(data); for (const f of listeners) f({ source: parent, data: c }); };
+  const answer = page.previewFetchAnswerer(() => state.pin, (spec) => { state.sent.push({ ...spec }); return doFetch(spec); }, toPage);
+  parent.postMessage = (data) => { answer(structuredClone(data)); };
+  new Function("window", "parent", page.previewShimSource(pin, "a.html", "html-file"))(window, parent);
+  return { window, state, answer, toPage };
+}
+const okBody = (text) => ({ status: 201, statusText: "Made", headers: [["Content-Type", "application/json"]], body: new TextEncoder().encode(text) });
+
+test("a pinned page's fetch and XHR reach the pin and get its answer", async () => {
+  const { window, state } = pinnedPage(async (spec) => okBody(JSON.stringify({ got: spec.body })));
+  const res = await window.fetch("/api/x?y=1", { method: "POST", headers: { "X-A": "b" }, body: "日本語 body" });
+  assert.equal(res.status, 201);
+  assert.equal(res.statusText, "Made");
+  assert.equal(res.headers.get("content-type"), "application/json");
+  assert.deepEqual(await res.json(), { got: "日本語 body" });
+  // The bridge reads a string body and drops anything else without a word.
+  assert.deepEqual(state.sent, [{ method: "POST", path: "/api/x?y=1", headers: ["X-A: b"], body: "日本語 body" }]);
+
+  const xhr = new window.XMLHttpRequest();
+  await new Promise((resolve, reject) => {
+    xhr.onload = resolve; xhr.onerror = reject;
+    xhr.open("GET", "/x"); xhr.send();
+  });
+  assert.equal(xhr.status, 201);
+  assert.deepEqual(JSON.parse(xhr.responseText), { got: null });
+});
+
+test("a pinned page's failures are answered, not left waiting", async () => {
+  const { window, state, answer } = pinnedPage(async () => { throw new Error("no such forward"); });
+  await assert.rejects(window.fetch("/x"), /no such forward/);
+  assert.equal(state.sent.length, 1);
+  // Past the shim's own check, as a page that posts by itself: another origin
+  // is refused here too.
+  await answer({ __harnessFetch: "request", id: 99, url: "http://127.0.0.1:9999/x", method: "GET", path: "/x" });
+  state.pin = null; // revoked
+  await assert.rejects(window.fetch("/x"), /Failed to fetch/);
+  assert.equal(state.sent.length, 1, "a refused request must not be sent");
+});
+
+test("a pinned page has at most four requests in flight", async () => {
+  const waiting = [];
+  // A fifth that got through is answered at once, so a missing limit fails
+  // here instead of waiting forever.
+  const { window } = pinnedPage(() => (waiting.length >= 4 ? Promise.resolve(okBody("{}")) : new Promise((resolve) => waiting.push(resolve))));
+  const first = [1, 2, 3, 4].map((n) => window.fetch(`/${n}`));
+  await assert.rejects(window.fetch("/5"), /too many concurrent requests/);
+  for (const resolve of waiting.splice(0)) resolve(okBody("{}"));
+  await Promise.all(first);
+  const again = window.fetch("/6");
+  for (const resolve of waiting.splice(0)) resolve(okBody("{}"));
+  assert.equal((await again).status, 201);
+});
+
+// Each UI answers through files.js; a second copy of the format is how the new
+// UI came to answer nothing.
+test("the preview message format is spelled in files.js alone", () => {
+  const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
+  for (const f of ["main.js", "next/data/preview.js"]) {
+    assert.ok(!/__harness(Fetch|Preview)\b/.test(read(f)), `${f} spells the message format itself`);
+    assert.match(read(f), /previewFetchAnswerer\(/);
+  }
+});
+
+test("injectPreviewShim runs first and never displaces a doctype", () => {
+  assert.equal(page.injectPreviewShim("<!doctype html><p>x", "S"), "<!doctype html><script>S</script><p>x");
+  assert.equal(page.injectPreviewShim("<html><head><script>a</script>", "S"), "<html><head><script>S</script><script>a</script>");
+  assert.equal(page.injectPreviewShim("<p>x", "S"), "<script>S</script><p>x");
 });
 
 // cropBottomRow is the grid's crop anchor, ported from tui/pane_streamer.go

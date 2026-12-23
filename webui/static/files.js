@@ -711,6 +711,52 @@ function previewShimSource(pin, rel, kind) {
 })();`;
 }
 
+// previewFetchAnswerer is the parent's half of the shim above, for both UIs: it
+// answers the requests of ONE rendered page. The two halves share a message
+// format nobody else sees, so they live side by side and are tested against
+// each other (preview_test.mjs); a UI that kept its own copy listened for a
+// message the shim never sent.
+//
+// Nothing in a message is trusted: the page can delete the shim and post
+// whatever it likes. The caller checks that it came from the preview's window
+// (every sandboxed frame reports origin "null", so ev.origin says nothing);
+// the pin the OPERATOR chose is checked here, the shim's own check being only
+// there to give the page a familiar failure.
+//
+//   getPin()       the pin in force, or null once it is gone
+//   doFetch(spec)  sends {method, path, headers, body} to it; body is a string
+//                  or null, which is all the shim sends and the bridge reads
+//   post(message)  hands the reply to that same page, or drops it when the
+//                  page has been replaced since
+function previewFetchAnswerer(getPin, doFetch, post) {
+  const maxInFlight = 4;
+  let inFlight = 0;
+  return async (m) => {
+    if (!m || m.__harnessFetch !== "request") return;
+    const reply = (payload) => post({ __harnessFetch: "reply", id: m.id, ...payload });
+    if (!previewFetchTargetAllowed(m.url, getPin())) {
+      reply({ error: "Failed to fetch" });
+      return;
+    }
+    // A runaway page (setInterval + fetch) would otherwise open forwards
+    // without bound. Refusing is visible to the page as a failed request;
+    // queueing would just hide the loop.
+    if (inFlight >= maxInFlight) {
+      reply({ error: "harness preview: too many concurrent requests" });
+      return;
+    }
+    inFlight++;
+    try {
+      const res = await doFetch({ method: m.method, path: m.path, headers: m.headers, body: m.body });
+      reply({ status: res.status, statusText: res.statusText, headers: res.headers, body: res.body });
+    } catch (e) {
+      reply({ error: (e && e.message) || "Failed to fetch" });
+    } finally {
+      inFlight--;
+    }
+  };
+}
+
 // isLikelyBinary sniffs the first 8 KiB: a NUL byte or a high ratio of
 // non-text control bytes (outside tab/newline/CR and the printable range)
 // marks the content as binary. UTF-8 multibyte sequences (>=0x80) are

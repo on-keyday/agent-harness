@@ -21,7 +21,7 @@ export const CLASSIC_FILES = {
   "issue_models.js": ["issueStateLabel", "issueActions", "issueRowModel", "issueDetailModel", "issueDecideRequest", "issueResumableTasks", "issueResumeRowLabel", "issueDeliverChoices", "issueNewTokens", "issueEditTokens", "taskIssueModel", "issueEventRefresher"],
   "admin_models.js": ["actionFormModel", "actionFormToObject", "actionFormRenameParam", "actionFormRemoveParam", "actionFormErrors", "actionFormSetElementIx", "actionFormSetElement", "actionRunModel", "actionRunValueSpecs", "conditionChecklistModel", "conditionFromChecklist", "toConditionModel", "conditionFromTo", "toItemsToAdd", "runnerConditionModel", "toggleRunnerItem", "shownRunnersModel", "toggleShownRunner", "forceStep", "enrollFormErrors", "dialFormErrors", "relayChoices", "formatUtcMinute", "runnerKeyRowModel", "runnerDialRowModel"],
   "cmdline.js": ["runVerbCommand", "tokenize", "argsLine", "agentLabel", "interactiveClosedNotice", "cmdResultToastText"],
-  "files.js": ["previewShimSource", "previewFetchTargetAllowed", "isLikelyBinary", "hexDump", "cropBottomRow", "cropScrollTop", "cropDefault", "repoTail", "repoLabelIn", "triggerDownload", "pushBytesWithPrompts"],
+  "files.js": ["previewShimSource", "injectPreviewShim", "previewFetchAnswerer", "isLikelyBinary", "hexDump", "cropBottomRow", "cropScrollTop", "cropDefault", "repoTail", "repoLabelIn", "triggerDownload", "pushBytesWithPrompts"],
   "graph.js": ["renderTaskTreeGraph", "renderConnTopology", "renderConnList", "renderTrsfTable", "renderTrsfTargets", "trsfTargetRows", "groupConnsByIP"],
 };
 
@@ -181,7 +181,8 @@ export const interactiveClosedNotice = need("interactiveClosedNotice");
 export const cmdResultToastText = need("cmdResultToastText");
 // files.js
 export const previewShimSource = need("previewShimSource");
-export const previewFetchTargetAllowed = need("previewFetchTargetAllowed");
+export const injectPreviewShim = need("injectPreviewShim");
+export const previewFetchAnswerer = need("previewFetchAnswerer");
 export const isLikelyBinary = need("isLikelyBinary");
 export const hexDump = need("hexDump");
 export const cropBottomRow = need("cropBottomRow");

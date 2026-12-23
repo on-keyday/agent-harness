@@ -2475,13 +2475,12 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // older generation belongs to a preview that is gone, so it is dropped
   // rather than posted into whatever iframe is there now.
   let previewApiGen = 0;
-  let previewApiInFlight = 0;
+  let previewAnswer = null; // answers the rendered page's requests
   // Key for the pin's registration, and the forward id an operator would kill.
   // One preview modal at a time, so the key is constant; it exists because the
   // wasm side is keyed like every other pane holder.
   const PREVIEW_PIN_KEY = "file-preview";
   let previewPinForwardID = null;
-  const PREVIEW_FETCH_MAX_INFLIGHT = 4;
   // Set when the current preview is HTML, so the toggle can rebuild the body
   // from already-fetched bytes without re-pulling. Reset on modal close.
   let filePreviewHtml = null; // { rel, size, bytes, mode: "render" | "source" }
@@ -3790,7 +3789,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     filePreviewToggle.hidden = true;
     previewPin = null;
     previewApiGen++; // in-flight replies now belong to a preview that is gone
-    previewApiInFlight = 0;
+    previewAnswer = null;
     // Drop the registration with the preview: the row must not outlive the
     // reach it stands for.
     releasePreviewPin();
@@ -3892,8 +3891,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // byte-for-byte the behaviour that shipped before the pin existed, and it
       // is the default every time the modal opens.
       previewPin = parsePinnedTarget(filePreviewApi.value);
-      previewApiGen++;
-      previewApiInFlight = 0;
+      previewAnswer = newPreviewAnswerer();
       // Register the REACH, not each fetch. Fetch-scoped registrations lived
       // milliseconds against a 5s poll, so nothing a previewed page did was
       // ever visible in `forward ls`; this row stays up while the preview does.
@@ -4030,53 +4028,28 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     if (filePreviewHtml && filePreviewHtml.mode === "render") rebuildPreview("render");
   });
 
-  // The preview shim relays the page's fetch()/XHR here. Nothing in this
-  // message is trusted: the iframe is an opaque origin the page fully controls,
-  // so it can delete the shim and post whatever it likes. Two checks stand
-  // between it and the task:
-  //
-  //   1. window identity. Every sandboxed frame reports origin "null", so
-  //      ev.origin distinguishes nothing; ev.source does.
-  //   2. the pin the OPERATOR typed, re-checked here. The shim's own check
-  //      exists to give the page a familiar failure, not to constrain it.
-  window.addEventListener("message", async (ev) => {
-    const m = ev.data;
-    if (!m || m.__harnessFetch !== "request") return;
+  // The preview shim relays the page's fetch()/XHR here; previewFetchAnswerer
+  // (files.js) says what is checked. Every sandboxed frame reports origin
+  // "null", so the window is what identifies the preview.
+  window.addEventListener("message", (ev) => {
     const iframe = filePreviewBody.querySelector("iframe.preview-iframe");
-    if (!iframe || ev.source !== iframe.contentWindow) return;
-
-    const gen = previewApiGen;
-    const pin = previewPin;
-    const reply = (payload) => {
-      if (gen !== previewApiGen) return; // preview closed or re-rendered
-      iframe.contentWindow.postMessage({ __harnessFetch: "reply", id: m.id, ...payload }, "*");
-    };
-    if (!pin || !previewFetchTargetAllowed(m.url, pin)) {
-      reply({ error: "Failed to fetch" });
-      return;
-    }
-    // A runaway page (setInterval + fetch) would otherwise open forwards
-    // without bound. Refusing is visible to the page as a failed request;
-    // queueing would just hide the loop.
-    if (previewApiInFlight >= PREVIEW_FETCH_MAX_INFLIGHT) {
-      reply({ error: "harness preview: too many concurrent requests" });
-      return;
-    }
-    previewApiInFlight++;
-    try {
-      const res = await window.harness.previewPinFetch(PREVIEW_PIN_KEY, {
-        method: m.method, path: m.path, headers: m.headers, body: m.body,
-      });
-      reply({
-        status: res.status, statusText: res.statusText,
-        headers: res.headers, body: res.body,
-      });
-    } catch (e) {
-      reply({ error: e.message || "Failed to fetch" });
-    } finally {
-      previewApiInFlight--;
-    }
+    if (!iframe || ev.source !== iframe.contentWindow || !previewAnswer) return;
+    previewAnswer(ev.data);
   });
+
+  // newPreviewAnswerer starts a generation: requests of the page about to be
+  // rendered are answered through it, and replies to an older page are dropped.
+  function newPreviewAnswerer() {
+    const gen = ++previewApiGen;
+    return previewFetchAnswerer(
+      () => previewPin,
+      (spec) => window.harness.previewPinFetch(PREVIEW_PIN_KEY, spec),
+      (msg) => {
+        if (gen !== previewApiGen) return; // preview closed or re-rendered
+        const iframe = filePreviewBody.querySelector("iframe.preview-iframe");
+        if (iframe) iframe.contentWindow.postMessage(msg, "*");
+      });
+  }
 
   // flashButtonLabel swaps a button's label for a moment, then restores it.
   // The timer hangs off the element so two buttons flashing at once cannot

@@ -3,7 +3,7 @@
 //
 // This is the ONLY file in next/ allowed to write an iframe `sandbox` attribute
 // (kernel/ratchet_test.mjs).
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button, RefreshButton } from "../kit/button.js";
 import { Dialog, askConfirm } from "../kit/dialog.js";
@@ -12,7 +12,7 @@ import { writeText } from "../kit/clipboard.js";
 import { pushNotice } from "../kit/notice.js";
 import { useSlice } from "../kernel/use_store.js";
 import { claimKeyed } from "../kernel/hooks.js";
-import { previewShimSource, previewFetchTargetAllowed } from "../kernel/classic.js";
+import { previewShimSource, injectPreviewShim, previewFetchAnswerer } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { previewReq, editorReq, fileSavedSeq } from "./slices.js";
 import {
@@ -20,14 +20,6 @@ import {
 } from "./preview_model.js";
 
 let nextPinSeq = 1;
-
-function injectShimIntoHtml(rawHtml, scriptText) {
-  const tag = `<script>${scriptText}<\/script>`;
-  if (/<head\b[^>]*>/i.test(rawHtml)) {
-    return rawHtml.replace(/<head\b[^>]*>/i, (m) => `${m}${tag}`);
-  }
-  return `${tag}${rawHtml}`;
-}
 
 export function openPreviewOverlay(spec) {
   previewReq.set({ ...spec, _seq: Date.now() });
@@ -165,40 +157,24 @@ export function FilePreviewHost() {
     });
   }, [pinKey]);
 
-  // Bridge postMessage fetch requests from the sandboxed iframe to previewPinFetch.
-  useEffect(() => {
+  // Answer the page's fetch()/XHR through the pin. A layout effect: it is in
+  // place before the page rendered by the same commit can run a script. What a
+  // new srcdoc loads has the same contentWindow and starts its ids over, so a
+  // reply to the page before it is dropped here.
+  useLayoutEffect(() => {
     if (!view || view.kind !== "html" || htmlMode !== "render") return undefined;
-    const onMsg = async (ev) => {
-      if (!iframeRef.current || ev.source !== iframeRef.current.contentWindow) return;
-      const d = ev.data;
-      if (!d || d.__harnessPreview !== "fetch") return;
-      const reply = (payload) => {
-        if (iframeRef.current && iframeRef.current.contentWindow) {
-          iframeRef.current.contentWindow.postMessage({ __harnessPreview: "fetch-res", id: d.id, ...payload }, "*");
-        }
-      };
-      if (!pinKeyRef.current || !pinObj) {
-        reply({ error: "API target is not pinned" });
-        return;
-      }
-      if (!previewFetchTargetAllowed(d.url, pinObj)) {
-        reply({ error: `blocked by pinned origin (${pinObj.origin})` });
-        return;
-      }
-      try {
-        const res = await harness.previewPinFetch(pinKeyRef.current, {
-          method: d.method || "GET",
-          path: d.path || "/",
-          headers: d.headers || [],
-          body: d.body ? new Uint8Array(d.body) : new Uint8Array(0),
-        });
-        reply({ status: res.status, headers: res.headers, body: Array.from(res.body || []) });
-      } catch (e) {
-        reply({ error: e.message || String(e) });
-      }
+    let live = true;
+    const answer = previewFetchAnswerer(
+      () => (pinKeyRef.current ? pinObj : null),
+      (spec) => harness.previewPinFetch(pinKeyRef.current, spec),
+      (msg) => {
+        if (live && iframeRef.current && iframeRef.current.contentWindow) iframeRef.current.contentWindow.postMessage(msg, "*");
+      });
+    const onMsg = (ev) => {
+      if (iframeRef.current && ev.source === iframeRef.current.contentWindow) answer(ev.data);
     };
     window.addEventListener("message", onMsg);
-    return () => window.removeEventListener("message", onMsg);
+    return () => { live = false; window.removeEventListener("message", onMsg); };
   }, [view, htmlMode, pinObj]);
 
   const close = () => {
@@ -215,7 +191,7 @@ export function FilePreviewHost() {
   };
 
   const srcdoc = view && view.kind === "html" && htmlMode === "render"
-    ? (pinObj ? injectShimIntoHtml(view.text, previewShimSource(pinObj, view.rel, "file")) : view.text)
+    ? (pinObj ? injectPreviewShim(view.text, previewShimSource(pinObj, view.rel, req && req.http ? "http" : "html-file")) : view.text)
     : "";
 
   const actions = [];
