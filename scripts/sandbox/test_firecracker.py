@@ -476,6 +476,10 @@ class FirecrackerTests(unittest.TestCase):
         self.assertIn("SANDBOX_INJECT_UPSTREAM=https://openrouter.ai", c["proxy_env"])
         # The injector's rules reach the VM's proxy with the upstream.
         self.assertIn("SANDBOX_INJECT_ALLOW=POST /api/v1/chat/completions,POST /api/v1/responses,GET /api/v1/models", c["proxy_env"])
+        self.assertIn("SANDBOX_INJECT_WEB_SEARCH=on", c["proxy_env"])
+        r = self.run_agent("pi", "--no-web-search", "-p", "hi")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("SANDBOX_INJECT_WEB_SEARCH=off", self.config()["proxy_env"])
 
     def test_pi_injects_on_an_image_without_the_label(self):
         # The VM's injector is the host's binary (proxy_bin), which the wrapper has checked

@@ -1867,9 +1867,10 @@ class RelayCommandTest(unittest.TestCase):
         self.assertEqual(self.unit_files(), [])
         self.assertFalse(self.host_ak().exists())
         self.assertFalse((self.me / ".config/harness/kvm-runner").exists())
-        # Only the two read-only runs happened for real: HOST's account name and the login's plan.
+        # Only the three read-only runs happened for real: HOST's account name, what the relay
+        # binary knows, and the login's plan.
         self.assertEqual([a for a, _ in fx.calls][0], ["ssh", "host-b", "id", "-un"])
-        self.assertEqual([a[0] for a, _ in fx.calls][1:], [sys.executable])
+        self.assertEqual([a[0] for a, _ in fx.calls][1:], [str(self.bin / "sandbox-connect-proxy"), sys.executable])
 
     def relay_unit_text(self):
         return (self.me / ".config/systemd/user/kvm-runner-relay.service").read_text()
@@ -1879,7 +1880,7 @@ class RelayCommandTest(unittest.TestCase):
         args = types.SimpleNamespace(**{**vars(self.args), "allow": "GET /v1/models"})
         self.assertEqual(kvm.relay_up(args, self.fx), 0)
         spec = [a for a, _ in self.fx.calls if a[1:2] == ["inject-allow-spec"]]
-        self.assertEqual(spec, [[str(self.bin / "sandbox-connect-proxy"), "inject-allow-spec", "GET /v1/models"]])
+        self.assertEqual(spec, [[str(self.bin / "sandbox-connect-proxy"), "inject-allow-spec", "GET /v1/models", "web-search=on"]])
         self.assertIn('--allow "GET /v1/models"', self.relay_unit_text())
         # The unit serves every guest: a later up naming no rules drops them, and says so.
         self.fx.said.clear()
@@ -1894,6 +1895,17 @@ class RelayCommandTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             kvm.relay_up(args, self.fx)
         self.assertEqual(self.unit_files(), [], "a unit was written that would crash-loop the relay")
+
+    def test_up_refuses_a_relay_binary_that_does_not_read_bodies(self):
+        # No --allow: the call is made all the same, and an old binary answers it with its usage.
+        self.fx.spec_rc = 2
+        with self.assertRaises(SystemExit):
+            kvm.relay_up(self.args, self.fx)
+        self.assertEqual(self.unit_files(), [])
+        spec = [a[1:] for a, _ in self.fx.calls if a[1:2] == ["inject-allow-spec"]]
+        self.assertEqual(spec, [["inject-allow-spec", "", "web-search=on"]])
+        self.fx.spec_rc = 0  # the control
+        self.assertEqual(kvm.relay_up(self.args, self.fx), 0)
 
     def test_up_installs_both_halves_and_starts_the_units(self):
         self.assertEqual(kvm.relay_up(self.args, self.fx), 0)

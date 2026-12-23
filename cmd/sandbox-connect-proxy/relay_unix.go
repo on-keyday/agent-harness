@@ -7,10 +7,11 @@ package main
 //
 //	sandbox-connect-proxy relay --kind claude --socket PATH --upstream https://api.anthropic.com \
 //	    --credentials ~/.claude/.credentials.json --agent-bin BIN --parent-pid PID --lock FILE \
-//	    [--allow 'METHOD /PREFIX,...']
+//	    [--allow 'METHOD /PREFIX,...'] [--web-search on|off]
 //
 // It sends on only the methods and paths its kind names (relayKinds) and --allow adds; any
-// other request is a 403 and a DENY line, without the credential being read.
+// other request is a 403 and a DENY line, without the credential being read. So is one whose
+// body has the provider contact a third party (inject_body.go).
 //
 // It serves plain HTTP on a unix socket the wrapper bind-mounts into the
 // container, where the proxy's inject listener forwards the agent's requests
@@ -224,6 +225,7 @@ func runRelayWith(args []string, stop <-chan os.Signal) int {
 	lock := fs.String("lock", "", "flock file shared by every relay of this user")
 	before := fs.Duration("refresh-before", 5*time.Minute, "have the agent refresh this long before expiry")
 	extra := fs.String("allow", "", "METHOD /PREFIX[,...]: requests to send on besides the kind's own")
+	search := fs.String("web-search", "on", "on or off: whether a request may use the provider's web search")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -243,6 +245,11 @@ func runRelayWith(args []string, stop <-chan os.Signal) int {
 		return 2
 	}
 	allow = append(allow, more...)
+	body, err := parseWebSearch(*search)
+	if err != nil {
+		logf("FATAL relay: --web-search: %v", err)
+		return 2
+	}
 	upstream, unixPath, err := parseUpstream(*up)
 	if err != nil || unixPath != "" {
 		logf("FATAL relay: --upstream %q must be an https origin (%v)", *up, err)
@@ -287,9 +294,9 @@ func runRelayWith(args []string, stop <-chan os.Signal) int {
 			done <- 0
 		}()
 	}
-	logf("relay: serving %s -> %s, credentials %s, allow=%s", *sock, upstream, *creds, joinInjectAllow(allow))
+	logf("relay: serving %s -> %s, credentials %s, allow=%s body=%s", *sock, upstream, *creds, joinInjectAllow(allow), body)
 	srv := &http.Server{
-		Handler:           relayMux(newInjector(upstream, c.key, injectTransport(""), allow)),
+		Handler:           relayMux(newInjector(upstream, c.key, injectTransport(""), allow, body)),
 		ReadHeaderTimeout: headerTimeout,
 	}
 	go func() {

@@ -5675,3 +5675,17 @@ missed:  7/33, found by the diff-only review: the WebUI command line dropped --g
          --key-prefix and --archived with it since they were added; the walk of 2026-12-10 read "7
          done" off the bridge's parameters without following the command line to its call. Fixed, and
          webui/static/issue_test.mjs pins every flag.
+
+## 2026-12-24 — the credential injector reads request bodies; `--no-web-search`
+
+done:    S2 (the flag is the one wrapper's, so every `<agent>-in-podman.sh` symlink takes it; it exits 2
+         for an agent without injection), S3 (keyed on A_INJECT / A_INJECT_VIA, no new table column),
+         S5 (SANDBOX_INJECT_WEB_SEARCH reaches pi's proxy and, behind HARNESS_SANDBOX_RELAY_SOCKET,
+         claude's; under Firecracker it goes with the other SANDBOX_INJECT_* to the proxy, not the
+         guest; no new HARNESS_* variable), S6 (sandbox-security.md, sandbox-features.md,
+         kvm-runner/README.md, runner-up.md, probe.sh's `inject_body_outward`).
+omitted: S6 for scripts/sandbox/README.md, which points at sandbox-features.md for `--inject-auth`
+         and lists no flag of it.
+n/a:     S1 (no preset passes the flag), S4 (not a firewall-only field), 1–39 (no task or runner field,
+         verb, key, column, capability or request field: the flag travels as an `--agent-arg`).
+missed:  none known.

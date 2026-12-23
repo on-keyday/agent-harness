@@ -2740,15 +2740,16 @@ def relay_systemctl(fx: RelayFx, *argv: str, check: bool = True) -> subprocess.C
 def relay_check_allow(args, fx: RelayFx, relay_bin: Path, unit: Path) -> None:
     """`--allow` is checked by the relay binary itself before the unit is written: a rule it
     refuses would make the shared relay exit on every start, and every guest would lose the
-    provider. The unit is one for every guest, so the latest `relay up` decides its rules; one
+    provider. The same call, made without `--allow` too, refuses a binary that does not know
+    `web-search=`: one built before the check of request bodies would forward them unread. The unit is one for every guest, so the latest `relay up` decides its rules; one
     that names none drops rules an earlier one wrote, which is said."""
-    if args.allow:
-        r = fx.run([str(relay_bin), "inject-allow-spec", args.allow], check=False, capture=True, read_only=True)
-        if r.returncode != 0:
-            why = (r.stdout or "").strip() or f"exit {r.returncode}"
-            die(f"relay: --allow {args.allow!r}: {why} (a {relay_bin.name} built before the rules does not know "
-                f"inject-allow-spec: make helpers)")
-    elif unit.exists() and " --allow " in unit.read_text():
+    r = fx.run([str(relay_bin), "inject-allow-spec", args.allow or "", "web-search=on"],
+               check=False, capture=True, read_only=True)
+    if r.returncode != 0:
+        why = (r.stdout or "").strip() or f"exit {r.returncode}"
+        die(f"relay: --allow {args.allow or ''!r}: {why} (a {relay_bin.name} built before the rules or the check "
+            f"of request bodies does not know this call: make helpers)")
+    if not args.allow and unit.exists() and " --allow " in unit.read_text():
         fx.say("relay: the relay's unit carries --allow rules from an earlier `relay up`, and this one names none: "
                "they are dropped for every guest (pass --allow again to keep them)")
 

@@ -27,7 +27,8 @@ package main
 // /api/v1/models through the injector (measured in the proxy logs). Any path
 // of that host that echoes request headers would hand the agent the
 // credential. The agent talks plain HTTP to this listener, so unlike a CONNECT
-// tunnel the method and path can be read here.
+// tunnel the method and path can be read here, and so can the body, which can
+// have the PROVIDER contact a third party (inject_body.go).
 //
 // Plain HTTP on loopback rather than CONNECT: a CONNECT tunnel carries TLS end
 // to end, so a header can only be added by terminating that TLS (a MITM CA in
@@ -46,6 +47,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // keyFunc returns the credential for one request. Called per request, so a
@@ -117,18 +119,28 @@ func parseInjectAllow(spec string) ([]injectRule, error) {
 	return out, nil
 }
 
-// runInjectAllowSpec is `sandbox-connect-proxy inject-allow-spec SPEC`: the
-// rules on one line as the injector logs them; exit 2 naming the bad entry.
+// runInjectAllowSpec is `sandbox-connect-proxy inject-allow-spec SPEC
+// [web-search=on|off]`: the rules on one line as the injector logs them; exit 2
+// naming the bad entry.
 // The wrapper and kvm-runner run it on the host binary before anything
 // starts, to refuse a malformed rule with its reason, and to find a binary
 // built before the rules, which does not know the subcommand (a container's
-// proxy under firecracker, and the relay, are that host binary).
+// proxy under firecracker, and the relay, are that host binary). The second
+// argument does the same for the body check: a binary without it takes one
+// argument only and answers with its usage.
 func runInjectAllowSpec(args []string) int {
-	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: sandbox-connect-proxy inject-allow-spec SPEC")
+	if len(args) != 1 && len(args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: sandbox-connect-proxy inject-allow-spec SPEC [web-search=on|off]")
 		return 2
 	}
 	rules, err := parseInjectAllow(args[0])
+	if err == nil && len(args) == 2 {
+		v, ok := strings.CutPrefix(args[1], "web-search=")
+		if !ok {
+			v = args[1]
+		}
+		_, err = parseWebSearch(v)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "inject-allow-spec: %v\n", err)
 		return 2
@@ -176,7 +188,11 @@ const relayHealthPath = "/__relay/health"
 // of the relay path (key nil, allow nil): it adds nothing, and the relay it
 // forwards to checks its own rules before adding the credential. With a key,
 // no rules forwards nothing.
-func newInjector(upstream *url.URL, key keyFunc, rt http.RoundTripper, allow []injectRule) http.Handler {
+//
+// body is the check of what an allowed request's body asks the provider to do
+// (inject_body.go), nil for none. It runs before the credential is read. A
+// request it passes is sent on byte for byte, after the whole body arrived.
+func newInjector(upstream *url.URL, key keyFunc, rt http.RoundTripper, allow []injectRule, body *bodyRules) http.Handler {
 	rp := &httputil.ReverseProxy{
 		// Rewrite, not Director: it adds no X-Forwarded-* headers, so the
 		// upstream learns nothing about the container, and SetURL also sets
@@ -202,6 +218,20 @@ func newInjector(upstream *url.URL, key keyFunc, rt http.RoundTripper, allow []i
 	passAll := key == nil && allow == nil
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (passAll && r.Header.Get("Upgrade") == "") || injectAllowed(allow, r) {
+			if body != nil {
+				// The container's half of the relay path has no path rules of
+				// its own: an endpoint without body rules is the relay's to refuse.
+				rc := http.NewResponseController(w)
+				_ = rc.SetReadDeadline(time.Now().Add(bodyReadTimeout))
+				held, err := body.inspect(r, passAll || exactRule(allow, r))
+				defer body.held.Add(-held)
+				_ = rc.SetReadDeadline(time.Time{})
+				if err != nil {
+					logf("DENY  inject %s %s %s: %v", r.Method, upstream.Host, r.URL.EscapedPath(), err)
+					writeBodyRefusal(w, err)
+					return
+				}
+			}
 			rp.ServeHTTP(w, r)
 			return
 		}
@@ -250,9 +280,9 @@ func injectTransport(unixPath string) *http.Transport {
 	}
 }
 
-func serveInject(ln net.Listener, upstream *url.URL, unixPath string, key keyFunc, allow []injectRule) {
+func serveInject(ln net.Listener, upstream *url.URL, unixPath string, key keyFunc, allow []injectRule, body *bodyRules) {
 	srv := &http.Server{
-		Handler:           newInjector(upstream, key, injectTransport(unixPath), allow),
+		Handler:           newInjector(upstream, key, injectTransport(unixPath), allow, body),
 		ReadHeaderTimeout: headerTimeout,
 	}
 	logf("inject: stopped: %v", srv.Serve(ln))

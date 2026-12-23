@@ -235,7 +235,9 @@ class WrapperTests(unittest.TestCase):
                             # An image label the wrapper asks for (the injector's rules): present,
                             # unless STUB_IMAGE_LABEL says otherwise.
                             "if sys.argv[1:3] == ['image', 'inspect'] and 'Labels' in ' '.join(sys.argv):\n"
-                            "    print(__import__('os').environ.get('STUB_IMAGE_LABEL', '1')); sys.exit(0)\n")
+                            # STUB_IMAGE_LACKS names one label the image does not have.
+                            "    env = __import__('os').environ; lacks = env.get('STUB_IMAGE_LACKS')\n"
+                            "    print('' if lacks and lacks in ' '.join(sys.argv) else env.get('STUB_IMAGE_LABEL', '1')); sys.exit(0)\n")
         executable(tools / "podman", f"#!{sys.executable}\nimport json,sys\n" + self.podman_info
                    + f"open({str(self.capture)!r}, 'w').write(json.dumps(sys.argv[1:]))\n")
         (self.home / ".claude").mkdir()
@@ -256,7 +258,9 @@ class WrapperTests(unittest.TestCase):
             "sub = a[0] if a else ''\n"
             # The rules' check: the real one prints them back normalised; FAKE_SPEC_RC=2 is its
             # refusal of a malformed rule, any other code a binary that predates it.
+            # FAKE_SPEC_OLD is one from before the check of bodies: one argument, else its usage.
             "if sub == 'inject-allow-spec':\n"
+            "    if os.environ.get('FAKE_SPEC_OLD') and len(a) != 2: print('usage: x inject-allow-spec SPEC', file=sys.stderr); sys.exit(2)\n"
             "    rc = int(os.environ.get('FAKE_SPEC_RC', '0'))\n"
             "    if rc == 2: print('inject-allow-spec: \"GET\": not METHOD /PREFIX', file=sys.stderr)\n"
             "    elif rc == 0: print(a[1])\n"
@@ -599,6 +603,68 @@ class WrapperTests(unittest.TestCase):
                 self.assertIsNone(argv)
         del self.env["FAKE_SPEC_RC"]
         self.ok("pi")
+        self.ok("claude")
+
+    # The check of request bodies (cmd/sandbox-connect-proxy/inject_body.go) and its one switch.
+    def search_env(self, argv):
+        return [a for a in argv if a.startswith("SANDBOX_INJECT_WEB_SEARCH=")]
+
+    def test_no_web_search_reaches_whoever_reads_the_requests(self):
+        for args, want in (((), "on"), (("--no-web-search",), "off")):
+            with self.subTest(args=args):
+                err, argv = self.ok("claude", *args)
+                relay = json.loads(self.relay_argv.read_text())
+                self.assertEqual(relay[relay.index("--web-search") + 1], want)
+                self.assertEqual(self.search_env(argv), [], "the relay reads them; the container's half is not told to")
+                self.assertIn(f" web-search={want}", err)
+                self.assertNotIn("--no-web-search", argv)
+                err, argv = self.ok("pi", *args)
+                self.assertEqual(self.search_env(argv), [f"SANDBOX_INJECT_WEB_SEARCH={want}"])
+                self.assertIn(f" web-search={want}", err)
+
+    def test_no_web_search_with_an_external_relay(self):
+        # That relay cannot be told about this task, so the container's half reads the requests.
+        self.external_relay()
+        for args, want in (((), "on"), (("--no-web-search",), "off")):
+            with self.subTest(args=args):
+                _, argv = self.ok("claude", *args)
+                self.assertEqual(self.search_env(argv), [f"SANDBOX_INJECT_WEB_SEARCH={want}"])
+
+    def test_no_web_search_refused_where_nothing_reads_the_requests(self):
+        for agent, *args in (("claude", "--mount-auth"), ("claude", "--token-auth"), ("pi", "--mount-auth"),
+                             ("pi", "--mount-auth", "--no-firewall"), ("codex",), ("bash",)):
+            with self.subTest(agent=agent, args=args):
+                rc, err, argv = self.wrap(agent, *args, "--no-web-search")
+                self.assertEqual(rc, 2, err)
+                self.assertIn("--no-web-search", err)
+                self.assertIsNone(argv)
+
+    def test_a_binary_that_does_not_read_bodies_is_refused(self):
+        self.env["FAKE_SPEC_OLD"] = "1"
+        for agent in ("claude", "pi", "external"):
+            with self.subTest(agent=agent):
+                if agent == "external":
+                    self.external_relay()
+                rc, err, argv = self.wrap("claude" if agent == "external" else agent)
+                self.assertEqual(rc, 2, err)
+                self.assertIn("make helpers", err)
+                self.assertIsNone(argv)
+
+    def test_an_image_that_does_not_read_bodies_is_refused(self):
+        self.env["STUB_IMAGE_LACKS"] = "harness.sandbox.inject-body"
+        rc, err, argv = self.wrap("pi")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("harness.sandbox.inject-body", err)
+        self.assertIn("build.sh", err)
+        self.assertIsNone(argv)
+        self.assertEqual(list(self.tmp.glob("harness-sandbox-inject.*")), [])
+        self.ok("claude")  # the host's relay reads them
+        self.external_relay()
+        rc, err, argv = self.wrap("claude")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("harness.sandbox.inject-body", err)
+        self.assertIsNone(argv)
+        del self.env["STUB_IMAGE_LACKS"]
         self.ok("claude")
 
     def test_inject_allow_for_an_agent_not_injecting_warns(self):

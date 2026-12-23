@@ -426,6 +426,13 @@ container started before a tunnel restart answers again after it.
   same `--allow` each time. The guest's own
   `HARNESS_SANDBOX_INJECT_ALLOW_CLAUDE` does not reach this relay, and the wrapper
   warns when it is set. Docs: `docs/sandbox-features.md`, "Credential injection".
+- **It also refuses requests whose body has the provider contact others** (a web
+  fetch, an MCP server, an image by URL; same section), and so does the sandbox in
+  the guest, which is where a task's `--no-web-search` takes effect. `relay up`
+  refuses a relay binary without that check. A relay that is already running keeps
+  the build it started with: after `make helpers` on your machine, run `systemctl
+  --user restart kvm-runner-relay.service`. The guest needs the new kit and image
+  (`sandbox`, or `runner update`); the wrapper there refuses an image without it.
 
 Measured 2026-12-18 on two throwaway `sshd` (OpenSSH 10.6) standing in for HOST and
 the guest, with the unit's own command line: the tunnel comes up and answers

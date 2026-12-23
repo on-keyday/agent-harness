@@ -468,6 +468,36 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   older image runs without it, silently (its log's `listening on` line has no
   `allow-net=`). Firecracker uses the host's binaries (`make build`).
 
+### What the provider does for the agent
+
+The allowlist governs what leaves the sandbox. A model API can also be asked to
+reach out itself: to fetch a page, call an MCP server, download an image. Under
+credential injection (pi and claude, the default) such requests are refused by
+their body; the list of what is refused is in
+[Credential injection](sandbox-features.md#credential-injection---inject-auth-pi-and-claude-on-by-default).
+What stays open:
+
+- **Web search, unless the task has `--no-web-search`.** The agent writes the
+  query, so a hijacked one can put what it has read into it, for the search
+  service to see. The OpenAI form of the tool may also open pages the model
+  names.
+- **What the check does not know.** Tool types and plugins are an allowlist;
+  other fields and model names are refused by a list of known ones, so a field a
+  provider adds, or a model that searches by itself under an unlisted name (or
+  behind a router such as `openrouter/auto`), passes.
+- **What the provider's account adds on its own.** OpenRouter applies the
+  account's default plugins and presets to requests that name none, and may
+  parse an inline PDF with a third party's OCR, so nothing in the body shows
+  it. Turn them off in the account.
+- **Things stored at the provider.** A file or a container given by id is not
+  looked up. The rules allow no request that uploads one.
+- **The provider itself,** and whoever serves the model behind it: both read
+  every prompt.
+- **Every setup without injection:** `--mount-auth`, `--token-auth`, and codex,
+  agy, opencode and kiro. Their API requests are TLS inside a CONNECT tunnel,
+  which nothing here reads, so an agent there can use the provider to fetch
+  any URL.
+
 ### Resuming keeps the args
 
 Every wrapper control above is a per-task `--agent-arg`, and the server reuses

@@ -129,6 +129,10 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #                       or --no-firewall (pass --mount-auth there), and together
 #                       with --mount-auth or --token-auth. See "Credential
 #                       injection" below.
+#   --no-web-search     claude and pi under injection: also refuse requests that use
+#                       the provider's web search (claude's WebSearch tool), which
+#                       passes otherwise. Exits 2 when the credential is not injected,
+#                       where nothing reads the requests.
 #   --token-auth        claude only: authenticate with the revocable token in
 #                       A_TOKEN_FILE from an ephemeral home instead (no refresh
 #                       token in the container, no resume). Exits 2 for an agent
@@ -258,7 +262,9 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 # HARNESS_SANDBOX_INJECT_ALLOW_<AGENT>='METHOD /PREFIX[,METHOD /PREFIX...]'
 # from the runner's env or the settings file, for an endpoint a new agent
 # release calls. Anything else is a 403 and a DENY line in the proxy or relay
-# log. See "Credential injection" in docs/sandbox-features.md.
+# log, and so is a request whose body has the provider contact others (web
+# fetch, MCP servers, an image by URL, ...). See "Credential injection" in
+# docs/sandbox-features.md.
 #
 # --isolated-state gives any agent empty per-run state in place of its host
 # config paths, filled only from HARNESS_SANDBOX_ISOLATED_SEED=DIR (the
@@ -323,6 +329,7 @@ no_proxy_log=0
 declare -a ARGS=() allow_domains=()
 allow_net_flag=""
 want_agent=0
+web_search=on
 toolchain_names=""
 # The host-side sandbox-connect-proxy: the credential relay and the host-http
 # pipe (both started below), and the host-http spec check.
@@ -343,6 +350,7 @@ for a in "$@"; do
     --mount-auth)       mount_auth=1 ;;
     --token-auth)       token_auth=1 ;;
     --inject-auth)      inject_auth=1 ;;
+    --no-web-search)    web_search=off ;;
     --history-window)   history_window=1 ;;
     --isolated-state)   isolated_state=1 ;;
     --git-readonly)     git_readonly=1 ;;
@@ -1477,6 +1485,10 @@ if [ "$inject" = 1 ] && [ "$fw_mode" != proxy ]; then
   echo "[agent-in-podman] $AGENT injects its credential through the proxy (--inject-auth, its default), and firewall=$fw_mode has none; pass --mount-auth to mount the credential instead" >&2
   exit 2
 fi
+if [ "$web_search" = off ] && [ "$inject" != 1 ]; then
+  echo "[agent-in-podman] --no-web-search: $AGENT's credential is not injected in this run, so nothing reads its requests to refuse a web search" >&2
+  exit 2
+fi
 # The rules the injector (pi) or the relay (claude) forwards by beyond its
 # default; see "Credential injection" below.
 inject_allow_var="HARNESS_SANDBOX_INJECT_ALLOW_${AGENT^^}"
@@ -1486,16 +1498,27 @@ inject_allow_extra=$(printf %s "${!inject_allow_var:-}" | tr -d '\n')
 # The host binary's check of injector rules (inject-allow-spec): their form,
 # and a binary built before them, which does not know the subcommand and
 # forwards every path with the credential (the relay is that binary, and so is
-# the injector under firecracker). Prints the rules, or the reason and fails.
+# the injector under firecracker). The second argument does the same for the
+# check of request bodies. Prints the rules, or the reason and fails.
 inject_spec() {
   local out rc=0
-  out=$(timeout 5 "$relay_bin" inject-allow-spec "$1" 2>&1 </dev/null) || rc=$?
+  out=$(timeout 5 "$relay_bin" inject-allow-spec "$1" "web-search=$web_search" 2>&1 </dev/null) || rc=$?
   if [ "$rc" = 0 ]; then printf '%s\n' "$out"; return 0; fi
   if [ "$rc" = 2 ] && [[ "$out" == "inject-allow-spec: "* ]]; then
     echo "the injector's rules: ${out#inject-allow-spec: } (from $AGENT's default and $inject_allow_var)"
   else
-    echo "$relay_bin does not know inject-allow-spec (exit $rc): built before the injector's rules? (make helpers)"
+    echo "$relay_bin does not know inject-allow-spec with web-search= (exit $rc): built before the injector's rules or its check of request bodies? (make helpers)"
   fi
+  return 1
+}
+# Under podman the injector in the container is the IMAGE's proxy binary; one
+# built before a check ignores the env that asks for it. Fails with the reason
+# unless the image says it has the check named by label $1 ($2 in words).
+# Under firecracker it is the host binary, which inject_spec checks.
+image_checks() {
+  [ "$runtime" = firecracker ] && return 0
+  [ "$(podman image inspect "$IMAGE" --format "{{index .Config.Labels \"$1\"}}" 2>/dev/null)" = 1 ] && return 0
+  echo "image $IMAGE predates $2 (no $1 label); rebuild it: scripts/sandbox/build.sh"
   return 1
 }
 if [ "$token_auth" = 1 ]; then
@@ -1668,6 +1691,10 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
       # time the tunnel is re-made, so a container started before a reconnect would keep a socket
       # with no listener for the rest of its life; the link dials the target afresh per connection.
       inj_hint=""
+      # That relay reads request bodies itself, but it cannot be told about this
+      # task and may be an older build, so the container's half reads them too.
+      inj_spec_out=$(inject_spec "") || inj_refuse "$inj_spec_out"
+      inj_spec_out=$(image_checks harness.sandbox.inject-body "the injector's check of request bodies") || inj_refuse "$inj_spec_out"
       # That relay's rules are its own (`kvm-runner.py relay up --allow`); nothing here reaches it.
       [ -n "$inject_allow_extra" ] &&
         echo "[agent-in-podman] warning: $inject_allow_var is not applied: the relay at HARNESS_SANDBOX_RELAY_SOCKET runs elsewhere with its own rules (kvm-runner.py relay up --allow)" >&2
@@ -1707,7 +1734,7 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
     declare -a relay_allow=()
     [ -n "$inject_allow_extra" ] && relay_allow=( --allow "$inject_allow_extra" )
     "$relay_bin" relay --kind "$A_INJECT" --socket "$relay_dir/sock" --upstream "$A_INJECT_UPSTREAM" \
-      --credentials "$HOME_DIR/$A_INJECT_CREDS" --agent-bin "$relay_agent" --parent-pid "$$" "${relay_allow[@]}" \
+      --credentials "$HOME_DIR/$A_INJECT_CREDS" --agent-bin "$relay_agent" --parent-pid "$$" "${relay_allow[@]}" --web-search "$web_search" \
       --lock "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/harness-sandbox-relay-$(id -u).lock" </dev/null >"$relay_log" 2>&1 &
     relay_pid=$!
     for _ in $(seq 1 50); do
@@ -1738,14 +1765,9 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
     [ -x "$relay_bin" ] || inj_key_refuse "no host binary at $relay_bin (make helpers): it checks the injector's rules"
     inj_spec_out=$(inject_spec "$inject_allow") || inj_key_refuse "$inj_spec_out"
     inject_allow=$inj_spec_out
-    # Under podman the injector is the image's proxy binary; one built before
-    # its rules forwards every path with the credential and ignores
-    # SANDBOX_INJECT_ALLOW. Refused, not worked around. (Under firecracker it
-    # is the host binary inject_spec has just checked.)
-    if [ "$runtime" != firecracker ]; then
-      [ "$(podman image inspect "$IMAGE" --format '{{index .Config.Labels "harness.sandbox.inject-allow"}}' 2>/dev/null)" = 1 ] ||
-        inj_key_refuse "image $IMAGE predates the injector's path rules (no harness.sandbox.inject-allow label); rebuild it: scripts/sandbox/build.sh"
-    fi
+    # An image without these would forward with the credential what they refuse.
+    inj_spec_out=$(image_checks harness.sandbox.inject-allow "the injector's path rules") || inj_key_refuse "$inj_spec_out"
+    inj_spec_out=$(image_checks harness.sandbox.inject-body "the injector's check of request bodies") || inj_key_refuse "$inj_spec_out"
     export SANDBOX_INJECT_KEY
   fi
   hist_src="$HOME_DIR/$hist_store"
@@ -1838,6 +1860,7 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
       for e in "${relay_env[@]}"; do AUTH+=( --env "$e" ); done
       AUTH+=( -v "$relay_dir/sock:/run/harness-relay/sock"
               --env SANDBOX_INJECT_UPSTREAM=unix:/run/harness-relay/sock )
+      [ -n "${HARNESS_SANDBOX_RELAY_SOCKET:-}" ] && AUTH+=( --env SANDBOX_INJECT_WEB_SEARCH="$web_search" )
     else
       # Outside every directory the container sees, so the agent cannot
       # rewrite it; the reaper removes it with the root.
@@ -1845,6 +1868,7 @@ if [ "$history_window" = 1 ] || [ "$inject" = 1 ] || [ "$isolated_state" = 1 ]; 
       AUTH+=( -v "$history_root/inject-config:$AGENT_HOME/$A_INJECT_CONFIG:ro"
               --env SANDBOX_INJECT_UPSTREAM="$inject_upstream"
               --env SANDBOX_INJECT_ALLOW="$inject_allow"
+              --env SANDBOX_INJECT_WEB_SEARCH="$web_search"
               --env SANDBOX_INJECT_KEY )
     fi
   fi
@@ -2290,7 +2314,7 @@ fi
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
 conf_summary=""
 [ "$sandbox_conf_count" -gt 0 ] && conf_summary=" conf=$sandbox_conf_count"
-summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${nonessential_shown:+ disable-nonessential-traffic=$nonessential_shown}${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${allow_net_spec:+ allow-net=$allow_net_spec}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode$([ "$inject" = 1 ] && echo " web-search=$web_search") firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${nonessential_shown:+ disable-nonessential-traffic=$nonessential_shown}${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${allow_net_spec:+ allow-net=$allow_net_spec}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 

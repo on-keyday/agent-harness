@@ -42,6 +42,10 @@ LABEL harness.sandbox.host-http="1"
 # The proxy's credential injector forwards only what SANDBOX_INJECT_ALLOW names;
 # the wrapper refuses to inject a key (pi) into an image without this label.
 LABEL harness.sandbox.inject-allow="1"
+# It also refuses a request whose body has the provider contact others. The
+# wrapper asks for this label where that check is the image's proxy's: pi, and
+# claude with HARNESS_SANDBOX_RELAY_SOCKET.
+LABEL harness.sandbox.inject-body="1"
 RUN chmod +x /usr/local/bin/sandbox-init-firewall.sh \
              /usr/local/bin/sandbox-init-firewall-proxy.sh \
              /usr/local/bin/sandbox-connect-proxy \

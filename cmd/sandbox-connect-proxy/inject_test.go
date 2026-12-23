@@ -26,7 +26,7 @@ func startInjector(t *testing.T, upstream *httptest.Server, key string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	front := httptest.NewServer(newInjector(u, staticKey(key), upstream.Client().Transport, testAllow))
+	front := httptest.NewServer(newInjector(u, staticKey(key), upstream.Client().Transport, testAllow, nil))
 	t.Cleanup(front.Close)
 	return front.URL
 }
@@ -165,7 +165,7 @@ func TestInjectToRelaySocketCarriesNoCredential(t *testing.T) {
 	go relay.Serve(ln)
 	defer relay.Close()
 	u, p, _ := parseUpstream("unix:" + sock)
-	front := httptest.NewServer(newInjector(u, nil, injectTransport(p), nil))
+	front := httptest.NewServer(newInjector(u, nil, injectTransport(p), nil, nil))
 	defer front.Close()
 
 	req, _ := http.NewRequest("POST", front.URL+"/v1/messages", strings.NewReader("{}"))
@@ -188,7 +188,7 @@ func TestInjectKeyFailureIs502AndSendsNothing(t *testing.T) {
 	defer up.Close()
 	u, _, _ := parseUpstream(up.URL)
 	failing := func() (string, error) { return "", errors.New("credential file unreadable") }
-	front := httptest.NewServer(newInjector(u, failing, up.Client().Transport, testAllow))
+	front := httptest.NewServer(newInjector(u, failing, up.Client().Transport, testAllow, nil))
 	defer front.Close()
 	resp, err := http.Get(front.URL + "/v1/messages")
 	if err != nil {
@@ -256,7 +256,7 @@ func TestInjectRefusesWhatItsRulesDoNotName(t *testing.T) {
 	u, _, _ := parseUpstream(up.URL)
 	keyReads := 0
 	key := func() (string, error) { keyReads++; return "real", nil }
-	front := httptest.NewServer(newInjector(u, key, up.Client().Transport, []injectRule{{"POST", "/v1/messages"}}))
+	front := httptest.NewServer(newInjector(u, key, up.Client().Transport, []injectRule{{"POST", "/v1/messages"}}, nil))
 	defer front.Close()
 
 	do := func(method, path string, hdr ...string) int {
@@ -310,7 +310,7 @@ func TestInjectWithAKeyAndNoRulesForwardsNothing(t *testing.T) {
 	up := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
 	defer up.Close()
 	u, _, _ := parseUpstream(up.URL)
-	front := httptest.NewServer(newInjector(u, staticKey("k"), up.Client().Transport, nil))
+	front := httptest.NewServer(newInjector(u, staticKey("k"), up.Client().Transport, nil, nil))
 	defer front.Close()
 	resp, err := http.Post(front.URL+"/v1/messages", "application/json", strings.NewReader("{}"))
 	if err != nil {
@@ -331,7 +331,7 @@ func TestInjectToRelayPassesEveryPathButNoUpgrade(t *testing.T) {
 	}))
 	defer relay.Close()
 	u, _ := url.Parse(relay.URL)
-	front := httptest.NewServer(newInjector(u, nil, relay.Client().Transport, nil))
+	front := httptest.NewServer(newInjector(u, nil, relay.Client().Transport, nil, nil))
 	defer front.Close()
 	for _, p := range []string{"/v1/messages", "/cdn-cgi/trace", relayHealthPath} {
 		resp, err := http.Get(front.URL + p)
@@ -365,6 +365,12 @@ func TestInjectAllowSpecExitCodes(t *testing.T) {
 	} {
 		if got := runInjectAllowSpec([]string{spec}); got != want {
 			t.Errorf("inject-allow-spec %q = %d, want %d", spec, got, want)
+		}
+	}
+	// With the second argument the binary is also known to check bodies.
+	for arg, want := range map[string]int{"web-search=on": 0, "web-search=off": 0, "web-search=maybe": 2, "": 2} {
+		if got := runInjectAllowSpec([]string{"POST /v1/messages", arg}); got != want {
+			t.Errorf("inject-allow-spec SPEC %q = %d, want %d", arg, got, want)
 		}
 	}
 	if got := runInjectAllowSpec(nil); got != 2 {

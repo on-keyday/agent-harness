@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -218,7 +219,7 @@ func TestRelayHealthAnswersWithoutTouchingCredentialsOrUpstream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := relayMux(newInjector(u, func() (string, error) { keyCalls++; return "tok", nil }, http.DefaultTransport, allow))
+	h := relayMux(newInjector(u, func() (string, error) { keyCalls++; return "tok", nil }, http.DefaultTransport, allow, nil))
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", relayHealthPath, nil))
@@ -313,7 +314,11 @@ func TestRelayForwardsOnlyItsKindsRulesAndAllow(t *testing.T) {
 		{"POST", "/v1/models", 403},
 		{"POST", "/v1/messagesX", 403},
 	} {
-		req, _ := http.NewRequest(tc.method, "http://relay"+tc.path, strings.NewReader("{}"))
+		var body io.Reader
+		if tc.method == "POST" { // a GET with a body is refused for the body
+			body = strings.NewReader("{}")
+		}
+		req, _ := http.NewRequest(tc.method, "http://relay"+tc.path, body)
 		resp, err := c.Do(req)
 		if err != nil {
 			t.Fatalf("%s %s: %v", tc.method, tc.path, err)
@@ -322,6 +327,42 @@ func TestRelayForwardsOnlyItsKindsRulesAndAllow(t *testing.T) {
 		if resp.StatusCode != tc.want {
 			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, resp.StatusCode, tc.want)
 		}
+	}
+}
+
+// The relay as the wrapper starts it reads bodies without being asked, and
+// --web-search off adds web search to what it refuses (502 = sent on, as above).
+func TestRelayReadsBodies(t *testing.T) {
+	const search = `{"tools":[{"type":"web_search_20250305"}]}`
+	for _, tc := range []struct {
+		name string
+		args []string
+		want map[string]int
+	}{
+		{"default", nil, map[string]int{`{}`: 502, search: 502, `{"mcp_servers":[{}]}`: 403}},
+		{"off", []string{"--web-search", "off"}, map[string]int{`{}`: 502, search: 403, `{"mcp_servers":[{}]}`: 403}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sock := filepath.Join(shortTempDir(t), "s")
+			stop := make(chan os.Signal, 1)
+			done := make(chan int, 1)
+			go func() { done <- runRelayWith(relayArgs(t, sock, tc.args...), stop) }()
+			waitForSocket(t, sock)
+			defer func() { stop <- syscall.SIGTERM; <-done }()
+			for body, want := range tc.want {
+				resp, err := unixClient(sock).Post("http://relay/v1/messages", "application/json", strings.NewReader(body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != want {
+					t.Errorf("%s = %d, want %d", body, resp.StatusCode, want)
+				}
+			}
+		})
+	}
+	if rc := runRelayWith(relayArgs(t, filepath.Join(shortTempDir(t), "s"), "--web-search", "no"), make(chan os.Signal)); rc != 2 {
+		t.Errorf("--web-search no: exit %d, want 2", rc)
 	}
 }
 

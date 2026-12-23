@@ -371,6 +371,20 @@ func main() {
 			logf("FATAL SANDBOX_INJECT_ALLOW is empty: an injector that adds the credential forwards only the methods and paths it names")
 			os.Exit(1)
 		}
+		// The body check (inject_body.go). Where this process adds the
+		// credential there is always one; the container's half of the relay
+		// path makes it when told to, because the relay makes its own.
+		search := os.Getenv("SANDBOX_INJECT_WEB_SEARCH")
+		if search == "" && key != nil {
+			search = "on"
+		}
+		var body *bodyRules
+		if search != "" {
+			if body, err = parseWebSearch(search); err != nil {
+				logf("FATAL SANDBOX_INJECT_WEB_SEARCH: %v", err)
+				os.Exit(1)
+			}
+		}
 		iport := os.Getenv("SANDBOX_INJECT_PORT")
 		if iport == "" {
 			iport = "18081"
@@ -380,8 +394,8 @@ func main() {
 			logf("FATAL listen %s:%s: %v", bind, iport, err)
 			os.Exit(1)
 		}
-		logf("inject: listening on %s:%s -> %s allow=%s", bind, iport, upstream, joinInjectAllow(allow))
-		go serveInject(iln, upstream, unixPath, key, allow)
+		logf("inject: listening on %s:%s -> %s allow=%s body=%s", bind, iport, upstream, joinInjectAllow(allow), body)
+		go serveInject(iln, upstream, unixPath, key, allow, body)
 	}
 	// Host HTTP services (hosthttp.go), when the wrapper configured them.
 	if spec := os.Getenv("SANDBOX_HOST_HTTP"); spec != "" {

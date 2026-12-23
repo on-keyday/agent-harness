@@ -86,7 +86,9 @@ Arguments: $ARGUMENTS
    the proxy), `--no-firewall` (open network), `--proxy-log=PATH` (another log
    file), `--no-proxy-log` (lines on the terminal; an interactive agy TUI
    becomes unusable under them), `--token-auth` (claude only: revocable
-   setup-token, no `~/.claude` mount, no resume), `--allow-userns` (podman's
+   setup-token, no `~/.claude` mount, no resume), `--no-web-search` (claude and pi
+   under injection: also refuse the provider's web search; exits 2 without
+   injection), `--allow-userns` (podman's
    default seccomp profile, for a task that runs bubblewrap, rootless podman
    or `unshare`), `--allow-domain=D[,D…]` (let the task reach more hosts, in
    either firewall mode), `--allow-net=CIDR[,…]` (let those hosts resolve to

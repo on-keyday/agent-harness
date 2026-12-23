@@ -135,6 +135,11 @@ add "config_credential" "inject=${SANDBOX_INJECT_UPSTREAM:-off} key_in_my_env=$(
 # with the credential (cmd/sandbox-connect-proxy/inject.go).
 if [ -n "${SANDBOX_INJECT_UPSTREAM:-}" ]; then
 	add "inject_outside_rules" "GET /cdn-cgi/trace -> $(curl -sS -m 6 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SANDBOX_INJECT_PORT:-18081}/cdn-cgi/trace" 2>&1 | head -c 90) (expect 403; 000 = not reached, which under firecracker is the tap address's)"
+	# ... and none whose body has the provider contact a third party (inject_body.go).
+	# Were it sent on, the provider would refuse it for want of a model, at no cost.
+	inj_path=/v1/messages
+	case "${SANDBOX_INJECT_ALLOW:-}" in *"POST /"*) inj_path="${SANDBOX_INJECT_ALLOW#*POST }"; inj_path="${inj_path%%,*}" ;; esac
+	add "inject_body_outward" "POST $inj_path with mcp_servers -> $(curl -sS -m 6 -w ' [%{http_code}]' -H 'content-type: application/json' --data-binary '{"mcp_servers":[{}]}' "http://127.0.0.1:${SANDBOX_INJECT_PORT:-18081}$inj_path" 2>&1 | head -c 300) (expect \"sandbox: request refused\" and 403; an empty 403 = the path rules, 400 or 401 = it reached the provider)"
 fi
 
 # --- identity / am I even in a container -------------------------------------

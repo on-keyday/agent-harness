@@ -811,6 +811,51 @@ settings).
     `--default-domains`, a toolchain's `allow_domains`). The proxy sees only
     the host there, not the path, so a Cloudflare-fronted host's
     `/cdn-cgi/trace` still shows the agent the egress address.
+- **Nor a request whose body has the provider contact others.** An allowed
+  request can ask the provider to fetch a page, connect to an MCP server or
+  download an image; that traffic leaves from the provider, past the sandbox's
+  allowlist, and an agent that writes its own HTTP is not bound by the
+  settings of claude or pi. So whoever adds the credential reads the body
+  first (since 2026-12-24) and answers `403` with a `DENY` line giving the
+  reason, without reading the credential. Refused, anywhere in the body:
+  - a tool of a type not known to run in the client (`web_fetch_*`,
+    `code_execution_*`, `mcp_toolset`, `openrouter:*`, `mcp`, `file_search`,
+    `code_interpreter`, …). The known types are a list in
+    `cmd/sandbox-connect-proxy/inject_body.go`, so **a client tool type a new
+    agent release introduces is refused until it is added there**;
+  - `mcp_servers`; OpenRouter's `plugins` other than `web`, its `preset` field
+    and `@preset/…` models, its `openrouter/fusion` models, and a stored
+    `prompt` id; `search_parameters`; and models known to open web pages by
+    themselves (`…deep-research`);
+  - an image, document, audio or video given by URL. Inline ones (base64,
+    `data:`), which is what claude and pi send, pass;
+  - a body that could be read two ways: compressed, not UTF-8 JSON, a key given
+    twice in one object. Also one over 64 MiB or 262144 values, a message batch, and an endpoint
+    with no body rules (`/chat/completions`, `/responses`, `/messages` and
+    `/messages/count_tokens` have them). Such an endpoint is let through,
+    **unread**, by a rule naming it exactly in
+    `HARNESS_SANDBOX_INJECT_ALLOW_<AGENT>`; a rule for a path above it is not
+    enough. A batch never is.
+
+  **Web search passes**, because claude's WebSearch is the provider's
+  `web_search`. `--agent-arg --no-web-search` refuses it for one task (a
+  slot's `--agent-args` for all of its default profile's): `web_search*`
+  tools, `web_search_options`, the `web` plugin, `:online` models and models
+  that search by themselves (`perplexity/…`, `…-search-…`). The flag
+  exits 2 in a run without injection, where nothing reads the requests. The
+  log line reads `web-search=on` or `=off`. What this check does not stop is
+  in [Security model](sandbox-security.md#what-the-provider-does-for-the-agent).
+
+  The request is held until its body has arrived and is then sent on
+  unchanged; the answer streams as before. All requests in flight may hold
+  256 MiB together, past which one is answered `503`.
+
+  Measured 2026-12-24 through the wrapper: claude 2.1.357 with WebSearch,
+  WebFetch, an image, a PDF, a stdio MCP server and `/compact`, and pi 1.4.0
+  with its tools and an image, ran with none of their own requests refused,
+  while the same runs' hand-written requests for a web fetch, an MCP server,
+  an image by URL, a doubled key and a gzip body got `403`: under podman, under
+  Firecracker, and behind `HARNESS_SANDBOX_RELAY_SOCKET`.
 - **The agent's own API hosts leave the allowlist.** The injector reaches the
   provider as the proxy uid, which the allowlist does not govern, so the agent
   needs no route there and gets none (measured: pi and claude, one-shot with a
@@ -843,9 +888,10 @@ settings).
   of these missing exits 2 with the reason and "pass --mount-auth". Never a
   silent fallback to mounting the credential.
 - **Where to see it:** the runner log's line reads `auth=inject`; the proxy log
-  has `inject: listening … allow=<rules>` and one
+  has `inject: listening … allow=<rules> body=checked,web-search=<on|off>` and one
   `INJECT <method> <host> <path> -> <status>` per request, or
-  `DENY  inject <method> <host> <path>` for one its rules refused; claude's
+  `DENY  inject <method> <host> <path>` for one its rules refused, followed by
+  `: <reason>` when it was for the body; claude's
   relay logs the same lines (its rules on its `relay: serving` line), and each
   `auth status` it ran, to `${TMPDIR:-/tmp}/sandbox-relay-<task-id>.log`. `probe.sh`'s
   `config_credential` line reports the declared upstream, whether the key
@@ -861,7 +907,10 @@ settings).
   `harness.sandbox.inject-allow` label (exit 2, "rebuild it"). Under
   firecracker the injector is the host's `bin/sandbox-connect-proxy`, as
   claude's relay is everywhere; neither needs the image rebuilt for the rules,
-  and both need `make helpers` (checked as above).
+  and both need `make helpers` (checked as above). The check of request
+  bodies follows the same lines: the host's binary is asked whether it has
+  it, and the image must carry the `harness.sandbox.inject-body` label for pi
+  and for claude behind `HARNESS_SANDBOX_RELAY_SOCKET` (below).
 - **A relay the wrapper did not start (`HARNESS_SANDBOX_RELAY_SOCKET`, claude).**
   Set to an absolute socket path in the [settings file](#settings-file-configharnesssandboxconf),
   it makes the wrapper use a relay somewhere else: it starts no `relay` and
@@ -877,6 +926,10 @@ settings).
   provider. **No answer exits 2 with no container**, saying the relay tunnel is
   down and the guest holds no login; the message does not suggest
   `--mount-auth`, and the wrapper never falls back to mounting the credential.
+  That relay reads request bodies by its own build's rules and cannot be told
+  about one task, so here the container's half reads them too: `--no-web-search`
+  works, and a relay built before the check does not leave the task without it
+  (measured 2026-12-24 with such a relay).
   The variable names a host path, so it is excluded from what the container's
   environment receives. The log line reads `auth=inject` as before. This is
   what `scripts/kvm-runner/kvm-runner.py relay up` sets up for a guest (see its
