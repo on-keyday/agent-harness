@@ -9,6 +9,7 @@ import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { Badge } from "../kit/badge.js";
 import { Field } from "../kit/field.js";
+import { TaskField } from "../kit/task_field.js";
 import { askConfirm } from "../kit/dialog.js";
 import { pushNotice } from "../kit/notice.js";
 import { useStore, useSlice } from "../kernel/use_store.js";
@@ -281,12 +282,7 @@ export function ConnsView() {
       <summary class="data-summary">5. Raw TCP / HTTP クライアント</summary>
       <${Card} title="接続先">
         <div class="data-toolbar">
-          <${Field} label="Task">
-            <select class="kit-select" value=${rawTask} onChange=${(e) => setRawTask(e.currentTarget.value)}>
-              <option value="">(task を選択)</option>
-              ${tasks.map((t) => html`<option key=${t.id} value=${t.id}>${String(t.id).slice(0, 8)} [${t.status}]</option>`)}
-            </select>
-          <//>
+          <${TaskField} label="Task" tasks=${tasks} value=${rawTask} onChange=${setRawTask} />
           <${Field} label="Host">
             <input class="kit-input" value=${rawHost} onInput=${(e) => setRawHost(e.currentTarget.value)} />
           <//>

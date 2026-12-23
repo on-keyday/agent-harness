@@ -51,6 +51,9 @@ const ONLY = [
   ["HTML strings", /\b(innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML)\b/g, {}],
   ["native confirm / prompt / alert", /(^|[^.\w$])(window\.)?(confirm|prompt|alert)\(/gm, {}],
   ["showModal", /\.showModal\(/g, { "kit/dialog.js": 1 }],
+  // A task is picked and shown through kit/task_pick.js and kit/task_field.js;
+  // the one allowed list of ids is runners.
+  ["an <option> per id", /<option[^>]*\bvalue=\$\{\w+\.id\}/g, { "manage/runners.js": 1 }],
   ["dynamic import", /(^|[^.\w$])import\(/gm, {}],
 ];
 

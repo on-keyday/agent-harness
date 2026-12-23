@@ -6,17 +6,11 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  gitTaskOptions, buildGitRows, gitSummary, gitStatusSummary, gitRowKey, gitRowQuery, gitFileQuery,
+  buildGitRows, gitSummary, gitStatusSummary, gitRowKey, gitRowQuery, gitFileQuery,
   classifyGitLine, diffFilePathAt, gitDiffLines, gitStatusText, gitEmptyText, gitInitialKey, gitFindRow, whenLabel,
 } from "./git_model.js";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
-
-test("finished tasks are offered too", () => {
-  const opts = gitTaskOptions([{ id: "abcd1234", status: "Failed", repoPath: "/x/r" }]);
-  assert.equal(opts.length, 1);
-  assert.ok(opts[0].label.includes("Failed"));
-});
 
 test("the rows are the old page's: working tree, staged, status, commits, nested repositories", () => {
   const log = { ok: true, commits: [{ sha: "1234567890abcdef", short: "1234567", author: "a", when: 1796800000, subject: "fix" }] };

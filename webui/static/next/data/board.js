@@ -9,6 +9,7 @@ import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { Badge } from "../kit/badge.js";
 import { Dialog, askConfirm, askText } from "../kit/dialog.js";
+import { TaskPick } from "../kit/task_pick.js";
 import { writeText } from "../kit/clipboard.js";
 import { pushNotice } from "../kit/notice.js";
 import { useStore } from "../kernel/use_store.js";
@@ -561,15 +562,13 @@ export function BoardView({ param = "" } = {}) {
       </div>
     <//>
 
-    <${Dialog} open=${memberOpen} form size="sm" title="購読者の追加" onClose=${() => setMemberOpen(false)}
+    <${Dialog} open=${memberOpen} form size="md" title="購読者の追加" onClose=${() => setMemberOpen(false)}
         actions=${[
           html`<${Button} key="no" onClick=${() => setMemberOpen(false)}>キャンセル<//>`,
           html`<${Button} key="ok" variant="primary" disabled=${!memberTaskId} onClick=${submitMember}>適用<//>`,
         ]}>
-      <select class="kit-select" value=${memberTaskId} onChange=${(e) => setMemberTaskId(e.currentTarget.value)}>
-        <option value="">(task を選択)</option>
-        ${allTasks.map((t) => html`<option key=${t.id} value=${t.id}>${String(t.id).slice(0, 8)} ${t.name || ""} [${t.status}]</option>`)}
-      </select>
+      <${TaskPick} tasks=${allTasks} mode="radio" frozen value=${memberTaskId ? [memberTaskId] : []}
+        onChange=${(ids) => setMemberTaskId(ids[0] || "")} />
     <//>
 
     <${Dialog} open=${exportOpen} size="lg" title="Board Chains Export" onClose=${() => setExportOpen(false)}

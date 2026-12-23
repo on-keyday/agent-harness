@@ -17,6 +17,9 @@ import { Button } from "../kit/button.js";
 import { Row } from "../kit/row.js";
 import { Field } from "../kit/field.js";
 import { askConfirm, askText } from "../kit/dialog.js";
+import { TaskPickDialog } from "../kit/task_field.js";
+import { TaskRowBody } from "../kit/task_row.js";
+import { rowModel } from "../kit/task_row_model.js";
 import { invoke } from "../kernel/intents.js";
 import { useStore } from "../kernel/use_store.js";
 import { harness } from "./bridge.js";
@@ -86,10 +89,11 @@ function OptionalKey({ label, form, field, setField }) {
   <//>`;
 }
 
-function TaskBlock({ t, label, setTask, remove }) {
+function TaskBlock({ t, task, repoPaths, setTask, remove }) {
   return html`<div class="manage-picker-row">
-    <div class="manage-row-inline">
-      <code title=${t.id}>${label}</code>
+    <div class="manage-ws-task" title=${t.id}>
+      ${task ? html`<${TaskRowBody} r=${rowModel(task, Date.now(), repoPaths)} compact />`
+        : html`<span><code>${t.id.slice(0, 8)}</code> (task list に無い)</span>`}
       <${Button} size="sm" variant="danger" title="この task を workspace から外す" onClick=${remove}>✕ task<//>
     </div>
     <${Choice} label="resume" value=${t.resume} options=${["no", "continue", "fresh"]} onChange=${(v) => setTask({ resume: v })} />
@@ -123,16 +127,12 @@ function EditorBody({ name, isNew, base, reload }) {
   const [form, setForm] = useState(() => clone(base.form));
   const [dirty, setDirty] = useState(isNew);
   const [conflict, setConflict] = useState("");
-  const [pick, setPick] = useState("");
+  const [adding, setAdding] = useState(false);
   const problem = useMemo(() => harness.workspaceFormCheck(JSON.stringify(form)), [form]);
   const edit = (fn) => { setForm((f) => { const g = clone(f); fn(g); return g; }); setDirty(true); };
   const setField = (patch) => edit((g) => Object.assign(g, patch));
-  const label = (id) => {
-    const t = tasks.find((x) => x.id === id);
-    return t ? `${id.slice(0, 8)} ${t.status || ""}`.trim() : `${id.slice(0, 8)} (task list に無い)`;
-  };
   const free = tasks.filter((t) => !form.tasks.some((x) => x.id === t.id));
-  const chosen = pick && free.some((t) => t.id === pick) ? pick : (free[0] && free[0].id) || "";
+  const repoPaths = tasks.map((t) => t.repoPath).filter(Boolean);
   const push = async (force) => {
     let offer;
     try { offer = await harness.workspacePush(JSON.stringify(form), base.rev, force); } catch (e) {
@@ -176,15 +176,12 @@ function EditorBody({ name, isNew, base, reload }) {
     <${OptionalKey} label="grid" form=${form} field="grid" setField=${setField} />
     <${OptionalKey} label="ssh-gateway" form=${form} field="sshGateway" setField=${setField} />
     <h3 class="manage-h3">tasks (${form.tasks.length})</h3>
-    ${form.tasks.map((t, i) => html`<${TaskBlock} key=${t.id} t=${t} label=${label(t.id)}
+    ${form.tasks.map((t, i) => html`<${TaskBlock} key=${t.id} t=${t} task=${tasks.find((x) => x.id === t.id)} repoPaths=${repoPaths}
       setTask=${(patch) => edit((g) => Object.assign(g.tasks[i], patch))}
       remove=${() => edit((g) => g.tasks.splice(i, 1))} />`)}
-    ${free.length ? html`<div class="manage-row-inline">
-      <select value=${chosen} aria-label="追加する task" onChange=${(e) => setPick(e.currentTarget.value)}>
-        ${free.map((t) => html`<option key=${t.id} value=${t.id}>${label(t.id)}</option>`)}
-      </select>
-      <${Button} size="sm" onClick=${() => chosen && edit((g) => g.tasks.push({ id: chosen, resume: "no", runner: "assigned", resumePrompt: "", forwards: [] }))}>＋ task<//>
-    </div>` : null}
+    <div class="manage-row-inline"><${Button} size="sm" disabled=${!free.length} onClick=${() => setAdding(true)}>＋ task<//></div>
+    <${TaskPickDialog} open=${adding} onClose=${() => setAdding(false)} tasks=${free} title="追加する task"
+      onPick=${(id) => edit((g) => g.tasks.push({ id, resume: "no", runner: "assigned", resumePrompt: "", forwards: [] }))} />
     ${problem ? html`<p class="manage-warn" role="alert">${problem}</p>` : null}
     ${conflict ? html`<p class="manage-warn" role="alert">${conflict}</p>` : null}
     <div class="manage-actions">

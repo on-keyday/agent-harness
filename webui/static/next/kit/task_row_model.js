@@ -60,6 +60,15 @@ export function badgeOf(b) {
   return { text: b.text, tone: b.attention ? "danger" : b.quiet ? "muted" : "info", title: b.tooltip || "" };
 }
 
+// taskTag: a task in one short text, for a dialog's title: id8 and the row's
+// title (its name, else its repo). "" without an id.
+export function taskTag(id, tasks) {
+  if (!id) return "";
+  const t = (tasks || []).find((x) => x.id === id);
+  const paths = (tasks || []).map((x) => x.repoPath).filter(Boolean);
+  return `${id.slice(0, 8)} ${t ? rowModel(t, 0, paths).title : ""}`.trim();
+}
+
 // rowModel: the 3 fixed lines of one row (IA §4.1). Every line is one line
 // (the view clips it), so a row is the same height whatever it holds.
 // repoPaths: every task's repo path, so a name two repos share reads with its

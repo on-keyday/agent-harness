@@ -12,12 +12,12 @@ import { Button, RefreshButton } from "../kit/button.js";
 import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { Badge } from "../kit/badge.js";
-import { Field } from "../kit/field.js";
+import { TaskField } from "../kit/task_field.js";
 import { useStore, useSlice } from "../kernel/use_store.js";
 import { harness } from "./bridge.js";
 import { gitTarget } from "./slices.js";
 import {
-  gitTaskOptions, buildGitRows, gitSummary, gitRowKey, gitRowQuery, gitFileQuery,
+  buildGitRows, gitSummary, gitRowKey, gitRowQuery, gitFileQuery,
   gitDiffLines, gitStatusText, gitEmptyText, gitInitialKey, gitFindRow,
 } from "./git_model.js";
 
@@ -26,7 +26,6 @@ const EMPTY = { text: "", kind: "", clickable: false, truncated: false, query: n
 export function GitView() {
   const tasks = useStore((s) => (s.snap && s.snap.tasks) || []);
   const target = useSlice(gitTarget);
-  const options = gitTaskOptions(tasks);
 
   const [taskId, setTaskId] = useState(target.taskId || "");
   const [baseRev, setBaseRev] = useState("");
@@ -180,16 +179,11 @@ export function GitView() {
   return html`<div class="data-view">
     <${Card} title="Git">
       <div class="data-toolbar">
-        <${Field} label="対象 task">
-          <select class="kit-select" value=${taskId} onChange=${(e) => {
-            const v = e.currentTarget.value;
-            setTaskId(v); setBaseRev(""); setSubrepos([]); setSubmodule(false);
-            load(v, "worktree", { baseRev: "", subrepos: [], submodule: false });
-          }}>
-            <option value="">(task を選択)</option>
-            ${options.map((o) => html`<option key=${o.id} value=${o.id}>${o.label}</option>`)}
-          </select>
-        <//>
+        ${/* Every task, the finished included: a retained branch stays readable (IA §5.2). */ null}
+        <${TaskField} tasks=${tasks} value=${taskId} onChange=${(id) => {
+          setTaskId(id); setBaseRev(""); setSubrepos([]); setSubmodule(false);
+          load(id, "worktree", { baseRev: "", subrepos: [], submodule: false });
+        }} />
       </div>
       <div class="data-bar">
         <${RefreshButton} disabled=${!taskId} onRefresh=${() => load(taskId, activeKey, ctxOf(), { preserveScroll: true })} />

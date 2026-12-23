@@ -1,13 +1,12 @@
 // Files view (data unit: T-051, D-001..D-005).
 // Finished tasks are excluded until server worktree support lands (IA §5.2 & U9).
-import { knownRepoPaths } from "../kernel/repo_label.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button, RefreshButton } from "../kit/button.js";
 import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
 import { Badge } from "../kit/badge.js";
-import { Field } from "../kit/field.js";
+import { TaskField } from "../kit/task_field.js";
 import { Dialog, askConfirm, askText } from "../kit/dialog.js";
 import { pushNotice } from "../kit/notice.js";
 import { useStore, useSlice } from "../kernel/use_store.js";
@@ -16,7 +15,7 @@ import { triggerDownload } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { fileTarget, fileSavedSeq } from "./slices.js";
 import {
-  eligibleFileTasks, taskSelectLabel, joinPath, parentDir, sortEntries, formatFileSize,
+  eligibleFileTasks, isFileTaskEligible, joinPath, parentDir, sortEntries, formatFileSize,
 } from "./files_model.js";
 import { openPreviewOverlay, openEditorOverlay } from "./preview.js";
 
@@ -201,12 +200,8 @@ export function FilesView() {
   return html`<div class="data-view">
     <${Card} title="ファイル">
       <div class="data-toolbar">
-        <${Field} label="対象 task (live のみ)">
-          <select class="kit-select" value=${taskId} onChange=${(e) => { setTaskId(e.currentTarget.value); setDir(""); setSelected(null); }}>
-            <option value="">(task を選択)</option>
-            ${liveTasks.map((t) => html`<option key=${t.id} value=${t.id}>${taskSelectLabel(t, knownRepoPaths())}</option>`)}
-          </select>
-        <//>
+        <${TaskField} label="対象 task (実行中・Detached のみ)" tasks=${tasks} filter=${isFileTaskEligible} value=${taskId}
+          onChange=${(id) => { setTaskId(id); setDir(""); setSelected(null); }} />
       </div>
       ${liveTasks.length === 0 ? html`<p class="data-muted">実行中・Detached の task がありません（終了 task のファイルは server 対応後に表示されます）。</p>` : null}
       <div class="data-bar">

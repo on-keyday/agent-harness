@@ -10,7 +10,8 @@ import { Dialog, askConfirm } from "../kit/dialog.js";
 import { Badge } from "../kit/badge.js";
 import { writeText } from "../kit/clipboard.js";
 import { pushNotice } from "../kit/notice.js";
-import { useSlice } from "../kernel/use_store.js";
+import { useSlice, useStore } from "../kernel/use_store.js";
+import { taskTag } from "../kit/task_row_model.js";
 import { claimKeyed } from "../kernel/hooks.js";
 import { previewShimSource, injectPreviewShim, previewFetchAnswerer } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
@@ -20,6 +21,13 @@ import {
 } from "./preview_model.js";
 
 let nextPinSeq = 1;
+
+// A dialog's title with whose file or page it is: the dialog covers the view
+// that says so.
+function TitleOfTask({ text, taskId }) {
+  const tag = useStore((s) => taskTag(taskId, s.snap && s.snap.tasks));
+  return html`${text}${tag ? html` <span class="data-title-task" title=${taskId}>${tag}</span>` : null}`;
+}
 
 export function openPreviewOverlay(spec) {
   previewReq.set({ ...spec, _seq: Date.now() });
@@ -211,7 +219,7 @@ export function FilePreviewHost() {
     actions.push(html`<${Button} key="edit" size="sm" onClick=${() => { const { taskId, rel } = req; close(); openEditorOverlay(taskId, rel, false); }}>✎ 編集<//>`);
   }
 
-  return html`<${Dialog} open=${!!req} size="full" title=${req ? (req.title || req.rel || "プレビュー") : "プレビュー"} onClose=${close} actions=${actions}>
+  return html`<${Dialog} open=${!!req} size="full" title=${html`<${TitleOfTask} text=${(req && (req.title || req.rel)) || "プレビュー"} taskId=${req ? (req.http ? req.http.taskId : req.taskId) : ""} />`} onClose=${close} actions=${actions}>
     ${loading ? html`<p class="data-muted">読み込み中…</p>` : null}
     ${err ? html`<p class="data-error">${err}</p>` : null}
     ${view && view.kind === "html" && htmlMode === "render" ? html`<div class="data-preview-bar">
@@ -300,7 +308,7 @@ export function FileEditorHost({ onSaved }) {
     }
   };
 
-  return html`<${Dialog} open=${!!req} form size="lg" title=${req && req.isNew ? "新規テキストファイル" : "ファイル編集"} onClose=${close}
+  return html`<${Dialog} open=${!!req} form size="lg" title=${html`<${TitleOfTask} text=${req && req.isNew ? "新規テキストファイル" : "ファイル編集"} taskId=${req ? req.taskId : ""} />`} onClose=${close}
       actions=${[
         html`<${Button} key="cancel" onClick=${close}>キャンセル<//>`,
         html`<${Button} key="save" variant="primary" disabled=${loading} onClick=${save}>保存<//>`,

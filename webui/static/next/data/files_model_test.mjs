@@ -2,7 +2,7 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  isFileTaskEligible, eligibleFileTasks, taskSelectLabel,
+  isFileTaskEligible, eligibleFileTasks,
   joinPath, parentDir, sortEntries, formatFileSize,
 } from "./files_model.js";
 
@@ -43,5 +43,4 @@ test("path and entry helpers work cleanly", () => {
   );
   assert.equal(formatFileSize(512), "512 B");
   assert.equal(formatFileSize(2048), "2.0 KiB");
-  assert.ok(taskSelectLabel({ id: "abcdef123456", status: "Detached", repoPath: "/x/repo" }).includes("abcdef12"));
 });

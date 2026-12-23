@@ -154,3 +154,8 @@
 .manage-host-gauge.is-warn .manage-host-gauge-text { color: var(--status-detached); }
 .manage-host-gauge.is-absent .manage-host-gauge-text { color: var(--muted); }
 .manage-host-gauges.is-stale .manage-host-gauge-fill { background: var(--muted); }
+
+/* One task of a workspace: its row, and the button that takes it out. */
+.manage-ws-task { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.manage-ws-task > :first-child { flex: 1 1 auto; min-width: 0; }
+.manage-ws-task > .kit-btn { flex: 0 0 auto; }

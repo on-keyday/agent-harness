@@ -2,7 +2,7 @@
 import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TERMINAL, searchKeys, searchTerms, termsHit, rowModel, activityBadge, heldFor } from "./task_row_model.js";
+import { TERMINAL, searchKeys, searchTerms, termsHit, rowModel, taskTag, activityBadge, heldFor } from "./task_row_model.js";
 import * as list from "../tasks/list_model.js";
 
 const T = (id, o = {}) => ({ id: id.padEnd(32, "0"), status: "Running", kind: "Interactive", repoPath: "/w/repo", outputIdleMs: -1, ...o });
@@ -46,4 +46,15 @@ test("tasks/list_model.js restates TERMINAL and searchKeys (a unit's model may n
   const t = T("ab", { status: "Failed", agentProfile: "codex", prompt: "p", name: "n", progress: "g", title: "w" });
   assert.deepEqual(list.searchKeys(t), searchKeys(t));
   assert.deepEqual(list.searchTerms(" A  b "), searchTerms(" A  b "));
+});
+
+test("taskTag names a task in a dialog's title: its name, else its repo", () => {
+  const tasks = [
+    { id: "aaaaaaaa1111", name: "fix login", repoPath: "/x/app", status: "Running" },
+    { id: "bbbbbbbb2222", repoPath: "/x/app", status: "Failed" },
+  ];
+  assert.equal(taskTag("aaaaaaaa1111", tasks), "aaaaaaaa fix login");
+  assert.equal(taskTag("bbbbbbbb2222", tasks), "bbbbbbbb app");
+  assert.equal(taskTag("cccccccc3333", tasks), "cccccccc", "not in the listing");
+  assert.equal(taskTag("", tasks), "");
 });

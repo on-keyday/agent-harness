@@ -413,3 +413,5 @@
 .data-topic .kit-row-meta { align-items: center; }
 .data-topic .kit-row-actions { flex: 0 0 auto; }
 .data-topic .kit-row-actions .kit-btn { white-space: nowrap; }
+
+.data-title-task { color: var(--muted); font-size: 0.8em; font-weight: normal; }
