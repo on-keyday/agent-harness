@@ -186,9 +186,6 @@ def agent_names(args) -> list[str]:
     if any(n in agent_presets._SET_KEYWORDS for n in names):
         die(f"--agent {args.agent}: a set keyword names what this HOST can launch; "
             f"name the guest's agents (e.g. claude,bash)")
-    if "harness-agent" in names:
-        die("--agent harness-agent: its loop runs beside the runner, and neither its binary nor "
-            "its config and provider key is put in a guest; run it from a runner on the host")
     return names
 
 
@@ -423,7 +420,9 @@ def ship_files(args, cmd: str) -> list[tuple[Path, str]]:
         bindir = _bin_dir(args)
         names = ["agent-runner", "harness-cli", "harness-stream-adapter", "harness-transcript"]
         if cmd == "sandbox":
-            names.append("sandbox-connect-proxy")
+            # harness-agent is the loop and, mounted in the container, the tool
+            # server: its wrapper looks for it in the kit's bin/.
+            names += ["sandbox-connect-proxy", "harness-agent"]
         missing = [str(bindir / n) for n in names if not (bindir / n).exists()]
         if missing:
             die("missing " + ", ".join(missing) + f" — run `make build` in {bindir.parent}")
@@ -1746,7 +1745,7 @@ systemctl --user is-active {unit}
 
 def cmd_runner_update(args) -> int:
     """provision, expand the presets into the slot's launch file again
-    (refresh_launch_in_guest), for a slot with a sandbox-* profile bring the kit
+    (refresh_launch_in_guest), for a slot with a profile of the kit's bring the kit
     and the image up to date, then restart the slot's unit: the one command a
     roots file's `update` entry runs to update a guest (runner update,
     docs/operations.md).
@@ -1756,7 +1755,7 @@ def cmd_runner_update(args) -> int:
     if rc:
         return rc
     names = refresh_launch_in_guest(args)
-    if names and any(n == "sandbox" or n.startswith("sandbox-") for n in names):
+    if names and any(runs_in_kit(n) for n in names):
         _sync(args, "kit", GUEST_KIT, sandbox_kit(ship_files(args, "sandbox")))
         # The kit and the image go together: the wrapper calls programs of the
         # image. Before the restart, so a failed build leaves the slot running.
@@ -1869,7 +1868,7 @@ def runner_flags(args) -> list[str]:
         if flag == "--agent-bin":
             val = guest_agent_bin(names[0], val)
         elif flag == "--agent-stream-adapter" and val:
-            val = f"{GUEST_BIN}/harness-stream-adapter"
+            val = guest_stream_adapter(val)
         elif flag == "--agent-profiles" and val:
             val = guest_profiles_json(val)
         elif flag == "--transcript-helper" and val:
@@ -1890,14 +1889,26 @@ def guest_entry(entry: list[str]) -> list[str]:
     return [f"{GUEST_KIT}/scripts/sandbox/{Path(entry[0]).name}", *entry[1:]]
 
 
+def runs_in_kit(name: str) -> bool:
+    """Whether a preset's bin is a wrapper of the sandbox kit (GUEST_KIT)."""
+    return name in ("sandbox", "harness-agent") or name.startswith("sandbox-")
+
+
+def guest_stream_adapter(host_adapter: str) -> str:
+    """A preset's stream adapter as the guest has it: harness-agent, which is the agent
+    itself, is in the kit beside the wrapper that mounts it; any other is `provision`'s."""
+    name = Path(host_adapter).name
+    return f"{GUEST_KIT}/bin/{name}" if name == "harness-agent" else f"{GUEST_BIN}/{name}"
+
+
 def guest_agent_bin(name: str, host_bin: str) -> str:
     """A preset's bin as the guest has it. A bridged agent is where `provision` put it; a
-    sandbox-* preset's bin is its podman wrapper in this checkout, and the guest's copy is
+    sandbox-* preset's or harness-agent's bin is its podman wrapper in this checkout, and the guest's copy is
     the one `sandbox` shipped under GUEST_KIT, at the same name; anything else (bash) is
     left to the guest's PATH."""
     if name in BRIDGED_AGENTS:
         return f"{GUEST_BIN}/{name}"
-    if name == "sandbox" or name.startswith("sandbox-"):
+    if runs_in_kit(name):
         return f"{GUEST_KIT}/scripts/sandbox/{Path(host_bin).name}"
     return host_bin
 
@@ -1910,7 +1921,7 @@ def guest_profiles_json(host_json: str) -> str:
     for p in profiles:
         p["bin"] = guest_agent_bin(p.get("name", ""), p["bin"])
         if p.get("streamAdapter"):
-            p["streamAdapter"] = f"{GUEST_BIN}/harness-stream-adapter"
+            p["streamAdapter"] = guest_stream_adapter(p["streamAdapter"])
         for key in ("execEntry", "forwardEntry"):
             if p.get(key):
                 p[key] = guest_entry(p[key])

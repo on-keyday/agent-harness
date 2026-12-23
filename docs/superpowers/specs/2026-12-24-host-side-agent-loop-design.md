@@ -263,7 +263,9 @@ Chosen by the author, none from a real job yet: revisit them after the first one
   `all-sandbox`, whose agents all run in the container. It was first left out
   where the config file was missing; the loop reads that file at each session's
   start, so the condition only made a config written later cost a runner restart
-  (operator, 2026-12-24). A KVM guest refuses it:
-  nothing puts its binary, config or key there.
+  (operator, 2026-12-24).
+- A KVM guest can carry it (operator, 2026-12-24; first refused): the sandbox kit
+  brings the binary, the loop runs in the guest, and the operator puts the config
+  and key there.
 - Not run: a real provider (the key is not placed), so the form of its streamed
   tool calls is taken from its documentation.

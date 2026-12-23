@@ -225,13 +225,26 @@ class MultiAgentTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             kvm.agent_names(a)
 
-    def test_the_agent_whose_loop_is_on_the_host_is_refused(self):
+    def test_harness_agent_runs_from_the_kit(self):
+        # Its loop and the wrapper that starts its container are both the kit's, as
+        # an extra profile and as the default one; claude's adapter stays provision's.
+        kit_bin = f"{kvm.GUEST_KIT}/bin/harness-agent"
+        wrapper = f"{kvm.GUEST_KIT}/scripts/sandbox/harness-agent-in-podman.sh"
         a = self.A()
-        a.agent = "bash,harness-agent"
-        with self.assertRaises(SystemExit):
-            kvm.agent_names(a)
-        a.agent = "bash,sandbox-bash"
-        self.assertEqual(kvm.agent_names(a), ["bash", "sandbox-bash"])
+        a.agent = "claude,harness-agent"
+        flags = kvm.runner_flags(a)
+        got = dict(zip(flags[::2], flags[1::2]))
+        self.assertEqual(got["--agent-stream-adapter"], f"{kvm.GUEST_BIN}/harness-stream-adapter")
+        (p,) = json.loads(got["--agent-profiles"])
+        self.assertEqual((p["bin"], p["streamAdapter"]), (wrapper, kit_bin))
+        self.assertTrue(p["streamOnly"])
+        self.assertNotIn(str(kvm._ROOT), got["--agent-profiles"])
+        a.agent = "harness-agent"
+        flags = kvm.runner_flags(a)
+        got = dict(zip(flags[::2], flags[1::2]))
+        self.assertEqual((got["--agent-bin"], got["--agent-stream-adapter"]), (wrapper, kit_bin))
+        self.assertTrue(kvm.runs_in_kit("harness-agent"))
+        self.assertFalse(kvm.runs_in_kit("claude"))
 
 
 class TimezoneTest(unittest.TestCase):
@@ -695,7 +708,7 @@ class RemoteOnTest(unittest.TestCase):
         self.bindir = self.tmp / "bin"
         self.bindir.mkdir()
         for n in ("agent-runner", "harness-cli", "harness-stream-adapter",
-                  "harness-transcript", "sandbox-connect-proxy"):
+                  "harness-transcript", "sandbox-connect-proxy", "harness-agent"):
             (self.bindir / n).write_bytes(b"\x7fELF" + n.encode())
         self.agent = self.tmp / "claude-payload"
         self.agent.write_bytes(b"agent")
@@ -757,6 +770,8 @@ class RemoteOnTest(unittest.TestCase):
         a = self.args(cmd="sandbox", bin_dir=str(self.bindir), agent_bin=str(self.agent))
         rels = self.rels(kvm.ship_files(a, "sandbox"))
         self.assertIn("bin/sandbox-connect-proxy", rels)
+        self.assertIn("bin/harness-agent", rels)
+        self.assertIn("bin/harness-agent", self.rels(kvm.sandbox_kit(kvm.ship_files(a, "sandbox"))))
         self.assertIn("scripts/sandbox/agent-in-podman.sh", rels)
         self.assertIn("scripts/sandbox/Containerfile", rels)
         self.assertFalse([r for r in rels if "__pycache__" in r])
