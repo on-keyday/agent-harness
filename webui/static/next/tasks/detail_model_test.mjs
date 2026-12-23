@@ -2,7 +2,7 @@
 import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACTIONS, CATEGORIES, detailModel, offered, resumeTarget, infoRows, oneshotNote } from "./detail_model.js";
+import { ACTIONS, CATEGORIES, detailModel, offered, resumeTarget, infoRows, oneshotNote, stateKey, stateChange } from "./detail_model.js";
 
 const T = (o = {}) => ({ id: "a".repeat(32), status: "Detached", kind: "Interactive", repoPath: "/w/r", runMode: "foreground", ...o });
 const all = (m) => [...m.primary, ...m.categories.flatMap((c) => c.ids)];
@@ -116,4 +116,12 @@ test("infoRows: level row beside the spawn limits, with its help, only when coun
   assert.equal(rows[i].value, "2");
   assert.equal(rows[i].help, "spawn-depth vs level");
   assert.equal(infoRows(T(spawn), "", null).some((r) => r.label === "level"), false);
+});
+
+test("a state change is told between two states, not from or to a task that is not read", () => {
+  const detached = stateKey(T()), running = stateKey(T({ status: "Running" }));
+  assert.equal(stateChange(running, detached), "Running → Detached");
+  assert.equal(stateChange(detached, detached), "");
+  assert.equal(stateChange("", detached), "", "the first snapshot after a reload");
+  assert.equal(stateChange(detached, ""), "");
 });

@@ -230,3 +230,11 @@ export function oneshotNote(t) {
 export function stateKey(t) {
   return `${t.kind}|${t.status}|${t.runMode || ""}`;
 }
+
+// stateChange: the "old → new" text between two stateKeys, "" when there is
+// none. An empty key means the task is not in a snapshot (not read yet, or
+// gone from the list), which is not a state to change from or to.
+export function stateChange(prev, key) {
+  if (!prev || !key || prev === key) return "";
+  return `${prev.split("|")[1]} → ${key.split("|")[1]}`;
+}

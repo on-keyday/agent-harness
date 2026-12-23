@@ -11,7 +11,7 @@ import { useStore } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
 import { levelView } from "../kernel/task_level.js";
 import { poll } from "../kernel/runtime.js";
-import { ACTIONS, detailModel, resumeTarget, infoRows, oneshotNote, stateKey } from "./detail_model.js";
+import { ACTIONS, detailModel, resumeTarget, infoRows, oneshotNote, stateKey, stateChange } from "./detail_model.js";
 import { rowModel, heldFor } from "../kit/task_row_model.js";
 import { run, resume } from "./actions.js";
 import { harness } from "./bridge.js";
@@ -106,9 +106,11 @@ function useTapGuard(key) {
   const [guard, setGuard] = useState(false);
   const [changed, setChanged] = useState("");
   useEffect(() => {
-    if (prev.current === key) return undefined;
-    setChanged(`${prev.current.split("|")[1]} → ${key.split("|")[1]}`);
+    if (!key) return undefined;
+    const text = stateChange(prev.current, key);
     prev.current = key;
+    if (!text) return undefined;
+    setChanged(text);
     if (!pointerDown) return undefined;
     setGuard(true);
     const release = () => { setGuard(false); lifts.delete(release); };
