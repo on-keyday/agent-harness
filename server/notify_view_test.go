@@ -80,6 +80,8 @@ func TestNotifications_FilteredByNotifyViewScope(t *testing.T) {
 	global := create(protocol.TaskID{}, authority.Grant{Caps: nv, Scope: authority.Scope{Base: protocol.ScopeBase_Global}})
 	named := create(protocol.TaskID{}, authority.Grant{Caps: nv, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree,
 		Overrides: []authority.ScopeOverride{{Caps: nv, Base: protocol.ScopeBase_None, IDs: []string{stranger}}}}})
+	namesChild := create(protocol.TaskID{}, authority.Grant{Caps: nv, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree,
+		Overrides: []authority.ScopeOverride{{Caps: nv, Base: protocol.ScopeBase_None, IDs: []string{child}}}}})
 
 	emit := func(source, text string) {
 		h.OnNotify(source, protocol.NotifyEvent{Origin: protocol.NotifyOrigin_External, TextLen: uint16(len(text)), Text: []byte(text)})
@@ -100,6 +102,7 @@ func TestNotifications_FilteredByNotifyViewScope(t *testing.T) {
 		{"global", global, every},
 		{"a named task", named, []string{"stranger"}},
 		{"operator", "", every},
+		{"a named task, pruned below", namesChild, []string{"child"}},
 	}
 
 	emitAll() // before anyone joins: the backlog
@@ -124,7 +127,7 @@ func TestNotifications_FilteredByNotifyViewScope(t *testing.T) {
 	}
 
 	// A pruned task leaves its creator's subtree, live and in the backlog; a
-	// global scope still reads what it sent.
+	// global scope and a scope naming its id still read what it sent.
 	h.Tasks.Finish(child, 0, nil)
 	if n, _, _ := h.Tasks.PruneByIDs(nil, []string{child}); n != 1 {
 		t.Fatalf("pruned %d tasks, want the child", n)
@@ -135,6 +138,14 @@ func TestNotifications_FilteredByNotifyViewScope(t *testing.T) {
 	}
 	if got := streams[2].take(); !slices.Equal(got, []string{"after prune"}) {
 		t.Errorf("global: %q from a pruned task, want it", got)
+	}
+	if got := streams[5].take(); !slices.Equal(got, []string{"after prune"}) {
+		t.Errorf("a named task: %q from it once pruned, want it", got)
+	}
+	lateNamed := tcid("late reader naming the pruned task")
+	recordTask(t, h, lateNamed, namesChild)
+	if got := watchNotifications(t, s, lateNamed).take(); !slices.Equal(got, []string{"child", "child", "after prune"}) {
+		t.Errorf("a named task: backlog after its prune = %q, want all it sent", got)
 	}
 	late := tcid("late subtree reader")
 	recordTask(t, h, late, reader)
