@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
-
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -236,7 +234,8 @@ func rebaseHeadOnTip(rev, tip string, hasWorktree bool) string {
 // runner host.
 //
 // --submodule=diff is the exception: git runs a second `git diff` inside the
-// submodule, and that one inherits neither flag (see runner/hostgit).
+// submodule, and that one inherits neither flag. What stops a driver there is
+// the confinement of runner/hostgit.
 func gitArgv(req *protocol.RunnerGitQueryRequest, tip string, hasWorktree bool) ([]string, protocol.GitRunStatus) {
 	base := string(req.BaseRev)
 	target := string(req.TargetRev)
@@ -465,18 +464,25 @@ func refExists(repoPath, ref string) bool {
 // own worktree: git is then told its git directory instead of reading the
 // worktree's .git file (hostgit.Worktree). Otherwise git finds the repository
 // from cwd — the runner's root, or a repository nested in the worktree. A
-// nested one is the agent's throughout: its .git and config decide what git
-// reads, including paths outside the worktree (see runner/hostgit).
+// nested one is the agent's throughout: its .git and config say where git
+// reads, so readable, when set, bounds that (hostgit.Cmd.LimitReads).
 type gitPlace struct {
-	cwd string
-	wt  *hostgit.Worktree
+	cwd      string
+	wt       *hostgit.Worktree
+	readable []string
 }
 
-func (p gitPlace) command(ctx context.Context, argv ...string) *exec.Cmd {
+func (p gitPlace) command(ctx context.Context, argv ...string) *hostgit.Cmd {
+	var cmd *hostgit.Cmd
 	if p.wt != nil {
-		return p.wt.Command(ctx, argv...)
+		cmd = p.wt.Command(ctx, argv...)
+	} else {
+		cmd = hostgit.Command(ctx, p.cwd, argv...)
 	}
-	return hostgit.Command(ctx, p.cwd, argv...)
+	if p.readable != nil {
+		cmd.LimitReads(p.readable...)
+	}
+	return cmd
 }
 
 // runGitQuery is runGitAt for a directory git finds the repository from.
@@ -536,6 +542,9 @@ func runGitAt(ctx context.Context, place gitPlace, argv []string, maxBytes uint3
 			strings.Contains(low, "bad object"):
 			return nil, stderr, false, protocol.GitRunStatus_BadRev
 		default:
+			if refused := cmd.Refused(); refused != "" {
+				stderr += "\n" + refused
+			}
 			return nil, stderr, false, protocol.GitRunStatus_GitFailed
 		}
 	}
@@ -691,8 +700,25 @@ func (s *Session) buildGitResult(ctx context.Context, req *protocol.RunnerGitQue
 		place.wt = &wt
 	}
 
+	// git is about to enter a repository the agent may have written: one named
+	// with --subrepo, or the submodules --submodule=diff opens. It reads the
+	// task's directory and the repository's own git directory (a submodule's
+	// is in there), and no other place that repository points at.
+	if sub != "" || req.SubmoduleDiff() {
+		common, err := gitCommonDir(repoPath)
+		if err != nil {
+			return fail(protocol.GitRunStatus_GitFailed, err.Error())
+		}
+		place.readable = []string{base, common}
+	}
+
 	out, stderr, truncated, st := runGitAt(ctx, place, argv, clampMaxBytes(req.MaxBytes))
 	if st != protocol.GitRunStatus_Ok {
+		if place.readable != nil && st == protocol.GitRunStatus_GitFailed {
+			if _, unlimited := hostgit.Confinement(); unlimited == "" {
+				stderr += "\n(git may read only " + strings.Join(place.readable, " and ") + " for this query)"
+			}
+		}
 		return fail(st, stderr)
 	}
 

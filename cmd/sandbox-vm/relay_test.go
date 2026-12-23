@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/on-keyday/agent-harness/sandboxvm"
+
+	"github.com/on-keyday/agent-harness/internal/landlock"
 )
 
 func fakeGuest(t *testing.T, frames func(c net.Conn)) net.Conn {
@@ -139,7 +141,7 @@ func TestRelayRefusesHostFrames(t *testing.T) {
 }
 
 func TestRestrictWritesBlocksOutside(t *testing.T) {
-	if landlockABI() < 1 {
+	if landlock.ABI() < 1 {
 		t.Skip("no Landlock")
 	}
 	in, out := t.TempDir(), t.TempDir()

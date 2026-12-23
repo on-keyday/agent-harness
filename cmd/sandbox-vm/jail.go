@@ -14,6 +14,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/on-keyday/agent-harness/internal/landlock"
 )
 
 // jailSpec is `sandbox-vm jail`'s arguments.
@@ -160,16 +162,16 @@ func jailMain(args []string) error {
 	if err := dropCapabilities(lastCap); err != nil {
 		return fmt.Errorf("jail: %w", err)
 	}
-	rules := []llRule{{Path: "/", Access: llRead}}
+	rules := []landlock.Rule{{Path: "/", Access: landlock.Read}}
 	for _, b := range s.Binds {
 		switch {
 		case b.Dev:
-			rules = append(rules, llRule{Path: b.Dst, Access: llDev})
+			rules = append(rules, landlock.Rule{Path: b.Dst, Access: landlock.Dev})
 		case !b.ReadOnly:
-			rules = append(rules, llRule{Path: b.Dst, Access: llRead | llWrite | llUnix})
+			rules = append(rules, landlock.Rule{Path: b.Dst, Access: landlock.Read | landlock.Write | landlock.Unix})
 		}
 	}
-	if err := landlockRestrict(rules, llHandledFS(landlockABI())); err != nil {
+	if err := landlock.RestrictThread(rules, landlock.HandledFS(landlock.ABI()), landlock.Scoped(landlock.ABI())); err != nil {
 		return fmt.Errorf("jail: %w", err)
 	}
 	return syscall.Exec(s.Argv[0], s.Argv, os.Environ())

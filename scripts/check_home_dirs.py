@@ -45,6 +45,7 @@ import sys
 
 # Other programs' own directories, named so the harness can read or mount them.
 FOREIGN = {
+    "git": "git's own config, ignore and attributes files (runner/hostgit lets a confined git read them)",
     "opencode": "the opencode agent's config, data, cache and state (sandbox mounts)",
     "kiro-cli": "the kiro agent's login database (sandbox mounts)",
     "libvirt": "libvirt's own qemu directory (kvm-runner reads it)",

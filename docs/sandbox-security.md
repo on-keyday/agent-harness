@@ -36,11 +36,9 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   running the planted command without the override and not with it:
   `core.fsmonitor`, a hook (`core.hooksPath`, and `hook.<name>.command` on
   2.56.1), `gpg.program` through `log.showSignature`, and
-  `remote.<name>.uploadpack` through a lazy fetch. **Still open:** a key that
-  holds a name the repository chooses has no override.
-  `filter.<driver>.clean` in the nested config still runs at those statuses,
-  the one at task end included, and `diff.external` in it runs under
-  `git diff --submodule` (both measured after the change).
+  `remote.<name>.uploadpack` through a lazy fetch. A filter or diff driver is
+  named by the repository and has no override; what stops those is the next
+  item.
   What stays writable is enough to move any branch of the shared repo:
   `git update-ref refs/heads/<any> HEAD` from inside the container created
   that branch in the host's repo, and a file written into `.git/objects/`
@@ -56,6 +54,57 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   removed); the host reads them and commits. Ask the agent not to commit, or
   it reports the failure. The log line reads `git=ro`, or `git=none` outside
   a git checkout.
+- **The runner's git can start git and nothing else (Linux):** every git the
+  runner starts for a query or for the cleanup at task end runs under Landlock
+  and a seccomp filter, which its child processes inherit
+  (`runner/hostgit/confine_linux.go`). An execve of anything but git is refused
+  whatever config key names it: `filter.<driver>.clean`/`.process`,
+  `diff.external`, `diff.<driver>.command`/`.textconv`, in the worktree or in
+  a repository nested in it. It also writes nothing. Landlock alone was not
+  enough: it must let git's ELF interpreter be executed, and `diff.external`
+  naming the interpreter then ran a program out of a submodule (measured
+  2026-12-24).
+  - **Reading:** a git that enters a nested repository (`--subrepo`,
+    `--submodule`) opens files only in the task's directory, the repository's
+    git directory, the system's program directories and the host's own git
+    config. Before, a nested `core.worktree`, a `.git` file or
+    `objects/info/alternates` naming a host path put that path's files in the
+    answer (measured 2026-12-24): a task holding `file_read` could read any
+    file of the runner's user. A nested repository that legitimately lives
+    elsewhere (a worktree of a repository outside the task's directory, a
+    `clone --shared`) is not readable: `--subrepo` fails, naming the readable
+    directories, and `--submodule` reports such a submodule as
+    `(commits not present)`. `--submodule` also fails when the task's own
+    repository borrows objects (`clone --shared`, `--reference`): the list of
+    those places is a file the sandbox can write, so it is not trusted.
+    A plain diff no longer follows `diff.submodule` in a config.
+  - **Cost: a legitimate filter is refused too.** The filters still run when
+    the runner makes the worktree, so LFS files are checked out. But when the
+    worktree's index does not vouch for an LFS file (nobody has run
+    `git status` in it since the checkout, or the file was touched), a
+    `git status` or `diff` query fails with `clean filter 'lfs' failed` and the
+    refused command, the worktree is kept at task end, and an issue's delivery
+    check gets the same error. A driver that is not `required` makes the file
+    read as modified instead. No uncommitted content is lost to this: without
+    its filter a file passes for unchanged only when its bytes on disk are the
+    committed ones. A `git` on the runner's `PATH` that is a shell script is
+    bypassed for the git it wraps.
+  - **`HARNESS_HOST_GIT_UNCONFINED=1`** in the runner's environment turns all
+    of this off for that runner, for an operator whose repositories need such
+    a filter.
+  - **Where it does not hold:** Windows, macOS, a kernel without Landlock
+    (5.13, and enabled) or where the seccomp listener cannot read git's memory
+    (`kernel.yama.ptrace_scope` of 2 or more; not measured). git still runs there, with the
+    overrides alone, and the runner logs `git on this host is NOT confined`
+    with the reason, once at its start. On Linux the log says
+    `git on this host is confined` when it holds.
+  - **Not covered:** `git worktree add`/`remove` and other git in the
+    repository itself, whose config the sandbox cannot write; a git you run by
+    hand in the worktree, which obeys the nested config as ever; the host's
+    git config, readable through a nested `core.worktree`; a status of the
+    worktree, which says whether a nested repository pointing outside is dirty;
+    and the read limit in NoWorktree mode, where the agent may replace the
+    root's own `.git`.
 - **Links in the tree, when the runner injects its files:** at every start and
   resume the runner, on the host, writes its settings, hooks, skills and
   `CLAUDE.md`/`AGENTS.md`/`GEMINI.md` into the tree (`runner/inject.go`). A link

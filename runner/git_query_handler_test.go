@@ -465,6 +465,10 @@ func TestBuildGitResultSubmoduleDiffInlinesTheInnerChange(t *testing.T) {
 // here a process start costs ~300ms (measured — every query took ~900ms and
 // each ran three of them), so a probe that is "just one exec" is most of the
 // latency. Counting it is the only way to keep that from creeping back in.
+//
+// The confinement of Linux is off for the count: it runs the program a wrapper
+// script on PATH wraps, and so would go around this one. It adds processes of
+// its own (one `git config` for a nested repository), on Linux only.
 func countGitSpawns(t *testing.T, fn func()) int {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -481,6 +485,7 @@ func countGitSpawns(t *testing.T, fn func()) int {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HARNESS_HOST_GIT_UNCONFINED", "1")
 	fn()
 	b, err := os.ReadFile(log)
 	if err != nil {

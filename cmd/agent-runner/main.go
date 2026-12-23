@@ -32,6 +32,7 @@ import (
 	"github.com/on-keyday/agent-harness/hoststats"
 	"github.com/on-keyday/agent-harness/runner"
 	"github.com/on-keyday/agent-harness/runner/agentskills"
+	"github.com/on-keyday/agent-harness/runner/hostgit"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/shutdownwatch"
 )
@@ -485,6 +486,9 @@ func main() {
 	// A worktree root that cannot give a task a worktree is warned about, not
 	// refused: it can be fixed later (git init, a commit) with no restart, and
 	// every open checks it again (roots-file spec D12).
+	// Decided and logged here rather than at the first git query, so that a
+	// host whose git runs unconfined says so at every start.
+	hostgit.Confinement()
 	for _, problem := range runner.WorktreeRootProblems(roots) {
 		slog.Warn("worktree root unusable until fixed", "problem", problem)
 	}

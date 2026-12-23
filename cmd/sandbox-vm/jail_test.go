@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/on-keyday/agent-harness/internal/landlock"
 )
 
 func TestJailArgsParse(t *testing.T) {
@@ -36,7 +38,7 @@ func TestJailArgsParse(t *testing.T) {
 }
 
 func TestLandlockBlocksOutsideReads(t *testing.T) {
-	if landlockABI() < 1 {
+	if landlock.ABI() < 1 {
 		t.Skip("no Landlock")
 	}
 	inside, outside := t.TempDir(), t.TempDir()
@@ -59,7 +61,7 @@ func TestLandlockChild(t *testing.T) {
 		t.Skip("child only")
 	}
 	runtime.LockOSThread() // the restriction is the calling thread's
-	if err := landlockRestrict([]llRule{{Path: in, Access: llRead}}, llHandledFS(landlockABI())); err != nil {
+	if err := landlock.RestrictThread([]landlock.Rule{{Path: in, Access: landlock.Read}}, landlock.HandledFS(landlock.ABI()), landlock.Scoped(landlock.ABI())); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.ReadFile(filepath.Join(in, "ok")); err != nil {

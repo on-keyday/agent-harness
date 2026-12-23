@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -35,7 +34,7 @@ type WorktreeManager struct {
 
 // git is a git command run in the repository itself. Every git the manager
 // starts goes through hostgit: see that package for what it forces and why.
-func (wm *WorktreeManager) git(args ...string) *exec.Cmd {
+func (wm *WorktreeManager) git(args ...string) *hostgit.Cmd {
 	return hostgit.RootCommand(context.Background(), wm.Repo, args...)
 }
 
@@ -390,8 +389,9 @@ func pinWorktree(repo, taskID string) (hostgit.Worktree, error) {
 
 // gitCommonDir is the directory holding repo's config, objects and refs.
 // <repo>/.git when that is a directory; otherwise (a bare repository, or a
-// checkout whose .git is a file) git is asked, from the root, which the
-// operator named and no task writes.
+// checkout whose .git is a file) git is asked, from the root the operator
+// named. A sandboxed task does not write that .git, except in no-worktree mode,
+// where the root is the agent's own tree and there is no boundary to keep.
 func gitCommonDir(repo string) (string, error) {
 	dotGit := filepath.Join(repo, ".git")
 	if st, err := os.Lstat(dotGit); err == nil && st.IsDir() {

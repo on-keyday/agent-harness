@@ -47,3 +47,17 @@ func TestStateFollowsXDGStateHome(t *testing.T) {
 		}
 	}
 }
+
+func TestGitUserConfigFollowsXDGConfigHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if got, err := GitUserConfig(); err != nil || got != filepath.Join(home, ".config", "git") {
+		t.Fatalf("GitUserConfig() = %q, %v", got, err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "x"))
+	if got, err := GitUserConfig(); err != nil || got != filepath.Join(home, "x", "git") {
+		t.Fatalf("GitUserConfig() = %q, %v", got, err)
+	}
+}

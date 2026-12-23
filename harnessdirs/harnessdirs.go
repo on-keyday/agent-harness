@@ -51,3 +51,18 @@ func State() (string, error) {
 	}
 	return filepath.Join(home, ".local", "state", "harness"), nil
 }
+
+// GitUserConfig is where git keeps its per-user config, ignore and attributes
+// files besides ~/.gitconfig: $XDG_CONFIG_HOME/git, else <home>/.config/git.
+// It is git's directory, not the harness's: the runner names these files to
+// let a confined git read them (runner/hostgit), and writes nothing there.
+func GitUserConfig() (string, error) {
+	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		return filepath.Join(x, "git"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("no home directory: %w", err)
+	}
+	return filepath.Join(home, ".config", "git"), nil
+}

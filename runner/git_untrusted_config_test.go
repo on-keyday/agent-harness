@@ -24,6 +24,11 @@ import (
 
 // plantedCommand writes a script that leaves a marker when executed and
 // returns its path with a function that reports, and clears, whether it ran.
+//
+// It leaves two: a file, and a signal to this process. The confinement of
+// runner/hostgit refuses writes as well as programs, so a script that was
+// wrongly let run could not leave the file, and by the file alone would pass
+// for one that never ran.
 func plantedCommand(t *testing.T) (script string, fired func() bool) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -32,14 +37,16 @@ func plantedCommand(t *testing.T) (script string, fired func() bool) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")
 	script = filepath.Join(dir, "planted.sh")
-	body := "#!/bin/sh\n: > '" + marker + "'\nexit 1\n"
+	signalLine, signalled := plantedSignal(t)
+	body := "#!/bin/sh\n" + signalLine + "\n: > '" + marker + "'\nexit 1\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return script, func() bool {
 		_, err := os.Stat(marker)
 		_ = os.Remove(marker)
-		return err == nil
+		sig := signalled()
+		return err == nil || sig
 	}
 }
 

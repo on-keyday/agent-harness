@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/on-keyday/agent-harness/internal/landlock"
 )
 
 // jailProbe runs inside `sandbox-vm jail` (the test binary as /probe, with
@@ -76,7 +78,7 @@ func staticTestBinary(t *testing.T) string {
 
 func TestJailHoldsAgainstAProbe(t *testing.T) {
 	self := staticTestBinary(t)
-	if landlockABI() < 1 {
+	if landlock.ABI() < 1 {
 		t.Skip("no Landlock")
 	}
 	dir := t.TempDir()

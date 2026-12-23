@@ -445,7 +445,10 @@ bin/harness-cli git file   <task-id> [--staged | --rev REV] <path>
 # still only filters within it. Submodules are listed too, so the same route
 # browses a submodule's history; `--submodule` on diff/show instead inlines a
 # submodule's changes into one combined diff (off by default: that output is
-# not an applyable patch).
+# not an applyable patch). Inside a nested repository git reads the task's
+# directory and the repository's own .git, nothing else of the host, and no
+# query runs a filter or diff driver, git-lfs included (on Linux; see
+# docs/sandbox-security.md for what that does to an LFS repository).
 #
 # `file` shows one file WHOLE rather than the lines that changed, from the
 # side you name (working tree by default). The same view is on `G` in the
