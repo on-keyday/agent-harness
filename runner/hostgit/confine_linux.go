@@ -426,33 +426,60 @@ func (c *Cmd) supervise(sock int, allowed []string, dir string) {
 			slog.Warn("git on this host was refused a command its config names", "command", *c.refused.Load(), "refused", refused, "dir", dir)
 		}
 	}()
+	// Closing the listener while git runs makes its next execve fail with
+	// ENOSYS, so only the filter's last user ending (POLLHUP) ends this quietly.
+	abandon := func(call string, err error) {
+		slog.Warn("git's execve calls are no longer answered: it fails at its next one", "call", call, "err", err, "dir", dir)
+	}
 	for {
 		fds := []unix.PollFd{{Fd: int32(listener), Events: unix.POLLIN}}
-		if _, err := unix.Poll(fds, -1); err == unix.EINTR {
+		if _, err := unix.Poll(fds, -1); err == unix.EINTR || err == unix.ENOMEM {
 			continue
 		} else if err != nil {
+			abandon("poll", err)
 			return
 		}
-		if fds[0].Revents&unix.POLLIN == 0 {
+		switch got := fds[0].Revents; {
+		case got&unix.POLLIN != 0:
+		case got&unix.POLLHUP != 0:
 			return
+		case got&unix.POLLNVAL != 0:
+			abandon("poll", unix.EBADF)
+			return
+		default:
+			// POLLERR alone is the listener's EINTR: a signal came while its poll
+			// waited for the filter's lock (seccomp_notify_poll). This process
+			// gets them all the time, for the scheduler and for ended children.
+			continue
 		}
 		var req seccompNotif
 		if e := ioctl(listener, unix.SECCOMP_IOCTL_NOTIF_RECV, unsafe.Pointer(&req)); e == unix.EINTR || e == unix.ENOENT {
 			continue // ENOENT: the caller was killed while it waited
 		} else if e != 0 {
+			abandon("receive", e)
 			return
 		}
 		resp := seccompNotifResp{ID: req.ID, Flags: unix.SECCOMP_USER_NOTIF_FLAG_CONTINUE}
-		if !mayExec(int(req.PID), req.Args[0], allowed) {
+		if ok, err := mayExec(int(req.PID), req.Args[0], allowed); !ok {
 			resp.Flags, resp.Error = 0, -int32(unix.EACCES)
 			if refused++; refused == 1 {
-				cmd := describeExec(int(req.PID), req.Args[0], req.Args[1])
+				cmd := fmt.Sprintf("unreadable: %v", err)
+				if err == nil {
+					cmd = describeExec(int(req.PID), req.Args[0], req.Args[1])
+				}
 				c.refused.Store(&cmd)
 			}
 		}
 		// The caller may be gone by now, its pid another process's: then what
 		// was read is not its, and the answer goes nowhere (ENOENT).
-		_ = ioctl(listener, unix.SECCOMP_IOCTL_NOTIF_SEND, unsafe.Pointer(&resp))
+		e := unix.EINTR
+		for e == unix.EINTR { // not delivered: git would wait for it forever
+			e = ioctl(listener, unix.SECCOMP_IOCTL_NOTIF_SEND, unsafe.Pointer(&resp))
+		}
+		if e != 0 && e != unix.ENOENT {
+			abandon("answer", e)
+			return
+		}
 	}
 }
 
@@ -508,17 +535,9 @@ func ioctl(fd int, req uintptr, arg unsafe.Pointer) unix.Errno {
 	return e
 }
 
-func mayExec(pid int, pathAddr uint64, allowed []string) bool {
+func mayExec(pid int, pathAddr uint64, allowed []string) (bool, error) {
 	path, err := readString(pid, pathAddr)
-	if err != nil {
-		return false
-	}
-	for _, a := range allowed {
-		if path == a {
-			return true
-		}
-	}
-	return false
+	return err == nil && slices.Contains(allowed, path), err
 }
 
 // describeExec is what a refused execve asked for, for the log: its argv, so

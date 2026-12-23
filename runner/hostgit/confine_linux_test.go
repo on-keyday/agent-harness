@@ -4,16 +4,22 @@ package hostgit
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/on-keyday/agent-harness/internal/landlock"
 )
@@ -279,6 +285,86 @@ func TestConfinedGitBehavesAsAProcess(t *testing.T) {
 	start := time.Now()
 	if err := cmd.Wait(); err == nil || time.Since(start) > 5*time.Second {
 		t.Fatalf("cancelled git: %v after %v", err, time.Since(start))
+	}
+}
+
+// Signals reach every thread of a Go process. One that lands in a call on the
+// listener must neither close it (the execve then fails with ENOSYS and git
+// does not start) nor lose an answer (the execve then never returns). A thread
+// here takes the place of git and asks as fast as it can.
+func TestSignalsDoNotStopTheSupervisor(t *testing.T) {
+	needConfinement(t)
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const calls = 30000
+	var asked atomic.Int64
+	result := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread() // never unlocked: the thread ends, and its filter
+		result <- func() error {
+			if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+				return err
+			}
+			listener, err := filterExecve()
+			if err != nil {
+				return err
+			}
+			err = unix.Sendmsg(pair[1], []byte{0}, unix.UnixRights(listener), nil, 0)
+			unix.Close(listener)
+			unix.Close(pair[1])
+			if err != nil {
+				return err
+			}
+			path, err := unix.BytePtrFromString("/not/git")
+			if err != nil {
+				return err
+			}
+			for i := range calls {
+				_, _, e := unix.Syscall(unix.SYS_EXECVE, uintptr(unsafe.Pointer(path)), 0, 0)
+				if e != unix.EACCES {
+					return fmt.Errorf("execve %d of %d: %v, want the refusal %v", i, calls, e, unix.EACCES)
+				}
+				asked.Add(1)
+			}
+			return nil
+		}()
+	}()
+	c := &Cmd{listenerErr: make(chan error, 1)}
+	supervised := make(chan struct{})
+	go func() {
+		defer close(supervised)
+		c.supervise(pair[0], nil, t.Name())
+	}()
+
+	timeout := time.After(40 * time.Second)
+	for {
+		select {
+		case err := <-result:
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-supervised:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the supervisor outlived the filter's last user")
+			}
+			return
+		case <-timeout:
+			t.Fatalf("no answer to execve %d of %d", asked.Load(), calls)
+		default:
+		}
+		threads, err := os.ReadDir("/proc/self/task")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, th := range threads {
+			tid, _ := strconv.Atoi(th.Name())
+			// What the Go scheduler itself sends to preempt a goroutine.
+			_ = unix.Tgkill(os.Getpid(), tid, unix.SIGURG)
+		}
+		time.Sleep(20 * time.Microsecond)
 	}
 }
 
