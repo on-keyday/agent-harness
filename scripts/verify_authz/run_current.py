@@ -73,6 +73,8 @@ def main():
             sys.stderr.write(r.stderr[-4000:])
         return r.returncode
     finally:
+        # The results stay for reading a failure; the 15 MB binary does not.
+        probe.unlink(missing_ok=True)
         dummy("down", "--name", name)
 
 
