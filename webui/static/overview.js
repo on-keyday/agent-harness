@@ -46,7 +46,9 @@ function overviewSectionsModel(o) {
       rows: (o.forwards || []).map((f) => ({
         kind: "forward", key: String(f.id), text: `${f.dir} ${f.spec}  ${f.repo} ${short(f.task_id)}`,
       })) },
-    { section: "board", header: `Board ${o.topic_count} topics · ${o.msg_total} msgs`, error: o.board_err || "",
+    { section: "board", header: o.board_withheld ? "Board: 表示なし (board_observe が必要)"
+      : `Board ${o.topic_count} topics · ${o.msg_total} msgs`,
+      error: o.board_err || "",
       rows: (o.topics || []).map((t) => ({
         kind: "topic", key: t.name, head: t.head, text: `${t.name}  ${t.msg_count} msgs  ${t.age}`,
       })) },

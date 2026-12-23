@@ -47,6 +47,15 @@ test("hosts withheld for want of runner_view say so instead of a zero", () => {
   assert.doesNotMatch(hosts.header, /slot/);
 });
 
+test("a board withheld for want of board_observe says so instead of a zero", () => {
+  const board = (o) => page.overviewSectionsModel(o).find((x) => x.section === "board");
+  const s = board({ ...empty, board_withheld: true });
+  assert.match(s.header, /board_observe が必要/);
+  assert.doesNotMatch(s.header, /topics/);
+  assert.equal(s.error, "");
+  assert.match(board({ ...empty, board_withheld: false }).header, /0 topics/);
+});
+
 test("rows carry what a tap opens, and the bridge's text as given", () => {
   const o = {
     ...empty,

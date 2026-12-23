@@ -29,6 +29,8 @@ type OverviewFetchMsg struct {
 	Topics      []cli.BoardTopicRow
 	Newest      map[string]*cli.BoardMessage
 	TopicsErr   error
+	// TopicsWithheld: the board was not read, for want of board_observe.
+	TopicsWithheld bool
 }
 
 // overviewTickMsg asks for the next fetch of generation gen. Only an open
@@ -50,7 +52,7 @@ func DoOverviewFetch(c *cli.Client, gen int) tea.Cmd {
 		m := OverviewFetchMsg{gen: gen}
 		m.Conns, m.ConnsErr = c.ConnListWith(ctx)
 		m.Forwards, m.ForwardsErr = c.PortForwardListWith(ctx, cli.ForwardListQuery{})
-		m.Topics, m.Newest, m.TopicsErr = c.OverviewBoardWith(ctx)
+		m.Topics, m.Newest, m.TopicsWithheld, m.TopicsErr = c.OverviewBoardWith(ctx)
 		return m
 	}
 }
@@ -218,6 +220,8 @@ func overviewRows(o cli.Overview, pending, capsUnread bool) []overviewRow {
 	}
 	if pending {
 		head("board", "board: …")
+	} else if o.BoardWithheld {
+		head("board", "board: "+cli.BoardWithheldNote)
 	} else {
 		head("board", fmt.Sprintf("board: %d topics, %d messages", o.TopicCount, o.MsgTotal))
 	}
@@ -283,7 +287,7 @@ func (a *App) rebuildOverview() {
 		Runners: a.runnersSnapshot, RunnersWithheld: a.runnersWithheld, RunnersLimited: a.runnersLimited, Tasks: tasks,
 		Conns: f.Conns, ConnsErr: f.ConnsErr,
 		Forwards: f.Forwards, ForwardsErr: f.ForwardsErr,
-		Topics: f.Topics, TopicsErr: f.TopicsErr, Newest: f.Newest,
+		Topics: f.Topics, TopicsErr: f.TopicsErr, TopicsWithheld: f.TopicsWithheld, Newest: f.Newest,
 		CapsRequests: a.capsRequests.all,
 	}, time.Now()), !a.overviewHave, !a.capsReqKnown)
 }

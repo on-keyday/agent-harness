@@ -2388,7 +2388,7 @@ func harnessOverview(this js.Value, args []js.Value) any {
 				Conns: lastConns, ConnsErr: lastConnsErr,
 				Forwards: lastForwards, ForwardsErr: lastForwardsErr,
 			}
-			in.Topics, in.Newest, in.TopicsErr = c.OverviewBoardWith(rootCtx)
+			in.Topics, in.Newest, in.TopicsWithheld, in.TopicsErr = c.OverviewBoardWith(rootCtx)
 			in.CapsRequests, _, in.CapsRequestsErr = c.CapsRequestList(rootCtx)
 			blob, err := json.Marshal(cli.BuildOverview(in, time.Now()))
 			if err != nil {

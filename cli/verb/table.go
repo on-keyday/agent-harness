@@ -2607,7 +2607,7 @@ var Verbs = []VerbSpec{
 		// doing (2026-11-17-overview-design.md). Computed once in
 		// cli.BuildOverview; every surface prints it as given.
 		Path: []string{"overview"}, CmdlineSurfaces: CLI | TUI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_ListConns, protocol.TaskControlKind_ListPortForwards, protocol.TaskControlKind_BoardTopics, protocol.TaskControlKind_BoardRead, protocol.TaskControlKind_CapsRequestList},
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_ListConns, protocol.TaskControlKind_ListPortForwards, protocol.TaskControlKind_Whoami, protocol.TaskControlKind_BoardTopics, protocol.TaskControlKind_BoardRead, protocol.TaskControlKind_CapsRequestList},
 		WebUIDispatch: WebUIDispatch{Fn: "overviewView", Local: true},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/overview.go:OverviewModel"},
@@ -2619,7 +2619,8 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"sections: needs you, caps requests (the pending entries and the tasks waiting on them), tasks, hosts, forwards, board -- each its count and at most three rows",
-			"a section whose source the caller may not read (conns, forwards, the board) prints its error; the others still print",
+			"a section whose source fails (conns, forwards, the board) prints its error; the others still print",
+			"without board_observe the board is not read, so no caps request is filed for it: its line says it needs the bit (--json: board_withheld)",
 			"the board rows carry the newest message's first line, escaped",
 		},
 		Action: "OverviewAction",

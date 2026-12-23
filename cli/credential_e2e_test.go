@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/cliopts"
@@ -27,7 +28,7 @@ import (
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
-// startCredentialServer is an in-process server, with an operator PSK when
+// startCredentialServer is an in-process server with a board, and an operator PSK when
 // psk is non-empty. The process env is scrubbed of every identity source so a
 // test names exactly the ones it sets.
 func startCredentialServer(t *testing.T, psk string) (*server.Server, objproto.ConnectionID) {
@@ -49,7 +50,10 @@ func startCredentialServer(t *testing.T, psk string) (*server.Server, objproto.C
 		cfg.OperatorPSK = []byte(psk)
 		t.Setenv("HARNESS_OPERATOR_PSK", psk)
 	}
+	board := agentboard.New(agentboard.Config{RingN: 64, TopicTTL: time.Hour, MaxTopics: 32, MaxPayload: 4096})
+	t.Cleanup(func() { board.Close() })
 	s := server.New(cfg)
+	s.SetBoard(board)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { _ = s.Run(ctx) }()
 	t.Cleanup(cancel)

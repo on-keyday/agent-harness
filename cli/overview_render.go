@@ -28,6 +28,10 @@ func OverviewCapsRequestsCount(o Overview) string {
 	return fmt.Sprintf("%d pending on %d tasks", o.CapsRequestsPending, o.CapsRequestTasks)
 }
 
+// BoardWithheldNote is what the CLI and the TUI show in place of the board's
+// counts when the board was not read for want of board_observe.
+const BoardWithheldNote = "not shown: needs board_observe"
+
 // WriteOverview prints o as `harness-cli overview` shows it: the five sections
 // in the spec's order, each header carrying its count (zeros included) and,
 // when that section's source failed, the error on the next line.
@@ -66,7 +70,11 @@ func WriteOverview(w io.Writer, o Overview, now time.Time) {
 		overviewLine(w, "  %-3s %-36s %-12s %s", f.Dir, f.Spec, f.Repo, shortHex(f.TaskID))
 	}
 
-	overviewLine(w, "board: %d topics, %d messages", o.TopicCount, o.MsgTotal)
+	if o.BoardWithheld {
+		overviewLine(w, "board: %s", BoardWithheldNote)
+	} else {
+		overviewLine(w, "board: %d topics, %d messages", o.TopicCount, o.MsgTotal)
+	}
 	writeOverviewErr(w, o.BoardErr)
 	for _, t := range o.Topics {
 		overviewLine(w, "  %-24s %d msgs  %-8s %s", t.Name, t.MsgCount, t.Age, t.Head)

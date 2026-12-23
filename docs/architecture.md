@@ -93,8 +93,10 @@
       tasks (counts per state group), hosts (runners by hostname, slot count,
       operator clients), forwards, board (topics with message count, age and
       the newest message's first line, escaped) — each a count and at most 3
-      rows; `--json` emits the structure. A section the caller may not read
-      prints its error and the others still print. The TUI (`V`) and the
+      rows; `--json` emits the structure. A section whose read fails prints
+      its error and the others still print; without `board_observe` the board
+      is not read, and its line says it needs the bit (`--json`:
+      `board_withheld`). The TUI (`V`) and the
       WebUI (概要 tab) show the same sections.
     - Agent runtime (called from inside agent sessions):
       `agent {send | wait | inbox | read | thread | retained | retract

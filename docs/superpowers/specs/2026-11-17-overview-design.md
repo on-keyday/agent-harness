@@ -250,3 +250,28 @@ Decided while building (designer's calls, recorded in the plan's ledger):
   in `main.js`): a reload that restores Board, and the overview's Board
   header, load the topic list. A topic opened from the overview opens in
   Board's topics view whichever view Board was left in.
+
+## Amendment 2026-12-23 — a caller without `board_observe` does not read the board
+
+Issue 19adb999. The server records every `permission denied` a task or a
+credential receives as a caps request
+(`2026-12-10-caps-request-design.md`, D2), so an overview that asked for the
+board without the bit put a request nobody made before the operator, on every
+look.
+
+- `OverviewBoardWith` asks `whoami` first and reads the board only when the
+  caller's capabilities pass `board_topics` (`authority.MaySatisfy`, the
+  server's own table). The operator holds every bit and reads as before. The
+  cost is one `whoami` round trip per refresh.
+- Without the bit the section is withheld, not failed: `board: not shown:
+  needs board_observe` on the CLI and the TUI, `Board: 表示なし (board_observe
+  が必要)` on the WebUI tab, `"board_withheld": true` in `--json` with an empty
+  `board_err`. It is never written as `0 topics`. This replaces "The board
+  section is the one that names a refusal" in the amendment above.
+- A bit taken away between the `whoami` and the read is still refused and
+  recorded. Closing that would need a mark on the request that keeps a refusal
+  off the list, a wire change; it was the other proposal and is not built.
+- The other sources need no bit (`authority/need.go`), so nothing else in the
+  overview can be refused for one. D2 itself is unchanged: `board topics` without
+  the bit is still recorded, and so is opening the board from the overview's
+  board line (TUI Enter, WebUI header tap).

@@ -5642,3 +5642,19 @@ n/a:     2–4, 7–10, 13, 14, 16–18a, 20, 23, 25–27, 28a, 29–31, 33, 34,
          key, column, request field or launch change).
 missed:  none known. The pre-commit review found, outside this list, the bit and its scope read from
          two readings of the grant.
+
+## 2026-12-23 — overview without board_observe: the board is withheld, not refused
+
+done:    1 (`overview`'s Sends gain Whoami, Notes say what the line means; actions_gen.go and the MCP
+         golden unchanged), 4/5 (TUI `V`, real keys in a dummy PTY, as a task and as a credential),
+         12 (its analogue, `overview --json`: board_withheld always present), 24 (operator, task,
+         credential; with and without the bit; cli/overview_board_e2e_test.go), 31 (a board not read
+         is never "0 topics"), 35 (docs/architecture.md; README.md does not describe overview), 37
+         (overview spec amendment), 39 (its Board row: CLI and TUI live, both ways; the WebUI tab live
+         as the operator).
+omitted: 39 in part: the page connects with the operator key, so its withheld line was drawn from an
+         Overview with the flag set by hand. The new WebUI has no overview screen (IA N4).
+n/a:     2, 3, 6–11, 13–23, 18a, 25–30, 28a, 32–34, 34a, 36, 38, S1–S6 (no new verb, key, column,
+         request field, capability or launch change; the caps text for board_observe stays true).
+missed:  none known. Seen beside the walk, not part of it: the TUI lists issues when it starts, so a
+         caller without issue_view still files a request for that bit by opening it.

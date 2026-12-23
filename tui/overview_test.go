@@ -215,3 +215,33 @@ func TestOverviewHostsWithheldSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// A board not read for want of board_observe says so instead of "0 topics",
+// and is not an error row; its line can still be selected. Before the first
+// fetch it is unknown ("…"), as any other count.
+func TestOverviewBoardWithheldSaysWhy(t *testing.T) {
+	a := New(Config{})
+	a.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	a.overview.Open()
+	a.rebuildOverview()
+	if v := a.overview.View(); !strings.Contains(v, "board: …") {
+		t.Fatalf("before a fetch:\n%s", v)
+	}
+	a.Update(OverviewFetchMsg{gen: a.overview.Gen(), TopicsWithheld: true})
+	v := a.overview.View()
+	if !strings.Contains(v, "board: "+cli.BoardWithheldNote) || strings.Contains(v, "0 topics") || strings.Contains(v, "error:") {
+		t.Errorf("withheld:\n%s", v)
+	}
+	a.Update(OverviewFetchMsg{gen: a.overview.Gen()})
+	if v := a.overview.View(); !strings.Contains(v, "board: 0 topics") {
+		t.Errorf("a board that was read and is empty is a zero:\n%s", v)
+	}
+	a.Update(OverviewFetchMsg{gen: a.overview.Gen(), TopicsWithheld: true})
+	for i := 0; i < 30; i++ {
+		if kind, _ := a.overview.Selected(); kind == "header:board" {
+			return
+		}
+		a.Update(tea.KeyMsg{Type: tea.KeyDown})
+	}
+	t.Error("the withheld board line cannot be selected")
+}

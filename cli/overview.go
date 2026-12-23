@@ -34,6 +34,9 @@ type OverviewInput struct {
 	ForwardsErr    error
 	Topics         []BoardTopicRow
 	TopicsErr      error
+	// TopicsWithheld: the board was not read because the caller lacks
+	// board_observe (OverviewBoardWith).
+	TopicsWithheld bool
 	// Newest is each topic's newest message, for the topics whose head was
 	// fetched (OverviewHeadTopics); a topic absent here has no head.
 	Newest map[string]*BoardMessage
@@ -129,6 +132,9 @@ type Overview struct {
 	TopicCount int             `json:"topic_count"`
 	MsgTotal   int             `json:"msg_total"`
 	BoardErr   string          `json:"board_err,omitempty"`
+	// BoardWithheld: topics is empty and the counts are zero because the
+	// caller lacks board_observe, not because the board is empty.
+	BoardWithheld bool `json:"board_withheld"`
 }
 
 // capsRequestRepo is the repo label of the task taskHex names, "" when the
@@ -321,6 +327,7 @@ func BuildOverview(in OverviewInput, now time.Time) Overview {
 		o.ForwardsErr = in.ForwardsErr.Error()
 	}
 
+	o.BoardWithheld = in.TopicsWithheld
 	o.TopicCount = len(in.Topics)
 	for _, t := range in.Topics {
 		o.MsgTotal += t.MsgCount
