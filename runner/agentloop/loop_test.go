@@ -213,11 +213,15 @@ type sessionOpts struct {
 	files    map[string]string
 	deadline time.Duration // of a tool call
 	inbox    string        // what the stub harness-cli answers an inbox read with, once
+	resume   *session      // go on with this one's conversation, in its worktree
 }
 
 func startSession(t *testing.T, f *fakeProvider, o sessionOpts) *session {
 	t.Helper()
 	s := &session{t: t, dir: t.TempDir(), home: t.TempDir(), events: make(chan streamagent.Msg, 4096), done: make(chan struct{})}
+	if o.resume != nil {
+		s.dir, s.home = o.resume.dir, o.resume.home
+	}
 	t.Setenv("XDG_STATE_HOME", filepath.Join(s.home, "state"))
 	if o.child == "" {
 		o.child = "real"
@@ -271,7 +275,7 @@ esac
 		}
 	}()
 	go func() {
-		s.code, s.err = Run(ctx, Opts{Argv: argv, Dir: s.dir, Prompt: o.prompt, ConfigPath: cfgPath, TaskID: "00112233",
+		s.code, s.err = Run(ctx, Opts{Argv: argv, Dir: s.dir, Prompt: o.prompt, ResumeConversation: o.resume != nil, ConfigPath: cfgPath, TaskID: "00112233",
 			Out: outW, In: inR, ErrOut: testWriter{t}, harnessCLI: cli, transport: f.Client().Transport,
 			backoff: func(int) time.Duration { return time.Millisecond }, deadline: o.deadline})
 		outW.Close()

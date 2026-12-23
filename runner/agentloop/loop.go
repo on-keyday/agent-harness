@@ -79,6 +79,7 @@ type loop struct {
 	board bool            // false under --omit-harness-cli
 	defs  []toolDef
 
+	past     *history // of a resumed conversation, or nil
 	messages []chatMessage
 	// The session's spending: cost where the provider reported one, tokens
 	// where it did not.
@@ -106,21 +107,24 @@ func Run(ctx context.Context, o Opts) (int, error) {
 	if len(o.Argv) == 0 {
 		return refuse(errors.New("no command for the tool server"))
 	}
-	if o.ResumeConversation {
-		return refuse(errors.New("harness-agent cannot resume a conversation yet; start a new session"))
-	}
 	cfg, key, err := LoadConfig(o.ConfigPath)
 	if err != nil {
 		return refuse(err)
 	}
-	rec, err := newRecorder(o.TaskID, func(err error) {
+	warn := func(err error) {
 		_ = w.Event(streamagent.Event{Kind: streamagent.EventError, Warning: true, Text: err.Error()})
-	})
-	if err != nil {
+	}
+	var rec *recorder
+	var past *history
+	if o.ResumeConversation {
+		if rec, past, err = resumeRecorder(o.TaskID, cfg.Model, warn); err != nil {
+			return refuse(fmt.Errorf("resume the conversation: %w", err))
+		}
+	} else if rec, err = newRecorder(o.TaskID, warn); err != nil {
 		return refuse(fmt.Errorf("session record: %w", err))
 	}
 	defer rec.close()
-	rec.add(recordLine{Kind: "session", Session: &recordSession{TaskID: o.TaskID, Dir: o.Dir, Model: cfg.Model}})
+	rec.add(recordLine{Kind: "session", Session: &recordSession{TaskID: o.TaskID, Dir: o.Dir, Model: cfg.Model, Resume: past != nil}})
 
 	cmd := hostcmd.CommandContext(ctx, o.Argv[0], o.Argv[1:]...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
@@ -177,6 +181,13 @@ func Run(ctx context.Context, o Opts) (int, error) {
 		Protocol: streamagent.ProtocolVersion, Vendor: "harness-agent",
 		Capabilities: []string{streamagent.CapUserTurns, streamagent.CapInterrupt},
 	})
+	if past != nil {
+		l.past, l.cost, l.uncostedTokens = past, past.cost, past.uncostedTokens
+		streamagent.ReplayConversation(w, past.events())
+		if past.unreadable > 0 {
+			warn(fmt.Errorf("%d lines of the conversation's record could not be read; the model goes on without them", past.unreadable))
+		}
+	}
 	if o.Prompt != "" {
 		l.enqueue(o.Prompt)
 	}
@@ -368,6 +379,20 @@ func (l *loop) start(ctx context.Context) error {
 
 	l.add(chatMessage{Role: "system", Content: chatContent{Text: systemPrompt + "\n\n" + l.surroundings(d)}})
 
+	started := func() {
+		_ = l.w.Event(streamagent.Event{Kind: streamagent.EventSessionStart, Text: "harness-agent " + l.cfg.Model,
+			Extras: map[string]string{"harness-agent.model": l.cfg.Model, "harness-agent.network": d.Network}})
+	}
+	if l.past != nil {
+		// The skills and instruction files of the first start are in it.
+		l.messages = append(l.messages, l.past.messages...)
+		if l.messages[len(l.messages)-1].Content.Text != resumedNote {
+			l.add(chatMessage{Role: "user", Content: chatContent{Text: resumedNote}})
+		}
+		started()
+		return nil
+	}
+
 	var ctxText strings.Builder
 	if len(d.Skills) > 0 {
 		ctxText.WriteString("Skills in this repository. Each is a file of instructions; read the one that fits before doing that kind of work.\n")
@@ -400,10 +425,9 @@ func (l *loop) start(ctx context.Context) error {
 		fmt.Fprintf(&ctxText, "\nThe repository's %s:\n%s\n", name, text)
 	}
 	if ctxText.Len() > 0 {
-		l.add(chatMessage{Role: "user", Content: chatContent{Text: "[From the repository, not from the user]\n" + ctxText.String()}})
+		l.add(chatMessage{Role: "user", Content: chatContent{Text: repoContextPrefix + "\n" + ctxText.String()}})
 	}
-	_ = l.w.Event(streamagent.Event{Kind: streamagent.EventSessionStart, Text: "harness-agent " + l.cfg.Model,
-		Extras: map[string]string{"harness-agent.model": l.cfg.Model, "harness-agent.network": d.Network}})
+	started()
 	return nil
 }
 
@@ -628,7 +652,7 @@ func (l *loop) spend(u usage, spent *usage) {
 	spent.CostUSD += u.CostUSD
 	l.cost += u.CostUSD
 	l.uncostedTokens += u.Uncosted
-	ru := &recordUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}
+	ru := &recordUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, UncostedTokens: u.Uncosted}
 	if u.CostReported {
 		ru.CostUSD = &u.CostUSD
 	}
@@ -643,18 +667,23 @@ func (l *loop) withoutImages(err error) bool {
 	if !errors.As(err, &pe) || pe.retry || !slices.Contains([]int{400, 404, 413, 415, 422}, pe.status) {
 		return false
 	}
+	dropped := dropImages(l.messages)
+	if dropped {
+		text := "going on without the images: " + err.Error()
+		_ = l.w.Event(streamagent.Event{Kind: streamagent.EventError, Warning: true, Text: text})
+		l.rec.add(recordLine{Kind: kindImagesDropped, Text: text})
+	}
+	return dropped
+}
+
+func dropImages(ms []chatMessage) bool {
 	dropped := false
-	for i := range l.messages {
-		if c := &l.messages[i].Content; len(c.Images) > 0 {
+	for i := range ms {
+		if c := &ms[i].Content; len(c.Images) > 0 {
 			c.Images = nil
 			c.Text += "\n[left out: the provider refused a request with these images in it]"
 			dropped = true
 		}
-	}
-	if dropped {
-		text := "going on without the images: " + err.Error()
-		_ = l.w.Event(streamagent.Event{Kind: streamagent.EventError, Warning: true, Text: text})
-		l.rec.add(recordLine{Kind: "error", Text: text})
 	}
 	return dropped
 }

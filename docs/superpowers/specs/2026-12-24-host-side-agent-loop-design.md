@@ -198,11 +198,31 @@ as well, and enter the conversation as data from the repository.
   whole, so other branches, and a credential kept in `.git/config`, can reach the
   provider. Do not keep one there.
 
+**Resume** (operator, 2026-12-24; ahead of the rest of step 2). The session's record
+is what is resumed: the newest one of the task in which something was said. The
+loop locks it, reads it and appends to it, so one file is one conversation and a
+second process is refused.
+
+- Messages go back as they were sent, images included. The system message is
+  written anew (network and model may differ), and a note tells the model that the
+  sandbox is a new one. Skills and instruction files are not read again.
+- A killed loop leaves calls without answers, which a provider refuses: each gets
+  an answer saying that the session ended and the call may have run. This is done
+  at reading, so the file is only ever appended to. A line cut off by the kill is
+  skipped, and the operator is told.
+- Cost and tokens go on from the record, or a resume would be a way past the
+  ceiling. A model call that was running at a kill is not in it.
+- Under another model the recorded reasoning is left out: it is signed for the
+  model that wrote it.
+- The operator is shown the earlier conversation as claude's adapter shows it,
+  with the same bounds.
+- Nothing to resume is a refusal, not a new conversation.
+
 ## 8. Steps
 
 1. This document without resume and compaction. Done when one real job (read an
    untrusted file, change code, run its tests) finishes from the TUI and WebUI.
-2. Resume, compaction, `transcript` / `usage` support.
+2. Resume (done, §7), compaction, `transcript` / `usage` support.
 3. Later, if wanted: gVisor and Firecracker, more providers, selected harness
    operations as tools the loop runs.
 

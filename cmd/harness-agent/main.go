@@ -4,7 +4,7 @@
 // and whose tools run in a sandbox. The runner starts it as an event-stream
 // adapter, in the place of harness-stream-adapter:
 //
-//	harness-agent [--dir D] [--prompt P] [--config FILE] -- <sandbox wrapper> [args...] tool-server
+//	harness-agent [--dir D] [--prompt P] [--resume-conversation] [--config FILE] -- <sandbox wrapper> [args...] tool-server
 //
 // It starts what follows `--`, which runs this same binary inside the container:
 //
@@ -51,7 +51,7 @@ func run(args []string) int {
 	fs := flag.NewFlagSet("harness-agent", flag.ContinueOnError)
 	dir := fs.String("dir", "", "the task's worktree: where the sandbox wrapper is started")
 	prompt := fs.String("prompt", "", "first user turn; empty waits for one")
-	resume := fs.Bool("resume-conversation", false, "refused: not supported yet")
+	resume := fs.Bool("resume-conversation", false, "go on with the task's newest recorded conversation")
 	config := fs.String("config", "", "config file (default ~/.config/harness/harness-agent.json)")
 	version := fs.Bool("version", false, "print the adapter protocol version and exit")
 	fs.Usage = func() {

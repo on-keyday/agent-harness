@@ -199,12 +199,7 @@ func readClaudeTranscript(path string) (*transcriptReplay, error) {
 			if e.Kind == agentlog.KindRaw {
 				continue // not conversation; never show a transcript's JSON
 			}
-			ev := FromAgentlog(e)
-			ev.Replay = true
-			ev.Text = agentlog.TruncateBytes(ev.Text, replayTextCap)
-			ev.Args = agentlog.TruncateBytes(ev.Args, replayFieldCap)
-			ev.Result = agentlog.TruncateBytes(ev.Result, replayFieldCap)
-			events = append(events, ev)
+			events = append(events, FromAgentlog(e))
 		}
 	}
 
@@ -213,17 +208,7 @@ func readClaudeTranscript(path string) (*transcriptReplay, error) {
 		SessionID: strings.TrimSuffix(filepath.Base(path), ".jsonl"),
 		Total:     len(events),
 	}
-	// Keep from the end, until the byte budget or the event cap is reached.
-	size, start := 0, len(events)
-	for start > 0 && len(events)-start < replayMaxEvents {
-		b, _ := json.Marshal(events[start-1])
-		if size+len(b) > replayBudgetBytes {
-			break
-		}
-		size += len(b)
-		start--
-	}
-	out.Events = events[start:]
+	out.Events = boundReplay(events)
 	return out, nil
 }
 
@@ -250,11 +235,6 @@ func (a *claudeAdapter) replayTranscript(getenv func(string) string, dir string)
 		warn("the transcript %s holds no conversation", filepath.Base(path))
 		return ""
 	}
-	_ = a.w.Event(Event{Kind: EventRaw, Replay: true,
-		Text: fmt.Sprintf("── previous conversation: last %d of %d events ──", len(tr.Events), tr.Total)})
-	for _, ev := range tr.Events {
-		_ = a.w.Event(ev)
-	}
-	_ = a.w.Event(Event{Kind: EventRaw, Replay: true, Text: "── resumed ──"})
+	writeReplay(a.w, tr.Events, tr.Total)
 	return tr.SessionID
 }

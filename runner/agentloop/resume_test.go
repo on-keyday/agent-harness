@@ -1,0 +1,220 @@
+//go:build linux
+
+package agentloop
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/on-keyday/agent-harness/runner/streamagent"
+)
+
+func (s *session) records() []string {
+	logs, _ := filepath.Glob(filepath.Join(s.home, "state/harness/harness-agent/*.jsonl"))
+	return logs
+}
+
+func (s *session) end() *streamagent.Exit {
+	s.t.Helper()
+	must(s.t, s.in.Finish(streamagent.Finish{}))
+	return s.exit()
+}
+
+func contents(t *testing.T, body []byte) (roles []string, all string) {
+	for _, m := range messagesOf(t, body) {
+		roles = append(roles, m.Role)
+		all += string(m.Content) + "\n"
+	}
+	return roles, all
+}
+
+func TestResume(t *testing.T) {
+	files := map[string]string{"shot.png": string(png), "AGENTS.md": "house rules"}
+	f := newFakeProvider(t, callTools(tcall{"read", obj{"path": "shot.png"}}), say("first answer"))
+	s := startSession(t, f, sessionOpts{prompt: "first question", files: files})
+	s.turnEnd()
+	s.end()
+	before := messagesOf(t, f.requests()[1])
+
+	f = newFakeProvider(t, say("second answer"))
+	s = startSession(t, f, sessionOpts{resume: s, prompt: "second question"})
+	if e := s.turnEnd(); e.IsError {
+		t.Fatalf("%+v %s", e, dump(s.seen))
+	}
+	if x := s.end(); x.Code != 0 {
+		t.Fatalf("%+v", x)
+	}
+	body := f.requests()[0]
+	checkShape(t, body)
+	got := messagesOf(t, body)
+	// What went before is sent as it was: text, calls, reasoning and image.
+	for i, m := range before {
+		a, _ := json.Marshal(m)
+		b, _ := json.Marshal(got[i])
+		if string(a) != string(b) {
+			t.Errorf("message %d was %s, is %s", i, a, b)
+		}
+	}
+	tail := got[len(before):]
+	if len(tail) != 3 || !strings.Contains(string(tail[0].Content), "first answer") || !strings.Contains(string(tail[1].Content), "was resumed") || string(tail[2].Content) != `"second question"` {
+		t.Errorf("tail %+v", tail)
+	}
+	// The operator sees the earlier conversation, marked, before the new turn,
+	// and not what the repository put in.
+	var replayed string
+	live := false
+	for _, m := range s.seen {
+		if m.Event == nil {
+			continue
+		}
+		if m.Event.Replay {
+			if live {
+				t.Error("a replayed event after a live one")
+			}
+			replayed += string(m.Event.Kind) + " " + m.Event.Tool + m.Event.Text + "\n"
+		} else {
+			live = true
+		}
+	}
+	for _, w := range []string{"user_text first question", "tool_start read", "tool_end read", "text first answer", "── resumed ──"} {
+		if !strings.Contains(replayed, w) {
+			t.Errorf("no %q in the replay:\n%s", w, replayed)
+		}
+	}
+	if strings.Contains(replayed, "house rules") {
+		t.Errorf("replayed: %s", replayed)
+	}
+	if n := len(s.records()); n != 1 {
+		t.Errorf("%d records", n)
+	}
+	// And once more, from a record that was resumed.
+	f = newFakeProvider(t, say("third"))
+	s = startSession(t, f, sessionOpts{resume: s, prompt: "third question"})
+	s.turnEnd()
+	if _, all := contents(t, f.requests()[0]); !strings.Contains(all, "first question") || !strings.Contains(all, "second answer") || strings.Count(all, "house rules") != 1 {
+		t.Errorf("third: %s", all)
+	}
+}
+
+// A loop that was killed leaves a call without its answer and half a line.
+func TestResumeAfterAKill(t *testing.T) {
+	f := newFakeProvider(t, callTools(tcall{"shell", obj{"command": "true"}}, tcall{"shell", obj{"command": "echo two"}}), say("done"))
+	s := startSession(t, f, sessionOpts{prompt: "go"})
+	s.turnEnd()
+	s.end()
+	path := s.records()[0]
+	b, err := os.ReadFile(path)
+	must(t, err)
+	i := strings.LastIndex(string(b), `"role":"tool"`) // the second answer
+	must(t, os.WriteFile(path, b[:i], 0o600))
+
+	for _, q := range []string{"again", "and again"} { // the cut line stays in the record
+		f = newFakeProvider(t, say("ok"))
+		s = startSession(t, f, sessionOpts{resume: s, prompt: q})
+		if e := s.turnEnd(); e.IsError {
+			t.Fatalf("%+v %s", e, dump(s.seen))
+		}
+		s.end()
+		ms := messagesOf(t, f.requests()[0])
+		_, all := contents(t, f.requests()[0])
+		var ids []string
+		for i, m := range ms {
+			if len(m.ToolCalls) == 2 {
+				ids = []string{ms[i+1].ToolCallID, ms[i+2].ToolCallID}
+			}
+		}
+		if len(ids) != 2 || ids[0] != "c0" || ids[1] != "c1" || strings.Count(all, noResultNote) != 1 || !strings.Contains(all, q) {
+			t.Errorf("answers %v in %s", ids, all)
+		}
+		if !strings.Contains(s.text(streamagent.EventError), "1 lines of the conversation's record") {
+			t.Errorf("not said: %s", s.text(streamagent.EventError))
+		}
+	}
+}
+
+func TestResumeCountsWhatWasSpent(t *testing.T) {
+	f := newFakeProvider(t, say("one")) // $0.01
+	s := startSession(t, f, sessionOpts{prompt: "go"})
+	s.turnEnd()
+	s.end()
+	for _, c := range []struct {
+		ceiling float64
+		asked   int
+	}{{0.01, 0}, {0.02, 1}} {
+		f = newFakeProvider(t, say("two"))
+		s = startSession(t, f, sessionOpts{resume: s, prompt: "go", config: obj{"max_session_cost_usd": c.ceiling}})
+		if e := s.turnEnd(); e.IsError != (c.asked == 0) || len(f.requests()) != c.asked {
+			t.Errorf("under $%v: %+v, %d requests", c.ceiling, e, len(f.requests()))
+		}
+		s.end()
+	}
+}
+
+func TestResumeUnderAnotherModel(t *testing.T) {
+	f := newFakeProvider(t, callTools(tcall{"shell", obj{"command": "true"}}), say("ok"))
+	s := startSession(t, f, sessionOpts{prompt: "go"})
+	s.turnEnd()
+	s.end()
+	for _, c := range []struct {
+		model string
+		keeps bool
+	}{{"vendor/model", true}, {"vendor/other", false}} {
+		f = newFakeProvider(t, say("ok"))
+		s = startSession(t, f, sessionOpts{resume: s, prompt: "go", config: obj{"model": c.model}})
+		s.turnEnd()
+		s.end()
+		if b := string(f.requests()[0]); strings.Contains(b, `"reasoning_details"`) != c.keeps || !strings.Contains(b, "The model behind you is "+c.model+".") || strings.Count(b, "The model behind you") != 1 {
+			t.Errorf("%s: %s", c.model, b)
+		}
+	}
+}
+
+func TestResumeKeepsRefusedImagesOut(t *testing.T) {
+	f := newFakeProvider(t, callTools(tcall{"read", obj{"path": "shot.png"}}), fail(400, `{"error":{"code":400,"message":"bad image"}}`), say("went on"))
+	s := startSession(t, f, sessionOpts{prompt: "go", files: map[string]string{"shot.png": string(png)}})
+	s.turnEnd()
+	s.end()
+	f = newFakeProvider(t, say("ok"))
+	s = startSession(t, f, sessionOpts{resume: s, prompt: "go"})
+	s.turnEnd()
+	if b := string(f.requests()[0]); strings.Contains(b, "data:image/") || !strings.Contains(b, "left out") {
+		t.Errorf("%s", b)
+	}
+}
+
+func TestResumeRefusals(t *testing.T) {
+	refused := func(s *session, f *fakeProvider, want string) {
+		t.Helper()
+		if x := s.exit(); x.Code != 1 || !strings.Contains(x.Err, want) || len(f.requests()) != 0 {
+			t.Errorf("exit %+v, want %q", x, want)
+		}
+	}
+	f := newFakeProvider(t, say("one"))
+	live := startSession(t, f, sessionOpts{prompt: "remember this"})
+	live.turnEnd()
+
+	// While it runs, nobody else writes to it.
+	f2 := newFakeProvider(t, say("never"))
+	refused(startSession(t, f2, sessionOpts{resume: live, prompt: "go"}), f2, "still in this conversation")
+	live.end()
+
+	// Another task's conversation is not this one's.
+	path := live.records()[0]
+	other := filepath.Join(filepath.Dir(path), strings.Replace(filepath.Base(path), "00112233-", "0011223344-", 1))
+	must(t, os.Rename(path, other))
+	refused(startSession(t, f2, sessionOpts{resume: live, prompt: "go"}), f2, "no conversation of this task")
+	must(t, os.Rename(other, path))
+
+	// A later start that ended before anything was said is passed over.
+	empty := filepath.Join(filepath.Dir(path), "00112233-99990101T000000Z-1.jsonl")
+	must(t, os.WriteFile(empty, []byte(`{"kind":"session","session":{"dir":"/","model":"vendor/model"}}`+"\n"), 0o600))
+	f = newFakeProvider(t, say("two"))
+	s := startSession(t, f, sessionOpts{resume: live, prompt: "go"})
+	s.turnEnd()
+	if !strings.Contains(string(f.requests()[0]), "remember this") {
+		t.Errorf("%s", f.requests()[0])
+	}
+}

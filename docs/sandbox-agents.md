@@ -283,10 +283,17 @@ A misspelt field is an error. Reaching a limit ends the turn, naming it.
   [the security model](sandbox-security.md). `harness-cli` in the container
   reaches the server only in a mode that opens it: `--agent-arg --harness-only`
   opens that and nothing else. Dependencies come from `--toolchain`.
-- **Not there yet:** resume (refused), compaction (a full context ends the turn),
-  `transcript` / `usage`, `--runtime=firecracker`.
+- **Resume:** `session new --resume <id> --resume-conversation --stream -d` goes on
+  with the task's newest conversation on that host, also after the loop was
+  killed. The sandbox is a new one, the ceilings above count what was spent before
+  (a call cut off by a kill is not in that count), and
+  the skills and instruction files stay as first read. Leave `--stream` out and
+  the open is refused as a terminal.
+- **Not there yet:** compaction (a full context ends the turn, and a resume does
+  not help), `transcript` / `usage`, `--runtime=firecracker`.
 - **Records:** `<state>/harness/harness-agent/<task id>-<time>-<pid>.jsonl` holds
-  the whole conversation, mode 0600. Nothing deletes them.
+  the whole conversation, mode 0600, and is what a resume reads. Nothing deletes
+  them.
 - **In the account:** turn the default plugins off. Each request switches web
   search and context compression off, but an account set to prevent overrides
   wins over that.
