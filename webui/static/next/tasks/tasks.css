@@ -73,7 +73,8 @@
 
 /* ---- detail (IA §5) ---- */
 .tasks-detail { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
-.tasks-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; min-width: 0; }
+.tasks-detail-top { display: flex; align-items: flex-start; gap: 0.45rem; min-width: 0; }
+.tasks-detail-head { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; min-width: 0; }
 .tasks-detail-title { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
 .tasks-id { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; min-width: 0; }
 .tasks-id-text { font-family: ui-monospace, monospace; font-size: 0.85em; color: var(--info); overflow-wrap: anywhere; user-select: all; }

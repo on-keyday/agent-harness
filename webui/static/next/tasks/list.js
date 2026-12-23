@@ -202,6 +202,6 @@ export function TasksScreen({ taskId }) {
   const cls = `tasks-screen tasks-screen-wide${!taskId ? " tasks-screen-alone" : tree ? " tasks-screen-tree" : ""}`;
   return html`<div class=${cls}>
     <${ListPane} selectedId=${taskId} narrow=${false} />
-    ${taskId ? html`<${TaskDetail} taskId=${taskId} />` : null}
+    ${taskId ? html`<${TaskDetail} taskId=${taskId} onClose=${() => invoke("navigate", "tasks")} />` : null}
   </div>`;
 }

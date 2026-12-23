@@ -166,7 +166,9 @@ function Info({ t }) {
   </section>`;
 }
 
-export function TaskDetail({ taskId }) {
+// onClose: given where the detail is a pane beside the list (wide); a narrow
+// screen shows the detail alone and the header's ← leads back.
+export function TaskDetail({ taskId, onClose }) {
   const t = useStore((s) => (s.snap && (s.snap.tasks || []).find((x) => x.id === taskId)) || null);
   const runners = useStore((s) => (s.snap && s.snap.runners) || []);
   const hasSnap = useStore((s) => !!s.snap);
@@ -196,13 +198,14 @@ export function TaskDetail({ taskId }) {
   const note = oneshotNote(t);
   const extra = { agent };
   return html`<article class="tasks-detail" aria-label=${`タスク ${t.id}`}>
-    <header class="tasks-detail-head">
+    <div class="tasks-detail-top"><header class="tasks-detail-head">
       <${Badge} tone=${t.status}>${t.status}<//>
       ${r.lifecycle ? html`<${Badge} tone=${r.lifecycle.tone} title=${r.lifecycle.title}>${r.lifecycle.text}<//>` : null}
       ${r.program ? html`<${Badge} tone=${r.program.tone} title=${r.program.title}>${r.program.text}<//>` : null}
       <h2 class="tasks-detail-title">${r.title}</h2>
       ${r.agent ? html`<span class="tasks-agent">${r.agent}</span>` : null}
     </header>
+    ${onClose ? html`<${Button} variant="ghost" size="sm" title="閉じる" onClick=${onClose}>✕<//>` : null}</div>
     <div class="tasks-id"><span class="tasks-id-text">${t.id}</span><${ActionButton} id="copy" t=${t} /></div>
     ${r.line2 ? html`<div class=${`tasks-now${r.line2Kind === "cleared" ? " tasks-dim" : ""}`}>${r.line2}${r.age ? ` (${r.age})` : ""}</div>` : null}
     ${r.err ? html`<div class="tasks-err">err=${r.err}</div>` : null}
