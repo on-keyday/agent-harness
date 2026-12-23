@@ -321,6 +321,11 @@ type Finish struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// WakePrefix opens the text of the user turn the runner sends to say that board
+// messages are waiting. Another agent is shown the text and reads its inbox; an
+// adapter that reads the inbox itself (harness-agent) recognises the turn by it.
+const WakePrefix = "<harness:agentboard-wake>"
+
 // UserTurn is text to feed the agent as a new turn.
 type UserTurn struct {
 	Text string `json:"text"`

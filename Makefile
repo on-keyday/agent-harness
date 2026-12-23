@@ -94,15 +94,16 @@ webui-build:
 # The Firecracker runtime's binaries, Linux only and static: sandbox-vm-init is
 # the guest's PID 1 inside the sandbox image, which has no matching libc, and
 # sandbox-vm restricts all its threads with Landlock (syscall.AllThreadsSyscall,
-# which refuses under cgo).
+# which refuses under cgo). harness-agent runs in the same image as its tool
+# server, and is a helper: started per session, no daemon.
 ifeq ($(shell go env GOOS),linux)
-LINUX_STATIC_CMDS := sandbox-vm sandbox-vm-init
+LINUX_STATIC_CMDS := sandbox-vm sandbox-vm-init harness-agent
 LINUX_STATIC_TARGETS := $(addprefix bin/,$(LINUX_STATIC_CMDS))
 endif
 build: webui-build $(BIN_TARGETS) $(LINUX_STATIC_TARGETS)
 
 # No webui-build and no daemon: only HELPER_CMDS (see above).
-helpers: $(HELPER_TARGETS)
+helpers: $(HELPER_TARGETS) $(filter bin/harness-agent,$(LINUX_STATIC_TARGETS))
 
 # No webui-build and no daemon: only CLIENT_CMDS (see above).
 clients: $(CLIENT_TARGETS)
@@ -323,7 +324,7 @@ help:
 	@echo "  webui-layout-check  390px layout check of the new UI in headless Chromium over CDP (needs a browser: fails without one)"
 	@echo "  webui-smoke   every new-UI view against a dummy harness: no console error, no rejected bridge call (local; needs a browser)"
 	@echo "  build         webui-build + emit bin/<cmd> for each cmd/*"
-	@echo "  helpers       rebuild only the per-request helper binaries (harness-transcript, harness-stream-adapter, sandbox-connect-proxy); no runner restart, no wasm"
+	@echo "  helpers       rebuild only the per-request helper binaries (harness-transcript, harness-stream-adapter, sandbox-connect-proxy, harness-agent on Linux); no runner restart, no wasm"
 	@echo "  clients       rebuild only harness-cli and harness-tui (what a person runs); no daemon, no wasm"
 	@echo "  release       build with -trimpath -ldflags=\"-s -w\" (used by CI matrix)"
 	@echo "  check         webui-build + go build ./... (compile-check, no artifacts)"

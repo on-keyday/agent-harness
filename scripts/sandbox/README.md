@@ -11,7 +11,7 @@ the existing `--agent-bin` seam.
 
 | Document | Topics |
 |---|---|
-| [docs/sandbox-agents.md](../../docs/sandbox-agents.md) | Supported agents (`claude`, `codex`, `agy`, `opencode`, `pi`, `kiro`, `bash`), host binary mounts, regression & upstream release checks |
+| [docs/sandbox-agents.md](../../docs/sandbox-agents.md) | Supported agents (`claude`, `codex`, `agy`, `opencode`, `pi`, `kiro`, `bash`), `harness-agent` (model loop on the host, tools in a container with no network), host binary mounts, regression & upstream release checks |
 | [docs/sandbox-security.md](../../docs/sandbox-security.md) | Security model (what's confined, what isn't), authentication & egress firewall/proxy, resume arg persistence, verification checklist |
 | [docs/sandbox-features.md](../../docs/sandbox-features.md) | `--memory-seed`, `--toolchain`, `--runtime=gvisor`, `--runtime=firecracker` (a microVM per task, stage 3: bash, claude, pi, opencode, live sync), `--history-window`, `HARNESS_SANDBOX_HOST_HTTP`, `--isolated-state` + `HARNESS_SANDBOX_RUN_ARCHIVE`, `--inject-auth` |
 

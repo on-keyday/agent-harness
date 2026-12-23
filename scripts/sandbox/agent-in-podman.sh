@@ -103,6 +103,19 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #                       instead of the proxy.
 #   --no-firewall       an open network. Exits 2 together with --firewall or
 #                       --firewall-proxy.
+#   --no-network        no network at all: podman's --network=none, with no proxy,
+#                       injector or route to the harness server. harness-cli
+#                       stays (its skill and help need no server) unless
+#                       --omit-harness-cli. Exits 2 together with a flag that
+#                       names another mode or opens something (--firewall,
+#                       --firewall-proxy, --no-firewall, --allow-domain,
+#                       --allow-net, --default-domains). The runner's env that
+#                       opens something (SANDBOX_PROXY_ALLOW,
+#                       SANDBOX_PROXY_ALLOW_NET, HARNESS_SANDBOX_HOST_HTTP) has
+#                       no effect, and a toolchain's {CACHE} is this run's own.
+#   --no-network=default  the same, unless one of those flags is given too: then
+#                       that one counts. For a profile's own arguments, which
+#                       come here in one list with the task's.
 #   --proxy-log[=PATH]  write the proxy's ALLOW/DENY/BUSY lines to a HOST file
 #                       instead of the container's stderr — PATH, or
 #                       ${TMPDIR:-/tmp}/sandbox-proxy-<task>.log, which is also
@@ -303,12 +316,15 @@ case "$(basename "$0")" in
   opencode-in-podman.sh) AGENT=opencode ;;
   pi-in-podman.sh)       AGENT=pi ;;
   kiro-in-podman.sh)     AGENT=kiro ;;
+  harness-agent-in-podman.sh) AGENT=harness-agent ;;
   *)                     AGENT=claude ;;   # agent-in-podman.sh itself
 esac
 bridge_cli=1
 firewall=0
 firewall_proxy=0
 no_firewall=0
+no_network=0
+no_network_default=0
 mount_auth=0
 token_auth=0
 inject_auth=0
@@ -344,6 +360,9 @@ for a in "$@"; do
     --firewall)         firewall=1 ;;
     --firewall-proxy)   firewall_proxy=1 ;;
     --no-firewall)      no_firewall=1 ;;
+    --no-network)       no_network=1 ;;
+    --no-network=default) no_network_default=1 ;;
+    --no-network=*)     echo "[agent-in-podman] $a: --no-network takes no value but default" >&2; exit 2 ;;
     --proxy-log)        proxy_log="$default_proxy_log" ;;
     --proxy-log=*)      proxy_log="${a#*=}" ;;
     --no-proxy-log)     no_proxy_log=1 ;;
@@ -489,6 +508,18 @@ fi
 conflict() { echo "[agent-in-podman] $1 and $2 contradict each other" >&2; exit 2; }
 [ "$no_firewall" = 1 ] && [ "$firewall" = 1 ] && conflict --no-firewall --firewall
 [ "$no_firewall" = 1 ] && [ "$firewall_proxy" = 1 ] && conflict --no-firewall --firewall-proxy
+declare -a net_flags=()   # the flags given that name a mode with a network
+[ "$firewall" = 1 ] && net_flags+=( --firewall )
+[ "$firewall_proxy" = 1 ] && net_flags+=( --firewall-proxy )
+[ "$no_firewall" = 1 ] && net_flags+=( --no-firewall )
+[ "${#allow_domains[@]}" -gt 0 ] && net_flags+=( --allow-domain )
+[ -n "$allow_net_flag" ] && net_flags+=( --allow-net )
+[ "$default_domains" = 1 ] && net_flags+=( --default-domains )
+if [ "${#net_flags[@]}" -gt 0 ]; then
+  [ "$no_network" = 1 ] && conflict --no-network "${net_flags[0]}"
+elif [ "$no_network_default" = 1 ]; then
+  no_network=1
+fi
 [ "$no_proxy_log" = 1 ] && [ -n "$proxy_log" ] && conflict --no-proxy-log --proxy-log
 [ "$token_auth" = 1 ] && [ "$mount_auth" = 1 ] && conflict --token-auth --mount-auth
 [ "$inject_auth" = 1 ] && [ "$mount_auth" = 1 ] && conflict --inject-auth --mount-auth
@@ -507,10 +538,15 @@ if [ "$bridge_cli" = 1 ]; then
   fi
 fi
 fw_mode=proxy
-if [ "$firewall_proxy" = 1 ]; then fw_mode=proxy
+if [ "$no_network" = 1 ]; then fw_mode=no-network
+elif [ "$firewall_proxy" = 1 ]; then fw_mode=proxy
 elif [ "$firewall" = 1 ]; then fw_mode=ip
 elif [ "$no_firewall" = 1 ]; then fw_mode=none
 fi
+# Whether an egress firewall runs in the container: not in an open network, and
+# not where there is no network.
+fw_on=0
+case "$fw_mode" in proxy|ip) fw_on=1 ;; esac
 if [ -n "$proxy_log" ] && [ "$fw_mode" != proxy ]; then
   echo "[agent-in-podman] --proxy-log ignored: there is no proxy in firewall=$fw_mode" >&2
   proxy_log=""
@@ -524,7 +560,7 @@ fi
 if [ -n "$toolchain_names" ]; then
   tc_domains=$(python3 "$sandbox_dir/toolchain.py" --config "$toolchain_config" \
     --name "$toolchain_names" --domains) || exit 2
-  if [ -n "$tc_domains" ]; then
+  if [ -n "$tc_domains" ] && [ "$no_network" != 1 ]; then
     IFS=, read -r -a _tc <<<"$tc_domains"
     allow_domains+=( "${_tc[@]}" )
   fi
@@ -586,7 +622,7 @@ add_allow_net() {
   allow_net_spec="${allow_net_spec:+$allow_net_spec,}$out"
 }
 add_allow_net "$allow_net_flag" --allow-net
-if [ "$fw_mode" != none ]; then
+if [ "$fw_on" = 1 ]; then
   add_allow_net "${SANDBOX_PROXY_ALLOW_NET:-}" SANDBOX_PROXY_ALLOW_NET
 elif [ -n "$allow_net_flag" ]; then
   echo "[agent-in-podman] --allow-net ignored: --no-firewall allows every address" >&2
@@ -748,6 +784,7 @@ case "$runtime" in
     [ -n "${HARNESS_SANDBOX_HOST_HTTP:-}" ] && fc_refuse "HARNESS_SANDBOX_HOST_HTTP is not supported yet"
     [ "$fw_mode" = ip ] && fc_refuse "--firewall: egress is filtered outside the guest, through the proxy only"
     [ "$fw_mode" = none ] && fc_refuse "--no-firewall: egress is filtered outside the guest, through the proxy only"
+    [ "$fw_mode" = no-network ] && fc_refuse "--no-network is not supported yet"
     [ "$mem_limit" = none ] && fc_refuse "HARNESS_SANDBOX_MEMORY=none: a VM needs a memory size"
     case "$mem_limit" in
       *[gG]) fc_mem_mib=$(( ${mem_limit%?} * 1024 )) ;;
@@ -827,7 +864,7 @@ case "${cid%%:*}" in udp) server_proto=udp ;; *) server_proto=tcp ;; esac
 # docs/superpowers/specs/2026-12-04-sandbox-host-http-design.md.
 host_http_spec=""
 declare -a host_http_ports=()
-if [[ "${HARNESS_SANDBOX_HOST_HTTP:-}" =~ [^[:space:]] ]]; then
+if [ "$no_network" != 1 ] && [[ "${HARNESS_SANDBOX_HOST_HTTP:-}" =~ [^[:space:]] ]]; then
   hh_refuse() { echo "[agent-in-podman] HARNESS_SANDBOX_HOST_HTTP: $1" >&2; exit 2; }
   [ "$fw_mode" = proxy ] ||
     hh_refuse "its listener lives in the egress proxy, and firewall=$fw_mode has none; use the proxy mode (the default)"
@@ -1280,8 +1317,20 @@ case "$AGENT" in
     A_DOMAINS=""
     A_HOME=/home/node
     ;;
+  harness-agent)
+    # The tool server of an agent whose loop, provider key and record stay on the
+    # host (cmd/harness-agent): one static binary, nothing to authenticate and
+    # no configuration to mount.
+    A_HOST_BIN="$sandbox_dir/../../bin/harness-agent"
+    A_CONTAINER_BIN=/usr/local/bin/harness-agent
+    A_IMAGE_BIN=0
+    A_TOKEN_FILE=""
+    A_TOKEN_ENV=""
+    A_DOMAINS=""
+    A_HOME=/home/node
+    ;;
   *)
-    echo "[agent-in-podman] unknown --sandbox-agent '$AGENT' (want: claude|codex|agy|bash|opencode|pi|kiro)" >&2
+    echo "[agent-in-podman] unknown --sandbox-agent '$AGENT' (want: claude|codex|agy|bash|opencode|pi|kiro|harness-agent)" >&2
     exit 2
     ;;
 esac
@@ -1290,6 +1339,9 @@ esac
 # filtered here so the podman and firecracker paths, which both read A_FW_ENV,
 # agree. The summary line says which way it went wherever the switch exists.
 nonessential_shown=""
+# The agent's name as the env variables named after it spell it.
+agent_env="${AGENT^^}"
+agent_env="${agent_env//-/_}"
 if [ "$nonessential_traffic" = 1 ] && [ -z "$A_NONESSENTIAL_ENV" ]; then
   echo "[agent-in-podman] --nonessential-traffic: $AGENT has no switch for its non-essential traffic (claude only)" >&2
   exit 2
@@ -1491,7 +1543,7 @@ if [ "$web_search" = off ] && [ "$inject" != 1 ]; then
 fi
 # The rules the injector (pi) or the relay (claude) forwards by beyond its
 # default; see "Credential injection" below.
-inject_allow_var="HARNESS_SANDBOX_INJECT_ALLOW_${AGENT^^}"
+inject_allow_var="HARNESS_SANDBOX_INJECT_ALLOW_${agent_env}"
 inject_allow_extra=$(printf %s "${!inject_allow_var:-}" | tr -d '\n')
 [ "$inject" != 1 ] && [ -n "$inject_allow_extra" ] &&
   echo "[agent-in-podman] warning: $inject_allow_var is not applied: $AGENT's credential is not injected in this run" >&2
@@ -1628,7 +1680,7 @@ sync_spec=""
 # What this run makes from here on (the per-run root may hold the seed's key),
 # removed by any exit before the reaper exists to do it: the EXIT trap is
 # cleared once the reaper is forked.
-inject_cfg="" seccomp_file="" run_dir="" host_http_dir=""
+inject_cfg="" seccomp_file="" run_dir="" host_http_dir="" task_cache=""
 undo_created() {
   if [ -n "${relay_pid:-}" ]; then kill "$relay_pid" 2>/dev/null || true; fi
   case "$relay_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-relay.*) rm -rf -- "$relay_dir" ;; esac
@@ -1636,6 +1688,7 @@ undo_created() {
   case "$inject_cfg" in "${TMPDIR:-/tmp}"/harness-sandbox-inject.*) rm -f -- "$inject_cfg" ;; esac
   case "$seccomp_file" in "${TMPDIR:-/tmp}"/sandbox-seccomp.*) rm -f -- "$seccomp_file" ;; esac
   case "$host_http_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-hosthttp.*) rm -rf -- "$host_http_dir" ;; esac
+  case "$task_cache" in */sandbox/no-network/run.*) rm -rf -- "$task_cache" ;; esac
   if [ -n "$run_dir" ]; then rm -rf -- "$run_dir"; fi
   case "${fc_run_dir:-}" in */sandbox/firecracker/runs/*) rm -rf -- "$fc_run_dir" ;; esac
 }
@@ -1961,9 +2014,9 @@ fi
 # table's A_DOMAINS for that agent; set but empty = none. Per agent, because
 # one runner carries several sandboxed agents. Injection below still empties
 # the list; --allow-domain still adds to it.
-agent_domains_var="HARNESS_SANDBOX_AGENT_DOMAINS_${AGENT^^}"
+agent_domains_var="HARNESS_SANDBOX_AGENT_DOMAINS_${agent_env}"
 agent_domains_set=""
-if [ "$fw_mode" != none ] && [ -n "${!agent_domains_var+x}" ]; then
+if [ "$fw_on" = 1 ] && [ -n "${!agent_domains_var+x}" ]; then
   agent_domains_set=1
   IFS=, read -r -a _ad <<<"${!agent_domains_var}"
   A_DOMAINS=""
@@ -2011,7 +2064,7 @@ container_cid="$cid"
 declare -a NET=()
 # Not under firecracker: its guest reaches the server through the netns
 # (below), and the container loopback this forwards to does not exist there.
-if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ] && [ "$runtime" != firecracker ]; then
+if [ "$bridge_cli" = 1 ] && [ -n "$server_port" ] && [ "$runtime" != firecracker ] && [ "$no_network" != 1 ]; then
   case "$server_ip" in
     127.*|localhost|'[::1]')
       reserved=""
@@ -2091,7 +2144,12 @@ fi
 # --omit-harness-cli nothing in the container has a reason to dial it, so the
 # firewall scripts get no server and open no port for it.
 declare -a FW=()
-if [ "$fw_mode" != none ]; then
+if [ "$no_network" = 1 ]; then
+  # Nothing to set up as root, so the container runs as the host user from its
+  # first process, as under --no-firewall.
+  FW=( --network=none --env SANDBOX_NO_NETWORK=1 )
+  for e in "${A_FW_ENV[@]}"; do FW+=( --env "$e" ); done
+elif [ "$fw_on" = 1 ]; then
   fw_server_ip="" fw_server_port=""
   [ "$bridge_cli" = 1 ] && fw_server_ip="$server_ip" fw_server_port="$server_port"
   FW=(
@@ -2230,9 +2288,18 @@ if [ -n "$toolchain_names" ]; then
   # told nothing starts one job per host CPU against it.
   declare -a tc_cpus=()
   if [ -n "$cpu_jobs" ]; then tc_cpus=( --cpus "$cpu_jobs" ); fi
+  # The shared cache is written by every sandbox of this host, so under
+  # --no-network it would carry output to one that has a network: this run gets
+  # its own, removed with the container.
+  tc_cache="$harness_cache_dir/sandbox"
+  if [ "$no_network" = 1 ]; then
+    mkdir -p "$tc_cache/no-network"
+    task_cache=$(mktemp -d "$tc_cache/no-network/run.XXXXXX")
+    tc_cache="$task_cache"
+  fi
   if ! python3 "$sandbox_dir/toolchain.py" --config "$toolchain_config" \
       --name "$toolchain_names" --container-path "$tc_base_path" "${tc_cpus[@]}" \
-      --cache "$harness_cache_dir/sandbox" >"$tc_file"; then
+      --cache "$tc_cache" >"$tc_file"; then
     rm -f "$tc_file"
     exit 2
   fi
@@ -2314,7 +2381,7 @@ fi
 # One-line summary of the chosen modes → the runner log (token VALUE never shown).
 conf_summary=""
 [ "$sandbox_conf_count" -gt 0 ] && conf_summary=" conf=$sandbox_conf_count"
-summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode$([ "$inject" = 1 ] && echo " web-search=$web_search") firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_mode" != none ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${nonessential_shown:+ disable-nonessential-traffic=$nonessential_shown}${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${allow_net_spec:+ allow-net=$allow_net_spec}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
+summary_line="[agent-in-podman] agent=$AGENT${conf_summary} auth=$auth_mode$([ "$inject" = 1 ] && echo " web-search=$web_search") firewall=$fw_mode harness-cli=$([ "$bridge_cli" = 1 ] && echo on || echo off) bin=$agent_src image=$IMAGE history=$history_mode memory=$memory_mode userns=$userns_mode mem=${mem_limit:-none}$mem_note${cpu_limit:+ cpus=$cpu_limit}${pids_shown:+ pids=$pids_shown} runtime=$runtime${fc_summary:-}${git_mode:+ git=$git_mode}${writable_shown:+ writable=$writable_shown}${NET:+ server-forward=$server_proto/$server_port}${fc_server_shown:+ server-forward=$fc_server_shown}${host_http_spec:+ host-http=$host_http_spec}$([ "$fw_on" = 1 ] && { [ "$default_domains" = 1 ] && echo " default-domains=on" || echo " default-domains=off"; })${nonessential_shown:+ disable-nonessential-traffic=$nonessential_shown}${agent_domains_set:+ agent-domains=$agent_domains_shown}${toolchain_names:+ toolchain=$toolchain_names}${allow_extra:+ allow+=$allow_extra}${allow_net_spec:+ allow-net=$allow_net_spec}${proxy_log:+ proxy-log=$proxy_log}$(if [ "$isolated_state" = 1 ] || [ -n "$run_dir" ]; then echo " archive=${run_dir:-none}"; fi)"
 echo "$summary_line" >&2
 if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%FT%TZ)" >"$run_dir/run.txt"; fi
 
@@ -2541,7 +2608,7 @@ if [ -n "$reaper_unit" ] && systemd-run --user --scope --quiet --collect true >/
 fi
 setsid "${REAPER_LAUNCH[@]}" bash -c '
   wrapper_pid="$1"; cidfile="$2"; history_root="$3"
-  helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"; runtime="${12}"; host_http_dir="${13}"
+  helper="$4"; sync_dir="$5"; host_sessions="$6"; wt="$7"; host_codex="$8"; seccomp_file="$9"; relay_dir="${10}"; sync_spec="${11}"; runtime="${12}"; host_http_dir="${13}"; task_cache="${22}"
   run_dir="${14}"; isolated="${15}"; proxy_log="${16}"; host_pipe_log="${17}"
   fc_run_dir="${18}"; vm_bin="${19}"; fc_rescue="${20}"; fc_writable="${21}"
   log="${TMPDIR:-/tmp}/sandbox-reaper.log"
@@ -2663,6 +2730,9 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
   # The host pipe removed its sockets when this wrapper went; the directory is
   # left to here, once the container that mounted them is gone.
   case "$host_http_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-hosthttp.*) rm -rf -- "$host_http_dir" ;; esac
+  # The toolchain cache of a --no-network run (what ran in
+  # there may have left directories it cannot be removed from).
+  case "$task_cache" in */sandbox/no-network/run.*) chmod -R u+rwX -- "$task_cache"; rm -rf -- "$task_cache" ;; esac
   export_rollouts
   # ...and have the codex of the host index them: resume --last asks its state
   # DB first, and that DB never saw a thread the container created.
@@ -2714,7 +2784,7 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
       echo "$(date "+%F %T") reaper: kept $history_root" >>"$log"
     fi
   fi
-' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" "$host_http_dir" "$run_dir" "$isolated_state" "$proxy_log" "${host_pipe_log:-}" "$fc_run_dir" "${vm_bin:-}" "$fc_rescue" "$fc_writable" </dev/null >/dev/null 2>&1 &
+' _ "$$" "$cidfile" "$history_root" "$history_helper" "$hist_sync" "$hist_host" "$WT" "$hist_codex" "$seccomp_file" "$relay_dir" "$sync_spec" "$runtime" "$host_http_dir" "$run_dir" "$isolated_state" "$proxy_log" "${host_pipe_log:-}" "$fc_run_dir" "${vm_bin:-}" "$fc_rescue" "$fc_writable" "$task_cache" </dev/null >/dev/null 2>&1 &
 trap - EXIT   # the reaper owns what this run made from here on
 if [ "$runtime" = firecracker ]; then
   exec "$vm_bin" run --config "$fc_run_dir/config.json"

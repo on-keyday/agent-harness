@@ -472,6 +472,45 @@ class ExpandAgentsPresetTest(unittest.TestCase):
             with self.subTest(flag=flag), self.assertRaises(AgentsPresetError):
                 expand_agents_preset("claude", [flag, "x"])
 
+    def test_harness_agent_runs_its_tools_in_the_wrapper(self) -> None:
+        out = expand_agents_preset("harness-agent", [])
+        flags = dict(zip(out[::2], out[1::2]))
+        self.assertEqual(Path(flags["--agent-bin"]).name, "harness-agent-in-podman.sh")
+        self.assertTrue(Path(flags["--agent-bin"]).exists())
+        self.assertEqual(Path(flags["--agent-stream-adapter"]).name, "harness-agent")
+        self.assertEqual(flags["--agent-stream-only"], "true")
+        self.assertEqual(flags["--agent-isolated"], "true")
+        self.assertEqual(flags["--agent-args"], "--no-network=default")
+        self.assertEqual(flags["--agent-interactive-argv"], "{args} tool-server")
+        p = json.loads(agent_presets.agent_profiles_json(["harness-agent", "claude", "sandbox-claude"]))
+        self.assertEqual([x["streamOnly"] for x in p], [True, False, False])
+        self.assertEqual(p[0]["agentArgs"], ["--no-network=default"])
+        # Control: no other default is stream-only.
+        self.assertNotIn("--agent-stream-only", expand_agents_preset("sandbox-claude", []))
+        with self.assertRaises(AgentsPresetError):
+            expand_agents_preset("claude", ["--agent-stream-only", "true"])
+
+    def test_harness_agent_joins_all_only_when_set_up(self) -> None:
+        def names(podman: bool, binary: bool, config: bool) -> list[str]:
+            with tempfile.TemporaryDirectory() as d:
+                b, c = Path(d) / "harness-agent", Path(d) / "harness-agent.json"
+                if binary:
+                    b.write_text("")
+                    b.chmod(0o755)
+                if config:
+                    c.write_text("{}")
+                which = lambda cmd, *a, **kw: f"/usr/bin/{cmd}" if cmd == "claude" or (podman and cmd == "podman") else None
+                with mock.patch.object(shutil, "which", which), \
+                        mock.patch.object(agent_presets, "_HARNESS_AGENT", str(b)), \
+                        mock.patch.object(agent_presets, "_HARNESS_AGENT_CONFIG", c):
+                    self.assertNotIn("harness-agent", agent_presets._keyword_presets("all-sandbox"))
+                    return agent_presets.launchable_presets()
+
+        self.assertIn("harness-agent", names(True, True, True))
+        for missing in ((False, True, True), (True, False, True), (True, True, False)):
+            with self.subTest(missing=missing):
+                self.assertNotIn("harness-agent", names(*missing))
+
     def test_sandbox_is_an_alias_of_sandbox_claude(self) -> None:
         # `sandbox` is what the claude-only kit was called; existing runner
         # slots and docs still name it.
@@ -617,7 +656,9 @@ class AllAgentsTest(unittest.TestCase):
         def fake_which(cmd: str, *a, **kw):
             return f"/usr/bin/{cmd}" if cmd in on_path else None
 
-        with mock.patch.object(shutil, "which", fake_which):
+        # harness-agent's own condition is a file of this host, not the PATH.
+        with mock.patch.object(shutil, "which", fake_which), \
+                mock.patch.object(agent_presets, "_HARNESS_AGENT_CONFIG", Path("/nonexistent")):
             return expand_agents_preset("all", existing or [])
 
     @staticmethod

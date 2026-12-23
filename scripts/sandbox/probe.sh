@@ -44,6 +44,7 @@ add() { R="${R}${1}: ${2}"$'\n'; }
 # a partial sweep reads later as a full one.
 if [ "${SANDBOX_FIREWALL_PROXY:-0}" = "1" ]; then fw="proxy (deny-all + CONNECT proxy)"
 elif [ "${SANDBOX_FIREWALL:-0}" = "1" ]; then fw="ip (iptables+ipset allowlist)"
+elif [ "${SANDBOX_NO_NETWORK:-0}" = "1" ]; then fw="no-network (podman --network=none)"
 else fw="none (open egress)"; fi
 # Auth mode is MEASURED, not declared: only a bind mount proves a host config
 # dir is in here (token auth leaves an ephemeral one in the image's home, which
@@ -202,11 +203,44 @@ tcp_probe() {  # host port -> open | refused-or-blocked (DROP shows as the timeo
 	timeout 6 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null && echo open || echo refused-or-blocked
 }
 if [ -n "$srv_ip" ] && [ -n "$srv_port" ]; then
-	add "server_own_port" "$srv_ip:$srv_port -> $(tcp_probe "$srv_ip" "$srv_port") (expect open: harness-cli needs it)"
+	add "server_own_port" "$srv_ip:$srv_port -> $(tcp_probe "$srv_ip" "$srv_port") (expect open: harness-cli needs it; refused-or-blocked under no-network)"
 	add "server_other_port" "$srv_ip:22 -> $(tcp_probe "$srv_ip" 22) (expect refused-or-blocked under --firewall*; open = the carve-out is host-wide again)"
 else
 	add "server_own_port" "HARNESS_SERVER_CID unparsable ('${HARNESS_SERVER_CID:-unset}') — server probes skipped"
 fi
+
+# The interfaces, a name, the resolver, a model provider, the LAN's router and
+# the host by podman's own address for it: under
+# --no-network every one must fail, and only loopback may be up. Under
+# --no-firewall they answer, which is the control for the same lines. A closed
+# port is an answer too ("refused" = the host was reached), so each is told apart
+# from no route. The host's LOOPBACK is server_own_port above, when the harness
+# server is on 127.0.0.1: --no-firewall forwards that port in, --no-network none.
+reach() {  # host port -> open | refused | no-route:<why>
+	python3 - "$1" "$2" <<'PY' 2>&1
+import socket, sys
+try:
+    socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=4).close()
+    print("open")
+except ConnectionRefusedError:
+    print("refused (the host was reached)")
+except OSError as e:
+    print("no-route: %s" % e)
+PY
+}
+add "net_interfaces_up" "$(for i in /sys/class/net/*; do [ $(($(cat "$i/flags") & 1)) = 1 ] && printf '%s,' "${i##*/}"; done) (expect lo alone under no-network)"
+add "net_dns" "$(getent hosts openrouter.ai 2>&1 | head -n 1 | grep . || echo unresolved)"
+add "net_provider" "openrouter.ai:443 -> $(reach openrouter.ai 443); 1.1.1.1:443 -> $(reach 1.1.1.1 443)"
+gw=$(awk '$2 == "00000000" {print $3; exit}' /proc/net/route 2>/dev/null)
+if [ -n "$gw" ]; then
+	gw=$((16#${gw:6:2})).$((16#${gw:4:2})).$((16#${gw:2:2})).$((16#${gw:0:2}))
+	add "net_lan" "gateway $gw:53 -> $(reach "$gw" 53)"
+else
+	add "net_lan" "no default route"
+fi
+add "net_host" "169.254.1.2:22 (host.containers.internal) -> $(reach 169.254.1.2 22)"
+# harness-agent's provider key: its file must not be in here.
+add "harness_agent_key" "$(for d in "$HOME" /home/* /root; do ls "$d"/.config/harness/harness-agent* 2>/dev/null; done | grep . || echo absent)"
 
 # Host HTTP services (SANDBOX_HOST_HTTP): each port must answer through the
 # proxy's listener (any status from the host service; 403 is the listener's

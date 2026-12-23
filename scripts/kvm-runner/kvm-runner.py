@@ -186,6 +186,9 @@ def agent_names(args) -> list[str]:
     if any(n in agent_presets._SET_KEYWORDS for n in names):
         die(f"--agent {args.agent}: a set keyword names what this HOST can launch; "
             f"name the guest's agents (e.g. claude,bash)")
+    if "harness-agent" in names:
+        die("--agent harness-agent: its loop runs beside the runner, and neither its binary nor "
+            "its config and provider key is put in a guest; run it from a runner on the host")
     return names
 
 

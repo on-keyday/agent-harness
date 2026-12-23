@@ -212,6 +212,9 @@ cmd/
   harness-stream-adapter/ event-stream adapter: runs an agent behind the neutral
                       NDJSON protocol (runner/streamagent); named per profile via
                       --agent-stream-adapter
+  harness-agent/        our own agent: a model loop on the runner's host (in the
+                      stream adapter's place) whose tools run in a sandbox
+                      container with no network (runner/agentloop)
   harness-transcript/   transcript helper: reads the agents' own transcript stores
                       (runner/transcript) for `transcript ls/get`; the runner
                       starts it per request (runner/transcriptproto) and runs

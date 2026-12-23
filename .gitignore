@@ -61,6 +61,7 @@ go.work.sum
 /harness-cli
 /harness-server
 /harness-tui
+/harness-agent
 /harness-stream-adapter
 /harness-transcript
 /sandbox-connect-proxy

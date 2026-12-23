@@ -271,3 +271,23 @@ func TestParseAgentProfilesJSONCarriesIsolation(t *testing.T) {
 		t.Fatalf("a profile that says nothing is not isolated: %+v", ps[1])
 	}
 }
+
+func TestStreamOnlyNeedsAnAdapter(t *testing.T) {
+	extra, err := ParseAgentProfilesJSON(`[{"name":"s","bin":"s","streamAdapter":"/a","streamOnly":true}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err := NewProfileSet(AgentProfile{Name: "claude", Bin: "claude"}, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := ps.Resolve("s"); !p.StreamOnly {
+		t.Error("streamOnly was not carried")
+	}
+	if p, _ := ps.Resolve(""); p.StreamOnly {
+		t.Error("the default profile is stream-only without the declaration")
+	}
+	if _, err := NewProfileSet(AgentProfile{Name: "s", Bin: "s", StreamOnly: true}, nil); err == nil {
+		t.Error("streamOnly without a streamAdapter was accepted")
+	}
+}

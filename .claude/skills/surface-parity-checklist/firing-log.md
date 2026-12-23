@@ -5689,3 +5689,23 @@ omitted: S6 for scripts/sandbox/README.md, which points at sandbox-features.md f
 n/a:     S1 (no preset passes the flag), S4 (not a firewall-only field), 1–39 (no task or runner field,
          verb, key, column, capability or request field: the flag travels as an `--agent-arg`).
 missed:  none known.
+
+## 2026-12-24 — `harness-agent`: a model loop on the host, its tools in a no-network sandbox
+
+done:    S1 (the preset is written out, not derived as a `sandbox-<base>` twin: it has no unsandboxed
+         form), S2 (`harness-agent-in-podman.sh`; the arm's name has a `-`, so the per-agent env var
+         maps it to `_`), S3 (new arm: no config mount, no credential, no domains), S4 (every place that
+         tests the firewall mode read for the new `no-network`), S5 (server forward, host HTTP and the
+         shared toolchain cache are off under it; the summary line and SANDBOX_NO_NETWORK say so),
+         S6 (sandbox-agents.md, sandbox-security.md, README, runner-up.md, probe.sh's `net_*` lines),
+         24 (the profile on every open path: --stream serves, a terminal and --oneshot are refused
+         before a worktree exists, --resume-conversation is refused by the agent), 33 (the PTY open
+         errors instead of running the wrapper in a terminal), 35 (README layout, cli-workflows.md),
+         37 (the spec's §12), 39 (the spec has no Surfaces table; its live row, a turn, a follow-up and
+         an interrupt in the TUI and the new WebUI, was driven on a dummy harness).
+omitted: 11–14, 16–20, 23: no listing or picker says that a profile serves streams only, so a client
+         learns it from the refusal. A wire change, left for later in the spec (D9).
+n/a:     1–10, 15, 21, 22, 25–32, 34, 34a, 36, 38 (no verb, key, form, capability, request or task
+         field; the stream chats show the agent as they show any).
+missed:  S6, found by the diff-only review: sandbox-security.md's list of what still carries data out
+         under `--no-network` left out `agent_send`, the one way out that the new agent itself adds.

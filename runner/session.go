@@ -87,7 +87,7 @@ const wakeDebounceWindow = 1500 * time.Millisecond
 // deliberately stays a raw byte pipe and lets the caller emit ESC[200~/ESC[201~
 // itself with -e. The one other text typed this way, a typed profile's initial
 // prompt, is refused at the gate when it holds ESC[201~ (resolveExec).
-const wakeMarker = "<harness:agentboard-wake> new message(s) — read via `harness-cli agent inbox --json` if not already in context; consult `harness-cli skill` if unsure how to act. Reply only if warranted."
+const wakeMarker = streamagent.WakePrefix + " new message(s) — read via `harness-cli agent inbox --json` if not already in context; consult `harness-cli skill` if unsure how to act. Reply only if warranted."
 
 // wakeSubmitDelay is the gap between the marker text write and the lone
 // submit byte write, for an agent without bracketed paste. Long enough for the
@@ -867,6 +867,16 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	if oneshot && prompt == "" {
 		refuse("prompt_required: --oneshot runs the profile's oneshot argv, which needs a prompt")
 		return
+	}
+	// The converse of the kind gate below, before the argv: a stream-only
+	// profile has none to offer a terminal. An unknown name is left to
+	// resolveExec, which says so.
+	if !oer.EventStream() {
+		if p, perr := s.Profiles.Resolve(string(oer.AgentProfile)); perr == nil && p.StreamOnly {
+			refuse("stream_only: agent_profile " + p.Name + " serves event-stream sessions only, not a terminal or --oneshot; " +
+				"open it with `session new --stream`")
+			return
+		}
 	}
 	agentBin, agentArgv, typedPrompt, err := resolveExec(s.Profiles, string(oer.AgentProfile), oneshot, oer.ResumeConversation(), oer.ExtraArgs.AsStrings(), argvPrompt)
 	profileName := string(oer.AgentProfile)

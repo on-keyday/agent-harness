@@ -225,6 +225,14 @@ class MultiAgentTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             kvm.agent_names(a)
 
+    def test_the_agent_whose_loop_is_on_the_host_is_refused(self):
+        a = self.A()
+        a.agent = "bash,harness-agent"
+        with self.assertRaises(SystemExit):
+            kvm.agent_names(a)
+        a.agent = "bash,sandbox-bash"
+        self.assertEqual(kvm.agent_names(a), ["bash", "sandbox-bash"])
+
 
 class TimezoneTest(unittest.TestCase):
     # The guest image is UTC; a guest on a non-UTC host showed every time nine hours off.

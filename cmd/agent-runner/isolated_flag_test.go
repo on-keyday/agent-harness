@@ -53,6 +53,26 @@ func TestAgentIsolatedFlag(t *testing.T) {
 		t.Errorf("default profile Isolated=%v ExecEntry=%q without the flags", p.Isolated, p.ExecEntry)
 	}
 
+	// --agent-stream-only likewise, and needs an adapter.
+	cfg, err = parse("--agent-stream-only", "true", "--agent-stream-adapter", "/abs/adapter", "--agent-bin", "bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err = cfg.buildProfiles(&warn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := ps.Resolve(""); !p.StreamOnly || cfg.AgentBin != "bash" {
+		t.Errorf("default profile StreamOnly=%v AgentBin=%q", p.StreamOnly, cfg.AgentBin)
+	}
+	cfg, err = parse("--agent-stream-only", "true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.buildProfiles(&warn); err == nil {
+		t.Error("--agent-stream-only without --agent-stream-adapter was accepted")
+	}
+
 	// A value that is not a bool stops the runner at startup.
 	if _, err := parse("--agent-isolated", "maybe"); err == nil {
 		t.Error("--agent-isolated maybe was accepted")

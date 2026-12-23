@@ -49,6 +49,12 @@ type AgentProfile struct {
 	// next task with no rebuild and no restart, the same trade
 	// --agentskills-dir makes.
 	StreamAdapter string
+	// StreamOnly declares that this profile serves event-stream tasks alone: a
+	// PTY or one-shot open is refused at the open. It is for a profile whose
+	// bin is not the agent but something the adapter drives (harness-agent's
+	// is the sandbox wrapper running a tool server), which a terminal would
+	// start as if it were one. Only with a StreamAdapter.
+	StreamOnly bool
 
 	// Isolated declares that this profile's agent does not run as a plain
 	// process of the runner's user on the runner's host (a container, a VM):
@@ -116,6 +122,9 @@ func NewProfileSet(defaultP AgentProfile, extra []AgentProfile) (ProfileSet, err
 		}
 		if err := validateTypedProfile(p); err != nil {
 			return ProfileSet{}, fmt.Errorf("agent profile %q: %w", p.Name, err)
+		}
+		if p.StreamOnly && !p.ServesStream() {
+			return ProfileSet{}, fmt.Errorf("agent profile %q: streamOnly is set on a profile with no streamAdapter, which could serve nothing", p.Name)
 		}
 		if len(p.ExecEntry) > 0 && !p.Isolated {
 			// Refused, not ignored: an entry on a profile that does not say it
@@ -337,6 +346,7 @@ type agentProfileJSON struct {
 	ResumeInteractiveArgv []string `json:"resumeInteractiveArgv"`
 	InteractivePrompt     string   `json:"interactivePrompt"`
 	StreamAdapter         string   `json:"streamAdapter"`
+	StreamOnly            bool     `json:"streamOnly"`
 	TranscriptStore       string   `json:"transcriptStore"`
 	Isolated              bool     `json:"isolated"`
 	ExecEntry             []string `json:"execEntry"`
@@ -378,6 +388,7 @@ func ParseAgentProfilesJSON(s string) ([]AgentProfile, error) {
 			ResumeInteractiveArgv: r.ResumeInteractiveArgv,
 			InteractivePrompt:     ip,
 			StreamAdapter:         r.StreamAdapter,
+			StreamOnly:            r.StreamOnly,
 			TranscriptStore:       r.TranscriptStore,
 			Isolated:              r.Isolated,
 			ExecEntry:             r.ExecEntry,

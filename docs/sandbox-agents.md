@@ -18,6 +18,7 @@ running the wrong agent looks identical to the right one in every listing.
 | pi | the `pi-coding-agent` package directory (ro) | `~/.pi`, only under `--mount-auth`: by default the credential is injected (see "Credential injection") | **no** |
 | kiro | `~/.local/bin/kiro-cli` | `~/.kiro` + `~/.local/share/kiro-cli` | **no** |
 | bash | — (the image's own) | — | — |
+| harness-agent | this checkout's `bin/harness-agent`, run as `tool-server` | — (its key and config stay on the host, below) | — |
 
 No agent is installed into the image: the host binary is bind-mounted over the
 container path. Measured 2026-08-18 that all three run on the image's glibc
@@ -231,6 +232,61 @@ Neither is the way kiro's interactive first prompt arrives: the runner types it
 into the terminal instead of passing it in argv, because kiro's TUI drops
 `chat [INPUT]`.
 
+
+## harness-agent: the loop on the host
+
+`harness-agent` is this repository's own agent, for work that reads text an
+attacker may have written. The model loop, the provider's key and the session
+record are on the runner's host; every command and every file access runs in the
+container, which has no network. Only the loop talks to the provider
+(OpenRouter's Chat Completions), and it composes the request from fixed fields.
+Linux only. Design: `docs/superpowers/specs/2026-12-24-host-side-agent-loop-design.md`.
+
+Setup, on the runner's host as the runner's user:
+
+```sh
+make build            # bin/harness-agent
+mkdir -p ~/.config/harness
+echo '{"model": "<vendor>/<model>"}' > ~/.config/harness/harness-agent.json
+( umask 077; cat > ~/.config/harness/harness-agent-key )   # paste the key, Enter, Ctrl-D
+scripts/runner.sh up --as <tag> --agents harness-agent …   # or in a list; `all` takes it once the config exists
+harness-cli session new -d --stream --agent harness-agent --repo <repo> --prompt '…'
+```
+
+As a slot's default profile it is addressed by its bin,
+`--agent harness-agent-in-podman.sh` ("Addressing the default profile" above).
+
+| config field | default | |
+|---|---|---|
+| `model` | required | a `:online` suffix and `@preset` are refused: both turn on tools at the provider |
+| `base_url` | `https://openrouter.ai/api/v1` | https only |
+| `key_file` | `harness-agent-key` beside the config | the key on one line; refused when others can read it |
+| `max_tokens` | 16384 | one answer |
+| `max_calls_per_turn` | 200 | model calls |
+| `max_session_cost_usd` | 5 | from the cost the provider reports |
+| `max_session_tokens` | 5000000 | counts the calls with no reported cost |
+
+A misspelt field is an error. Reaching a limit ends the turn, naming it.
+
+- **Event-stream sessions only.** A terminal or `--oneshot` open is refused
+  (`stream_only`).
+- **Tools:** `shell`, `read`, `write`, `edit` in the container, and `agent_send`,
+  which the loop runs on the host. Board messages are put into the conversation
+  by the loop, so the board works with no network; `--agent-arg
+  --omit-harness-cli` takes all of it away.
+- **Network:** `--no-network` unless the task names another mode
+  (`--agent-arg --allow-domain=…`, `--firewall-proxy`, …); see
+  [the security model](sandbox-security.md). Dependencies come from
+  `--toolchain`.
+- **Not there yet:** resume (refused), compaction (a full context ends the turn),
+  `transcript` / `usage`, `--runtime=firecracker`.
+- **Records:** `<state>/harness/harness-agent/<task id>-<time>-<pid>.jsonl` holds
+  the whole conversation, mode 0600. Nothing deletes them.
+- **In the account:** turn the default plugins off. Each request switches web
+  search and context compression off, but an account set to prevent overrides
+  wins over that.
+- **What the provider is shown** is whatever the model reads: the repository's
+  git directory is mounted whole, a credential in `.git/config` included.
 
 ## Regression and upstream release checks
 

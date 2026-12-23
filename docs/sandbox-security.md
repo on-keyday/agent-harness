@@ -425,6 +425,38 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   deletes these files, and since 2026-10-25 every proxy-mode task writes one.
   The redirect lives in `entrypoint.sh`, so it takes effect only after
   `build.sh` rebuilds the image.
+- **`--no-network` (opt-in; `harness-agent`'s default): no network at all.**
+  podman's `--network=none`: the container has its own loopback and nothing
+  else, with no proxy, no injector and no carve-out for the harness server. For
+  an agent whose model is not reached from inside, which today is
+  [`harness-agent`](sandbox-agents.md#harness-agent-the-loop-on-the-host); claude
+  starts under it and cannot reach its API.
+  - `harness-cli` is a separate question: it stays unless `--omit-harness-cli`
+    is given (its `skill` and `help` need no server; a verb that dials one fails
+    with the network's own error).
+  - Exits 2 together with a flag that names another mode or opens something
+    (`--firewall`, `--firewall-proxy`, `--no-firewall`, `--allow-domain`,
+    `--allow-net`, `--default-domains`), under `--runtime=firecracker`, and for
+    pi and claude without `--mount-auth`. `--no-network=default` is the same
+    mode as a default: one of those flags replaces it. It is for a preset's own
+    arguments, which reach the wrapper in one list with the task's.
+  - What the runner's environment opens for every task (`SANDBOX_PROXY_ALLOW`,
+    `SANDBOX_PROXY_ALLOW_NET`, `HARNESS_SANDBOX_HOST_HTTP`, a toolchain's
+    domains) has no effect.
+  - A toolchain's writable cache (Go's build cache) is the run's own, empty at
+    the start and removed with the container. The shared one is written by every
+    sandbox of the host, so output could leave through one that has a network.
+    Cost: the first build of a run compiles everything.
+  - What still carries data out: `exec` and `forward` (whoever holds those bits
+    does it), the worktree, and the git directory the commits go to. With
+    `harness-agent` also its conversation, which goes to the provider, and its
+    `agent_send` tool: the loop sends text the model wrote from the host, to any
+    board topic in the task's reach, whose reader may have a network. What the
+    model reads can ask it to. `--omit-harness-cli` closes that one.
+
+  Measured 2026-12-24 with `probe.sh` (runc and gVisor): DNS, a model provider,
+  the LAN, the host and the harness server on the host's loopback had no route;
+  the same probe under `--no-firewall` reached each of them (runc).
 - **An allowed name reaches public addresses only (`--allow-net` adds
   networks), both firewall modes.** The allowlist holds names, and whoever
   answers for a name decides where it points; a `*.` entry covers names nobody
@@ -497,6 +529,12 @@ What stays open:
   agy, opencode and kiro. Their API requests are TLS inside a CONNECT tunnel,
   which nothing here reads, so an agent there can use the provider to fetch
   any URL.
+
+[`harness-agent`](sandbox-agents.md#harness-agent-the-loop-on-the-host) takes the
+other way round: its model loop runs on the host and composes every request
+itself, so code in the sandbox has no path to the API to ask for any of this.
+The account's defaults, models that search by themselves and the provider itself
+remain as above.
 
 ### Resuming keeps the args
 

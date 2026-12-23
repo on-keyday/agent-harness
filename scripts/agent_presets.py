@@ -101,6 +101,12 @@ _STREAM_ADAPTER = str(bin_path("harness-stream-adapter"))
 # flag is emitted anyway so --dry-run says which helper the slot reads with.
 _TRANSCRIPT_HELPER = str(bin_path("harness-transcript"))
 
+# harness-agent, the adapter that is itself the agent loop (cmd/harness-agent),
+# and the file without which it refuses every session (model, provider). `all`
+# takes the preset only where both are there.
+_HARNESS_AGENT = str(bin_path("harness-agent"))
+_HARNESS_AGENT_CONFIG = Path(os.path.expanduser("~/.config/harness/harness-agent.json"))
+
 # The interactive templates carry {prompt}: a session's initial prompt is the
 # agent's first turn (pillar A spec, A-D3; each form read from the agent's own
 # --help, F18). A positional prompt follows `--` so a prompt starting with a
@@ -551,6 +557,7 @@ for _entry in KNOWN_AGENT_PRESETS.values():
     _entry["isolated"] = False
     _entry["execEntry"] = []
     _entry["forwardEntry"] = []
+    _entry["streamOnly"] = False
 
 for _base, _args in _SANDBOX_AGENT_ARGS.items():
     _entry = dict(KNOWN_AGENT_PRESETS[_base])
@@ -560,6 +567,33 @@ for _base, _args in _SANDBOX_AGENT_ARGS.items():
     _entry["execEntry"] = list(_SANDBOX_EXEC_ENTRY)
     _entry["forwardEntry"] = list(_SANDBOX_FORWARD_ENTRY)
     KNOWN_AGENT_PRESETS[f"sandbox-{_base}"] = _entry
+
+# harness-agent (docs/superpowers/specs/2026-12-24-host-side-agent-loop-design.md)
+# is not the sandbox twin of a host agent, so it is written here and not derived:
+# its adapter is the agent, a model loop on this host, and its bin is the
+# sandbox wrapper, in which the loop's tools run (`tool-server`). Hence
+# stream-only: a terminal would open the tool server.
+#
+# --no-network=default: the container has no network unless the task's own
+# --agent-arg names another mode (--firewall-proxy, --allow-domain, ...).
+#
+# The one-shot templates are never run (a one-shot is refused) and hold the
+# {prompt} agent-runner requires of them; tool-server refuses an argument.
+KNOWN_AGENT_PRESETS["harness-agent"] = {
+    "bin": str(_SANDBOX_DIR / "harness-agent-in-podman.sh"),
+    "oneshotArgv": "{args} tool-server {prompt}",
+    "resumeOneshotArgv": "{args} tool-server {prompt}",
+    "interactiveArgv": "{args} tool-server",
+    "resumeInteractiveArgv": "{args} tool-server",
+    "interactivePrompt": "argv",
+    "transcriptStore": "",
+    "streamAdapter": _HARNESS_AGENT,
+    "streamOnly": True,
+    "agentArgs": "--no-network=default",
+    "isolated": True,
+    "execEntry": list(_SANDBOX_EXEC_ENTRY),
+    "forwardEntry": list(_SANDBOX_FORWARD_ENTRY),
+}
 
 # Back-compat: `sandbox` is what the claude-only kit was called, and existing
 # runner slots / docs still name it.
@@ -577,6 +611,7 @@ _CONFLICTING_FLAGS = (
     "--agent-resume-interactive-argv",
     "--agent-interactive-prompt",
     "--agent-stream-adapter",
+    "--agent-stream-only",
     "--agent-transcript-store",
     "--agent-isolated",
     "--agent-exec-entry",
@@ -611,8 +646,13 @@ def _launchable(name: str) -> bool:
     nothing; it needs podman and the base agent's host binary, which the
     wrapper bind-mounts. Whether the image is built is not checked. bash goes
     through bash_bin(), because on Windows the bare name finds the WSL
-    launcher.
+    launcher. harness-agent needs podman, its own binary, which `make build`
+    writes on Linux only, and its config file: without one it ends every
+    session at the start.
     """
+    if name == "harness-agent":
+        return (shutil.which("podman") is not None and os.access(_HARNESS_AGENT, os.X_OK)
+                and _HARNESS_AGENT_CONFIG.is_file())
     if name.startswith("sandbox-"):
         return shutil.which("podman") is not None and _launchable(name[len("sandbox-"):])
     if name == "bash":
@@ -630,7 +670,8 @@ def launchable_presets() -> list[str]:
 
 def _keyword_presets(keyword: str) -> list[str]:
     """What a set keyword (``all`` / ``all-sandbox``) expands to on this host.
-    all-sandbox's first is sandbox-claude where it is launchable, by table
+    harness-agent is not in all-sandbox: its tools are contained, its loop is a
+    process of this host. all-sandbox's first is sandbox-claude where it is launchable, by table
     order, so that is its default profile."""
     names = launchable_presets()
     if keyword == ALL_SANDBOX:
@@ -674,6 +715,7 @@ def agent_profiles_json(names: list[str]) -> str:
                 "resumeInteractiveArgv": p["resumeInteractiveArgv"].split(),
                 "interactivePrompt": p["interactivePrompt"],
                 "streamAdapter": p["streamAdapter"],
+                "streamOnly": p["streamOnly"],
                 "transcriptStore": p["transcriptStore"],
                 "agentArgs": p["agentArgs"].split(),
                 "isolated": p["isolated"],
@@ -705,15 +747,17 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     transcriptStore. ``--agent-args`` is
     emitted only when the default preset carries agentArgs (a sandbox-*
     preset), because emitting it empty would collide with a caller's own.
-    ``--agent-isolated``, ``--agent-exec-entry`` and ``--agent-forward-entry``
-    are emitted only for an isolated default (a sandbox-* preset): where an
+    ``--agent-stream-only`` is emitted only for a stream-only default
+    (harness-agent). ``--agent-isolated``, ``--agent-exec-entry`` and
+    ``--agent-forward-entry`` are emitted only for an isolated default (a sandbox-* preset,
+    harness-agent): where an
     `exec` on its tasks runs, and where a `forward` on them opens its sockets.
 
     Any REMAINING names are serialized into a single ``--agent-profiles``
     JSON array flag, matching the wire shape
     runner.ParseAgentProfilesJSON expects: objects with
     name/bin/oneshotArgv/resumeOneshotArgv/interactiveArgv/
-    resumeInteractiveArgv/interactivePrompt/streamAdapter/transcriptStore/agentArgs/
+    resumeInteractiveArgv/interactivePrompt/streamAdapter/streamOnly/transcriptStore/agentArgs/
     isolated/execEntry/forwardEntry,
     argv fields as
     JSON string arrays (runner/agent_profile.go).
@@ -792,6 +836,8 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     # a value so that this list stays flag/value pairs, which its consumers
     # walk two at a time (kvm-runner's runner_flags); an entry is shlex-joined
     # because agent-runner shlex-splits it (parseAgentArgsFlag).
+    if default["streamOnly"]:
+        out += ["--agent-stream-only", "true"]
     if default["isolated"]:
         out += ["--agent-isolated", "true"]
     if default["execEntry"]:

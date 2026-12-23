@@ -30,6 +30,7 @@ Arguments: $ARGUMENTS
    | `powershell` | `--no-worktree --agent-bin C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe --roots C:/workspace`                | Windows PowerShell 5.1 (built-in) |
    | `sandbox`    | `--agents sandbox` (bin+argv+agentArgs from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-sandbox`, see below) | Linux rootless-podman confinement, claude (see below) |
    | `sandbox-codex` / `sandbox-agy` / `sandbox-opencode` / `sandbox-pi` / `sandbox-kiro` / `sandbox-bash` | `--agents sandbox-<name>` (bin+argv from `scripts/agent_presets.py`; same `--hostname` advice) | The same container for the other agents (see below) |
+   | `harness-agent` | `--agents harness-agent` (same `--hostname` advice) | Our own model loop on the host, its tools in the sandbox container with no network. Event-stream sessions only; needs the image, `make build` and `~/.config/harness/harness-agent.json` + `harness-agent-key` (`docs/sandbox-agents.md`) |
    | `codex`      | `--agents codex` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-codex` when roots overlap a Claude slot) | Codex CLI runner |
    | `agy`        | `--agents agy` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-agy` when roots overlap a Claude slot) | Antigravity CLI runner (gemini-cli's successor) |
    | `opencode`   | `--agents opencode` (bin+argv from `scripts/agent_presets.py`; add `--hostname $HARNESS_HOSTNAME-opencode` when roots overlap a Claude slot) | OpenCode CLI runner (**2.x only**, see below) |
@@ -83,7 +84,8 @@ Arguments: $ARGUMENTS
    PyPI hosts on the allowlist (off by default since 2026-11-29). Wrapper controls that change this, passed per task with
    `--agent-arg` (any profile) or per slot with runner `--agent-args` (the
    DEFAULT profile only): `--firewall` (default-deny IP allowlist instead of
-   the proxy), `--no-firewall` (open network), `--proxy-log=PATH` (another log
+   the proxy), `--no-firewall` (open network), `--no-network` (none at all;
+   exits 2 with any flag that opens something), `--proxy-log=PATH` (another log
    file), `--no-proxy-log` (lines on the terminal; an interactive agy TUI
    becomes unusable under them), `--token-auth` (claude only: revocable
    setup-token, no `~/.claude` mount, no resume), `--no-web-search` (claude and pi
@@ -157,7 +159,8 @@ Arguments: $ARGUMENTS
    which is the PATH the runner inherits — for a registered slot, the unit's
    frozen `Environment=PATH=…`. A preset is left out when its binary is not on
    that PATH, and a `sandbox-*` one also when `podman` is not (whether the image
-   is built is not checked). The legacy `sandbox` alias is never included.
+   is built is not checked). `harness-agent` is included when `podman`,
+   `bin/harness-agent` and its config file are there. The legacy `sandbox` alias is never included.
    On Windows that includes **both shells**: `bash` (Git for Windows' bash,
    never the WSL launcher — see the bash details below) and `cmd` (the same
    bin + argv as the `cmd` tag row above, as a preset; its bin path resolves on
@@ -173,7 +176,7 @@ Arguments: $ARGUMENTS
    sandbox-* presets carry their own flags.
 
    **`--agents all-sandbox`** is the `sandbox-*` part of that same list, for a
-   slot where no agent runs on the host: the default profile is
+   slot where no agent runs on the host (so not `harness-agent`, whose loop does): the default profile is
    `sandbox-claude` where it is launchable, the legacy `sandbox` alias is never
    included, and without `podman` it is an error rather than an empty or
    unsandboxed slot. It is a `sandbox*` slot in every other respect (`roots=`,
@@ -185,7 +188,9 @@ Arguments: $ARGUMENTS
    profile to name an adapter, and the presets supply it: `--agents` emits
    `--agent-stream-adapter` pointing at `bin/harness-stream-adapter` beside the
    `agent-runner` it just launched, for `claude` / `sandbox-claude` / `sandbox`
-   and for nothing else. The other agents get an empty value, which makes the
+   and at `bin/harness-agent`, an adapter that is the agent itself, for
+   `harness-agent` (with `--agent-stream-only true`, so a terminal open on it is
+   refused). The other agents get an empty value, which makes the
    profile REFUSE an event-stream task rather than serve it a PTY — the adapter
    speaks claude's protocol specifically, so it is not a gap to fill by pointing
    the flag at codex. Two consequences worth knowing before spawning:

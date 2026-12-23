@@ -325,6 +325,51 @@ func TestOneshotOnEventStreamRefused(t *testing.T) {
 	}
 }
 
+// A stream-only profile refuses a terminal and a one-shot at the open, and
+// starts nothing: its bin would run where the agent should. The same profile
+// without the declaration opens (the control).
+func TestStreamOnlyProfileRefusesATerminal(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name          string
+		oneshot, only bool
+	}{
+		{"pty", false, true}, {"oneshot", true, true}, {"pty control", false, false}, {"oneshot control", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "out")
+			p := AgentProfile{Name: "default", Bin: exe, StreamAdapter: "/nonexistent/adapter", StreamOnly: c.only,
+				OneshotArgv: []string{argvAgent, out, "{prompt}"}, InteractiveArgv: []string{argvAgent, out, "{prompt}"}}
+			r := openExec(t, p, c.oneshot, "x", false, false, nil)
+			tf := r.finished(t)
+			_, statErr := os.Stat(out)
+			if !c.only {
+				if tf.ExitCode != 3 || statErr != nil {
+					t.Fatalf("TaskFinished = %d %q (ran: %v), want the bin run", tf.ExitCode, tf.ErrorMessage, statErr)
+				}
+				return
+			}
+			if tf.ExitCode != -1 || !bytes.HasPrefix(tf.ErrorMessage, []byte("stream_only:")) {
+				t.Fatalf("TaskFinished = %d %q", tf.ExitCode, tf.ErrorMessage)
+			}
+			if statErr == nil {
+				t.Fatal("the profile's bin ran")
+			}
+			if !r.stream.closed.Load() {
+				t.Fatal("the exec stream was not closed")
+			}
+		})
+	}
+	// An event-stream open passes the gate and fails on the missing adapter.
+	r := openExec(t, AgentProfile{Name: "default", Bin: exe, StreamAdapter: "/nonexistent/adapter", StreamOnly: true}, false, "x", false, true, nil)
+	if tf := r.finished(t); bytes.Contains(tf.ErrorMessage, []byte("stream_only")) || !bytes.Contains(tf.ErrorMessage, []byte("/nonexistent/adapter")) {
+		t.Fatalf("event stream: TaskFinished = %d %q", tf.ExitCode, tf.ErrorMessage)
+	}
+}
+
 func TestBuildRunnerHelloAdvertisesOneshotSessions(t *testing.T) {
 	if hh := buildRunnerHello(Config{MaxTasks: 1}); !hh.OneshotSessions() {
 		t.Fatal("hello does not advertise oneshot_sessions")

@@ -53,8 +53,9 @@ Classify by the landed paths; the hint `land.py` prints counts commits and says
 - `webui/` and the wasm bridge: reload the browser. Never a server restart (the
   live server serves the directory from disk).
 - `cli/` (minus `cli/cliopts/`) and `tui/`: client binaries only — `make clients`.
-- The per-request helpers (`harness-transcript`, `harness-stream-adapter`,
-  `sandbox-connect-proxy`): `make helpers`; no runner restart.
+- The helpers a runner or the sandbox starts anew each time (`harness-transcript`,
+  `harness-stream-adapter`, `harness-agent`, `sandbox-connect-proxy`):
+  `make helpers`; no runner restart.
 - A `.bgn` (wire) change: **server first, then the runners.**
 - The operator restarts daemons. Name which one: a runner restart kills the agents
   on it; a deliberate server restart holds and re-adopts live tasks.

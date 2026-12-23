@@ -204,7 +204,9 @@ bin/harness-cli session await-idle kill <watcher-id>
 # (also sandbox-claude) supplies bin/harness-stream-adapter, which `make build`
 # writes; a runner configured by hand passes --agent-stream-adapter itself.
 # The adapter speaks claude's protocol specifically, so pointing that flag at
-# another agent's binary is not how that agent gains the kind.
+# another agent's binary is not how that agent gains the kind. The harness-agent
+# profile is an adapter that is its own agent, and serves this kind only: a
+# terminal or --oneshot open on it is refused stream_only (docs/sandbox-agents.md).
 # Resuming one with --resume-conversation replays the conversation the agent
 # resumed first, read from claude's own session transcript on the runner host.
 # That covers a conversation begun as a PTY session too. The replay is bounded

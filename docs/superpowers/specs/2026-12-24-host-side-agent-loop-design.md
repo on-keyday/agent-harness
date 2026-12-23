@@ -1,7 +1,8 @@
 # An agent loop outside the sandbox
 
-Status: proposed. Written against main 5a4dac86 and checked
-against its code by a second reader; nothing here has been run yet.
+Status: step 1 implemented 2026-12-24 and run against a fake provider; not yet
+against the real one, so §8's step 1 is not done. §12 lists where the code
+differs from what was first proposed; the sections above it say what is built.
 
 ## 1. Intent
 
@@ -12,8 +13,8 @@ reads text an attacker may have written.
 Today's sandboxed agents run their loop inside. The sandbox must then reach the
 model API, and that API can fetch URLs, search and call MCP servers on the
 provider's side, where the egress allowlist does not apply. The credential
-injector sees method and path only; issue baa41b46 adds a check of the body.
-Here the sandboxed code has no path to the API, so it cannot ask for any of it.
+injector refuses the requests it knows to do so, from their body; what it does
+not know passes. Here the sandboxed code has no path to the API, so it cannot ask for any of it.
 
 - **Goals:** a sandbox that can run with no network; requests composed only by the loop;
   the provider key never in the sandbox; usable from the existing stream UIs.
@@ -62,7 +63,8 @@ runner ── harness-agent --dir D --prompt P -- harness-agent-in-podman.sh <ar
 - **Agentboard.** It is woken as any other agent is. The wake is a user turn
   that says there is mail, and other agents then read it with `harness-cli`; here
   the loop reads the inbox itself, on the host with the task's ticket, and gives
-  the model the text. So the board works under
+  the model the text, at every turn and not on a wake alone, as other agents'
+  prompt hook does. So the board works under
   `--no-network` too. The sending half is a fifth tool, `agent_send`: what
   `harness-cli agent send` is to other agents (topic, text, the message it
   answers), run by the loop on the host, because the container may have no way to
@@ -98,7 +100,10 @@ line and `probe.sh` say which mode a run has.
 
 - Flags that contradict each other in one task's arguments (`--no-network
   --allow-domain=…`) exit 2, as the wrapper's other conflicts do. A mode the task
-  names replaces the profile's default; it is not a conflict with it.
+  names replaces the profile's default; it is not a conflict with it. The wrapper
+  gets the profile's arguments and the task's as one list and cannot tell them
+  apart, so the profile writes its default as `--no-network=default`, which gives
+  way to a flag that names a mode.
 - Host-wide settings that open something (`SANDBOX_PROXY_ALLOW`,
   `HARNESS_SANDBOX_HOST_HTTP`) have no effect under it.
 - It is a mode of its own, not `--no-firewall` with a flag added: that mode warns
@@ -107,7 +112,8 @@ line and `probe.sh` say which mode a run has.
   network: exit 2.
 - Dependencies come from the toolchain mounts, prepared before the start. The Go
   build cache is read-write and shared by the host's sandboxes; under this flag
-  it is one per task, or the output would reach a networked sandbox by it.
+  it is one per run, empty at the start and removed with the container, or the
+  output would reach a networked sandbox by it.
 
 `exec` and `forward` enter the container through `podman exec`. Whoever holds
 those bits can carry data in and out; that is the holder's act, not the agent's.
@@ -120,9 +126,11 @@ reads it; the answer, to whoever reads the session.
 Built from Go structs, never from a decoded map or text the sandbox returned:
 
 - `POST /api/v1/chat/completions`, streamed. Fields: `model`, `messages`,
-  `tools` (`type: "function"` only), `max_tokens`, `stream`, usage reporting,
-  and a fixed `plugins` entry switching the web plugin off, since an account
-  default can switch it on for a request that does not name it.
+  `tools` (`type: "function"` only), `max_tokens`, `stream`, and a fixed `plugins`
+  list switching the web and context-compression plugins off, since an account
+  default can switch them on for a request that does not name them. Usage needs
+  no field: the last chunk always carries it. Out of the body's reach: an account
+  that prevents overrides, and a model that searches by itself.
 - `model` comes from the operator's config. A `:online` suffix and `@preset/`
   are refused at start: both turn on provider-side tools.
 - Images only as `data:` URLs the loop encodes from bytes the tool server
@@ -130,6 +138,8 @@ Built from Go structs, never from a decoded map or text the sandbox returned:
 - Redirects are not followed. The base URL must be https.
 
 A tool result is always a JSON string value, so text in it cannot become a field.
+A model's `reasoning_details` go back to it with its message, decoded into typed
+fields and encoded again.
 
 ## 6. Tools
 
@@ -152,7 +162,9 @@ as well, and enter the conversation as data from the repository.
   `{id, content, is_error, exit_code, truncated}`.
 - The loop treats the tool server as hostile: bounded line length, an unknown
   or repeated id is an error, a deadline per call, results cut at a cap that
-  says so.
+  says so. Before its first answer, lines that do not start with `{` go to the
+  task's stderr, up to 64 KiB: under a firewall mode the container's entry script
+  prints there first.
 - A command runs under the tool server's uid, so it can kill the server or forge
   its answers. That changes what the model is told and nothing on the host.
 - `shell` has a timeout and kills its process group; what left the group by
@@ -165,7 +177,13 @@ as well, and enter the conversation as data from the repository.
 - Per turn: a maximum of model calls. Per session: a cost ceiling from the
   provider's reported cost, and a token ceiling where it reports none. Reaching
   one ends the turn with an error naming it.
-- 429 and 5xx are retried with backoff, a bounded number of times.
+- 429 and 5xx are retried with backoff, a bounded number of times. An attempt that
+  broke off reports no usage and counts by an estimate, against the token ceiling.
+- The conversation goes back whole in every request, so one message the provider
+  refuses would end the session's use for good. A tool call goes back with a
+  valid name and a JSON object for arguments, whatever the model wrote; a request
+  refused with images in it is made again without them, and the model is told.
+- An interrupt before the sandbox has started takes the waiting prompt back.
 - A full context ends the turn with an error in step 1; nothing is dropped
   silently.
 - Config and key: `~/.config/harness/`, the key in a file of its own that must
@@ -224,6 +242,25 @@ as well, and enter the conversation as data from the repository.
 | D10 | Board: woken, reads and sends (`agent_send`) under the task's ordinary reach, done by the loop; none of it under `--omit-harness-cli` | author; no special case: operator, 2026-12-24 |
 | D11 | Named `harness-agent`: profile, binary, wrapper agent | operator, 2026-12-24 |
 
-## 11. For the builder to settle
+## 11. Numbers
 
-- Numbers for the caps in §6 and §7, from the real job in step 1.
+Chosen by the author, none from a real job yet: revisit them after the first one.
+
+| What | Value | Where |
+|---|---|---|
+| one tool answer: protocol line / text / image | 8 MiB / 64 KiB / 5 MiB | `runner/agentloop/toolproto.go` |
+| first answer of the sandbox; a file tool; `shell` | 10 min; 2 min; its own timeout + 30 s | `runner/agentloop/loop.go` |
+| attempts at one model call | 5, waits doubling from 1 s, at most 1 min | `runner/agentloop/provider.go` |
+| one answer; model calls a turn; cost and unpriced tokens a session | 16384 tokens; 200; $5 and 5 M | the config's defaults, `runner/agentloop/config.go` |
+
+## 12. Differences from the first proposal
+
+- `--no-network=default` (§4), the 64 KiB before the first answer (§6), the
+  context-compression plugin and no usage field (§5), the inbox at every turn
+  (§3): each because the code, the provider's documentation or a live run said
+  otherwise.
+- The preset is in `--agents all` only where its config file exists, and never in
+  `all-sandbox`, whose agents all run in the container. A KVM guest refuses it:
+  nothing puts its binary, config or key there.
+- Not run: a real provider (the key is not placed), so the form of its streamed
+  tool calls is taken from its documentation.
