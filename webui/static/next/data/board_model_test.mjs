@@ -28,6 +28,11 @@ test("mergeTopicsAndSubscribers includes unpublished subscriber topics", () => {
   assert.equal(merged[0].lastSeq, "18446744073709551615");
 });
 
+test("mergeTopicsAndSubscribers keeps a topic whose messages were all retracted", () => {
+  const [t] = mergeTopicsAndSubscribers([{ name: "chat.a", lastSeq: "2", lastPublishedAtMs: 1, msgCount: 0, retractedCount: 2 }], []);
+  assert.deepEqual([t.name, t.published, t.msgCount, t.retractedCount], ["chat.a", true, 0, 2]);
+});
+
 test("mergeTopicsAndSubscribers still takes a bare pattern string", () => {
   const merged = mergeTopicsAndSubscribers([], [{ taskId: "t1", patterns: ["chat.z"] }]);
   assert.deepEqual(merged.map((t) => [t.name, t.published, t.subCount]), [["chat.z", false, 1]]);

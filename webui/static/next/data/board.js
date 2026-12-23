@@ -408,6 +408,9 @@ export function BoardView({ param = "" } = {}) {
             title=${t.name}
             badges=${[
               t.published ? html`<${Badge} key="c" tone="info">${t.msgCount} msgs<//>` : html`<${Badge} key="u" tone="neutral">未発行<//>`,
+              // Apart from msgs, which counts what a subscriber would receive: a
+              // topic emptied by retraction still holds something to read.
+              t.retractedCount ? html`<${Badge} key="x" tone="warn">${t.retractedCount} retracted<//>` : null,
               t.retain ? html`<${Badge} key="r" tone="warn">${t.retain}<//>` : null,
             ].filter(Boolean)}
             meta=${[
@@ -464,7 +467,7 @@ export function BoardView({ param = "" } = {}) {
               title=${`#${s} ${String(m.fromTask || "operator").slice(0, 8)}`}
               badges=${[
                 m.agentProfile ? html`<${Badge} key="a" tone="info">${m.agentProfile}<//>` : null,
-                m.retracted ? html`<${Badge} key="r" tone="warn">retracted<//>` : null,
+                m.retracted ? html`<${Badge} key="r" tone="warn">retracted${m.retractedBy ? " by=" + m.retractedBy : ""}<//>` : null,
               ].filter(Boolean)}
               actions=${[
                 html`<${Button} key="rep" size="sm" variant="ghost" onClick=${() => setReplySeq(s)}>↩ 返信<//>`,
