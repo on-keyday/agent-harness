@@ -564,12 +564,17 @@ func (l *loop) converse(ctx context.Context, spent *usage) error {
 		if l.cost >= l.cfg.MaxSessionCostUSD {
 			return fmt.Errorf("the session reached max_session_cost_usd ($%.4f of $%.2f)", l.cost, l.cfg.MaxSessionCostUSD)
 		}
-		if l.uncostedTokens >= l.cfg.MaxSessionTokens {
-			return fmt.Errorf("the session reached max_session_tokens (%d of %d, in calls with no reported cost)", l.uncostedTokens, l.cfg.MaxSessionTokens)
+		if l.uncostedTokens >= *l.cfg.MaxSessionTokens {
+			return fmt.Errorf("the session reached max_session_tokens (%d of %d, in calls with no reported cost)", l.uncostedTokens, *l.cfg.MaxSessionTokens)
 		}
 
 		req := chatRequest{Model: l.cfg.Model, Messages: l.messages, Tools: l.defs,
 			MaxTokens: l.cfg.MaxTokens, Stream: true, Plugins: fixedPlugins}
+		if l.cfg.local() {
+			// No account whose defaults to turn off; and such a server leaves
+			// the usage out unless asked.
+			req.Plugins, req.StreamOptions = nil, &streamOptions{IncludeUsage: true}
+		}
 		c, err := l.prov.complete(ctx, req, l.hooks())
 		l.spend(c.Usage, spent)
 		if c.Reasoning != "" {
@@ -599,7 +604,8 @@ func (l *loop) converse(ctx context.Context, spent *usage) error {
 			return errors.New("the provider's content filter cut the answer off")
 		}
 
-		msg := chatMessage{Role: "assistant", Content: chatContent{Text: c.Text}, ToolCalls: c.ToolCalls, ReasoningDetails: c.ReasoningDetails}
+		msg := chatMessage{Role: "assistant", Content: chatContent{Text: c.Text}, ToolCalls: c.ToolCalls,
+			ReasoningDetails: c.ReasoningDetails, ReasoningContent: c.ReasoningContent}
 		run := make([]plannedCall, len(msg.ToolCalls))
 		for i := range msg.ToolCalls {
 			tc := &msg.ToolCalls[i]

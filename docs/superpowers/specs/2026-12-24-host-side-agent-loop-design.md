@@ -135,7 +135,8 @@ Built from Go structs, never from a decoded map or text the sandbox returned:
   are refused at start: both turn on provider-side tools.
 - Images only as `data:` URLs the loop encodes from bytes the tool server
   returned, for listed image types under a size cap. No PDFs.
-- Redirects are not followed. The base URL must be https.
+- Redirects are not followed. The base URL must be https, or http to the
+  machine itself (below, "A local model").
 
 A tool result is always a JSON string value, so text in it cannot become a field.
 A model's `reasoning_details` go back to it with its message, decoded into typed
@@ -232,6 +233,17 @@ helper (`harness-agent`), so `transcript ls` / `get` / `time` / `usage`, `tok=` 
 - Cached tokens are recorded apart since then; the cost is the provider's, marked
   as partial when a call had none reported.
 - The words and the place both sides need are in `runner/agentrecord`.
+
+**A local model** (operator, 2026-12-24). `base_url` may be plain http when the
+host is `localhost` or a loopback address: the loop runs on the host, so the
+sandbox needs no network for it. Any other http address is refused, since the key
+and the conversation would cross the network in clear. Toward such a server the
+request differs in two ways: no `plugins` (there is no account whose defaults to
+turn off, and the server may not know the field), and
+`stream_options.include_usage`, without which some leave the usage out. It reports
+no cost, so `max_session_tokens` has no default there; one that is written holds.
+`reasoning_content`, plain text, is shown, recorded and sent back with its call,
+and dropped on a resume under another model, as `reasoning_details` is.
 
 ## 8. Steps
 

@@ -99,7 +99,7 @@ func readHistory(f *os.File, model string) (h *history, torn bool, err error) {
 					m := *l.Message
 					if recorded != model {
 						// One model's reasoning, and its signature, is no other's.
-						m.ReasoningDetails = nil
+						m.ReasoningDetails, m.ReasoningContent = nil, ""
 					}
 					said = said || m.Role == "user" && !agentrecord.IsNote(m.Content.Text)
 					h.messages = append(h.messages, m)

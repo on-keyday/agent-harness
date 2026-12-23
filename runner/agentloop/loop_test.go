@@ -108,8 +108,12 @@ type fakeProvider struct {
 }
 
 func newFakeProvider(t *testing.T, script ...http.HandlerFunc) *fakeProvider {
+	return newFakeProviderOn(t, httptest.NewTLSServer, script...)
+}
+
+func newFakeProviderOn(t *testing.T, start func(http.Handler) *httptest.Server, script ...http.HandlerFunc) *fakeProvider {
 	f := &fakeProvider{script: script}
-	f.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.Server = start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		n := len(f.bodies)
@@ -1028,6 +1032,12 @@ func TestConfigRefusals(t *testing.T) {
 		{"no model", `{}`, 0o600, "k", "model"},
 		{"https elsewhere", `{"model":"v/m","base_url":"https://other.example/v1"}`, 0o600, "k", ""},
 		{"http", `{"model":"v/m","base_url":"http://other.example/v1"}`, 0o600, "k", "https"},
+		{"http to this machine", `{"model":"m","base_url":"http://127.0.0.1:8090/v1"}`, 0o600, "k", ""},
+		{"http to localhost", `{"model":"m","base_url":"http://localhost:8090/v1"}`, 0o600, "k", ""},
+		{"http to ::1", `{"model":"m","base_url":"http://[::1]:8090/v1"}`, 0o600, "k", ""},
+		{"http to a name that begins like it", `{"model":"m","base_url":"http://127.0.0.1.example/v1"}`, 0o600, "k", "https"},
+		{"http to the LAN", `{"model":"m","base_url":"http://192.0.2.1:8090/v1"}`, 0o600, "k", "https"},
+		{"zero tokens", `{"model":"m","base_url":"http://127.0.0.1/v1","max_session_tokens":0}`, 0o600, "k", "above 0"},
 		{"unknown field", `{"model":"v/m","max_cost":1}`, 0o600, "k", "max_cost"},
 		{"zero limit", `{"model":"v/m","max_calls_per_turn":0}`, 0o600, "k", "above 0"},
 		{"group can read the key", `{"model":"v/m"}`, 0o640, "k", "chmod 600"},
@@ -1040,4 +1050,59 @@ func TestConfigRefusals(t *testing.T) {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
 		}
 	}
+}
+
+// A model server on this machine: no plugins it does not know, the usage asked
+// for, its plain-text reasoning kept with the call, and no token limit unless
+// one is written.
+func TestALocalModel(t *testing.T) {
+	const many = 4_000_000
+	usage := func(w http.ResponseWriter) {
+		chunk(w, obj{"choices": []obj{}, "usage": obj{"prompt_tokens": many, "completion_tokens": 1}})
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}
+	call := func(w http.ResponseWriter, r *http.Request) {
+		chunk(w, obj{"choices": []obj{{"delta": obj{"reasoning_content": "let me "}}}})
+		chunk(w, obj{"choices": []obj{{"delta": obj{"reasoning_content": "look"}}}})
+		chunk(w, obj{"choices": []obj{{"delta": obj{"tool_calls": []obj{{"index": 0, "id": "c1", "function": obj{"name": "shell", "arguments": `{"command":"echo hi"}`}}}}, "finish_reason": "tool_calls"}}})
+		usage(w)
+	}
+	answer := func(w http.ResponseWriter, r *http.Request) {
+		chunk(w, obj{"choices": []obj{{"delta": obj{"content": "done"}, "finish_reason": "stop"}}})
+		usage(w)
+	}
+	run := func(config obj) (*fakeProvider, *session) {
+		f := newFakeProviderOn(t, httptest.NewServer, call, call, answer)
+		s := startSession(t, f, sessionOpts{prompt: "go", config: config})
+		s.turnEnd()
+		return f, s
+	}
+
+	f, s := run(nil)
+	reqs := f.requests()
+	if len(reqs) != 3 || s.text(streamagent.EventText) == "" {
+		t.Fatalf("%d calls, want 3 and an answer, past the default limit of %d tokens", len(reqs), defaultSessionTokens)
+	}
+	if got := s.text(streamagent.EventThinking); !strings.Contains(got, "let me look") {
+		t.Errorf("thinking %q", got)
+	}
+	s.end()
+	var req struct {
+		Plugins  any `json:"plugins"`
+		Options  obj `json:"stream_options"`
+		Messages []chatMessage
+	}
+	must(t, json.Unmarshal(reqs[1], &req))
+	if req.Plugins != nil || req.Options["include_usage"] != true {
+		t.Errorf("plugins %v, stream_options %v", req.Plugins, req.Options)
+	}
+	if m := req.Messages[len(req.Messages)-2]; m.ReasoningContent != "let me look" || len(m.ToolCalls) != 1 {
+		t.Errorf("the call went back as %+v", m)
+	}
+
+	f, s = run(obj{"max_session_tokens": many})
+	if n := len(f.requests()); n != 1 {
+		t.Errorf("%d calls under a written limit, want 1", n)
+	}
+	s.end()
 }

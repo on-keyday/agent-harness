@@ -375,3 +375,15 @@ func TestOpencodeToolErrorMayBeAnObject(t *testing.T) {
 		}
 	}
 }
+
+// A local model's reasoning is one plain field, not OpenRouter's blocks.
+func TestHarnessAgentPlainReasoning(t *testing.T) {
+	var got []string
+	line := haLine(1, "message", `{"role":"assistant","content":"A","reasoning_content":"T"}`)
+	if err := harnessAgentMessages(strings.NewReader(line+"\n"), func(m Message) { got = append(got, m.Role+" "+m.Text) }); err != nil {
+		t.Fatal(err)
+	}
+	if want := "thinking T|assistant A"; strings.Join(got, "|") != want {
+		t.Errorf("got %q, want %q", strings.Join(got, "|"), want)
+	}
+}

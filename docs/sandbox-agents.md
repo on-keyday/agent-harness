@@ -263,14 +263,27 @@ As a slot's default profile it is addressed by its bin,
 | config field | default | |
 |---|---|---|
 | `model` | required | a `:online` suffix and `@preset` are refused: both turn on tools at the provider |
-| `base_url` | `https://openrouter.ai/api/v1` | https only |
+| `base_url` | `https://openrouter.ai/api/v1` | https, or http to this machine itself ("A model on the same machine" below) |
 | `key_file` | `harness-agent-key` beside the config | the key on one line; refused when others can read it |
 | `max_tokens` | 16384 | one answer |
 | `max_calls_per_turn` | 200 | model calls |
 | `max_session_cost_usd` | 5 | from the cost the provider reports |
-| `max_session_tokens` | 5000000 | counts the calls with no reported cost |
+| `max_session_tokens` | 5000000; none for a model on the same machine | counts the calls with no reported cost |
 
 A misspelt field is an error. Reaching a limit ends the turn, naming it.
+
+**A model on the same machine.** The loop, not the container, calls the model, so
+a server on the runner's own loopback works with the sandbox still at
+`--no-network`:
+
+```json
+{"model": "<the server's model name>", "base_url": "http://127.0.0.1:8090/v1"}
+```
+
+The server must speak OpenAI's streaming `/chat/completions` with tool calls. The
+key file is still needed: the server's key, or any word for one that asks for
+none. Plain http is refused to any other address, where the key and the
+conversation would cross the network in clear.
 
 - **Event-stream sessions only.** A terminal or `--oneshot` open is refused
   (`stream_only`).

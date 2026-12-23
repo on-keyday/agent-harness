@@ -5,6 +5,7 @@ package agentloop
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -28,7 +29,13 @@ type chatRequest struct {
 	Tools     []toolDef     `json:"tools"`
 	MaxTokens int           `json:"max_tokens"`
 	Stream    bool          `json:"stream"`
-	Plugins   []plugin      `json:"plugins"`
+	Plugins   []plugin      `json:"plugins,omitempty"`
+
+	StreamOptions *streamOptions `json:"stream_options,omitempty"`
+}
+
+type streamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
 }
 
 type plugin struct {
@@ -49,6 +56,8 @@ type chatMessage struct {
 	// ReasoningDetails goes back as it came: some models refuse a tool result
 	// whose call has lost the reasoning (and its signature) before it.
 	ReasoningDetails []reasoningDetail `json:"reasoning_details,omitempty"`
+	// ReasoningContent is the same from a server that sends plain text.
+	ReasoningContent string `json:"reasoning_content,omitempty"`
 }
 
 // chatContent is a string, or for a user message with images, a list of parts.
@@ -134,6 +143,7 @@ type completion struct {
 	Text             string
 	Reasoning        string
 	ReasoningDetails []reasoningDetail
+	ReasoningContent string
 	ToolCalls        []toolCall
 	FinishReason     string
 	Usage            usage
@@ -181,6 +191,7 @@ type wireChunk struct {
 		Delta        struct {
 			Content          string            `json:"content"`
 			Reasoning        string            `json:"reasoning"`
+			ReasoningContent string            `json:"reasoning_content"`
 			ReasoningDetails []reasoningDetail `json:"reasoning_details"`
 			ToolCalls        []struct {
 				Index    int          `json:"index"`
@@ -448,9 +459,11 @@ func readStream(r io.Reader, c *completion, h streamHooks) error {
 			c.FinishReason = choice.FinishReason
 		}
 		d := choice.Delta
-		if d.Reasoning != "" {
-			c.Reasoning += d.Reasoning
-			h.delta("thinking", "", len([]rune(d.Reasoning)))
+		c.ReasoningContent += d.ReasoningContent
+		// One text under two names, where a server sends both.
+		if r := cmp.Or(d.Reasoning, d.ReasoningContent); r != "" {
+			c.Reasoning += r
+			h.delta("thinking", "", len([]rune(r)))
 		}
 		for _, rd := range d.ReasoningDetails {
 			c.addReasoning(rd)

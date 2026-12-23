@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,7 +29,8 @@ const (
 type Config struct {
 	// Model is the provider's name for the model, e.g. "vendor/name".
 	Model string `json:"model"`
-	// BaseURL is the API's root, https only; /chat/completions is added.
+	// BaseURL is the API's root; /chat/completions is added. https, or http to
+	// this machine itself (local).
 	BaseURL string `json:"base_url"`
 	// KeyFile holds the API key and nothing else; default harness-agent-key
 	// beside this file. A relative path is relative to this file.
@@ -40,8 +43,21 @@ type Config struct {
 	// reported add up to it.
 	MaxSessionCostUSD float64 `json:"max_session_cost_usd"`
 	// MaxSessionTokens does the same for the tokens, in and out, of the calls
-	// it reported no cost for.
-	MaxSessionTokens int64 `json:"max_session_tokens"`
+	// it reported no cost for. Unset, it is defaultSessionTokens, and no limit
+	// for a local model: that one costs nothing and never reports a cost.
+	MaxSessionTokens *int64 `json:"max_session_tokens"`
+}
+
+const defaultSessionTokens = 5_000_000
+
+// local reports a model server on this machine, reached over plain http.
+func (c Config) local() bool {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	return u.Hostname() == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 func defaultConfig() Config {
@@ -50,7 +66,6 @@ func defaultConfig() Config {
 		MaxTokens:         16384,
 		MaxCallsPerTurn:   200,
 		MaxSessionCostUSD: 5,
-		MaxSessionTokens:  5_000_000,
 	}
 }
 
@@ -84,6 +99,13 @@ func LoadConfig(path string) (Config, string, error) {
 	if err := cfg.check(); err != nil {
 		return cfg, "", fmt.Errorf("config %s: %w", path, err)
 	}
+	if cfg.MaxSessionTokens == nil {
+		n := int64(defaultSessionTokens)
+		if cfg.local() {
+			n = math.MaxInt64
+		}
+		cfg.MaxSessionTokens = &n
+	}
 	keyPath := cfg.KeyFile
 	if keyPath == "" {
 		keyPath = keyFileName
@@ -103,10 +125,10 @@ func (c Config) check() error {
 	if err != nil {
 		return fmt.Errorf("base_url: %w", err)
 	}
-	if u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("base_url %q must be https://host[/path]", c.BaseURL)
+	if u.Scheme != "https" && !c.local() || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("base_url %q must be https://host[/path], or http:// to this machine itself (localhost, 127.0.0.1, [::1])", c.BaseURL)
 	}
-	if c.MaxTokens <= 0 || c.MaxCallsPerTurn <= 0 || c.MaxSessionCostUSD <= 0 || c.MaxSessionTokens <= 0 {
+	if c.MaxTokens <= 0 || c.MaxCallsPerTurn <= 0 || c.MaxSessionCostUSD <= 0 || c.MaxSessionTokens != nil && *c.MaxSessionTokens <= 0 {
 		return errors.New("max_tokens, max_calls_per_turn, max_session_cost_usd and max_session_tokens must be above 0")
 	}
 	return nil

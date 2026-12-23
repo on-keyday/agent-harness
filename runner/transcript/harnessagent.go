@@ -94,6 +94,7 @@ func harnessAgentMessages(r io.Reader, emit func(Message)) error {
 				Text    string `json:"text"`
 				Summary string `json:"summary"`
 			} `json:"reasoning_details"`
+			Thinking string `json:"reasoning_content"`
 		}
 		if json.Unmarshal(o["message"], &m) != nil {
 			return
@@ -113,6 +114,9 @@ func harnessAgentMessages(r io.Reader, emit func(Message)) error {
 		case "assistant":
 			for _, d := range m.Reasoning {
 				emit(Message{Role: RoleThinking, Text: d.Text + d.Summary, Time: at})
+			}
+			if len(m.Reasoning) == 0 {
+				emit(Message{Role: RoleThinking, Text: m.Thinking, Time: at})
 			}
 			emit(Message{Role: RoleAssistant, Text: textParts(m.Content), Time: at})
 			for _, c := range m.ToolCalls {
