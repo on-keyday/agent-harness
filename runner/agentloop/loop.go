@@ -414,6 +414,7 @@ func oneLine(s string, n int) string { return clip(strings.Join(strings.Fields(s
 func (l *loop) surroundings(d description) string {
 	var b strings.Builder
 	server := "It can reach the harness server."
+	fmt.Fprintf(&b, "The model behind you is %s. ", l.cfg.Model)
 	switch d.Network {
 	case netNone:
 		b.WriteString("The sandbox has no network: downloads, package installs and any command that dials out fail. Work with what is installed.")

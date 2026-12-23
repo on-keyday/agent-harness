@@ -702,6 +702,8 @@ func TestLinesBeforeTheFirstAnswer(t *testing.T) {
 	s := startSession(t, f, sessionOpts{child: "firewall", prompt: "go"})
 	if e := s.turnEnd(); e.IsError || len(f.requests()) != 1 {
 		t.Errorf("turn end %+v, %d requests", e, len(f.requests()))
+	} else if first := string(f.requests()[0]); !strings.Contains(first, "The model behind you is vendor/model. ") {
+		t.Errorf("the model is not told its name: %s", first)
 	}
 	f = newFakeProvider(t, say("never"))
 	s = startSession(t, f, sessionOpts{child: "chatter", prompt: "go"})
