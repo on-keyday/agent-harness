@@ -157,6 +157,8 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	// runner maint / update resolve the scope against the runner key's binding,
 	// with the bit's runner_op_set condition (runner-maint-bit spec).
 	protocol.Capability_RunnerMaint: {kind: capResolvedVia, via: ".MaintReach("},
+	// Editing a runner's roots resolves the scope against its key's binding.
+	protocol.Capability_RunnerEdit: {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_RunnerRootsEdit)"},
 	protocol.Capability_BoardPersist: {
 		kind:   capNoTargetResolution,
 		reason: "board retain names a TOPIC, which the task hierarchy does not contain; a task caller is bounded by the board reach check instead",

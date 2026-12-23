@@ -48,6 +48,7 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.runnerKeysModal.IsOpen() }, (*App).inRunnerKeysModal},
 	{func(a *App) bool { return a.hostLogModal.IsOpen() }, (*App).inHostLogModal},
 	{func(a *App) bool { return a.maintModal.IsOpen() }, (*App).inMaintModal},
+	{func(a *App) bool { return a.rootsModal.IsOpen() }, (*App).inRootsModal},
 	{func(a *App) bool { return a.idleWatchersModal.IsOpen() }, (*App).inIdleWatchersModal},
 	{func(a *App) bool { return a.capsAuditModal.IsOpen() }, (*App).inCapsAuditModal},
 	{func(a *App) bool { return a.forwardsModal.IsOpen() }, (*App).inForwardsModal},

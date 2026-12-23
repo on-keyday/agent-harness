@@ -447,6 +447,8 @@ var mainKeyBindings = []keyBinding{
 	// ScheduleDelete's.
 	{Keys: []string{mainKeys.ResumeAnyContinue}, Scope: scopeRunners, Do: (*App).onRunnerMaint,
 		Short: "u maint", Long: "the selected machine's maintenance operations (runner maint; server maint on the server row): a list of what it offers; one that restarts asks once, listing the tasks that end, one that does not runs on Enter"},
+	{Keys: []string{mainKeys.RunMode}, Scope: scopeRunners, Do: (*App).onRunnerRoots,
+		Short: "E roots", Long: "the selected runner's roots and max tasks: add, change or remove a root and set how many tasks run at once (runner roots, runner max-tasks), on a runner whose roots file says \"remote_edit\": true"},
 	{Keys: []string{mainKeys.HostLog}, Scope: scopeRunners, Do: (*App).onRunnerLog,
 		Short: "l log", Long: "read the selected runner's process log (runner log; press s inside the viewer to switch to the server log)"},
 

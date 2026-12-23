@@ -218,6 +218,10 @@ func main() {
 		"serverMaintOffer":      js.FuncOf(harnessServerMaintOffer),
 		"runnerMaint":           js.FuncOf(harnessRunnerMaint),
 		"serverMaint":           js.FuncOf(harnessServerMaint),
+		"runnerRootsAdd":        js.FuncOf(harnessRunnerRootsAdd),
+		"runnerRootsSet":        js.FuncOf(harnessRunnerRootsSet),
+		"runnerRootsRemove":     js.FuncOf(harnessRunnerRootsRemove),
+		"runnerMaxTasks":        js.FuncOf(harnessRunnerMaxTasks),
 		"actionFormCheck":       js.FuncOf(harnessActionFormCheck),
 		"scheduleForm":          js.FuncOf(harnessScheduleForm),
 		"scheduleEditArgs":      js.FuncOf(harnessScheduleEditArgs),
@@ -1973,7 +1977,13 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"rootLabels":   rootLabels,
 					// Why the last reread of its roots file failed, "" when
 					// it read well (roots-reload spec R4).
-					"rootsFileError":   runnerRootsFileError(r),
+					"rootsFileError": runnerRootsFileError(r),
+					// The roots with their two switches, and whether the
+					// runner takes edits of them: ls's remote_edit= word,
+					// and how to allow them ("" when it does).
+					"rootModes":        rootSwitchesJS(r),
+					"remoteEdit":       cli.RunnerRemoteEditStr(r),
+					"remoteEditHelp":   cli.RunnerRemoteEditHelp(r),
 					"connectedAt":      float64(r.ConnectedAt),
 					"lastTaskActivity": float64(r.LastTaskActivity),
 					"agentBin":         string(r.AgentBin),
@@ -3878,6 +3888,60 @@ func harnessServerMaint(this js.Value, args []js.Value) any {
 		text, ok := cli.FormatMaint(true, name, st, res)
 		return text, ok, nil
 	})
+}
+
+func rootSwitchesJS(r protocol.RunnerInfo) []any {
+	out := []any{}
+	for _, x := range cli.RunnerRootSwitches(r) {
+		out = append(out, map[string]any{"path": x.Path, "worktree": x.Worktree, "inject": x.Inject, "known": x.Known})
+	}
+	return out
+}
+
+// rootsEditPromise sends one change of target's roots file -> Promise<{text,
+// ok}>, for the command line and the runner card's Roots dialog alike; err is
+// what building e refused.
+func rootsEditPromise(target string, e protocol.RootsEdit, err error) any {
+	return runnerKeyPromise(func(c *cli.Client) (string, bool, error) {
+		if err != nil {
+			return "", false, fmt.Errorf("%s: %w", cli.RootsEditVerb(e.Op), err)
+		}
+		st, res, err := cli.EditRunnerRootsWith(rootCtx, c, target, e)
+		if err != nil {
+			return "", false, fmt.Errorf("%s: %w", cli.RootsEditVerb(e.Op), err)
+		}
+		text, ok := cli.FormatRootsEdit(target, e, st, res)
+		return text, ok, nil
+	})
+}
+
+// harness.runnerRootsAdd(runner, path, worktree, inject): a switch is "on",
+// "off" or "" (not named).
+func harnessRunnerRootsAdd(this js.Value, args []js.Value) any {
+	e, err := cli.RootsAdd(jsArgString(args, 1), jsArgString(args, 2), jsArgString(args, 3))
+	return rootsEditPromise(jsArgString(args, 0), e, err)
+}
+
+// harness.runnerRootsSet(runner, path, worktree, inject), as runnerRootsAdd.
+func harnessRunnerRootsSet(this js.Value, args []js.Value) any {
+	e, err := cli.RootsSet(jsArgString(args, 1), jsArgString(args, 2), jsArgString(args, 3))
+	return rootsEditPromise(jsArgString(args, 0), e, err)
+}
+
+// harness.runnerRootsRemove(runner, path)
+func harnessRunnerRootsRemove(this js.Value, args []js.Value) any {
+	e, err := cli.RootsRemove(jsArgString(args, 1))
+	return rootsEditPromise(jsArgString(args, 0), e, err)
+}
+
+// harness.runnerMaxTasks(runner, n): n in decimal, as text.
+func harnessRunnerMaxTasks(this js.Value, args []js.Value) any {
+	n, err := strconv.ParseUint(jsArgString(args, 1), 10, 32)
+	if err != nil {
+		return rootsEditPromise(jsArgString(args, 0), protocol.RootsEdit{Op: protocol.RootsEditOp_SetMaxTasks}, err)
+	}
+	e, err := cli.MaxTasksEdit(n)
+	return rootsEditPromise(jsArgString(args, 0), e, err)
 }
 
 // harness.actionFormCheck(form) -> "" or the first rule the form breaks, by

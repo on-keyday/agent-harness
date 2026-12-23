@@ -798,6 +798,44 @@ func (h cliVerbs) RunnerMaint(a verb.RunnerMaintAction) error {
 	return nil
 }
 
+func (h cliVerbs) RunnerRootsAdd(a verb.RunnerRootsAddAction) error {
+	e, err := cli.RootsAdd(a.Path, a.Worktree, a.Inject)
+	return h.editRoots(a.Runner, e, err)
+}
+
+func (h cliVerbs) RunnerRootsSet(a verb.RunnerRootsSetAction) error {
+	e, err := cli.RootsSet(a.Path, a.Worktree, a.Inject)
+	return h.editRoots(a.Runner, e, err)
+}
+
+func (h cliVerbs) RunnerRootsRm(a verb.RunnerRootsRemoveAction) error {
+	e, err := cli.RootsRemove(a.Path)
+	return h.editRoots(a.Runner, e, err)
+}
+
+func (h cliVerbs) RunnerMaxTasks(a verb.RunnerMaxTasksAction) error {
+	e, err := cli.MaxTasksEdit(a.N)
+	return h.editRoots(a.Runner, e, err)
+}
+
+// editRoots sends one change of a runner's roots file; err is what building e
+// refused.
+func (h cliVerbs) editRoots(target string, e protocol.RootsEdit, err error) error {
+	if err != nil {
+		return fmt.Errorf("%s: %w", cli.RootsEditVerb(e.Op), err)
+	}
+	st, res, err := cli.EditRunnerRoots(h.ctx, h.cid(), target, e)
+	if err != nil {
+		return fmt.Errorf("%s: %w", cli.RootsEditVerb(e.Op), err)
+	}
+	out, ok := cli.FormatRootsEdit(target, e, st, res)
+	fmt.Fprintln(h.stdout(), out)
+	if !ok {
+		return exitCodeError{code: 1}
+	}
+	return nil
+}
+
 func (h cliVerbs) ServerMaint(a verb.ServerMaintAction) error {
 	st, res, err := cli.ServerMaint(h.ctx, h.cid(), a.Name, a.Force)
 	if err != nil {

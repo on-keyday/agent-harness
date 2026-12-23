@@ -643,6 +643,24 @@ func (h *TaskHandler) reachableRunners(r gate.RunnerReach) []RunnerEntry {
 	return out
 }
 
+// liveTasksInRoot is how many live tasks the runner on cid has in root, a
+// runner r covers; 0 for one it does not. The number only, whether or not the
+// caller sees the tasks: it is about the runner it may change.
+func (h *TaskHandler) liveTasksInRoot(r gate.RunnerReach, cid objproto.ConnectionID, root string) int {
+	n := 0
+	for _, e := range h.reachableRunners(r) {
+		if e.ID != cid {
+			continue
+		}
+		for id := range e.ActiveTasks {
+			if t, ok := h.Tasks.Get(id); ok && protocol.RootMatches(root, t.RepoPath) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // maintRunners is what a maintenance request reads: the connected runners m
 // reaches, every connected runner and every enrolled key. The last two are for
 // what the caller does not choose and its answer must not depend on: the

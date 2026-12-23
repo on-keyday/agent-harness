@@ -5,7 +5,7 @@ what control-plane operations it may request (spawn, resume, cancel, the three
 session-attach powers, file read / write, local / remote port-forward, an ip
 link (`forward_link`, implied by neither port-forward bit),
 reading a forward's or an exec's payload, notify, reading the notifications sent to the operator (`notify_view`), prune, board_purge, runner-admin,
-enrolling runner keys (`runner_enroll`), running the maintenance operations of runners' machines (`runner_maint`, see [Maintenance operations](operations.md#maintenance-operations-runner-maint--server-maint)), global info, publishing to the board beyond the task's own lineage, publishing to the
+enrolling runner keys (`runner_enroll`), running the maintenance operations of runners' machines (`runner_maint`, see [Maintenance operations](operations.md#maintenance-operations-runner-maint--server-maint)), changing a runner's roots and concurrency (`runner_edit`, see [Runner roots](operations.md#runner-roots)), global info, publishing to the board beyond the task's own lineage, publishing to the
 board as the operator, keeping a board topic past its TTL (`board_persist`), putting another task on a board topic (`board_member`),
 keeping a session's PTY record — switching recording on or keeping a record longer (`record_persist`) — and
 deleting one, switching recording off or shortening its retention (`record_delete`),
@@ -362,7 +362,8 @@ existed does not hold it, and reads issues only through `issue_edit` or
 `issue_decide`. And for `runner_maint` (2026-12-22): before it existed,
 `runner maint` and `runner update` were gated on `runner_enroll`. A task holding
 that bit, or the older `all`, lost the two verbs then; `caps set` grants the
-new bit.
+new bit. A task granted `all` before `runner_edit` existed (2026-12-24) does
+not hold that one either.
 
 ## Moving a parent link
 

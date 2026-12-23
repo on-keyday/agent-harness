@@ -35,7 +35,9 @@ Non-goals:
 
 - Rereading any other runner setting (agent profiles, hostname, `--listen`).
 - Changing roots from the server or a client (roots stay the runner owner's
-  declaration, roots-file spec Non-goals and G9).
+  declaration, roots-file spec Non-goals and G9). **Reversed 2026-12-24 for a
+  runner whose file says `"remote_edit": true`:**
+  `2026-12-24-runner-roots-remote-edit-design.md`.
 - Moving the fleet onto one runner per machine (step 3, operations).
 - Noticing two runners of one machine that list the same root. It is possible
   today with `--roots`, and the effect is the same: an open there without a

@@ -209,6 +209,40 @@ func (h tuiVerbs) RunnerMaint(v verb.RunnerMaintAction) tea.Cmd {
 	return maintCmd(h.a.client, false, v.RunnerID, v.Name, v.Force)
 }
 
+func (h tuiVerbs) RunnerRootsAdd(v verb.RunnerRootsAddAction) tea.Cmd {
+	e, err := cli.RootsAdd(v.Path, v.Worktree, v.Inject)
+	return h.editRoots(v.Runner, e, err)
+}
+
+func (h tuiVerbs) RunnerRootsSet(v verb.RunnerRootsSetAction) tea.Cmd {
+	e, err := cli.RootsSet(v.Path, v.Worktree, v.Inject)
+	return h.editRoots(v.Runner, e, err)
+}
+
+func (h tuiVerbs) RunnerRootsRm(v verb.RunnerRootsRemoveAction) tea.Cmd {
+	e, err := cli.RootsRemove(v.Path)
+	return h.editRoots(v.Runner, e, err)
+}
+
+func (h tuiVerbs) RunnerMaxTasks(v verb.RunnerMaxTasksAction) tea.Cmd {
+	e, err := cli.MaxTasksEdit(v.N)
+	return h.editRoots(v.Runner, e, err)
+}
+
+// editRoots sends one change of a runner's roots file; err is what building e
+// refused.
+func (h tuiVerbs) editRoots(target string, e protocol.RootsEdit, err error) tea.Cmd {
+	if err != nil {
+		h.a.cmdresult.Append(ErrorStyle.Render(fmt.Sprintf("%s: %v", cli.RootsEditVerb(e.Op), err)))
+		return nil
+	}
+	if h.a.client == nil {
+		h.a.cmdresult.Append(ErrorStyle.Render(cli.RootsEditVerb(e.Op) + ": not connected to server"))
+		return nil
+	}
+	return rootsEditCmd(h.a.client, target, e)
+}
+
 func (h tuiVerbs) ServerMaint(v verb.ServerMaintAction) tea.Cmd {
 	if h.a.client == nil {
 		h.a.cmdresult.Append(ErrorStyle.Render("server maint: not connected to server"))

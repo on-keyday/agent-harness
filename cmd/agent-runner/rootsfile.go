@@ -14,7 +14,7 @@ import (
 
 // writeRootsFileUsage is how a roots file is made; a missing --roots-file
 // names it, so whoever started the runner can make one without docs.
-const writeRootsFileUsage = "agent-runner --roots <paths> [--no-worktree] [--force-inject-harness-settings] --write-roots-file <file>"
+const writeRootsFileUsage = "agent-runner --roots <paths> [--no-worktree] [--force-inject-harness-settings] [--roots-remote-edit] --write-roots-file <file>"
 
 // parseRootsFlag is --roots as it has always been read: comma-separated,
 // each made absolute against the working directory, cleaned to '/'-paths.
@@ -105,6 +105,7 @@ func writeRootsFileAction(c *mainConfig, explicit map[string]bool) error {
 		}
 		rc.MaxTasks = c.MaxTasks
 	}
+	rc.RemoteEdit = c.RootsRemoteEdit
 	data := runner.MarshalRootsConfig(rc)
 	if err := os.MkdirAll(filepath.Dir(c.WriteRootsFile), 0o755); err != nil {
 		return fmt.Errorf("--write-roots-file %s: %w", c.WriteRootsFile, err)

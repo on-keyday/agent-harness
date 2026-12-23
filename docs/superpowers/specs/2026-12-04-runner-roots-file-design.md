@@ -54,6 +54,9 @@ Non-goals:
   declaration of what a remote server may make the host touch (grand design
   G9), so they stay on the runner's host. A root's default mode set from a
   client is step 2's question; a task's own mode chosen at open is in (D10).
+  **Reversed 2026-12-24 for a runner whose file says `"remote_edit": true`:**
+  `2026-12-24-runner-roots-remote-edit-design.md`. The file stays on the host,
+  and the runner writes it.
 
 Anti-goals — this fails even if the suite is green when:
 

@@ -1007,6 +1007,42 @@ type RunnerMaintAction struct {
 	Name     string
 }
 
+// RunnerMaxTasksAction is built by: runner max-tasks.
+type RunnerMaxTasksAction struct {
+	ActionMarker
+	Runner string
+	N      uint64
+}
+
+// RunnerRootsAddAction is built by: runner roots add.
+type RunnerRootsAddAction struct {
+	ActionMarker
+	// on: a task there gets a git worktree of its own; off: it runs in the directory itself. Not named: on
+	Worktree string
+	// on: a task there gets the harness settings and skills. Not named: as worktree
+	Inject string
+	Runner string
+	Path   string
+}
+
+// RunnerRootsRemoveAction is built by: runner roots rm.
+type RunnerRootsRemoveAction struct {
+	ActionMarker
+	Runner string
+	Path   string
+}
+
+// RunnerRootsSetAction is built by: runner roots set.
+type RunnerRootsSetAction struct {
+	ActionMarker
+	// on: a task there gets a git worktree of its own; off: it runs in the directory itself. Not named: as…
+	Worktree string
+	// on: a task there gets the harness settings and skills. Not named: as it is
+	Inject string
+	Runner string
+	Path   string
+}
+
 // RunnerUnenrollAction is built by: runner unenroll.
 type RunnerUnenrollAction struct {
 	ActionMarker
@@ -2927,6 +2963,150 @@ func init() {
 			}
 			if len(b.Args) > 1 {
 				a.Name = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots add\x00cli": func(b Bound) (Action, error) {
+			a := RunnerRootsAddAction{}
+			a.Worktree = b.Str("worktree")
+			a.Inject = b.Str("inject")
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots add\x00tui": func(b Bound) (Action, error) {
+			a := RunnerRootsAddAction{}
+			a.Worktree = b.Str("worktree")
+			a.Inject = b.Str("inject")
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots add\x00webui": func(b Bound) (Action, error) {
+			a := RunnerRootsAddAction{}
+			a.Worktree = b.Str("worktree")
+			a.Inject = b.Str("inject")
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots set\x00cli": func(b Bound) (Action, error) {
+			a := RunnerRootsSetAction{}
+			a.Worktree = b.Str("worktree")
+			a.Inject = b.Str("inject")
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots set\x00tui": func(b Bound) (Action, error) {
+			a := RunnerRootsSetAction{}
+			a.Worktree = b.Str("worktree")
+			a.Inject = b.Str("inject")
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots set\x00webui": func(b Bound) (Action, error) {
+			a := RunnerRootsSetAction{}
+			a.Worktree = b.Str("worktree")
+			a.Inject = b.Str("inject")
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots rm\x00cli": func(b Bound) (Action, error) {
+			a := RunnerRootsRemoveAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots rm\x00tui": func(b Bound) (Action, error) {
+			a := RunnerRootsRemoveAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner roots rm\x00webui": func(b Bound) (Action, error) {
+			a := RunnerRootsRemoveAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Path = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner max-tasks\x00cli": func(b Bound) (Action, error) {
+			a := RunnerMaxTasksAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				n, err := strconv.ParseUint(b.Args[1], 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("runner max-tasks: bad n %q", b.Args[1])
+				}
+				a.N = n
+			}
+			return a, nil
+		},
+		"runner max-tasks\x00tui": func(b Bound) (Action, error) {
+			a := RunnerMaxTasksAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				n, err := strconv.ParseUint(b.Args[1], 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("runner max-tasks: bad n %q", b.Args[1])
+				}
+				a.N = n
+			}
+			return a, nil
+		},
+		"runner max-tasks\x00webui": func(b Bound) (Action, error) {
+			a := RunnerMaxTasksAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				n, err := strconv.ParseUint(b.Args[1], 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("runner max-tasks: bad n %q", b.Args[1])
+				}
+				a.N = n
 			}
 			return a, nil
 		},
@@ -7751,6 +7931,10 @@ const (
 	CmdRunnerKick             = "runner kick"
 	CmdRunnerUpdate           = "runner update"
 	CmdRunnerMaint            = "runner maint"
+	CmdRunnerRootsAdd         = "runner roots add"
+	CmdRunnerRootsSet         = "runner roots set"
+	CmdRunnerRootsRm          = "runner roots rm"
+	CmdRunnerMaxTasks         = "runner max-tasks"
 	CmdServerMaint            = "server maint"
 	CmdRunnerLog              = "runner log"
 	CmdSshGateway             = "ssh-gateway"
@@ -8775,6 +8959,90 @@ func ParseCmdRunnerMaint(sf Surface, args []string, ctx map[string]string) (Runn
 		return zero, err
 	}
 	a := act.(RunnerMaintAction)
+	return a, nil
+}
+
+func ParseCmdRunnerRootsAdd(sf Surface, args []string, ctx map[string]string) (RunnerRootsAddAction, error) {
+	var zero RunnerRootsAddAction
+	sp, ok := Lookup("runner", "roots", "add")
+	if !ok {
+		return zero, fmt.Errorf("runner roots add: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerRootsAddAction)
+	return a, nil
+}
+
+func ParseCmdRunnerRootsSet(sf Surface, args []string, ctx map[string]string) (RunnerRootsSetAction, error) {
+	var zero RunnerRootsSetAction
+	sp, ok := Lookup("runner", "roots", "set")
+	if !ok {
+		return zero, fmt.Errorf("runner roots set: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerRootsSetAction)
+	return a, nil
+}
+
+func ParseCmdRunnerRootsRm(sf Surface, args []string, ctx map[string]string) (RunnerRootsRemoveAction, error) {
+	var zero RunnerRootsRemoveAction
+	sp, ok := Lookup("runner", "roots", "rm")
+	if !ok {
+		return zero, fmt.Errorf("runner roots rm: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerRootsRemoveAction)
+	return a, nil
+}
+
+func ParseCmdRunnerMaxTasks(sf Surface, args []string, ctx map[string]string) (RunnerMaxTasksAction, error) {
+	var zero RunnerMaxTasksAction
+	sp, ok := Lookup("runner", "max-tasks")
+	if !ok {
+		return zero, fmt.Errorf("runner max-tasks: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerMaxTasksAction)
 	return a, nil
 }
 
@@ -12017,6 +12285,14 @@ type CLIDispatch[R any] interface {
 	RunnerUpdate(RunnerUpdateAction) R
 	// runner maint
 	RunnerMaint(RunnerMaintAction) R
+	// runner roots add
+	RunnerRootsAdd(RunnerRootsAddAction) R
+	// runner roots set
+	RunnerRootsSet(RunnerRootsSetAction) R
+	// runner roots rm
+	RunnerRootsRm(RunnerRootsRemoveAction) R
+	// runner max-tasks
+	RunnerMaxTasks(RunnerMaxTasksAction) R
 	// server maint
 	ServerMaint(ServerMaintAction) R
 	// runner log
@@ -12506,6 +12782,30 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerMaint(a), true, nil
+	case CmdRunnerRootsAdd:
+		a, perr := ParseCmdRunnerRootsAdd(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerRootsAdd(a), true, nil
+	case CmdRunnerRootsSet:
+		a, perr := ParseCmdRunnerRootsSet(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerRootsSet(a), true, nil
+	case CmdRunnerRootsRm:
+		a, perr := ParseCmdRunnerRootsRm(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerRootsRm(a), true, nil
+	case CmdRunnerMaxTasks:
+		a, perr := ParseCmdRunnerMaxTasks(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerMaxTasks(a), true, nil
 	case CmdServerMaint:
 		a, perr := ParseCmdServerMaint(CLI, args, ctx)
 		if perr != nil {
@@ -13385,6 +13685,14 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerUpdate(a), true
 	case RunnerMaintAction:
 		return h.RunnerMaint(a), true
+	case RunnerRootsAddAction:
+		return h.RunnerRootsAdd(a), true
+	case RunnerRootsSetAction:
+		return h.RunnerRootsSet(a), true
+	case RunnerRootsRemoveAction:
+		return h.RunnerRootsRm(a), true
+	case RunnerMaxTasksAction:
+		return h.RunnerMaxTasks(a), true
 	case ServerMaintAction:
 		return h.ServerMaint(a), true
 	case RunnerLogAction:
@@ -13923,6 +14231,30 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerMaint:
 			a, perr := ParseCmdRunnerMaint(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerRootsAdd:
+			a, perr := ParseCmdRunnerRootsAdd(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerRootsSet:
+			a, perr := ParseCmdRunnerRootsSet(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerRootsRm:
+			a, perr := ParseCmdRunnerRootsRm(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerMaxTasks:
+			a, perr := ParseCmdRunnerMaxTasks(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -14781,6 +15113,14 @@ type TUIDispatch[R any] interface {
 	RunnerUpdate(RunnerUpdateAction) R
 	// runner maint
 	RunnerMaint(RunnerMaintAction) R
+	// runner roots add
+	RunnerRootsAdd(RunnerRootsAddAction) R
+	// runner roots set
+	RunnerRootsSet(RunnerRootsSetAction) R
+	// runner roots rm
+	RunnerRootsRm(RunnerRootsRemoveAction) R
+	// runner max-tasks
+	RunnerMaxTasks(RunnerMaxTasksAction) R
 	// server maint
 	ServerMaint(ServerMaintAction) R
 	// runner log
@@ -15190,6 +15530,30 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerMaint(a), true, nil
+	case CmdRunnerRootsAdd:
+		a, perr := ParseCmdRunnerRootsAdd(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerRootsAdd(a), true, nil
+	case CmdRunnerRootsSet:
+		a, perr := ParseCmdRunnerRootsSet(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerRootsSet(a), true, nil
+	case CmdRunnerRootsRm:
+		a, perr := ParseCmdRunnerRootsRm(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerRootsRm(a), true, nil
+	case CmdRunnerMaxTasks:
+		a, perr := ParseCmdRunnerMaxTasks(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerMaxTasks(a), true, nil
 	case CmdServerMaint:
 		a, perr := ParseCmdServerMaint(TUI, args, ctx)
 		if perr != nil {
@@ -15863,6 +16227,14 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerUpdate(a), true
 	case RunnerMaintAction:
 		return h.RunnerMaint(a), true
+	case RunnerRootsAddAction:
+		return h.RunnerRootsAdd(a), true
+	case RunnerRootsSetAction:
+		return h.RunnerRootsSet(a), true
+	case RunnerRootsRemoveAction:
+		return h.RunnerRootsRm(a), true
+	case RunnerMaxTasksAction:
+		return h.RunnerMaxTasks(a), true
 	case ServerMaintAction:
 		return h.ServerMaint(a), true
 	case RunnerLogAction:
@@ -16318,6 +16690,30 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerMaint:
 			a, perr := ParseCmdRunnerMaint(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerRootsAdd:
+			a, perr := ParseCmdRunnerRootsAdd(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerRootsSet:
+			a, perr := ParseCmdRunnerRootsSet(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerRootsRm:
+			a, perr := ParseCmdRunnerRootsRm(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerMaxTasks:
+			a, perr := ParseCmdRunnerMaxTasks(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

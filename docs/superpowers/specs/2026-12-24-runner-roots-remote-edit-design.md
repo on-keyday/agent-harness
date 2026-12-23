@@ -1,6 +1,6 @@
 # Editing a runner's roots from a client
 
-Status: approved (operator, 2026-12-24), nothing built yet. Read against main f26cd7e3.
+Status: approved (operator, 2026-12-24) and built; §11 says where the build differs. Read against main f26cd7e3.
 
 ## 1. Intent
 
@@ -179,3 +179,45 @@ form in the UIs).
 - Names on the wire, the TUI key, and how the list and the form look.
 - Whether an older server ignores a set reserved bit of `RunnerConfig`; if not,
   the runner sends it only to a server that says it reads it.
+
+## 11. Amendment — decided while building (2026-12-24)
+
+Each is the builder's. The first two change §5.
+
+- **The hello says that a build takes edits** (`RunnerFeatures.edit_roots`, a
+  reserved bit). With `RunnerConfig.remote_edit` alone, a runner from before and
+  one that did not opt in look the same, and only the second may be told to write
+  the key: the first would not start on it. `ls` therefore shows
+  `remote_edit=on`, `off` or `unsupported`.
+- **A runner that did not opt in is sent the request**, and refuses it. §7 wants
+  the refusal to name the file, whose path only the runner knows; and the file on
+  disk decides (§4.1), which may be newer than what the server was told. A runner
+  whose hello lacks the bit above is sent nothing: it would drop its connection.
+- `RunnerInfo` had no reserved bits left, so it gains one byte. Clients are built
+  with their server.
+- The answer to a removal gives the number of live tasks on that root, counted by
+  the server whether or not the caller sees them. The TUI and the WebUI also give it in
+  the question before.
+- A form sends only the switches that were changed, so one somebody else changed
+  meanwhile is not put back.
+- A name that is both one runner's id prefix and another's label is refused as
+  ambiguous, as is a label shared by two keys or two connected runners.
+- Names: `agent-runner --roots-remote-edit` (with `--write-roots-file`), TUI `E` on
+  the runners table, WebUI **📁 Roots…** on the runner card.
+- An answer goes out only on the connection its request came on. After a reconnect
+  it is lost and the caller is told "no answer" (§5).
+
+Open:
+
+- **`update` can be reached indirectly.** Any existing directory can be added,
+  also the one that holds the roots file. A holder of `runner_edit` who may also
+  start tasks or write files there can then write `update` commands, on a runner
+  that offers only sandboxed agents too. §2 accepts that a new root is reachable
+  but does not name this case. Refusing such a root would also refuse a checkout
+  that keeps its roots file inside (`make local-up`), and other directories of
+  the runner's user (shell startup files) lead to the same. Nothing is refused;
+  `docs/operations.md` says what the bit amounts to.
+- The written file belongs to the runner's user. Its permission bits are kept,
+  another owner, group or ACL is not.
+- Windows was compiled for, not run. Paths are compared as written, so
+  `c:/srv/repo` and `C:/srv/repo` count as two roots there.

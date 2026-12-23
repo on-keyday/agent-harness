@@ -136,6 +136,9 @@ type RunnerHandler struct {
 	// OnMaintEnded, when set, receives a runner's report of a maintenance
 	// operation it started.
 	OnMaintEnded func(RunnerEntry, protocol.MaintenanceEnded)
+	// OnRootsEdited, when set, receives an answer to an edit_roots, once the
+	// runner that was asked is known to have sent it (gate.AnswerRootsEdit).
+	OnRootsEdited func(protocol.RootsEdited)
 
 	// OnConnIdentified, when non-nil, is called after a runner has been
 	// registered via RunnerHello so the server can emit a conn_identified event
@@ -247,6 +250,13 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		protocol.RunnerMessageType_HostStats:     route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
 		protocol.RunnerMessageType_UpdateTargets: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateTargets() != nil) }),
 		protocol.RunnerMessageType_UpdateEnded:   route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateEnded() != nil) }),
+		// The answer to an edit of its roots file.
+		protocol.RunnerMessageType_RootsEdited: route(func(m *protocol.RunnerMessage) gate.Owned {
+			if v := m.RootsEdited(); v != nil {
+				return gate.AnswersRequest(gate.AnswerRootsEdit, v.RequestId)
+			}
+			return gate.Owned{}
+		}),
 		// Read after the run ended, so from the runner that ran it.
 		protocol.RunnerMessageType_TaskUsage: route(func(m *protocol.RunnerMessage) gate.Owned {
 			if v := m.TaskUsage(); v != nil {
@@ -706,7 +716,7 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		if e := rc.Error(); rc.ErrorPresent() && e != nil {
 			errText = string(*e)
 		}
-		entry, ok := h.Registry.UpdateConfig(runnerID, roots, rc.RootModes, rc.SkillsInjected(), int(rc.MaxTasks), errText)
+		entry, ok := h.Registry.UpdateConfig(runnerID, roots, rc.RootModes, rc.SkillsInjected(), rc.RemoteEdit(), int(rc.MaxTasks), errText)
 		if !ok {
 			return
 		}
@@ -742,6 +752,12 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 			if entry, ok := h.Registry.Get(runnerID); ok {
 				h.OnUpdateEnded(entry, *ue)
 			}
+		}
+		return
+
+	case protocol.RunnerMessageType_RootsEdited:
+		if v := msg.RootsEdited(); v != nil && h.OnRootsEdited != nil {
+			h.OnRootsEdited(*v)
 		}
 		return
 
@@ -855,6 +871,10 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		RunnerMaintenance: func() bool {
 			f := hello.Features()
 			return f != nil && f.RunnerMaintenance()
+		}(),
+		EditRoots: func() bool {
+			f := hello.Features()
+			return f != nil && f.EditRoots()
 		}(),
 		OneshotSessions:  hello.OneshotSessions(),
 		HostLogs:         hello.HostLogs(),

@@ -28,6 +28,9 @@ const (
 	// AnswerAuthorizeDataPlane: a runner request whose waiter is keyed by the
 	// connection it was sent on.
 	AnswerAuthorizeDataPlane
+	// AnswerRootsEdit: an edit of the runner's roots file, matched by request
+	// id and the connection it was put on.
+	AnswerRootsEdit
 )
 
 type ownedKind uint8

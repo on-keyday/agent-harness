@@ -49,6 +49,8 @@ enum RunnerMessageType:
     task_usage                     # appended: the tokens one agent used for a task, read from its
                                    # transcripts (issue 4da8d0ab); only toward a server whose
                                    # answer set reads_task_usage
+    roots_edited                   # appended: the answer to an edit_roots; only toward the
+                                   # server that asked
 
 enum RunnerRequestType:
     :u8
@@ -100,6 +102,10 @@ enum RunnerRequestType:
                           # agent runs? Asked when a -L is registered, so a
                           # refusal reaches the client before its first
                           # connection. Answered by ForwardSetupResult.
+    edit_roots            # make one change to your roots file and use it
+                          # (runner roots edit). Sent only to a runner whose
+                          # RunnerFeatures set edit_roots; answered by
+                          # roots_edited.
 
 # AllowedRoot is a single repository root path the runner is willing to accept tasks for.
 format AllowedRoot:
@@ -260,7 +266,10 @@ format RunnerFeatures:
     transcript_usage :u1
     # RunnerRequestType.sample_usage, and RunnerMessageType.task_usage.
     usage_samples :u1
-    reserved :u2
+    # RunnerRequestType.edit_roots. Says this runner answers one, not that it
+    # agrees to be edited: that is RunnerConfig.remote_edit.
+    edit_roots :u1
+    reserved :u1
 
 # RunnerBuild is which commit a runner PROCESS was built from, as
 # buildinfo.Read() reports it (the same reader as WhoAmIResponse's
@@ -801,6 +810,7 @@ format RunnerMessage:
         RunnerMessageType.maintenance_ended => maintenance_ended :MaintenanceEnded
         RunnerMessageType.task_exec_place => task_exec_place :TaskExecPlace
         RunnerMessageType.task_usage => task_usage :TaskUsage
+        RunnerMessageType.roots_edited => roots_edited :RootsEdited
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -859,7 +869,11 @@ format RunnerConfig:
     # inline lists are empty. Only toward a server whose answer carried
     # reads_streamed_bodies (bodies-streamed spec B4, B6).
     roots_streamed :u1
-    reserved :u5
+    # 1 = the roots file in use says "remote_edit": true (runner roots edit
+    # spec, E2). Taken from the reserved bits: a server from before it decodes
+    # the message as it did and does not look at the bit.
+    remote_edit :u1
+    reserved :u4
     allowed_roots_len :u8
     allowed_roots :[allowed_roots_len]AllowedRoot
     root_modes :[allowed_roots_len]TaskWorkMode
@@ -919,6 +933,7 @@ format RunnerRequest:
         RunnerRequestType.run_maintenance => run_maintenance :RunMaintenanceRequest
         RunnerRequestType.sample_usage => sample_usage :SampleUsageRequest
         RunnerRequestType.prepare_forward => prepare_forward :PrepareForwardRequest
+        RunnerRequestType.edit_roots => edit_roots :EditRootsRequest
 
 # Server -> runner, RunnerRequestType.leave: `runner kick` asked this runner to
 # go. It ends its tasks and the process exits 0. by names who kicked it, as the
@@ -1013,6 +1028,71 @@ format RunMaintenanceRequest:
     name :MaintenanceName
     by_len :u8
     by :[by_len]u8   # at most 64 bytes
+
+# Editing a runner's roots file from a client
+# (docs/superpowers/specs/2026-12-24-runner-roots-remote-edit-design.md).
+enum RootsEditOp:
+    :u8
+    add_root      = "add_root"       # list path; it must not be listed
+    set_root      = "set_root"       # change the switches of a listed path
+    remove_root   = "remove_root"    # drop a listed path; not the last one
+    set_max_tasks = "set_max_tasks"  # write max_tasks
+
+# One change to a roots file: an operation, not a new file, so two clients do
+# not overwrite each other. A switch that is not present keeps its value
+# (set_root) or takes the file's default (add_root: worktree on, inject as
+# worktree). path is as the operator typed it, absolute on the runner's
+# machine; at most protocol.MaxRootsEditPathLen bytes, so the request and its
+# answer each fit one datagram.
+format RootsEdit:
+    op :RootsEditOp
+    worktree_present :u1
+    worktree :u1
+    inject_present :u1
+    inject :u1
+    reserved :u4
+    max_tasks :u16           # set_max_tasks; 0 otherwise
+    path_len :u16
+    path :[path_len]u8       # the three root operations; empty otherwise
+
+enum RootsEditStatus:
+    :u8
+    # What a runner answers.
+    done           = "done"           # written and in use
+    refused        = "refused"        # not done, nothing written; message says why
+    not_editable   = "not_editable"   # this runner does not take edits; message names what to write where
+    # What only the server answers.
+    not_found      = "not_found"      # no connected runner in the caller's reach has that name
+    ambiguous      = "ambiguous"      # more than one does
+    unsupported    = "unsupported"    # the runner is from before edit_roots; it was sent nothing
+    not_sent       = "not_sent"       # the request did not go out; message says why
+    no_answer      = "no_answer"      # sent, unanswered in time: the change may have been made
+
+# How an edit ended. mode, max_tasks and path are the entry as it is now, with
+# done only (remove_root: as it was): path as the file holds it, or max_tasks.
+# message is empty with done, so the two never add up in one datagram.
+format RootsEditResult:
+    status :RootsEditStatus
+    message_len :u16
+    message :[message_len]u8   # at most protocol.MaxRootsEditMessageLen bytes
+    mode :TaskWorkMode
+    max_tasks :u16
+    path_len :u16
+    path :[path_len]u8
+
+# Server -> runner, RunnerRequestType.edit_roots. by as LeaveRequest.by.
+format EditRootsRequest:
+    request_id :u32
+    edit :RootsEdit
+    by_len :u8
+    by :[by_len]u8   # at most 64 bytes
+
+# Runner -> server, RunnerMessageType.roots_edited. The runner_config carrying
+# the change was sent before it on the same connection, so the server lists by
+# the new roots when it reads this.
+format RootsEdited:
+    request_id :u32          # EditRootsRequest's
+    result :RootsEditResult
 
 # retired_submit (0) and retired_get_task_log (4) were the oneshot submit and
 # the task log, retired in A3 (2026-11-13-pillar-a-run-modes-design.md F34).
@@ -1355,6 +1435,8 @@ enum TaskControlKind:
     # The tokens a task's sessions used, summed by the runner's transcript
     # helper (issue 4da8d0ab); as transcript_get, transcript_read on the task.
     transcript_usage        # appended: on a stream, like transcript_messages
+    # Make one change to a runner's roots file. Gated on runner_edit.
+    runner_roots_edit       # appended: RunnerRootsEditBody on a stream
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -1743,6 +1825,15 @@ format RunnerInfo:
     # the tasks a runner authenticated with this key may take. Empty = unbound.
     bound_len :u8
     bound :[bound_len]TaskID
+    # The second flag byte: the first has no reserved bit left. Appended.
+    # 1 = the runner answers edit_roots (RunnerFeatures.edit_roots). 0 = one
+    # from before it, whose roots file must not be given "remote_edit" either:
+    # it refuses an unknown key and does not start.
+    edit_roots :u1
+    # 1 = its roots file in use says "remote_edit": true
+    # (RunnerConfig.remote_edit): a client offers the edits only then.
+    remote_edit :u1
+    reserved :u6
     if root_modes_present == 1:
         root_modes :[allowed_roots_len]TaskWorkMode
     if roots_file_error_present == 1:
@@ -4049,6 +4140,7 @@ format TaskControlRequest:
         TaskControlKind.runner_update            => runner_update            :RunnerUpdateRequest
         TaskControlKind.runner_maint             => runner_maint             :RunnerMaintRequest
         TaskControlKind.server_maint             => server_maint             :ServerMaintRequest
+        TaskControlKind.runner_roots_edit        => runner_roots_edit        :RunnerRootsEditRequest
         TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
@@ -4297,6 +4389,7 @@ format TaskControlResponse:
         TaskControlKind.runner_update            => runner_update            :RunnerUpdateResponse
         TaskControlKind.runner_maint             => runner_maint             :MaintResponse
         TaskControlKind.server_maint             => server_maint             :MaintResponse
+        TaskControlKind.runner_roots_edit        => runner_roots_edit        :RunnerRootsEditResponse
         TaskControlKind.issue_archive            => issue_archive            :IssueResponse
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
@@ -4676,6 +4769,27 @@ format ServerMaintBody:
     offered :[offered_len]MaintenanceOp
     error_len :u16
     error :[error_len]u8            # not_configured: why maintenance.json does not read
+
+# Client -> server: one change to the roots file of the runner target names,
+# by 8-32 hex of its identity or by the label of its enrolled key when one key
+# has it.
+format RunnerRootsEditRequest:
+    target_len :u8
+    target :[target_len]u8
+    edit :RootsEdit
+
+format RunnerRootsEditResponse:
+    request_id :u32
+    status :RootsEditStatus
+    stream_id :u64   # RunnerRootsEditBody; 0 for not_found / ambiguous
+
+format RunnerRootsEditBody:
+    runner :RunnerKeyUser
+    label_len :u8
+    label :[label_len]u8     # of its enrolled key; "" = none
+    result :RootsEditResult
+    # remove_root, done: the runner's live tasks in that root, which go on.
+    live_tasks :u16
 
 enum SetCapsStatus:
     :u8
@@ -6301,6 +6415,16 @@ enum Capability:
     # docs/superpowers/specs/2026-10-27-pubsub-authorization-design.md
     # (Amendment 2026-12-23).
     notify_view = 0x800000000000, "notify_view"
+    # runner_edit changes a runner's roots file from a client: add, change or
+    # remove a root, and set max_tasks (`runner roots`, `runner max-tasks`), on
+    # a runner whose own file says "remote_edit": true. Never an `update`
+    # entry: a command is written on the machine only. A new root is a
+    # directory tasks, file transfer and git queries can then reach, so no
+    # other runner bit implies it. Scoped as runner_enroll is, by the tasks a
+    # runner's key is bound to; no condition kind applies. Default-off,
+    # appended. See
+    # docs/superpowers/specs/2026-12-24-runner-roots-remote-edit-design.md
+    runner_edit = 0x1000000000000, "runner_edit"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -6316,14 +6440,14 @@ enum Capability:
     # workspace_view and workspace_edit; nor, at 0x3ffffffffff, server_maint;
     # nor, at 0x7ffffffffff, exec_host; nor, at 0xfffffffffff, runner_maint;
     # nor, at 0x1fffffffffff, forward_local_host and forward_remote_host; nor,
-    # at 0x7fffffffffff, notify_view).
+    # at 0x7fffffffffff, notify_view; nor, at 0xffffffffffff, runner_edit).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0xffffffffffff, "all"
+    all            = 0x1ffffffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,

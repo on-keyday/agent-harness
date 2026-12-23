@@ -108,6 +108,11 @@ type RunnerEntry struct {
 	// (RunnerHello.features); one without it is sent run_update only, and
 	// only for "update" (maintenance operations).
 	RunnerMaintenance bool
+	// EditRoots: the runner answers edit_roots (RunnerHello.features); one
+	// without it is never sent one. RemoteEdit: its roots file in use agrees
+	// to be changed that way (RunnerConfig.remote_edit).
+	EditRoots  bool
+	RemoteEdit bool
 	// Maintenance: the entries it last sent in maintenance_targets; nil =
 	// none sent (maintTargets then reads UpdateTargets). Replaced whole.
 	Maintenance []MaintTarget
@@ -704,7 +709,7 @@ func (r *Registry) bindTask(id objproto.ConnectionID, taskID string, capped bool
 // what its hello registered (roots-reload spec §5.4): roots, their modes, the
 // runner-wide skills flag, max_tasks (at least 1) and the reread's error.
 // Nothing else changes. Reports the entry after, and whether id is known.
-func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes []protocol.TaskWorkMode, skills bool, maxTasks int, rootsErr string) (RunnerEntry, bool) {
+func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes []protocol.TaskWorkMode, skills, remoteEdit bool, maxTasks int, rootsErr string) (RunnerEntry, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	e, ok := r.runners[id]
@@ -717,6 +722,7 @@ func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes 
 	e.AllowedRoots = append([]string(nil), roots...)
 	e.RootModes = append([]protocol.TaskWorkMode{}, modes...)
 	e.SkillsInjected = skills
+	e.RemoteEdit = remoteEdit
 	e.MaxTasks = maxTasks
 	e.RootsFileError = rootsErr
 	return e.snapshot(), true

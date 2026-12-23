@@ -242,6 +242,10 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	// updating a machine is not deciding which keys may register
 	// (runner-maint-bit spec).
 	protocol.TaskControlKind_RunnerMaint: protocol.Capability_RunnerMaint,
+	// A change of a runner's roots file: its own bit, since a new root is a
+	// directory tasks and file transfer can then reach (runner roots edit
+	// spec §6).
+	protocol.TaskControlKind_RunnerRootsEdit: protocol.Capability_RunnerEdit,
 	// One of the server's own maintenance operations: its own bit, so a
 	// holder of runner_enroll or runner_admin does not also gain "restart the
 	// server" (maintenance-operations spec D9).

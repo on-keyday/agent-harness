@@ -468,6 +468,8 @@ func formatRunnerDetailVs(r protocol.RunnerInfo, build cli.Build, vs cli.BuildRe
 	}
 	fmt.Fprintf(&sb, "agent:         %s\n", agentProfilesDescriptor(r.AgentProfiles, string(r.AgentBin)))
 	fmt.Fprintf(&sb, "tasks:         %d active / %d max\n", r.ActiveTasksLen, r.MaxTasks)
+	// Whether its roots and max tasks can be changed from here (E).
+	fmt.Fprintf(&sb, "remote edit:   %s\n", cli.RunnerRemoteEditStr(r))
 	writeHostDetail(&sb, cli.RunnerHostReading(r), cli.RunnerDiskWhat)
 	for i, root := range cli.RunnerRootLabels(r) {
 		fmt.Fprintf(&sb, "root[%d]:       %s\n", i, root)

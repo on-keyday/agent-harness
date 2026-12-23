@@ -679,6 +679,15 @@ and the scope forms (`--json` for the machine-readable form).
   whoever granted you, do not retry. A restarting operation answers `in use`
   while tasks run on that machine and gives the number of those you cannot see;
   `--force` ends them all, so use it only when told those tasks may end.
+- **Changing a runner's repos or concurrency — `runner_edit`.** `harness-cli
+  runner roots add <runner> <path>` (`set` changes its `--worktree=on|off` /
+  `--inject=on|off`, `rm` removes it) and `runner max-tasks <runner> <N>` change
+  a connected runner's roots file; `<runner>` is its id (8+ hex) or its key's
+  label. No other bit implies it, and a runner on an unbound key needs it
+  global. Only a runner whose `ls` row reads `remote_edit=on` takes it: `off` is
+  its operator's choice, so ask, do not retry. `rm` ends no task. Grant it
+  rarely: its holder can have tasks run in any directory the runner's user can
+  reach.
 - **Showing a worker only some runners.** `--caps runner_view --scope-for
   runner_view=none --grant-condition runner_view=runners:gate-1,gate-2` (no
   operation after the runner) shows it those runners and no other. It bounds
@@ -795,7 +804,7 @@ and the scope forms (`--json` for the machine-readable form).
 Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_cowrite`,
 `exec_control`, `exec_resize`, `exec_run`, `exec_host`, `exec_tap`, `file_read`, `file_write`,
 `forward_local`, `forward_remote`, `forward_local_host`, `forward_remote_host`, `forward_link`, `forward_tap`, `notify`, `notify_view`, `prune`,
-`runner_admin`, `runner_enroll`, `runner_maint`, `server_maint`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
+`runner_admin`, `runner_enroll`, `runner_maint`, `runner_edit`, `server_maint`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
 `record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view`, `reparent` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
 `runner_view` shows the runners — `ls`'s RUNNERS, their `watch` events and

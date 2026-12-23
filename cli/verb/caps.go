@@ -128,6 +128,9 @@ func GrantableCaps() []protocol.Capability {
 		// notify_view last: it reads what notify sends, and neither implies the
 		// other. Scoped by the task a notification is from.
 		protocol.Capability_NotifyView,
+		// runner_edit last: it changes which directories a runner offers, and
+		// no other runner bit implies it. Scoped as runner_enroll is.
+		protocol.Capability_RunnerEdit,
 		protocol.Capability_All,
 	}
 }
@@ -233,6 +236,11 @@ func CapDescription(c protocol.Capability) string {
 			"Its scope is the tasks a runner's key is bound to (runner enroll --bind): a runner on an unbound key needs it global, or named by a condition. " +
 			"A runners: condition (--grant-condition runner_maint=runners:RUNNER:OP,…) bounds it to those runners and operations, and reaches a runner it names whatever the scope. " +
 			"The id the verbs take is read in ls, which needs runner_view"
+	case protocol.Capability_RunnerEdit:
+		return "change a runner's roots file: add, change or remove a root (runner roots add / set / rm) and set how many tasks it runs at once (runner max-tasks), " +
+			"on a runner whose own file says \"remote_edit\": true; never its update entries. " +
+			"A new root is a directory of that machine that tasks, file transfer and git queries can then reach. NOT implied by any other runner bit. " +
+			"Its scope is the tasks a runner's key is bound to (runner enroll --bind): a runner on an unbound key needs it global"
 	case protocol.Capability_BoardObserve:
 		return "list board topics, read a topic's retained messages, list its subscribers, list and read archives (board archives, board read --archive) -- " +
 			"the overview's board section (overview) reads topics and each one's newest message this way; " +
@@ -382,7 +390,7 @@ func CapGroup(c protocol.Capability) string {
 		protocol.Capability_Notify, protocol.Capability_NotifyView:
 		return "掲示板・通知"
 	case protocol.Capability_RunnerView, protocol.Capability_RunnerAdmin, protocol.Capability_RunnerEnroll,
-		protocol.Capability_RunnerMaint, protocol.Capability_ServerMaint, protocol.Capability_HostLog:
+		protocol.Capability_RunnerMaint, protocol.Capability_RunnerEdit, protocol.Capability_ServerMaint, protocol.Capability_HostLog:
 		return "runner・server"
 	case protocol.Capability_ScheduleEdit, protocol.Capability_ScheduleRun, protocol.Capability_ActionAdmin:
 		return "schedule・action"
@@ -655,7 +663,10 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	// Scoped as runner_enroll is, except that a runner its condition names
 	// needs no scope. Strong: it runs a command on another machine and may end
 	// every task there.
-	protocol.Capability_RunnerMaint:   {tier: TierStrong},
+	protocol.Capability_RunnerMaint: {tier: TierStrong},
+	// Scoped as runner_enroll is. Strong: it opens a directory of another
+	// machine to tasks and file transfer.
+	protocol.Capability_RunnerEdit:    {tier: TierStrong},
 	protocol.Capability_ExecTap:       {tier: TierStrong},
 	protocol.Capability_ForwardTap:    {tier: TierStrong},
 	protocol.Capability_ForwardLocal:  {tier: TierStrong},

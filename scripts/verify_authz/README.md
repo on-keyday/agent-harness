@@ -156,6 +156,20 @@ partial/failed run do not mean that the whole suite passed.
   `named-other-operation` fails, the operation having started; with
   `Scope.coversCond` ignoring the scope, `child-names-unreached-key` fails, the
   child having been created.
+- Changing a runner's roots file (`runner-edit`, current revision only, in the
+  default groups): three auxiliary runners, two whose file says `remote_edit`,
+  one on an unbound key and one on a key bound to the actor, and one whose file
+  does not. What a refusal left is read from the files. `runner_enroll`,
+  `runner_admin`, `runner_maint` and `runner_view` together do not open it, and
+  `runner_edit` opens neither `runner maint` nor `runner kick`. The file without
+  the key is refused under a global grant, naming the file. By scope an unbound
+  key is out of reach, by id and by label, and the bound one is in; under a
+  global scope the unbound one takes an added root, `max-tasks` and a removal,
+  and its `update` entries stay. Negative controls (2026-12-24; each run stops at
+  its first failure): with the verbs gated on `runner_enroll`,
+  `other-runner-bits-refused` fails; with the runner not reading `remote_edit`,
+  `closed-file-refused` fails; with `RunnerReach.Covers` always true,
+  `scope-unbound-refused` fails, the root added each time.
 - The runners a task is shown (`runner-view`, current revision only, in the
   default groups): two auxiliary runners serve one repo and the actor's
   `runner_view=runners:LABEL` names one. The bit without a condition lists both
@@ -293,7 +307,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,restore-list,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
+(default `bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,restore-list,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

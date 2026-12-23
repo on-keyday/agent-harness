@@ -696,6 +696,14 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "kick": r = await ctx.harness.runnerKick(b.args[0], !!b.flags.force); break;
         case "update": r = await ctx.harness.runnerUpdate(b.args[0], !!b.flags.force); break;
         case "maint": r = await ctx.harness.runnerMaint(b.args[0], b.args[1] || "", !!b.flags.force); break;
+        case "max-tasks": r = await ctx.harness.runnerMaxTasks(b.args[0], String(b.args[1])); break;
+        case "roots":
+          switch (b.path[2]) {
+            case "add": r = await ctx.harness.runnerRootsAdd(b.args[0], b.args[1], b.flags.worktree || "", b.flags.inject || ""); break;
+            case "set": r = await ctx.harness.runnerRootsSet(b.args[0], b.args[1], b.flags.worktree || "", b.flags.inject || ""); break;
+            case "rm": r = await ctx.harness.runnerRootsRemove(b.args[0], b.args[1]); break;
+          }
+          break;
         case "log": {
           const opts = { maxBytes: b.flags["max-bytes"] || 0 };
           if ((b.set || {}).offset) opts.offset = b.flags.offset;

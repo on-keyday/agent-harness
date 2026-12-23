@@ -916,6 +916,131 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
+    "description": "add a repository to a runner: it is written into the runner's roots file and in use at once, no restart.",
+    "inputSchema": {
+      "properties": {
+        "inject": {
+          "default": "",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "runner": {
+          "type": "string"
+        },
+        "worktree": {
+          "default": "",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "runner_roots_add"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "change a listed root: whether its tasks get a git worktree, and the harness settings and skills.",
+    "inputSchema": {
+      "properties": {
+        "inject": {
+          "default": "",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "runner": {
+          "type": "string"
+        },
+        "worktree": {
+          "default": "",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "runner_roots_set"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "remove a root from a runner: no new task opens there, and the tasks that run there go on.",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "runner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "runner_roots_rm"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "set how many tasks a runner runs at once (1-8192): max_tasks in its roots file, in use at once.",
+    "inputSchema": {
+      "properties": {
+        "n": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "n"
+      ],
+      "type": "object"
+    },
+    "name": "runner_max-tasks"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
     "description": "run one of the server's own maintenance operations: a command written in the",
     "inputSchema": {
       "properties": {

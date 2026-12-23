@@ -184,6 +184,10 @@ type App struct {
 	maintModal  MaintModal
 	maintAsk    *maintQuestion
 	serverMaint *protocol.MaintenanceInfo
+	// rootsModal is E on the runners table: a runner's roots and max_tasks.
+	rootsModal RootsModal
+	// rootsSent counts the edits it sent, so an answer is matched to its own.
+	rootsSent int
 	// idleWatchersModal lists armed await-idle watchers; opened with `I`.
 	idleWatchersModal IdleWatchersModal
 	// capsAuditModal lists, per capability, the tasks holding it; opened with `i`.
@@ -1685,6 +1689,8 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, DoActionViews(a.client, "modal")
 		}
 		return a, nil
+	case RootsEditedMsg:
+		return a, a.rootsEdited(msg)
 	case RunnerKeyResultMsg:
 		a.appendRunnerKeyResult(msg)
 		// A change made from the Runner keys screen: back to its list, read
@@ -2154,6 +2160,7 @@ func (a *App) updateWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	a.tap.SetSize(a.width, a.overlayHeight())
 	a.execsModal.SetSize(a.width, a.overlayHeight())
 	a.hostLogModal.SetSize(a.width, a.overlayHeight())
+	a.rootsModal.SetSize(a.width, a.overlayHeight())
 	a.idleWatchersModal.SetSize(a.width, a.overlayHeight())
 	a.capsAuditModal.SetSize(a.width, a.overlayHeight())
 	a.boardModal.SetSize(a.width, a.overlayHeight())
@@ -2686,6 +2693,9 @@ func (a *App) overlayView() (string, bool) {
 	}
 	if a.maintModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.maintModal.View()), true
+	}
+	if a.rootsModal.IsOpen() {
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.rootsModal.View(a.rootsRunner())), true
 	}
 	if a.idleWatchersModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.idleWatchersModal.View()), true

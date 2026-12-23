@@ -38,6 +38,10 @@ type TaskHandler struct {
 	// KickWait is how long runner kick waits for the runner to end its
 	// connection before closing it (0 → 10 s).
 	KickWait time.Duration
+	// RootsEditWait is how long a change of a runner's roots file waits for
+	// the runner's answer (0 → 10 s); rootsEdits is the ones waiting.
+	RootsEditWait time.Duration
+	rootsEdits    rootsEditPending
 	// KickConn ends one connection from the server side (a wire close, then
 	// the local close), so the peer notices at once instead of at its GC.
 	// runner unenroll --force uses it on the runners of the removed key.
@@ -1526,6 +1530,13 @@ func (h *TaskHandler) serveServerMaint(c *call) {
 	}
 }
 
+// serveRunnerRootsEdit serves RunnerRootsEdit.
+func (h *TaskHandler) serveRunnerRootsEdit(c *call) {
+	if r := c.Req().RunnerRootsEdit(); r != nil {
+		h.handleRunnerRootsEdit(c.Conn(), c.Req().Header.RequestId, c.Principal, r)
+	}
+}
+
 // serveRunnerMaint serves RunnerMaint.
 func (h *TaskHandler) serveRunnerMaint(c *call) {
 	req := c.Req()
@@ -2956,6 +2967,8 @@ func toRunnerInfoAt(r RunnerEntry, now time.Time) protocol.RunnerInfo {
 	}
 	info.SetAgentProfiles(profs)
 	info.SetSkillsInjected(r.SkillsInjected)
+	info.SetEditRoots(r.EditRoots)
+	info.SetRemoteEdit(r.RemoteEdit)
 	copy(info.Key[:], r.Key)
 	info.Id = r.Identity
 	info.Link = r.Link

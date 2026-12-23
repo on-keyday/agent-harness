@@ -343,7 +343,10 @@ type Session struct {
 	Roots []Root
 	// rootsState, when set, is the process's current roots (roots-reload
 	// spec §5.2), which roots() reads instead of Roots.
-	rootsState   *RootsState
+	rootsState *RootsState
+	// rootsWatcher edits the roots file for a client (runner roots edit
+	// spec §4); nil for a runner started without --roots-file.
+	rootsWatcher *RootsWatcher
 	AllowedRoots []string // absolute paths this runner is allowed to serve
 
 	// TranscriptHelper is --transcript-helper: the binary that reads the

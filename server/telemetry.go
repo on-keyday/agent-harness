@@ -194,7 +194,8 @@ func (s *Server) deliverTelemetryResponse(from ConnHandle, payload []byte) {
 // awaitsAnswer is the server's pending tables as the gate asks them: a
 // telemetry question by request id and the connection it was put on, a relay
 // setup by the connection and the slot it names, a data-plane push by the
-// connection its waiter is keyed by.
+// connection its waiter is keyed by, a roots edit by request id and
+// connection.
 func (s *Server) awaitsAnswer(cid objproto.ConnectionID, kind gate.AnswerKind, requestID uint32) bool {
 	switch kind {
 	case gate.AnswerTelemetry:
@@ -213,6 +214,8 @@ func (s *Server) awaitsAnswer(cid objproto.ConnectionID, kind gate.AnswerKind, r
 		defer s.dpRespChMu.Unlock()
 		_, ok := s.dpRespCh[cid]
 		return ok
+	case gate.AnswerRootsEdit:
+		return s.taskHandler.rootsEdits.awaits(cid, requestID)
 	}
 	return false
 }

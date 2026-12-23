@@ -25,6 +25,7 @@ import { runnersInOrder, runnersEmptyText, runnersLimitedText } from "./runners_
 import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
 import { maintChoices } from "./maint_model.js";
+import { RootsDialog } from "./runner_roots.js";
 import { buildBadge, buildGroupLines } from "./build_model.js";
 import { logView, withOlder, olderState } from "./host_log_model.js";
 
@@ -178,6 +179,7 @@ function MaintRecords({ text, records }) {
 
 function RunnerCard({ r, tasks, runners, onLog }) {
   const m = runnerRowModel(r);
+  const [roots, setRoots] = useState(false);
   const kick = async () => {
     if (!await askConfirm({ title: "runner を退出させる", danger: true, confirmLabel: "⏏ Kick",
       message: `Kick runner ${String(r.id).slice(0, 8)} (${m.host})?\nIt ends its tasks and exits; it comes back after its host restarts unless its key is unenrolled.` })) return;
@@ -191,6 +193,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       ((b) => html`<${Badge} key="b" tone=${b.tone} title=${b.title}>${b.text}<//>`)(buildBadge(r.revShort, r.revVsServer, r.revVsLabel, r.revVsDetail)),
     ]} actions=${[
       html`<${MaintMenu} key="maint" machine=${{ runner: r }} runners=${runners} tasks=${tasks} />`,
+      html`<${Button} key="roots" size="sm" title="this runner's roots and max tasks (runner roots / runner max-tasks)" onClick=${() => setRoots(true)}>📁 Roots…<//>`,
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
       html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
     ]}>
@@ -198,6 +201,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
     <div class="manage-chips-static">${m.agents.map((a) => html`<${Badge} key=${a} tone="info">${a}<//>`)}</div>
     <div class="manage-mono">${m.roots.map((x) => html`<div key=${x}>${x}</div>`)}</div>
     ${m.rootsFileError ? html`<p class="manage-warn">roots file: not reread — ${m.rootsFileError}</p>` : null}
+    ${roots ? html`<${RootsDialog} r=${r} tasks=${tasks} onClose=${() => setRoots(false)} />` : null}
     <dl class="manage-kv">
       <dt>id</dt><dd><code>${m.id}…</code></dd>
       <dt>build</dt><dd><code>${m.revDetail}</code></dd>
@@ -205,6 +209,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       <dt>vs server</dt><dd>${r.revVsDetail || "-"}</dd>
       <dt>key</dt><dd>${m.key}</dd>
       <${MaintRecords} text=${m.maint} records=${m.lastMaint} />
+      <dt>remote edit</dt><dd>${r.remoteEdit || "-"}</dd>
       <dt>binding</dt><dd>${m.binding}</dd>
       <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}</dd>
       <dt>cid</dt><dd><code>${m.cid}</code></dd>

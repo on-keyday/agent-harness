@@ -515,6 +515,7 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		processCtx:       cfg.ProcessCtx,
 		Roots:            rootsOf(cfg),
 		rootsState:       cfg.RootsState,
+		rootsWatcher:     cfg.RootsWatcher,
 		AllowedRoots:     cfg.AllowedRoots,
 		Profiles:         cfg.Profiles,
 		TranscriptHelper: cfg.TranscriptHelper,
@@ -679,6 +680,7 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	features.SetUsageSamples(true)
 	features.SetRunnerUpdate(true)
 	features.SetRunnerMaintenance(true)
+	features.SetEditRoots(true)
 	hh.SetFeatures(features)
 	// What this process is still holding from a previous server's shutdown.
 	// Empty for every ordinary reconnect. It rides the hello so the server can
@@ -1093,6 +1095,13 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 			return
 		}
 		go session.handleRunMaintenance(rm)
+	case protocol.RunnerRequestType_EditRoots:
+		er := req.EditRoots()
+		if er == nil {
+			return
+		}
+		// git is asked about a new worktree root, so off this goroutine.
+		go session.handleEditRoots(er)
 	case protocol.RunnerRequestType_OpenExecRun:
 		er := req.OpenExecRun()
 		if er == nil {

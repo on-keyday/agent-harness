@@ -499,6 +499,8 @@ func New(cfg Config) *Server {
 	// A runner's report of an update it started (runner update).
 	s.runnerHandler.OnUpdateEnded = s.taskHandler.updateEnded
 	s.runnerHandler.OnMaintEnded = s.taskHandler.maintEnded
+	// A runner's answer to a change of its roots file.
+	s.runnerHandler.OnRootsEdited = s.taskHandler.rootsEdited
 	// The runner routes check ownership against the server's facts; the
 	// grant and answer tables they read live on the Server.
 	s.runnerHandler.Facts = gateFacts{s.taskHandler}

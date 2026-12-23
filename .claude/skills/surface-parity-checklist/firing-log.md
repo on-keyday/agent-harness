@@ -5709,3 +5709,19 @@ n/a:     1–10, 15, 21, 22, 25–32, 34, 34a, 36, 38 (no verb, key, form, capab
          field; the stream chats show the agent as they show any).
 missed:  S6, found by the diff-only review: sandbox-security.md's list of what still carries data out
          under `--no-network` left out `agent_send`, the one way out that the new agent itself adds.
+
+## 2026-12-24 — `runner roots add / set / rm`, `runner max-tasks`; `runner_edit`; `remote_edit` on a runner row
+
+done:    1, 2 (the switches are OneOf; a set naming neither is refused by the shared builder on every
+         surface, and by the runner), 4 (`E`), 5 (tui/roots_modal.go; a batched KeyRunes reaches the text
+         inputs whole), 6 (📁 Roots… on the new page's runner card), 7, 8 (four bridge functions;
+         structure_test counts them), 11, 12 (`remote_edit=`, `"remote_edit"`), 15 (caps.go), 18, 23,
+         24 (a switch not named: the file's default on add, the value kept on set), 25 (presence bits),
+         29, 30, 31 (`off` and `unsupported` are printed), 32 (one FormatRootsEdit for the three), 33,
+         34a (checkboxes, a path field, a number), 35 (operations.md, tui.md, capabilities.md), 36, 37,
+         39 (each row of the spec's §7 driven on a dummy harness).
+omitted: 18a (no column in the TUI runner table: it is over-subscribed, and the detail and the `E` dialog
+         say it).
+n/a:     3, 9, 10, 13, 14, 16, 17, 19–22, 26–28a, 34, 38, S1–S6 (no task field, session default, spawn
+         option or agent launch change; the old WebUI page gets no dialog, by the spec).
+missed:  none known.

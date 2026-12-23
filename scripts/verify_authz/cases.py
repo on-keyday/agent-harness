@@ -1082,6 +1082,95 @@ finally:
             for key in public.values():
                 op("runner", "unenroll", "--force", key)
 
+    if selected("runner-edit"):
+        # runner_edit (runner roots edit spec §6): three auxiliary runners on
+        # keys of their own, "authz-edit-a" on an unbound key and
+        # "authz-edit-own" on one bound to the actor, both with a roots file
+        # that says remote_edit, and "authz-edit-closed" whose file does not.
+        # What a refusal left is read from the file itself.
+        runner_bin = str(Path(c.cli[0]).with_name("agent-runner"))
+        base_repo, new_repo = fixture / "edit-repo", fixture / "edit-new-repo"
+        for d in (base_repo, new_repo):
+            subprocess.run(["git", "init", "-q", str(d)], check=True)
+            subprocess.run(["git", "-C", str(d), "-c", "user.name=authz", "-c", "user.email=authz@example.invalid",
+                            "commit", "-q", "--allow-empty", "-m", "seed"], check=True)
+        names, public, daemons = ("a", "own", "closed"), {}, []
+        files = {n: fixture / ("edit-roots-" + n + ".json") for n in names}
+        update = [{"target": "self", "name": "probe", "restarts": False, "argv": ["/bin/true"]}]
+        for n in names:
+            p = subprocess.run([runner_bin, "--runner-key-file", str(fixture / ("edit-" + n)), "--print-pubkey"],
+                               capture_output=True, text=True, check=True)
+            public[n] = re.search(r"[0-9a-f]{64}", p.stdout).group(0)
+            c.ids["edit-key-" + n] = public[n]
+            op("runner", "enroll", "--label", "authz-edit-" + n, *(["--bind", actor] if n == "own" else []), public[n])
+            files[n].write_text(json.dumps({**({} if n == "closed" else {"remote_edit": True}),
+                                            "roots": [{"path": str(base_repo)}], "update": update}) + "\n")
+
+        def edit_rows():
+            return {n: next((r for r in json.loads(op("ls", "--json"))["runners"] if r.get("key") == public[n]), None)
+                    for n in names}
+
+        def in_file(n):
+            return [r["path"] for r in json.loads(files[n].read_text())["roots"]]
+        try:
+            for n in names:
+                daemons.append(subprocess.Popen(
+                    [runner_bin, "--runner-key-file", str(fixture / ("edit-" + n)), "--server-cid", c.args.server_cid,
+                     "--roots-file", str(files[n]), "--agent-bin", "bash", "--hostname", "authz-edit-host-" + n],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            end = time.monotonic() + 20
+            want = {"a": "on", "own": "on", "closed": "off"}
+            while {n: (r or {}).get("remote_edit") for n, r in edit_rows().items()} != want:
+                assert time.monotonic() < end, "the auxiliary runners did not register with their remote_edit"
+                time.sleep(.1)
+            rid = {n: r["id"] for n, r in edit_rows().items()}
+            for n in names:
+                c.ids["edit-runner-" + n] = rid[n]
+            before = {n: files[n].read_text() for n in names}
+            add = lambda n: ["runner", "roots", "add", rid[n], str(new_repo)]
+            unknown = "no connected runner in your runner_edit reach"
+
+            # The bit: none of the other runner bits opens it.
+            grant("runner_enroll,runner_admin,runner_maint,runner_view", "global")
+            check("runner-edit/other-runner-bits-refused", add("a"), contains="runner_edit")
+            check("runner-edit/other-runner-bits-max-tasks-refused", ["runner", "max-tasks", rid["a"], "3"], contains="runner_edit")
+            # And it opens none of theirs.
+            grant("runner_edit", "global")
+            check("runner-edit/does-not-imply-maint", ["runner", "maint", rid["a"], "probe"], contains="runner_maint")
+            check("runner-edit/does-not-imply-kick", ["runner", "kick", rid["a"]], contains="runner_enroll")
+            # The runner's own file decides, whatever the grant.
+            check("runner-edit/closed-file-refused", add("closed"), contains=str(files["closed"]))
+            # The scope: an unbound key needs global.
+            grant("runner_edit", "subtree")
+            check("runner-edit/scope-unbound-refused", add("a"), contains=unknown)
+            check("runner-edit/scope-unbound-label-refused", ["runner", "roots", "add", "authz-edit-a", str(new_repo)], contains=unknown)
+            for n in names:
+                assert files[n].read_text() == before[n], (n, "a refused edit changed the file")
+            print("PASS runner-edit/refusals-left-every-file", flush=True)
+
+            # The controls: the same requests, admitted.
+            check("runner-edit/scope-bound-allowed", add("own"), True, "added " + str(new_repo), unchanged=False)
+            assert in_file("own") == [str(base_repo), str(new_repo)], files["own"].read_text()
+            grant("runner_edit", "global")
+            check("runner-edit/global-allowed", ["runner", "roots", "add", "authz-edit-a", str(new_repo)], True,
+                  "added " + str(new_repo), unchanged=False)
+            assert in_file("a") == [str(base_repo), str(new_repo)], files["a"].read_text()
+            check("runner-edit/global-max-tasks-allowed", ["runner", "max-tasks", rid["a"], "3"], True, "max_tasks=3", unchanged=False)
+            after = json.loads(files["a"].read_text())
+            assert after["max_tasks"] == 3 and after["remote_edit"] is True and len(after["update"]) == 1, after
+            assert edit_rows()["a"]["max_tasks"] == 3, "ls does not show the new max_tasks"
+            check("runner-edit/remove-allowed", ["runner", "roots", "rm", rid["a"], str(new_repo)], True,
+                  "removed " + str(new_repo), unchanged=False)
+            assert in_file("a") == [str(base_repo)], files["a"].read_text()
+            grant("none", "none")
+        finally:
+            for d in daemons:
+                d.terminate()
+            for d in daemons:
+                d.wait(timeout=10)
+            for key in public.values():
+                op("runner", "unenroll", "--force", key)
+
     if selected("runner-view"):
         # runner_view and its runners: condition (runner-view condition spec).
         # Two auxiliary runners on keys of their own serve one repo; the actor's

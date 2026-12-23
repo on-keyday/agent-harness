@@ -369,7 +369,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			runnerRootsFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
+			"  remote_edit="+RunnerRemoteEditStr(r)+runnerRootsFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
 		)
 	}
 
@@ -662,7 +662,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			runnerRootsFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
+			"  remote_edit="+RunnerRemoteEditStr(r)+runnerRootsFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
 		)
 	}
 
@@ -740,6 +740,10 @@ type runnerJSON struct {
 	// RootModes is each root's worktree mode and skill injection, omitted
 	// for a runner that declared none (roots-file spec).
 	RootModes []rootModeJSON `json:"root_modes,omitempty"`
+	// RemoteEdit is whether the runner takes edits of its roots file from a
+	// client: "on", "off", or "unsupported" for a build from before them.
+	// Always present.
+	RemoteEdit string `json:"remote_edit"`
 	// Key is the enrolled key's hex; KeyLabel is that key's label in the
 	// enrollment store.
 	Key      string `json:"key"`
@@ -1122,6 +1126,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			Roots:                roots,
 			RootModes:            rootModesJSON(r),
 			RootsFileError:       runnerRootsFileError(r),
+			RemoteEdit:           RunnerRemoteEditStr(r),
 			Key:                  hex.EncodeToString(r.Key[:]),
 			KeyLabel:             string(r.KeyLabel),
 			Maintenance:          maintenanceJSON(r.Maintenance(), false),

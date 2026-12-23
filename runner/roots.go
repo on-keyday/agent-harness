@@ -25,9 +25,10 @@ type Root struct {
 const maxRoots = 255
 
 type rootsFileJSON struct {
-	MaxTasks *int               `json:"max_tasks,omitempty"`
-	Roots    *[]rootEntryJSON   `json:"roots"`
-	Update   *[]updateEntryJSON `json:"update,omitempty"`
+	RemoteEdit bool               `json:"remote_edit,omitempty"`
+	MaxTasks   *int               `json:"max_tasks,omitempty"`
+	Roots      *[]rootEntryJSON   `json:"roots"`
+	Update     *[]updateEntryJSON `json:"update,omitempty"`
 }
 
 type updateEntryJSON struct {
@@ -38,12 +39,15 @@ type updateEntryJSON struct {
 }
 
 // RootsConfig is what a roots file says: the roots and, when the file has
-// the key, max_tasks (0 = the file has none; roots-reload spec R5), and the
-// update entries (runner-update spec §4).
+// the key, max_tasks (0 = the file has none; roots-reload spec R5), the
+// update entries (runner-update spec §4), and whether a client may change the
+// file (RemoteEdit; runner roots edit spec, E2). A key this struct does not
+// carry would be dropped by an edit, which writes the file back from it.
 type RootsConfig struct {
-	Roots    []Root
-	MaxTasks int
-	Update   []UpdateEntry
+	Roots      []Root
+	MaxTasks   int
+	Update     []UpdateEntry
+	RemoteEdit bool
 }
 
 // UpdateEntry is one `update` entry of a roots file: a maintenance operation
@@ -173,7 +177,7 @@ func ParseRootsConfig(data []byte) (RootsConfig, error) {
 		}
 		out = append(out, r)
 	}
-	c := RootsConfig{Roots: out}
+	c := RootsConfig{Roots: out, RemoteEdit: f.RemoteEdit}
 	if f.MaxTasks != nil {
 		if *f.MaxTasks < 1 || *f.MaxTasks > maxMaxTasks {
 			return RootsConfig{}, fmt.Errorf("roots file: max_tasks %d, want 1..%d", *f.MaxTasks, maxMaxTasks)
@@ -264,8 +268,8 @@ func MarshalRootsFile(roots []Root) []byte {
 }
 
 // MarshalRootsConfig writes a roots file, naming a mode only where it differs
-// from the default, so the file reads as the exceptions it holds; max_tasks
-// only when set.
+// from the default, so the file reads as the exceptions it holds; max_tasks and
+// remote_edit only when set.
 func MarshalRootsConfig(c RootsConfig) []byte {
 	roots := c.Roots
 	entries := make([]rootEntryJSON, len(roots))
@@ -281,7 +285,7 @@ func MarshalRootsConfig(c RootsConfig) []byte {
 			entries[i].Inject = &v
 		}
 	}
-	f := rootsFileJSON{Roots: &entries}
+	f := rootsFileJSON{Roots: &entries, RemoteEdit: c.RemoteEdit}
 	if c.MaxTasks > 0 {
 		n := c.MaxTasks
 		f.MaxTasks = &n

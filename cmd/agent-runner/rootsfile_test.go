@@ -46,7 +46,7 @@ func TestRootsFileConflictsWithRootFlags(t *testing.T) {
 func TestMissingRootsFileNamesTheWriter(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "nope.json")
 	_, err := resolveRoots(rootsCfg(".", file, false, false), nil)
-	want := "agent-runner --roots <paths> [--no-worktree] [--force-inject-harness-settings] --write-roots-file"
+	want := "agent-runner --roots <paths> [--no-worktree] [--force-inject-harness-settings] [--roots-remote-edit] --write-roots-file"
 	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), file) {
 		t.Fatalf("err = %v, want it to name %s and %q", err, file, want)
 	}
@@ -137,6 +137,24 @@ func TestWriteRootsFileRefusesMaxTasksOutOfRange(t *testing.T) {
 		}
 		if _, err := os.Stat(out); !os.IsNotExist(err) {
 			t.Fatalf("max-tasks %d: a file was written (%v)", n, err)
+		}
+	}
+}
+
+// --roots-remote-edit writes the key that lets a client change the file, and
+// without it the file does not agree to that.
+func TestWriteRootsFileRemoteEdit(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		file := filepath.Join(t.TempDir(), "roots.json")
+		c := rootsCfg("/a", "", false, false)
+		c.WriteRootsFile, c.RootsRemoteEdit = file, on
+		if err := writeRootsFileAction(c, map[string]bool{"roots": true}); err != nil {
+			t.Fatal(err)
+		}
+		back, err := resolveRoots(rootsCfg(".", file, false, false), nil)
+		b, _ := os.ReadFile(file)
+		if err != nil || back.RemoteEdit != on || strings.Contains(string(b), "remote_edit") != on {
+			t.Fatalf("remote edit %v: %+v %v\n%s", on, back, err, b)
 		}
 	}
 }

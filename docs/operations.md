@@ -269,6 +269,47 @@ each root its own:
   in a root makes it usable without a restart; until then an open there ends
   with `worktree_unavailable` and the reason.
 
+**Changing it from a client.** A roots file that says `"remote_edit": true` at
+its top lets a client with the `runner_edit` capability change its roots and
+`max_tasks`; no other file can be changed from a client:
+
+```bash
+bin/harness-cli runner roots add <runner> /abs/repo [--worktree=off] [--inject=on]
+bin/harness-cli runner roots set <runner> /abs/repo --inject=off   # a switch not named keeps its value
+bin/harness-cli runner roots rm  <runner> /abs/repo
+bin/harness-cli runner max-tasks <runner> 8
+```
+
+- `<runner>` is 8 or more hex of the `id=` in `ls`, or the label of its enrolled
+  key. A label two keys hold, or two connected runners share, is refused.
+- The runner checks and writes its own file: an added path must be an absolute
+  directory on its machine and, with worktrees, one a task could open in. A
+  refusal says why and leaves the file as it was. The answer comes once the
+  change is in use. `no answer` (after 10 s) means the change may have been
+  made: read `ls`.
+- Removing a root ends no task, as with an edit by hand; the answer says how many
+  live tasks go on there. The only root cannot be removed.
+- The rest of the file is kept, but the file is written again in the runner's
+  own layout. The `update` entries, the sandbox settings and `remote_edit` itself
+  cannot be read or changed this way: `remote_edit` is what the machine's
+  operator agrees to, in the file.
+- TUI: `E` on the runners table. WebUI: **📁 Roots…** on a runner card. `ls`
+  shows `remote_edit=on`, `off`, or `unsupported` (a runner from before this);
+  `--json`: `remote_edit`.
+- **Update the runner before writing the key.** An older runner does not know
+  `remote_edit` and refuses to start on a file holding it. Restart the server
+  first, then update the runner, then add the key. A new file gets it from
+  `--write-roots-file FILE --roots-remote-edit`.
+- `runner_edit` is a strong permission: its holder can have tasks run in any
+  directory the runner's user can reach. That includes the directory of the roots
+  file itself, whose `update` entries are commands the runner's host runs, so with
+  a bit that starts tasks or writes files it amounts to running commands as that
+  user. No other bit implies it. A runner on a key
+  bound to tasks needs all of them in the caller's scope; one on an unbound
+  key needs the bit global. The server's and the runner's logs record who
+  changed what. Design:
+  `docs/superpowers/specs/2026-12-24-runner-roots-remote-edit-design.md`.
+
 `ls` marks each root with what a task there gets: `/path [skills]` (the
 harness settings and skills injected), `[no-worktree]`, `[no-worktree+skills]`,
 or no mark for a worktree root that does not inject; `ls --json` lists

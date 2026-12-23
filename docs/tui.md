@@ -176,7 +176,7 @@ The cmdline accepts `session {new,attach,ls,kill}
 / forward {ls,kill,tap} / conns
 / grid / overview / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
-/ server {dial-runner,log,maint} / runner {enroll,keys,unenroll,kick,update,maint,log} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
+/ server {dial-runner,log,maint} / runner {enroll,keys,unenroll,kick,update,maint,max-tasks,log} / runner roots {add,set,rm} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
 `u` on the runners table lists the selected machine's maintenance operations
 (`runner maint`; on the server row, `server maint`; see
 [Operations](operations.md#maintenance-operations-runner-maint--server-maint)),
@@ -184,6 +184,11 @@ each saying what it does to tasks: `Enter` on one that does not restart runs
 it; on one that restarts it asks one y/n listing the tasks that end (the
 server's: that pause and are re-adopted). A single operation goes straight to
 it. `d` on either row shows `maint:` and each operation's last record.
+`E` on the runners table opens the selected runner's roots (`runner roots`,
+`runner max-tasks`; see [Operations](operations.md#runner-roots)): `a` adds one,
+`Enter` changes the selected one's worktree / inject, `x` removes it after a
+`y`, `m` sets the concurrent tasks. A runner whose roots file does not take
+edits shows the list and what to write in the file.
 `exec <task-id> [--] <cmd>...` runs a command in that task's worktree and prints
 its output into the cmdresult pane, stdout marked `1|` and stderr `2|`;
 `exec --host <task-id> …` runs it on the runner's host instead of where the
