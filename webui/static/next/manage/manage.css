@@ -121,6 +121,8 @@
    it rather than push the page sideways. The grouped list's heading is text,
    not a row: it opens nothing and takes no focus. */
 .manage-repo-chips .kit-btn { overflow-wrap: anywhere; text-align: start; max-width: 100%; }
+/* A key is one long word (256 bytes at most): it may break inside. */
+.manage-issue-key { color: var(--fg); overflow-wrap: anywhere; min-width: 0; }
 .manage-issue-group { margin-top: 0.6rem; min-width: 0; }
 .manage-group-head {
   margin: 0 0 0.3rem;

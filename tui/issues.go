@@ -56,8 +56,13 @@ type IssuesModel struct {
 // the one cell that says what the issue is, so it is the flex column.
 const issueWideMinWidth = 100
 
+// issueKeyMinWidth is the panel width from which Key joins them: a key starts
+// with its kind ("ux:"), so a cut one still tells the kind, and at this width
+// the title still has 40 cells.
+const issueKeyMinWidth = 150
+
 // issueColsFor is the ONE place the column set is decided; the row builder
-// asks the same question through showsWide (see schedColsFor for why).
+// asks the same question through showsWide and showsKey (see schedColsFor for why).
 func issueColsFor(width int) []table.Column {
 	cols := []table.Column{
 		{Title: "ID", Width: 8},
@@ -70,6 +75,9 @@ func issueColsFor(width int) []table.Column {
 		cols = append(cols,
 			table.Column{Title: "Repo", Width: 24},
 			table.Column{Title: "Filed", Width: 10})
+	}
+	if width >= issueKeyMinWidth {
+		cols = append(cols, table.Column{Title: "Key", Width: 20})
 	}
 	return cols
 }
@@ -162,6 +170,7 @@ func (m *IssuesModel) ModalView(rmID string) string {
 }
 
 func (m *IssuesModel) showsWide() bool { return m.width >= issueWideMinWidth }
+func (m *IssuesModel) showsKey() bool  { return m.width >= issueKeyMinWidth }
 
 // SetSize fits the columns to w. A change of the column set rebuilds the rows
 // under the new columns: bubbles indexes row[i] per COLUMN.
@@ -405,6 +414,9 @@ func (m *IssuesModel) rebuild() {
 				repo = "-"
 			}
 			row = append(row, repo, cli.IssueAgo(r.CreatedAt, now))
+		}
+		if m.showsKey() {
+			row = append(row, cli.IssueOneLine(string(r.Key)))
 		}
 		rows = append(rows, row)
 	}

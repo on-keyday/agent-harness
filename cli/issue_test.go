@@ -525,3 +525,17 @@ func TestIssueLsRenderRepoAndGroup(t *testing.T) {
 		t.Errorf("empty grouped json = %q", got)
 	}
 }
+
+// The search box finds an issue by its key: the kind a filer puts there
+// ("ux:", "ipa:") is what groups the rows.
+func TestIssueRowMatchesKey(t *testing.T) {
+	var r protocol.IssueRow
+	r.SetTitle([]byte("a title"))
+	r.SetRepo([]byte("/r/a"))
+	r.SetKey([]byte("ux:Some-Thing"))
+	for q, want := range map[string]bool{"": true, "ux:": true, "some-thing title": true, "ipa:": false, "ux: absent": false} {
+		if got := cli.IssueRowMatches(r, q); got != want {
+			t.Errorf("IssueRowMatches(%q) = %v, want %v", q, got, want)
+		}
+	}
+}

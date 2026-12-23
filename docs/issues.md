@@ -401,7 +401,8 @@ presses **Decide and start**.
   the archive (`a` archives the selected closed issue; in the archive `u`
   unarchives it, `x` deletes it, and the keys that change an issue say it is
   read-only; opening the modal starts on the live list), `g` groups the rows under a heading per
-  repo (the cursor skips the headings, so every key acts on an issue); the
+  repo (the cursor skips the headings, so every key acts on an issue), and
+  the `Key` column joins the table on a terminal of about 160 columns or more; the
   heading shows both filters and how many of the list they show; `S` the stats
   summary under the list (`issue stats` as three sparklines, filed / closed /
   open, each with its window total and its largest bucket; `S` again steps the
@@ -420,8 +421,9 @@ presses **Decide and start**.
   chips (`all` / `open` / `running` / `closed`, each with its count), the repo
   chips (`all`, then one per repo the list holds, `-` for no repo, each with
   the count it would show), a **repo でまとめる** toggle (a heading per repo,
-  which opens nothing) and a search box (title, id prefix, repo;
-  space-separated words must all match). The chips, the toggle and the search
+  which opens nothing) and a search box (title, id prefix, key, repo;
+  space-separated words must all match); a row shows the issue's key beside its
+  id. The chips, the toggle and the search
   words stay as set when an issue is opened. The **📦 アーカイブ** toggle swaps
   the list for the archive (`issue ls --archived`); a closed issue's detail has
   **📦 Archive**, an archived one shows an `archived` badge with **↩ Unarchive**

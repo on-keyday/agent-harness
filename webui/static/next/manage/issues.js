@@ -77,7 +77,7 @@ function useKept(key) {
 // each repo the list holds: `issue ls --repo`, matched exactly, - for no
 // repo), the "repo でまとめる" toggle (`issue ls --group repo`: a heading per
 // repo, which is not a row and opens nothing) and the search box (title, id
-// prefix, repo; words separated by spaces must all match) above the rows.
+// prefix, key, repo; words separated by spaces must all match) above the rows.
 function IssueList({ current }) {
   const [state, setState] = useKept("state");
   const [repo, setRepo] = useKept("repo");
@@ -93,7 +93,9 @@ function IssueList({ current }) {
     return html`<${Row} key=${m.id} class=${m.id === current ? "manage-row-current" : ""}
       title=${m.title}
       badges=${[html`<${Badge} key="s" tone=${stateTone(m.stateKind)}>${m.state}<//>`]}
-      meta=${[html`<code key="i">${m.idShort}</code>`, html`<span key="r">${m.repo}</span>`,
+      meta=${[html`<code key="i">${m.idShort}</code>`,
+        m.key ? html`<code key="k" class="manage-issue-key" title="key">${m.key}</code>` : null,
+        html`<span key="r">${m.repo}</span>`,
         html`<span key="p">proposals ${m.proposals}</span>`, html`<span key="t">tasks ${m.tasks}</span>`, html`<span key="f">${m.filed}</span>`]}
       onOpen=${() => invoke("navigate", "issues", m.id)} />`;
   };
@@ -106,7 +108,7 @@ function IssueList({ current }) {
         title="issue ls --archived: closed issues moved out of the live list (by issue archive, or by the server a week after they closed)"
         onClick=${() => setArchived(!archived)}>📦 アーカイブ<//></div>
     <div class="manage-list-filter">
-      <input class="manage-search" type="search" placeholder="検索 / id(空白区切りで AND)" value=${text}
+      <input class="manage-search" type="search" placeholder="検索 / id / key(空白区切りで AND)" value=${text}
         aria-label="issue を検索" onInput=${(e) => setText(e.currentTarget.value)} />
       <div class="manage-chips" role="group" aria-label="状態で絞り込み">
         ${chips.map((c) => html`<${Button} key=${c.state} size="sm" pressed=${c.pressed}

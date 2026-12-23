@@ -522,3 +522,21 @@ func TestIssueDecideFormFitsTheTerminal(t *testing.T) {
 		f.Update(tea.KeyMsg{Type: tea.KeyTab})
 	}
 }
+
+// The key is a column where there is room for it; narrower, the title keeps
+// the space, and the rows still fit the column set.
+func TestIssuesTableKeyColumn(t *testing.T) {
+	r := issueFixRow(1, "open one", protocol.IssueState_Open, protocol.IssueCloseReason_None)
+	r.SetKey([]byte("ux:some-thing"))
+	a := issuesApp(t, r)
+	if v := a.issues.ModalView(""); !strings.Contains(v, "Key") || !strings.Contains(v, "ux:some-thing") {
+		t.Errorf("a wide list lacks the key:\n%s", v)
+	}
+	if w := fitIssueColumns(issueColsFor(issueKeyMinWidth), issueKeyMinWidth)[2].Width; w < 40 {
+		t.Errorf("the title has %d cells beside the key, want 40 or more", w)
+	}
+	a.issues.SetSize(issueKeyMinWidth-1, 20)
+	if v := a.issues.ModalView(""); strings.Contains(v, "ux:some-thing") || !strings.Contains(v, "open one") {
+		t.Errorf("a narrower list:\n%s", v)
+	}
+}

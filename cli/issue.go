@@ -1093,14 +1093,15 @@ func IssueStateWord(s protocol.IssueState, r protocol.IssueCloseReason) string {
 }
 
 // IssueRowMatches reports whether every whitespace-separated word of query
-// matches r: a prefix of its id (hex), or a substring of its title or repo,
+// matches r: a prefix of its id (hex), or a substring of its title, key or repo,
 // case ignored. An empty query matches every row. The WebUI's issue search box.
 func IssueRowMatches(r protocol.IssueRow, query string) bool {
 	id := hex.EncodeToString(r.Id.Id[:])
 	title := strings.ToLower(string(r.Title))
+	key := strings.ToLower(string(r.Key))
 	repo := strings.ToLower(string(r.Repo))
 	for _, w := range strings.Fields(strings.ToLower(query)) {
-		if !strings.HasPrefix(id, w) && !strings.Contains(title, w) && !strings.Contains(repo, w) {
+		if !strings.HasPrefix(id, w) && !strings.Contains(title, w) && !strings.Contains(key, w) && !strings.Contains(repo, w) {
 			return false
 		}
 	}
