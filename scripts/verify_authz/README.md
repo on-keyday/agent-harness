@@ -170,6 +170,17 @@ partial/failed run do not mean that the whole suite passed.
   control (2026-12-23; the run stops at its first failure): with
   `gate.RunnerView.Shows` true for every holder of the bit, the listing under
   the condition holds both runners and the run fails there.
+- The notifications a task is sent (`notify-view`, current revision only, in
+  the default groups): the actor, a child of it, a stranger and the operator
+  each send one, and the operator's `await-progress --notify` fires for the
+  child and for the stranger, once before `notify-watch` starts (the backlog)
+  and once while it runs. Without `notify_view` — `board_observe` over a global
+  scope included — the watch is refused. Under `subtree` it shows
+  the actor's and the child's, the child's fire included; under `global` all
+  six; with `--scope-for notify_view=ids:` the named task's and the actor's own.
+  Negative control (2026-12-23; the run stops at its first failure): with the
+  replay sending every ring entry to a holder of the bit, the `subtree` backlog
+  holds all six and the run fails there.
 - A forward bounded by host and port (`forward-host`, current revision only,
   in the default groups): a task whose `forward_local` carries a
   `to:HOST:PORT` condition is refused another address on the admitted port,
@@ -274,7 +285,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
+(default `bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

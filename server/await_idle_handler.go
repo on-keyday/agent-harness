@@ -222,7 +222,7 @@ func (h *TaskHandler) fireIdleNotify(taskIDHex string, requesterConnID objproto.
 	ev.SetTitle([]byte("await-idle"))
 	ev.SetText([]byte(text))
 	if h.OnNotify != nil {
-		ev = h.OnNotify(ev)
+		ev = h.OnNotify(taskIDHex, ev)
 	}
 	runNotifyHook(h.NotifyHook, notifyHookPayload{
 		Level:  protocol.NotifyLevel_Info.String(),

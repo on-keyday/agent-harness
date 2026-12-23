@@ -121,15 +121,17 @@ type PubSub struct {
 	logger *slog.Logger
 
 	// OnSubscribe, when non-nil, is called once per successful Subscribe, with
-	// the joined topic and a function that sends one message to the new
-	// subscriber, while the broker lock (ps.m) is held — so anything sent here
+	// the subscriber's connection, the joined topic and a function that sends
+	// one message to the new subscriber, while the broker lock (ps.m) is held — so anything sent here
 	// reaches the subscriber BEFORE any concurrent Publish to the same topic.
 	// Used for replay-on-subscribe (the notifications ring backlog). It gets a
 	// send function rather than the stream so that what it sends is a message
 	// like any other, never bytes outside one. It must NOT call ps.Publish,
 	// ps.Subscribe, or ps.Unsubscribe — ps.m is already held and is not
-	// reentrant; doing so self-deadlocks.
-	OnSubscribe func(topic string, send func(msg []byte) error)
+	// reentrant; doing so self-deadlocks. It may read server state to decide
+	// what this subscriber is sent, so no code may call into the broker while
+	// holding a lock that such a read takes.
+	OnSubscribe func(id objproto.ConnectionID, topic string, send func(msg []byte) error)
 }
 
 func NewPubSub(logger *slog.Logger) *PubSub {
@@ -225,7 +227,7 @@ func (ps *PubSub) Subscribe(requestID uint32, topic string, nickName string, sub
 	}
 	ps.topics[topic].AddSubscriber(sub)
 	if ps.OnSubscribe != nil {
-		ps.OnSubscribe(topic, func(msg []byte) error { return WriteFrame(stream, msg) })
+		ps.OnSubscribe(sub.id, topic, func(msg []byte) error { return WriteFrame(stream, msg) })
 	}
 	ps.logger.Info("subscriber joined topic", "topic", topic, "nickName", nickName, "subscriberID", sub.id, "streamID", stream.ID())
 	return &protocol.PubSubResponse{

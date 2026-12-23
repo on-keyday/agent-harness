@@ -788,7 +788,7 @@ and the scope forms (`--json` for the machine-readable form).
 
 Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_cowrite`,
 `exec_control`, `exec_resize`, `exec_run`, `exec_host`, `exec_tap`, `file_read`, `file_write`,
-`forward_local`, `forward_remote`, `forward_local_host`, `forward_remote_host`, `forward_link`, `forward_tap`, `notify`, `prune`,
+`forward_local`, `forward_remote`, `forward_local_host`, `forward_remote_host`, `forward_link`, `forward_tap`, `notify`, `notify_view`, `prune`,
 `runner_admin`, `runner_enroll`, `runner_maint`, `server_maint`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
 `record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view`, `reparent` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
@@ -796,6 +796,10 @@ prints the authoritative list with a line each; this one can fall behind it.
 `conns` rows, an ambiguous spawn's candidates — and has no scope, though a
 `runners:` condition can name the ones it shows; a global visibility rank shows
 no runner without it.
+`notify_view` reads the notifications tasks send the operator (`notify-watch`:
+the recent ones, then live), those from tasks in its scope: yours and your
+descendants' by default. `notify` only sends them; `board_observe` does not
+read them.
 `schedule_edit` creates, edits and deletes a server-kept cron schedule and
 unbinds a task from one. `schedule_run` independently authorizes explicit
 firing with `schedule run` (next section). `issue_view` only reads server-kept

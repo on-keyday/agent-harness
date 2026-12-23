@@ -114,3 +114,79 @@ func TestParentReadIsNoPermit(t *testing.T) {
 		t.Error("ParentRead satisfies a permit's Covers")
 	}
 }
+
+// notify_view's own scope picks the notifications: not the caller's
+// visibility, not another bit's scope.
+func TestNotifyViewShowsItsScope(t *testing.T) {
+	f, par, c, g, u := family()
+	view := func() NotifyView { return Resolve(f, TaskIdentity(c, noKey)).NotifyView() }
+	set := func(caps protocol.Capability, s authority.Scope) {
+		e := f.tasks[hexOf(c)]
+		e.rec.Grant.Caps = caps
+		f.tasks[hexOf(c)] = e
+		f.setScope(c, s)
+	}
+	expect := func(name string, v NotifyView, held bool, shown ...string) {
+		t.Helper()
+		if v.Held() != held {
+			t.Errorf("%s: Held = %v, want %v", name, v.Held(), held)
+		}
+		want := map[string]bool{}
+		for _, id := range shown {
+			want[id] = true
+		}
+		for _, id := range []string{"", hexOf(par), hexOf(c), hexOf(g), hexOf(u)} {
+			if v.Shows(id) != want[id] {
+				t.Errorf("%s: Shows(%q) = %v, want %v", name, id, v.Shows(id), want[id])
+			}
+		}
+	}
+	nv := protocol.Capability_NotifyView
+	subtree := authority.Scope{Base: protocol.ScopeBase_Subtree}
+	global := authority.Scope{Base: protocol.ScopeBase_Global}
+	every := []string{"", hexOf(par), hexOf(c), hexOf(g), hexOf(u)}
+
+	expect("zero", NotifyView{}, false)
+	set(nv, subtree)
+	expect("subtree", view(), true, hexOf(c), hexOf(g))
+	set(nv, global)
+	expect("global", view(), true, every...)
+	set(protocol.Capability_All&^nv, global)
+	expect("every other bit, global", view(), false)
+	set(nv, authority.Scope{Base: protocol.ScopeBase_None})
+	expect("none", view(), true, hexOf(c))
+	set(nv, authority.Scope{Base: protocol.ScopeBase_Subtree, VisBase: protocol.ScopeBase_Global, VisBasePresent: true})
+	expect("subtree seeing everything", view(), true, hexOf(c), hexOf(g))
+	set(nv, authority.Scope{Base: protocol.ScopeBase_Global, Overrides: []authority.ScopeOverride{{Caps: nv, Base: protocol.ScopeBase_None, IDs: []string{hexOf(u)}}}})
+	expect("global, narrowed for notify_view", view(), true, hexOf(c), hexOf(u))
+	expect("operator", Resolve(f, OperatorIdentity()).NotifyView(), true, every...)
+	expect("no identity", Resolve(f, Identity{}).NotifyView(), false)
+}
+
+// regrantedFacts answers the first reading of a record with before and every
+// later one with after: a re-grant landing between two readings.
+type regrantedFacts struct {
+	*fakeFacts
+	before, after Record
+	reads         int
+}
+
+func (f *regrantedFacts) LiveRecord(protocol.TaskID, [32]byte) (Record, bool) {
+	f.reads++
+	if f.reads == 1 {
+		return f.before, true
+	}
+	return f.after, true
+}
+
+// The bit and its scope come from one record: notify_view over a subtree,
+// swapped for another bit over everything, never reads everything.
+func TestNotifyViewReadsTheGrantOnce(t *testing.T) {
+	f, _, c, _, u := family()
+	r := &regrantedFacts{fakeFacts: f,
+		before: Record{Grant: authority.Grant{Caps: protocol.Capability_NotifyView, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}},
+		after:  Record{Grant: authority.Grant{Caps: protocol.Capability_BoardSend, Scope: authority.Scope{Base: protocol.ScopeBase_Global}}}}
+	if v := Resolve(r, TaskIdentity(c, noKey)).NotifyView(); !v.Shows(hexOf(c)) || v.Shows(hexOf(u)) || v.Shows("") {
+		t.Errorf("own %v, stranger %v, no task %v; want only its own", v.Shows(hexOf(c)), v.Shows(hexOf(u)), v.Shows(""))
+	}
+}

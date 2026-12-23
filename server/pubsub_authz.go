@@ -3,7 +3,6 @@ package server
 import (
 	"strings"
 
-	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/pubsub"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/agent-harness/topics"
@@ -21,15 +20,15 @@ import (
 //
 // A credential connection joins under the client's rules (credential-tasks
 // D10): it has a principal task, so the visibility helpers answer for that
-// task — notifications only with board_observe, and task events filtered per
-// publish to the tasks its `ls` shows.
+// task — notifications only with notify_view, filtered per publish to the tasks
+// in its scope, and task events to the tasks its `ls` shows.
 func (s *Server) authorizeJoin(id gate.Identity, topic string) pubsub.JoinGrant {
 	if !id.Client() {
 		return pubsub.JoinGrant{}
 	}
 	if topic == topics.Notifications() {
 		// No snapshot verb to mirror, so refused rather than left silent.
-		return pubsub.JoinGrant{Allow: s.readsNotificationsAs(id)}
+		return pubsub.JoinGrant{Allow: s.notifyViewAs(id).Held()}
 	}
 	if strings.HasPrefix(topic, "task.") && strings.HasSuffix(topic, ".log") {
 		// The retired task log (A3). Nothing publishes it; refusing the JOIN
@@ -54,17 +53,15 @@ func (s *Server) runnerViewAs(id gate.Identity) gate.RunnerView {
 	return gate.Resolve(gateFacts{s.taskHandler}, id).RunnerView()
 }
 
-// readsNotifications is the notifications test: an operator, or a holder of
-// board_observe — the bit that reads another task's direct messages and the
-// operator's own chat, which is what a notification is: text a task sent to
-// the operator. A visibility rank is not it: seeing every task's row is not a
-// grant to read what each of them wrote to the operator.
-func (s *Server) readsNotifications(cid objproto.ConnectionID) bool {
-	return s.readsNotificationsAs(s.taskHandler.identityOf(cid))
+// notifyView is what of the notifications topic the subscriber on cid may
+// read (notify_view and its scope). The JOIN, each publish and the backlog
+// replay ask this one value, so none can show what another withholds.
+func (s *Server) notifyView(cid objproto.ConnectionID) gate.NotifyView {
+	return s.notifyViewAs(s.taskHandler.identityOf(cid))
 }
 
-func (s *Server) readsNotificationsAs(id gate.Identity) bool {
-	return gate.Resolve(gateFacts{s.taskHandler}, id).Has(authority.NotificationsCap)
+func (s *Server) notifyViewAs(id gate.Identity) gate.NotifyView {
+	return gate.Resolve(gateFacts{s.taskHandler}, id).NotifyView()
 }
 
 // The per-publish filters of the status topics: whether the subscriber on

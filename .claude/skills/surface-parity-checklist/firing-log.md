@@ -5623,3 +5623,22 @@ n/a:     13, 14, 16–22, 18a, 26, 27, 29, 31, 33, 38, S2–S4.
 missed:  26, found by the pre-commit review: a tick given to a page preview stayed on for the file
          preview opened next. Found beside the walk, older than this change: WebUI next's preview
          listens for another message name than the shim sends, so a pinned API never answers.
+
+## 2026-12-23 — notify_view: a scoped bit that alone reads the notifications topic
+
+done:    1 (notify-watch's Notes name the bit; no flag, actions_gen.go unchanged), 5/19 (TUI `a`
+         picker: taken away and given back with real keys, read back with `ls --json`), 6/21/22 (the
+         new page's re-grant dialog, both ways; the old page's, taken away; the old page's tree
+         filter lists it with its tier), 11/12 (`ls` caps=), 15 (its description, and board_observe's
+         and notify's, which said or hid who reads the topic), 24 (the JOIN, each publish and the
+         backlog ask one gate value; server/notify_view_test.go has a refusal and a delivery for
+         each), 28 (no new persisted field; a stored `all` does not gain the bit), 32 (one catalog),
+         35 (capabilities.md, whose sentence on the stream named a visibility rank, and
+         cli-workflows.md; README.md does not name it), 36 (supervising-workers embed + both
+         mirrors), 37 (pubsub-authorization amendment), 39 (its Surfaces paragraph, live).
+omitted: 39 in part: the TUI pane and the WebUI feed connect as the operator, so neither was ever a
+         scoped reader; the scoped cases ran through `notify-watch` inside tasks.
+n/a:     2–4, 7–10, 13, 14, 16–18a, 20, 23, 25–27, 28a, 29–31, 33, 34, 34a, 38, S1–S6 (no new verb,
+         key, column, request field or launch change).
+missed:  none known. The pre-commit review found, outside this list, the bit and its scope read from
+         two readings of the grant.

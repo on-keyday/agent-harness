@@ -160,7 +160,7 @@ func (h *TaskHandler) fireProgressNotify(taskIDHex string, requesterConnID objpr
 	ev.SetTitle([]byte("await-progress"))
 	ev.SetText([]byte(body))
 	if h.OnNotify != nil {
-		ev = h.OnNotify(ev)
+		ev = h.OnNotify(taskIDHex, ev)
 	}
 	runNotifyHook(h.NotifyHook, notifyHookPayload{
 		Level:  protocol.NotifyLevel_Info.String(),

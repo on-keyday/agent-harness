@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--sections", default="bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,runner-maint,runner-scope,runner-view", help="case groups, comma-separated (cases.py `selected`)")
+    ap.add_argument("--sections", default="bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,runner-maint,runner-scope,runner-view", help="case groups, comma-separated (cases.py `selected`)")
     args = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix="authz-current-"))

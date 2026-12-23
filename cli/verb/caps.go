@@ -125,6 +125,9 @@ func GrantableCaps() []protocol.Capability {
 		// server_maint after the workspace bits: the server's own maintenance
 		// operations (maintenance-operations spec D9). No scope.
 		protocol.Capability_ServerMaint,
+		// notify_view last: it reads what notify sends, and neither implies the
+		// other. Scoped by the task a notification is from.
+		protocol.Capability_NotifyView,
 		protocol.Capability_All,
 	}
 }
@@ -209,7 +212,11 @@ func CapDescription(c protocol.Capability) string {
 			"which through the ssh gateway is whatever the remote tool speaks, typed passwords included; " +
 			"NOT implied by exec_run or exec_view, and not needed for the byte counts on `exec ls`; it also lists the execs in its scope"
 	case protocol.Capability_Notify:
-		return "send operator notifications"
+		return "send operator notifications (notify, and the --notify of await-idle / await-progress); does NOT read them, that is notify_view"
+	case protocol.Capability_NotifyView:
+		return "read the notifications sent to the operator (notify-watch: the recent backlog, then live), the ones from tasks in this bit's scope: by default yours and your descendants'. " +
+			"An await-idle / await-progress notification counts as from the task it watched. One from no task (the operator's own, an external client's) is shown only with a global scope, " +
+			"and one from a pruned task leaves a subtree. NOT implied by board_observe or notify, and implies neither"
 	case protocol.Capability_Prune:
 		return "prune terminal tasks; over a limited subtree it frees places, and pruning an ended task in the middle lifts the limits for the tasks below it"
 	case protocol.Capability_RunnerAdmin:
@@ -230,7 +237,7 @@ func CapDescription(c protocol.Capability) string {
 		return "list board topics, read a topic's retained messages, list its subscribers, list and read archives (board archives, board read --archive) -- " +
 			"the overview's board section (overview) reads topics and each one's newest message this way; " +
 			"and read another task's direct messages (its chat.<id>, chat.operator, a tree.<id> you are not in) by any agent verb. " +
-			"and subscribe to the notifications topic (the text tasks send the operator). " +
+			"NOT the notifications tasks send the operator (that is notify_view). " +
 			"NOT required to send, to read your own inbox, or to read a group topic"
 	case protocol.Capability_BoardPurge:
 		return "destroy an agentboard topic's retained-message buffer (agent purge / board purge) " +
@@ -658,6 +665,9 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_ExecResize:  {tier: TierWeak},
 	protocol.Capability_FileRead:    {tier: TierWeak},
 	protocol.Capability_Notify:      {tier: TierWeak, scope: ScopeNone},
+	// Weak: it reads text the tasks in its scope wrote for the operator, and
+	// acts on nothing.
+	protocol.Capability_NotifyView: {tier: TierWeak},
 	// Weak: it looks (host names, roots, slot counts) and acts on nothing.
 	protocol.Capability_RunnerView: {tier: TierWeak, scope: ScopeNone},
 	// Weak: it reads issues (text a filer wrote) and acts on nothing; the

@@ -1604,13 +1604,68 @@ finally:
             http.shutdown()
             http.server_close()
 
+    if selected("notify-view"):
+        # notify_view and its scope (pubsub-authorization spec, Amendment
+        # 2026-12-23): which notifications a task is sent, replayed and live.
+        grant("spawn,notify", "subtree", "--delegate-caps", "notify")
+        made = check("notify-view/open-child-allowed", ["session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
+                                                        "--caps", "notify"], True, unchanged=False)
+        kid = re.search(r"[0-9a-f]{32}", made["out"]).group(0)
+        c.ids["notify-view-child"] = kid
+        stranger = c.new("notify-view-stranger", "--caps", "notify")
+
+        def send_all(round_):
+            """One notification from each source; a fire is the operator's watch on that task.
+            The child's fire follows the stranger's, and the operator's own is last, so a watch
+            cut short misses one that must be shown and fails, instead of passing."""
+            op("exec", actor, c.cli[0], "notify", "nv-own-" + round_)
+            op("exec", kid, c.cli[0], "notify", "nv-child-" + round_)
+            op("exec", stranger, c.cli[0], "notify", "nv-stranger-" + round_)
+            for task, name in ((stranger, "strangerfire"), (kid, "childfire")):
+                op("await-progress", "--notify", task)
+                op("exec", task, c.cli[0], "progress", "nv-" + name + "-" + round_)
+            op("notify", "nv-operator-" + round_)
+
+        def names(text, round_):
+            return set(re.findall("nv-([a-z]+)-" + round_ + r"\b", text))
+        everyone = {"own", "child", "stranger", "operator", "childfire", "strangerfire"}
+        mine = {"own", "child", "childfire"}
+
+        send_all("backlog")
+        for label, caps, scope in (("no-bit", "notify", "global"), ("board-observe", "board_observe", "global")):
+            grant(caps, scope)
+            check("notify-view/" + label + "-refused", ["notify-watch"], contains="Forbidden", request_fn=bounded())
+        for label, scope, want in (("subtree", "subtree", mine), ("global", "global", everyone),
+                                   ("named-task", "none", {"stranger", "strangerfire", "own"})):
+            # "own": every scope holds the task itself.
+            extra = ("--scope-for", "notify_view=ids:" + stranger) if label == "named-task" else ()
+            grant("notify,notify_view", scope, *extra)
+            failed = []
+
+            def later():
+                try:
+                    time.sleep(1.5)
+                    send_all(label.replace("-", ""))
+                except Exception as e:
+                    failed.append(e)
+            sender = threading.Thread(target=later)
+            sender.start()
+            try:
+                r = check("notify-view/" + label + "-allowed", ["notify-watch"], True, unchanged=False,
+                          request_fn=bounded(seconds=8))
+            finally:
+                sender.join(timeout=20)
+            assert not failed, failed
+            for part, round_ in (("backlog", "backlog"), ("live", label.replace("-", ""))):
+                got = names(r["out"], round_)
+                assert got == want, (label, part, "got", got, "want", want, r)
+                print("PASS notify-view/" + label + "-" + part, flush=True)
+        for task in (kid, stranger):
+            op("cancel", task)
+
     if selected("pubsub"):
         grant("none", "ids:" + actor)
         check("notify-watch/confined-denied", ["notify-watch"], request_fn=bounded())
-        op("notify", "authz-notification-marker")
-        grant("none", "global")
-        check("notify-watch/global-delivery", ["notify-watch"], True,
-              "authz-notification-marker", request_fn=bounded("authz-notification-marker"))
         # Both publishes go to one already-connected subscriber. Create the
         # second task only after scope narrowing, so no backlog can contain it.
         grant("none", "global")

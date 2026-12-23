@@ -81,6 +81,46 @@ func (r RunnerView) Shows(key []byte) bool {
 	return r.cond.AdmitsRunner(authority.RunnerKeyName(key))
 }
 
+// NotifyView is which notifications the caller may read, as a closed value:
+// the live feed and the backlog replay both ask it about each one. The zero
+// NotifyView reads nothing.
+type NotifyView struct {
+	held  bool
+	tasks VisibleSet // notify_view's action set, not what the caller sees
+}
+
+// NotifyView is the caller's NotifyView: every notification for the operator
+// and a global notify_view, else the ones from tasks in the bit's scope.
+func (p Principal) NotifyView() NotifyView {
+	if p.IsOperator() {
+		return NotifyView{held: true, tasks: VisibleSet{all: true}}
+	}
+	// One reading of the record, as RunnerView's: the bit from one and the
+	// scope from another could join a bit just revoked to a scope just widened.
+	r, ok := p.record()
+	if !ok || r.Grant.Caps&authority.NotifyViewCap == 0 {
+		return NotifyView{}
+	}
+	if r.Grant.Scope.CondFor(authority.NotifyViewCap) != nil {
+		return NotifyView{held: true} // no condition kind is this bit's: it admits nothing
+	}
+	all, ids := authority.ActionSet(hex.EncodeToString(p.id.task.Id[:]), r.Grant.Scope, authority.NotifyViewCap, p.f.Children())
+	return NotifyView{held: true, tasks: VisibleSet{all: all, ids: ids}}
+}
+
+// Held reports whether the caller holds the bit: what joining takes. The
+// scope may still cover no notification yet.
+func (v NotifyView) Held() bool { return v.held }
+
+// Shows reports whether a notification from the task sourceHex may be read.
+// One from no task ("") is shown only by a view of every task.
+func (v NotifyView) Shows(sourceHex string) bool {
+	if sourceHex == "" {
+		return v.tasks.All()
+	}
+	return v.tasks.Has(sourceHex)
+}
+
 // ParentRead names the caller's direct creator when that creator is outside
 // the caller's visible set: the one upward hop a listing shows as a projected
 // row (ListVisible's parentHex). It names exactly one task, is not in the

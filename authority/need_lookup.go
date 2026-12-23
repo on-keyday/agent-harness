@@ -141,10 +141,10 @@ const ExecListTapCap = protocol.Capability_ExecTap
 // needs): a row names the target host and port and who opened the forward.
 const ForwardListTapCap = protocol.Capability_ForwardTap
 
-// NotificationsCap is the bit that joins the notifications topic: the text a
-// task sent to the operator, which board_observe also reads on the board
-// (`chat.operator`). A visibility rank does not.
-const NotificationsCap = protocol.Capability_BoardObserve
+// NotifyViewCap is the bit that joins the notifications topic and whose scope
+// picks what is delivered: the notifications from tasks in it. Neither
+// board_observe nor a visibility rank reads them.
+const NotifyViewCap = protocol.Capability_NotifyView
 
 // UnbindCap is the bit that unbinding a task from its schedule needs (S-D15):
 // a foreground resume or a mode switch of a bound task.

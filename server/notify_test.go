@@ -191,14 +191,14 @@ func TestResolveNotifyHook_Precedence(t *testing.T) {
 func TestNotifyRing_AppendEvicts(t *testing.T) {
 	r := newNotifyRing(3)
 	for i := 0; i < 5; i++ {
-		r.record(protocol.NotifyEvent{Ts: uint64(i)})
+		r.record("", protocol.NotifyEvent{Ts: uint64(i)})
 	}
 	snap := r.snapshot()
 	if len(snap) != 3 {
 		t.Fatalf("ring len = %d, want 3", len(snap))
 	}
-	if snap[0].Ts != 2 || snap[2].Ts != 4 {
-		t.Fatalf("ring kept wrong entries: first=%d last=%d", snap[0].Ts, snap[2].Ts)
+	if snap[0].ev.Ts != 2 || snap[2].ev.Ts != 4 {
+		t.Fatalf("ring kept wrong entries: first=%d last=%d", snap[0].ev.Ts, snap[2].ev.Ts)
 	}
 }
 
@@ -223,7 +223,7 @@ func (c *captureConn) GetBidirectionalStream(id trsf.StreamID) trsf.Bidirectiona
 func TestHandleNotify_NoHook_RunsLiveLeg(t *testing.T) {
 	var captured *protocol.NotifyEvent
 	h := &TaskHandler{
-		OnNotify: func(ev protocol.NotifyEvent) protocol.NotifyEvent { captured = &ev; return ev },
+		OnNotify: func(_ string, ev protocol.NotifyEvent) protocol.NotifyEvent { captured = &ev; return ev },
 	}
 	recordOperator(h, objproto.ConnectionID{})
 
@@ -311,7 +311,7 @@ func runNotify(t *testing.T, streamID uint64, st trsf.ReceiveStream) (protocol.N
 	var events []protocol.NotifyEvent
 	var mu sync.Mutex
 	h := newTestHandler(t)
-	h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent {
+	h.OnNotify = func(_ string, ev protocol.NotifyEvent) protocol.NotifyEvent {
 		mu.Lock()
 		events = append(events, ev)
 		mu.Unlock()
@@ -406,18 +406,18 @@ func TestNotifyRingStampsEpochAndSeq(t *testing.T) {
 	r := newNotifyRing(64)
 	var got []protocol.NotifyEvent
 	for i := 0; i < 3; i++ {
-		got = append(got, r.record(protocol.NotifyEvent{Ts: uint64(i), Origin: protocol.NotifyOrigin_External}))
+		got = append(got, r.record("", protocol.NotifyEvent{Ts: uint64(i), Origin: protocol.NotifyOrigin_External}))
 	}
 	for i, ev := range got {
 		if ev.ServerEpoch == 0 || ev.ServerEpoch != got[0].ServerEpoch || ev.Seq != uint64(i+1) {
 			t.Fatalf("event %d: epoch %d seq %d, want one non-zero epoch and seq %d", i, ev.ServerEpoch, ev.Seq, i+1)
 		}
 	}
-	if other := newNotifyRing(64).record(protocol.NotifyEvent{}); other.ServerEpoch == got[0].ServerEpoch {
+	if other := newNotifyRing(64).record("", protocol.NotifyEvent{}); other.ServerEpoch == got[0].ServerEpoch {
 		t.Fatal("a second ring (a restarted server) has the same epoch")
 	}
 	var replayed []protocol.NotifyEvent
-	replayNotifications(r, topics.Notifications(), func(b []byte) error {
+	replayNotifications(r, topics.Notifications(), everyNotification, func(b []byte) error {
 		var ev protocol.NotifyEvent
 		if err := ev.DecodeExact(b); err != nil {
 			return err
@@ -445,7 +445,7 @@ func TestNotifyRingEmitPublishesInSeqOrder(t *testing.T) {
 	}
 	inFirst, release, firstDone, secondDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
-		r.emit(protocol.NotifyEvent{}, func(ev protocol.NotifyEvent) {
+		r.emit("", protocol.NotifyEvent{}, func(ev protocol.NotifyEvent) {
 			close(inFirst)
 			<-release
 			add(ev)
@@ -454,7 +454,7 @@ func TestNotifyRingEmitPublishesInSeqOrder(t *testing.T) {
 	}()
 	<-inFirst
 	go func() {
-		r.emit(protocol.NotifyEvent{}, add)
+		r.emit("", protocol.NotifyEvent{}, add)
 		close(secondDone)
 	}()
 	time.Sleep(50 * time.Millisecond) // room for the second emit to overtake
@@ -477,7 +477,7 @@ func TestHandleNotify_HookCarriesIdentity(t *testing.T) {
 	}
 	h := newTestHandler(t)
 	h.NotifyHook = hookCmd(t, hook)
-	h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent {
+	h.OnNotify = func(_ string, ev protocol.NotifyEvent) protocol.NotifyEvent {
 		ev.ServerEpoch, ev.Seq = 7, 12
 		return ev
 	}

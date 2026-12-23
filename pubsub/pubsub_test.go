@@ -39,16 +39,19 @@ func TestPubSub_OnSubscribeHookFires(t *testing.T) {
 	ps := NewPubSub(slog.Default())
 
 	tp := newTestTransport(t)
-	sub := NewSubscriber(objproto.ConnectionID{}, tp)
+	id := objproto.MustParseConnectionID("ws:127.0.0.1:9001-1")
+	sub := NewSubscriber(id, tp)
 	sub.SetAuthorizer(allowAll)
 
 	var (
 		hookCalls int
+		hookID    objproto.ConnectionID
 		hookTopic string
 		hookSend  func([]byte) error
 	)
-	ps.OnSubscribe = func(topic string, send func([]byte) error) {
+	ps.OnSubscribe = func(id objproto.ConnectionID, topic string, send func([]byte) error) {
 		hookCalls++
+		hookID = id
 		hookTopic = topic
 		hookSend = send
 	}
@@ -63,6 +66,9 @@ func TestPubSub_OnSubscribeHookFires(t *testing.T) {
 	}
 	if hookTopic != "T" {
 		t.Fatalf("expected topic %q, got %q", "T", hookTopic)
+	}
+	if hookID != id {
+		t.Fatalf("hook was given connection %v, want the subscriber's %v", hookID, id)
 	}
 	if hookSend == nil {
 		t.Fatal("expected non-nil send in OnSubscribe hook")

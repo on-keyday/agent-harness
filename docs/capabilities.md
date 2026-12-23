@@ -4,7 +4,7 @@ Each task carries a **capability set** — a server-enforced bitmask of
 what control-plane operations it may request (spawn, resume, cancel, the three
 session-attach powers, file read / write, local / remote port-forward, an ip
 link (`forward_link`, implied by neither port-forward bit),
-reading a forward's or an exec's payload, notify, prune, board_purge, runner-admin,
+reading a forward's or an exec's payload, notify, reading the notifications sent to the operator (`notify_view`), prune, board_purge, runner-admin,
 enrolling runner keys (`runner_enroll`), running the maintenance operations of runners' machines (`runner_maint`, see [Maintenance operations](operations.md#maintenance-operations-runner-maint--server-maint)), global info, publishing to the board beyond the task's own lineage, publishing to the
 board as the operator, keeping a board topic past its TTL (`board_persist`), putting another task on a board topic (`board_member`),
 keeping a session's PTY record — switching recording on or keeping a record longer (`record_persist`) — and
@@ -115,9 +115,19 @@ runner enrollment, global info) answers `permission denied` until something
 grants it.
 The `runners.status` stream goes only to whom `ls` shows runners to — an
 operator, or a holder of `runner_view` (for the runners it shows) — and the `notifications` stream only
-to an operator or a global visibility rank: a `watch` without `runner_view`
-gets no runner events and a confined `notify-watch` is refused. Nothing a client writes on
-a pubsub stream is published: every topic's publisher is the server.
+to an operator or a holder of `notify_view`: a `watch` without `runner_view`
+gets no runner events and a `notify-watch` without `notify_view` is refused.
+`notify_view` is scoped by the task a notification is from, in the replayed
+backlog and live alike: under the default subtree a task reads its own and its
+descendants', under `global` every one. An `await-idle` / `await-progress`
+notification counts as from the task it watched. One from no task (the
+operator's own, an external client's) needs `global`, and one from a pruned
+task leaves every subtree. Neither `notify`, which sends, nor `board_observe`,
+nor a visibility rank reads the stream, and `notify_view` gives none of them.
+The bit was added on 2026-12-23: a task granted `all` before then holds the old
+number and lacks it, and `board_observe` read the stream until then.
+Nothing a client writes on a pubsub stream is published: every topic's
+publisher is the server.
 `--caps NAMES` and `--scope SPEC` (on `session new`, also
 in the TUI and WebUI spawn surfaces) widen or
 redirect that within what the spawner itself holds AND may delegate: the

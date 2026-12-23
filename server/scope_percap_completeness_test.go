@@ -144,6 +144,9 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 		kind:   capNoTargetResolution,
 		reason: "a notification names no task; its origin is stamped from the sender",
 	},
+	// notify_view reads the notifications from the tasks in its own scope:
+	// gate.Principal.NotifyView, for the JOIN, each publish and the backlog.
+	protocol.Capability_NotifyView: {kind: capResolvedVia, via: ".NotifyView("},
 	// The dial verbs resolve the scope against the binding of the key a record
 	// dials, with the bit's host_set condition (runner_admin by scope, R1, R3);
 	// a single dial-runner needs the reach unrestricted (R9).
@@ -246,7 +249,7 @@ func resolutionCallLines(src string) []string {
 			strings.Contains(line, ".RunnerReach(") || strings.Contains(line, ".DialReach(") || strings.Contains(line, ".MaintReach(") ||
 			strings.Contains(line, ".ScheduleManaged(") ||
 			strings.Contains(line, ".ScheduleRunReached(") || strings.Contains(line, ".RequireBoardMember(") ||
-			strings.Contains(line, ".IssueActReach(") || strings.Contains(line, ".IssueReadReach(") {
+			strings.Contains(line, ".NotifyView(") || strings.Contains(line, ".IssueActReach(") || strings.Contains(line, ".IssueReadReach(") {
 			out = append(out, line)
 		}
 	}

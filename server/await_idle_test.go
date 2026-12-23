@@ -281,11 +281,12 @@ func TestHandleAwaitIdle_NotifySinkArmsThenFires(t *testing.T) {
 	reg.Add("cc000000000000000000000000000000", mux)
 
 	var notified atomic.Int32
-	var notifiedText atomic.Value
+	var notifiedText, notifiedSource atomic.Value
 	h := &TaskHandler{
 		Tasks:    NewTaskStore(),
 		Sessions: reg,
-		OnNotify: func(ev protocol.NotifyEvent) protocol.NotifyEvent {
+		OnNotify: func(source string, ev protocol.NotifyEvent) protocol.NotifyEvent {
+			notifiedSource.Store(source)
 			notifiedText.Store(string(ev.Text))
 			notified.Add(1)
 			return ev
@@ -306,6 +307,10 @@ func TestHandleAwaitIdle_NotifySinkArmsThenFires(t *testing.T) {
 	text, _ := notifiedText.Load().(string)
 	if !strings.Contains(text, "idle") || !strings.Contains(text, "cc000000") {
 		t.Fatalf("notify text = %q, want session short-id + idle wording", text)
+	}
+	// The source is the watched task, though the operator armed the watch.
+	if src, _ := notifiedSource.Load().(string); src != "cc000000000000000000000000000000" {
+		t.Fatalf("notify source = %q, want the watched task", src)
 	}
 }
 

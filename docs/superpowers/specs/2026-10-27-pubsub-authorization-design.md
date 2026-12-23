@@ -254,6 +254,8 @@ entry)" row from the outside-the-tree column.
 
 ## Amendment (2026-12-18): notifications follow `board_observe`, not visibility
 
+(Superseded for `notifications` on 2026-12-23, below: the bit is `notify_view`.)
+
 D7 changes for `notifications`: JOIN and delivery need the operator or
 `board_observe` (`authority.NotificationsCap`), not a global visibility rank.
 A notification is text a task sent to the operator, which `board_observe`
@@ -267,3 +269,45 @@ agent's — not yet confirmed by the operator. Pinned by
 `gate.ForwardListed` (the bit of the forward's direction, or `forward_tap`, over
 the forward's task) and `gate.ExecListed` (`exec_run` or `exec_tap`), not task
 visibility. Operator-accepted 2026-12-18 ("recommended" for forward: B).
+
+## Amendment (2026-12-23): notifications have their own scoped bit, `notify_view`
+
+Supersedes the notifications half of the 2026-12-18 amendment, whose bit choice
+the operator did not keep: reading the board and reading notifications are two
+powers. Issue `fa5dd20dcd7d371a80c7cc0c234baf61`.
+
+| # | Decision | Decided by |
+| --- | --- | --- |
+| N1 | `notify_view = 0x800000000000` (48th bit; `all = 0xffffffffffff`). It and `board_observe` imply each other in neither direction; `chat.operator` stays `board_observe`'s. | operator, 2026-12-23 |
+| N2 | It is scoped: a notification is delivered when the task it is from is in the bit's scope. One from no task needs a global scope. | operator, 2026-12-23 |
+| N3 | The backlog replayed on JOIN passes the same test as a live publish: `OnSubscribe` is given the subscriber's connection, and both ask `gate.NotifyView`. | operator, 2026-12-23 |
+| N4 | An `await-idle` / `await-progress` fire is from the task it watched, not from the task that armed it: its text is about the watched one. | operator, 2026-12-23 |
+| N5 | The source stays in the server (`TaskHandler.OnNotify`'s argument, kept beside the event in the ring). `NotifyEvent` gains no field: the filter is the server's, and the ring is not persisted. | author |
+| N6 | JOIN needs the bit, whatever its scope covers at that moment: a subtree with no child yet may gain one. | author |
+| N7 | No migration and no compatibility branch: no task held `board_observe` for `notify-watch`. | operator, 2026-12-23 |
+| N8 | Tier weak, like the other bits that only read (`exec_view`, `issue_view`). | author |
+
+What follows from it, accepted here:
+
+- The scope is resolved at delivery. A task narrowed while subscribed stops
+  receiving. A pruned task leaves its creators' subtrees, and so do the live
+  tasks it had created, so their notifications, and the "ended" of a watch on
+  it, reach only the operator, a global scope and a scope naming the id.
+- `seq` counts every notification, so a scoped reader sees gaps: it learns that
+  others were sent, not from whom or what they say. Clients drop an event at or
+  below the highest seq shown, which gaps do not affect.
+- `OnSubscribe` reads the task store and the identity table under the broker's
+  lock. The other order (a broker call under either of those locks) must not
+  exist; the store's hooks run after it unlocks.
+
+Surfaces: the capability catalog feeds `caps`, `caps audit`, the TUI pickers and
+the WebUI chips, so the bit is offered everywhere the others are. The TUI pane
+and the WebUI feed connect as the operator and show everything, as before.
+`harness-cli notify-watch` in a task shows what the scope covers.
+
+Checked: `server/notify_view_test.go` (backlog, live, prune, re-grant while
+joined), `server/gate/read_test.go`, and the `notify-view` group of
+`scripts/verify_authz` with the real CLI; with the live filter or the replay
+filter disabled, the test of that path fails. On a dummy harness the bit was
+taken away and given back in the TUI `a` picker and in the new WebUI's re-grant
+dialog, and taken away in the old page's, each read back from the server.

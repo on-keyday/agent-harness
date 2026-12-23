@@ -21,9 +21,9 @@ var ResolveCallers = []string{
 	// The board's per-connection liveness, reached from every agent verb with
 	// the connection alone.
 	"agent_taskcontrol.go:boardStateOf",
-	// pubsub: the notifications JOIN, and the per-publish filters of the
+	// pubsub: the notifications JOIN, its delivery and backlog, and the per-publish filters of the
 	// runners / conns / forwards / execs status topics.
-	"pubsub_authz.go:readsNotificationsAs",
+	"pubsub_authz.go:notifyViewAs",
 	// runners.status: told to those whose runner view shows the runner, as `ls`'s RUNNERS.
 	"pubsub_authz.go:runnerViewAs",
 	"pubsub_authz.go:connEventVisibleTo",

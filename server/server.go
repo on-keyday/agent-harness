@@ -480,15 +480,15 @@ func New(cfg Config) *Server {
 	// Wire notify ring + egress hook into the TaskHandler.
 	s.notifyRing = newNotifyRing(64)
 	s.taskHandler.NotifyHook = cfg.NotifyHook
-	s.taskHandler.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent {
-		return s.notifyRing.emit(ev, func(ev protocol.NotifyEvent) {
-			s.pubsub.PublishFiltered("server", topics.Notifications(), ev.MustAppend(nil), s.readsNotifications)
+	s.taskHandler.OnNotify = func(source string, ev protocol.NotifyEvent) protocol.NotifyEvent {
+		return s.notifyRing.emit(source, ev, func(ev protocol.NotifyEvent) {
+			s.pubsub.PublishFiltered("server", topics.Notifications(), ev.MustAppend(nil), func(cid objproto.ConnectionID) bool {
+				return s.notifyView(cid).Shows(source)
+			})
 		})
 	}
-	// Unfiltered: only a caller that sees everything gets past authorizeJoin
-	// for this topic.
-	s.pubsub.OnSubscribe = func(topic string, send func([]byte) error) {
-		replayNotifications(s.notifyRing, topic, send)
+	s.pubsub.OnSubscribe = func(cid objproto.ConnectionID, topic string, send func([]byte) error) {
+		replayNotifications(s.notifyRing, topic, func() gate.NotifyView { return s.notifyView(cid) }, send)
 	}
 	// Route runner-reported remote-forward connections into the TaskHandler
 	// (wired here, after taskHandler construction, since runnerHandler is built

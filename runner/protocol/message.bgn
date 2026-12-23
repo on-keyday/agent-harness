@@ -6291,6 +6291,16 @@ enum Capability:
     # docs/superpowers/specs/2026-12-23-forward-place-design.md
     forward_local_host  = 0x200000000000, "forward_local_host"
     forward_remote_host = 0x400000000000, "forward_remote_host"
+    # notify_view subscribes to the notifications topic: the text tasks send the
+    # operator (`notify`) and the server's await-idle / await-progress fires.
+    # Scoped by the task a notification is from (for a fire, the task it is
+    # about), in the live feed and the backlog replay alike; one from no task
+    # (the operator's, an external client's) is shown to a global scope only.
+    # board_observe carried this before; neither bit implies the other, and
+    # `notify`, which sends, implies neither. Default-off, appended. See
+    # docs/superpowers/specs/2026-10-27-pubsub-authorization-design.md
+    # (Amendment 2026-12-23).
+    notify_view = 0x800000000000, "notify_view"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -6305,14 +6315,15 @@ enum Capability:
     # issue_view; nor, at 0x7fffffffff, reparent; nor, at 0xffffffffff,
     # workspace_view and workspace_edit; nor, at 0x3ffffffffff, server_maint;
     # nor, at 0x7ffffffffff, exec_host; nor, at 0xfffffffffff, runner_maint;
-    # nor, at 0x1fffffffffff, forward_local_host and forward_remote_host).
+    # nor, at 0x1fffffffffff, forward_local_host and forward_remote_host; nor,
+    # at 0x7fffffffffff, notify_view).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x7fffffffffff, "all"
+    all            = 0xffffffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,

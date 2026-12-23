@@ -32,7 +32,7 @@ func newUpdateFixture(t *testing.T) *updateFixture {
 	f.keys = keys
 	f.h.RunnerKeys = keys
 	f.h.UpdateReturnWindow = 200 * time.Millisecond
-	f.h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent {
+	f.h.OnNotify = func(_ string, ev protocol.NotifyEvent) protocol.NotifyEvent {
 		f.notifyMu.Lock()
 		f.notified = append(f.notified, ev)
 		f.notifyMu.Unlock()

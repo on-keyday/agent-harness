@@ -122,8 +122,12 @@ type TaskHandler struct {
 	// OnNotify runs the live leg for a notify (ring append + topic publish)
 	// and returns the event as recorded, its identity (server_epoch, seq)
 	// stamped, for the hook to carry too. nil-safe: tests may leave it nil to
-	// exercise egress in isolation.
-	OnNotify func(ev protocol.NotifyEvent) protocol.NotifyEvent
+	// exercise egress in isolation. source is the hex id of the task the
+	// notification is from, "" for one from no task (the operator's): the
+	// sender of a notify, the watched task of an await-idle / await-progress
+	// fire, whose event does not name it. It decides whose notify_view scope
+	// the event is in.
+	OnNotify func(source string, ev protocol.NotifyEvent) protocol.NotifyEvent
 
 	// OnForwardEvent / OnExecEvent publish to forwards.status / execs.status.
 	// Hooks rather than a pubsub reference, matching every other publication
@@ -3317,7 +3321,7 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *proto
 	}
 
 	if h.OnNotify != nil {
-		ev = h.OnNotify(ev)
+		ev = h.OnNotify(actorHex(p), ev)
 	}
 
 	payload := notifyHookPayload{

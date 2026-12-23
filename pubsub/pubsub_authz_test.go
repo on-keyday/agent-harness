@@ -66,7 +66,7 @@ func waitDrained(t *testing.T, tp *writerTransport) {
 func TestSubscribe_RefusedJoinMakesNoSubscription(t *testing.T) {
 	ps := NewPubSub(slog.Default())
 	hooked := false
-	ps.OnSubscribe = func(string, func([]byte) error) { hooked = true }
+	ps.OnSubscribe = func(objproto.ConnectionID, string, func([]byte) error) { hooked = true }
 	sub := NewSubscriber(objproto.ConnectionID{}, newWriter())
 	sub.SetAuthorizer(func(string) JoinGrant { return JoinGrant{} })
 
@@ -87,7 +87,7 @@ func TestSubscribe_RefusedJoinMakesNoSubscription(t *testing.T) {
 func TestSubscribe_NoAuthorizerRefuses(t *testing.T) {
 	ps := NewPubSub(slog.Default())
 	hooked := false
-	ps.OnSubscribe = func(string, func([]byte) error) { hooked = true }
+	ps.OnSubscribe = func(objproto.ConnectionID, string, func([]byte) error) { hooked = true }
 	sub := NewSubscriber(objproto.ConnectionID{}, newWriter())
 	resp := ps.Subscribe(3, "t", "nick", sub)
 	if resp.Status != protocol.Status_Forbidden || resp.RequestId != 3 {

@@ -37,7 +37,11 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return st }
 
 	var got []protocol.NotifyEvent
-	h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent { got = append(got, ev); return ev }
+	var source string
+	h.OnNotify = func(src string, ev protocol.NotifyEvent) protocol.NotifyEvent {
+		got, source = append(got, ev), src
+		return ev
+	}
 
 	agent := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9702-1")}
 	h.recordIdentity(agent.ConnectionID(), h.connGenOf(agent.ConnectionID()), gate.TaskIdentity(tid, [32]byte{}))
@@ -67,12 +71,19 @@ func TestHandleNotify_IdentityFromPrincipalNotClient(t *testing.T) {
 		t.Errorf("repo = %q, want the task's recorded repo", w.Repo)
 	}
 
+	if source != tidHex {
+		t.Errorf("source = %q, want the sending task %q", source, tidHex)
+	}
+
 	// An operator connection has no principal: external, no worker block.
 	got = nil
 	op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9703-1")}
 	recordOperator(h, op.ConnectionID())
 	h.BoardConnState = func(objproto.ConnectionID) *agentboard.ConnState { return nil }
 	sendNotify(t, h, op)
+	if source != "" {
+		t.Errorf("the operator's notification has source %q, want none", source)
+	}
 	if len(got) != 1 || got[0].Origin != protocol.NotifyOrigin_External || got[0].Worker() != nil {
 		t.Fatalf("operator notify = %+v, want one external event with no worker", got)
 	}

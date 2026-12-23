@@ -2740,6 +2740,7 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"stream notifications (backlog + live); one human-readable line each",
+			"in a task it needs notify_view, and shows the notifications from tasks in that bit's scope (forbidden without it)",
 		},
 		Action:   "CatalogAction",
 		Const:    map[string]string{"Sub": "notify-watch"},

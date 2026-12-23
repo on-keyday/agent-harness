@@ -169,7 +169,7 @@ test-remote:
 
 # Real CLI authorization cases (scripts/verify_authz) against one dummy harness
 # built from this tree. run_all.py compares two revisions and is not this.
-AUTHZ_SECTIONS ?= bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,runner-maint,runner-scope,runner-view
+AUTHZ_SECTIONS ?= bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,runner-maint,runner-scope,runner-view
 authz-test:
 	$(GO_TEST_ENV) python3 scripts/verify_authz/run_current.py --sections $(AUTHZ_SECTIONS)
 

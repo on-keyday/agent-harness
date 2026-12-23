@@ -49,7 +49,7 @@ func runnerViewCallers(t *testing.T, h *TaskHandler, port string, extra protocol
 }
 
 // runners.status goes to whom ls shows runners; notifications go to the
-// operator and to board_observe, not to a global visibility rank
+// operator and to notify_view, not to runner_view or a global visibility rank
 // (read_is_not_visibility_test.go).
 func TestRunnersStatusFollowsRunnerView(t *testing.T) {
 	s := makeTestServer(t)
@@ -57,7 +57,7 @@ func TestRunnersStatusFollowsRunnerView(t *testing.T) {
 		if got := s.seesRunner(c.cid, nil); got != c.sees {
 			t.Errorf("%s: runners.status delivered=%v, want %v", c.name, got, c.sees)
 		}
-		if got, want := s.readsNotifications(c.cid), c.name == "operator"; got != want {
+		if got, want := s.notifyView(c.cid).Held(), c.name == "operator"; got != want {
 			t.Errorf("%s (global visibility=%v): notifications delivered=%v, want %v", c.name, c.global, got, want)
 		}
 	}

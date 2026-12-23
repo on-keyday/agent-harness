@@ -503,6 +503,7 @@ bin/harness-cli forward tap <forward-id> --text --dir to-target
 # identity (the operator's) is `external`.
 bin/harness-cli notify --level warn "need a decision on approach X"
 bin/harness-cli notify-watch          # stream notifications (ring backlog + live)
+#   in a task: needs notify_view, and shows those from the tasks in its scope
 
 # External delivery: give the SERVER a notify-hook command line. The server
 # runs it per notification (stdin: JSON event; env: HARNESS_NOTIFY_*); it

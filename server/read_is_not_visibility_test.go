@@ -90,10 +90,11 @@ func TestExecLsIsOpenedByExecRunOrExecTapScope(t *testing.T) {
 	}
 }
 
-// The notifications topic is read through board_observe (the bit that reads
-// another task's direct messages and the operator's chat), not through a
-// visibility rank. The operator holds every bit.
-func TestNotificationsJoinNeedsBoardObserveNotVisibility(t *testing.T) {
+// The notifications topic is read through notify_view, not through a
+// visibility rank and not through board_observe (another power: the board) or
+// notify (sending). The operator holds every bit. What a joined reader is then
+// sent is notify_view_test.go's.
+func TestNotificationsJoinNeedsNotifyViewNotVisibilityOrBoardObserve(t *testing.T) {
 	s := New(Config{})
 	h := s.taskHandler
 	global := authority.Scope{Base: protocol.ScopeBase_Subtree, VisBasePresent: true, VisBase: protocol.ScopeBase_Global}
@@ -109,16 +110,19 @@ func TestNotificationsJoinNeedsBoardObserveNotVisibility(t *testing.T) {
 	}
 
 	if join(t, "rank", authority.Grant{Caps: protocol.Capability_BoardSend, Scope: global}) {
-		t.Error("a global visibility rank joined notifications without board_observe")
+		t.Error("a global visibility rank joined notifications without notify_view")
 	}
 	if join(t, "nothing", authority.Grant{Caps: protocol.Capability_BoardSend, Scope: subtree}) {
 		t.Error("a task holding neither joined notifications")
 	}
-	if !join(t, "observe", authority.Grant{Caps: protocol.Capability_BoardObserve, Scope: subtree}) {
-		t.Error("board_observe did not join notifications")
+	if join(t, "observe-global", authority.Grant{Caps: protocol.Capability_BoardObserve, Scope: global}) {
+		t.Error("board_observe joined notifications without notify_view")
 	}
-	if !join(t, "observe-global", authority.Grant{Caps: protocol.Capability_BoardObserve, Scope: global}) {
-		t.Error("board_observe with a global rank did not join notifications")
+	if join(t, "every-other-bit", authority.Grant{Caps: protocol.Capability_All &^ protocol.Capability_NotifyView, Scope: authority.Scope{Base: protocol.ScopeBase_Global}}) {
+		t.Error("every bit but notify_view joined notifications")
+	}
+	if !join(t, "view", authority.Grant{Caps: protocol.Capability_NotifyView, Scope: subtree}) {
+		t.Error("notify_view did not join notifications")
 	}
 	op := tcid("operator")
 	recordOperator(h, op)

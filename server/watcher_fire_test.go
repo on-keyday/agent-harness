@@ -25,6 +25,7 @@ type fireFixture struct {
 	conn  *fakeConn
 	topic string
 	got   *[]protocol.NotifyEvent
+	from  *[]string // each notification's source task
 }
 
 func newFireFixture(t *testing.T) *fireFixture {
@@ -43,10 +44,13 @@ func newFireFixture(t *testing.T) *fireFixture {
 		}
 		return nil
 	}
-	got := &[]protocol.NotifyEvent{}
-	f.h.OnNotify = func(ev protocol.NotifyEvent) protocol.NotifyEvent { *got = append(*got, ev); return ev }
+	got, from := &[]protocol.NotifyEvent{}, &[]string{}
+	f.h.OnNotify = func(source string, ev protocol.NotifyEvent) protocol.NotifyEvent {
+		*got, *from = append(*got, ev), append(*from, source)
+		return ev
+	}
 	return &fireFixture{progressFixture: f, actor: actor, cid: cid, conn: &fakeConn{id: cid},
-		topic: agentboard.SelfTopic(tid), got: got}
+		topic: agentboard.SelfTopic(tid), got: got, from: from}
 }
 
 func (f *fireFixture) arm(t *testing.T, conn *fakeConn, sink protocol.AwaitSink, topic string) {
@@ -71,6 +75,17 @@ func TestWatcherFireOperatorRequesterFires(t *testing.T) {
 	f.set(t, "line", false)
 	if len(*f.got) != 1 || f.boardRows("ops") != 1 {
 		t.Fatalf("operator watchers: %d notifications, %d board rows, want 1 and 1", len(*f.got), f.boardRows("ops"))
+	}
+}
+
+// The notification of a fire is from the watched task, not from the task that
+// armed the watch: notify_view's scope is asked about what the text is about.
+func TestWatcherFireNotificationIsFromTheWatchedTask(t *testing.T) {
+	f := newFireFixture(t)
+	f.arm(t, f.conn, protocol.AwaitSink_Notify, "")
+	f.set(t, "line", false)
+	if len(*f.from) != 1 || (*f.from)[0] != f.tHex {
+		t.Fatalf("sources = %v, want the watched task %s (armed by %s)", *f.from, f.tHex, f.actor)
 	}
 }
 
