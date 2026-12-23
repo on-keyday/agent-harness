@@ -83,7 +83,8 @@ func TestDropRunnerStateForwards(t *testing.T) {
 	mk := func(p protocol.ForwardProtocol, d protocol.PortForwardDirection, runnerCID string) (*portForward, *recordingBidiStream) {
 		ctrl := newRecordingBidiStream(1)
 		pf := &portForward{direction: d, protocolKind: p, taskIDHex: taskHex,
-			runnerID: testRunnerID("runner-1"), runnerCID: runnerCID, control: ctrl}
+			runnerID: testRunnerID("runner-1"), control: ctrl}
+		pf.setHolder(runnerCID)
 		h.pforwards().add(pf)
 		return pf, ctrl
 	}
@@ -144,7 +145,8 @@ func linkRowOn(t *testing.T, h *TaskHandler, taskHex string, runnerConn *fakeCon
 	ctrl := newRecordingBidiStream(1)
 	pf := &portForward{direction: protocol.PortForwardDirection_Link, protocolKind: protocol.ForwardProtocol_Ip,
 		taskIDHex: taskHex, runnerID: testRunnerID("runner-1"),
-		runnerCID: runnerConn.ConnectionID().String(), control: ctrl}
+		control: ctrl}
+	pf.setHolder(runnerConn.ConnectionID().String())
 	h.pforwards().add(pf)
 	return pf, ctrl
 }

@@ -163,12 +163,12 @@ func readFetchResponse(method string, recv func() ([]byte, bool, error)) (*HTTPF
 // The spec is validated and built before anything is dialled, so a bad request
 // costs an error message rather than a forward that is established, registered
 // and then torn down.
-func HTTPFetch(ctx context.Context, c *Client, taskIDHex, host string, port int, spec HTTPRequestSpec) (*HTTPFetchResult, error) {
+func HTTPFetch(ctx context.Context, c *Client, taskIDHex, host string, port int, onHost bool, spec HTTPRequestSpec) (*HTTPFetchResult, error) {
 	req, method, err := buildFetchRequest(spec, host, port)
 	if err != nil {
 		return nil, err
 	}
-	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, protocol.ClientEndpointKind_InProcessHttp, nil)
+	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, onHost, protocol.ClientEndpointKind_InProcessHttp, nil)
 	if err != nil {
 		return nil, err
 	}

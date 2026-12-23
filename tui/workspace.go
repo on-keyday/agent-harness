@@ -369,12 +369,16 @@ func (a *App) runWorkspaceAction(v verb.WorkspaceAction) tea.Cmd {
 		if !keep {
 			op = "workspace forward rm"
 		}
+		suffix := ""
+		if v.Host {
+			suffix = cli.ForwardHostSuffix
+		}
 		var values []string
 		for _, s := range v.L {
-			values = append(values, "-L "+s)
+			values = append(values, "-L "+s+suffix)
 		}
 		for _, s := range v.R {
-			values = append(values, "-R "+s)
+			values = append(values, "-R "+s+suffix)
 		}
 		for _, value := range values {
 			a.keepForward(op, v.Name, v.TaskID, value, keep)

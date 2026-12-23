@@ -51,6 +51,9 @@ export function ConnsView() {
   const [rawTask, setRawTask] = useState("");
   const [rawHost, setRawHost] = useState("127.0.0.1");
   const [rawPort, setRawPort] = useState("8080");
+  // Where the runner connects from: the task's environment (forward_local)
+  // unless ticked, then the runner's host (forward_local_host).
+  const [rawOnHost, setRawOnHost] = useState(false);
   const [rawPagePath, setRawPagePath] = useState("/");
   const [rawMode, setRawMode] = useState("bytes"); // "bytes" | "http"
   const [rawView, setRawView] = useState("text"); // "text" | "hex"
@@ -128,8 +131,8 @@ export function ConnsView() {
     });
     rawUnhooks.current.set(key, () => { u1(); u2(); });
     try {
-      await harness.rawOpen(key, rawTask, rawHost || "127.0.0.1", portNum);
-      setRawPanes((ps) => [...ps, { key, label: `${rawTask.slice(0, 8)} ${rawHost}:${portNum}`, open: true, chunks: [] }]);
+      await harness.rawOpen(key, rawTask, rawHost || "127.0.0.1", portNum, rawOnHost);
+      setRawPanes((ps) => [...ps, { key, label: `${rawTask.slice(0, 8)} ${rawHost}:${portNum}${rawOnHost ? " (host)" : ""}`, open: true, chunks: [] }]);
       setRawActive(key);
     } catch (e) {
       u1(); u2(); rawUnhooks.current.delete(key);
@@ -219,6 +222,7 @@ export function ConnsView() {
           const t = taps.forwards[String(m.id)];
           return html`<div key=${m.id}>
             <${Row} title=${m.title}
+              badges=${m.place ? [html`<${Badge} key="p" tone=${m.place === "host" ? "warn" : "neutral"}>place=${m.place}<//>`] : []}
               meta=${m.meta.map((x, i) => html`<span key=${i}>${x}</span>`)}
               actions=${[
                 html`<${Button} key="tap" size="sm" pressed=${!!(t && t.open)} onClick=${() => toggleForwardTap(f)}>Tap<//>`,
@@ -290,11 +294,13 @@ export function ConnsView() {
             <input class="kit-input" value=${rawPort} onInput=${(e) => setRawPort(e.currentTarget.value)} />
           <//>
         </div>
+        <label class="data-check"><input type="checkbox" checked=${rawOnHost}
+          onChange=${(e) => setRawOnHost(e.currentTarget.checked)} /> runner のホストから接続 (forward_local_host; 既定は task の環境 = forward_local)</label>
         <div class="data-bar">
           <${Button} size="sm" variant="primary" disabled=${!rawTask} onClick=${connectRaw}>Connect<//>
           <input class="kit-input data-grow" value=${rawPagePath} placeholder="/path" onInput=${(e) => setRawPagePath(e.currentTarget.value)} />
           <${Button} size="sm" disabled=${!rawTask || !Number(rawPort)} onClick=${() => openPreviewOverlay({
-            http: { taskId: rawTask, host: rawHost || "127.0.0.1", port: Number(rawPort), path: rawPagePath || "/" },
+            http: { taskId: rawTask, host: rawHost || "127.0.0.1", port: Number(rawPort), path: rawPagePath || "/", onHost: rawOnHost },
             title: `${rawHost}:${rawPort}${rawPagePath || "/"}`,
           })}>ページをプレビュー<//>
         </div>

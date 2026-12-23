@@ -96,6 +96,10 @@ enum RunnerRequestType:
     sample_usage          # a turn of this task ended: read what it used and
                           # answer with task_usage (issue 4da8d0ab). Sent only
                           # to a runner whose RunnerFeatures set usage_samples.
+    prepare_forward       # can a forward's runner end be where the task's
+                          # agent runs? Asked when a -L is registered, so a
+                          # refusal reaches the client before its first
+                          # connection. Answered by ForwardSetupResult.
 
 # AllowedRoot is a single repository root path the runner is willing to accept tasks for.
 format AllowedRoot:
@@ -914,6 +918,7 @@ format RunnerRequest:
         RunnerRequestType.run_update => run_update :RunUpdateRequest
         RunnerRequestType.run_maintenance => run_maintenance :RunMaintenanceRequest
         RunnerRequestType.sample_usage => sample_usage :SampleUsageRequest
+        RunnerRequestType.prepare_forward => prepare_forward :PrepareForwardRequest
 
 # Server -> runner, RunnerRequestType.leave: `runner kick` asked this runner to
 # go. It ends its tasks and the process exits 0. by names who kicked it, as the
@@ -6275,6 +6280,17 @@ enum Capability:
     # Default-off, appended. See
     # docs/superpowers/specs/2026-12-22-runner-maint-bit-design.md
     runner_maint   = 0x100000000000, "runner_maint"
+    # forward_local_host and forward_remote_host put the runner's end of a -L
+    # / -R on the RUNNER'S HOST, whatever the task's own agent runs in
+    # (RegisterPortForwardRequest.host; `forward --host`), and list and stop
+    # those. forward_local and forward_remote are the other half: that end is
+    # where the task's agent runs, so over a sandboxed task they reach at most
+    # what its agent reaches. On a task whose profile is not isolated the two
+    # places are the same. No bit implies another. Scoped and conditionable
+    # (to:HOST:PORT) as the two they split from. Default-off, appended. See
+    # docs/superpowers/specs/2026-12-23-forward-place-design.md
+    forward_local_host  = 0x200000000000, "forward_local_host"
+    forward_remote_host = 0x400000000000, "forward_remote_host"
     # `all` is a LITERAL, not "every defined bit", so it widens by hand — the
     # same edit exec_view / exec_cowrite / exec_resize each needed. The WAL
     # persists the NUMBER, so a task already granted `all` holds 0xffff and
@@ -6288,14 +6304,15 @@ enum Capability:
     # issue_decide; nor, at 0x1fffffffff, runner_view; nor, at 0x3fffffffff,
     # issue_view; nor, at 0x7fffffffff, reparent; nor, at 0xffffffffff,
     # workspace_view and workspace_edit; nor, at 0x3ffffffffff, server_maint;
-    # nor, at 0x7ffffffffff, exec_host; nor, at 0xfffffffffff, runner_maint).
+    # nor, at 0x7ffffffffff, exec_host; nor, at 0xfffffffffff, runner_maint;
+    # nor, at 0x1fffffffffff, forward_local_host and forward_remote_host).
     # That is the safe
     # direction and needs no migration.
     #
     # Widening it is REQUIRED, not stylistic: callerCaps hands operator
     # connections Capability_All, so a literal left at 0xffff would deny the
     # operator its own feature.
-    all            = 0x1fffffffffff, "all"
+    all            = 0x7fffffffffff, "all"
 
 # ScopeBase is the base target set a TaskScope starts from, before its explicit
 # id list is unioned in. Self joins that union unless exclude_self removes it,
@@ -6403,7 +6420,8 @@ enum ConditionKind:
     action_set = 1, "action_set"   # exec_run / exec_host: which actions it may run
     port_range = 2, "port_range"   # forward_local (target_port) / forward_remote (bind_port), C14
     host_set   = 3, "host_set"     # runner_admin: the host (and port) of every dial-record candidate
-    # forward_local (target host and port), forward_remote (bind address and
+    # forward_local and forward_local_host (target host and port),
+    # forward_remote and forward_remote_host (bind address and
     # port), runner_admin (each dial-record candidate): host and port bounded
     # together. The server holds port_range and host_set as this kind (C14's
     # amendment of 2026-12-22) and sends only this one; the two above stay
@@ -6675,6 +6693,10 @@ enum OpenPortForwardStatus:
     # a per-connection open. Not an existence oracle: the task is in reach.
     # Appended.
     outside_condition = "outside_condition"
+    # The runner cannot put its end where the task's agent runs: the profile
+    # is isolated and has no way in, or the way in did not answer. detail says
+    # which. Appended.
+    place_unavailable = "place_unavailable"
 
 # RegisterPortForwardRequest: one registration, either direction. Direction
 # decides what the address pair means:
@@ -6705,6 +6727,14 @@ format RegisterPortForwardRequest:
     # silently replaced, for the reason DataPlaneRoute's own comment gives.
     protocol :ForwardProtocol
     route    :DataPlaneRoute
+    # Where the runner's end of the forward is. 0: where the task's agent runs
+    # (forward_local / forward_remote). 1: the runner's host
+    # (forward_local_host / forward_remote_host). The flag alone picks the bit;
+    # which place 0 is, the runner decides from the task's profile. Always 0
+    # on a link, whose runner end is the host's under forward_link. See
+    # docs/superpowers/specs/2026-12-23-forward-place-design.md.
+    host     :u1
+    reserved :u7
     if protocol == ForwardProtocol.ip:
         link :IpLinkConfig
 
@@ -6818,6 +6848,8 @@ format PortForwardInfo:
     # say whether the server is reading these bytes.
     protocol :ForwardProtocol
     route    :DataPlaneRoute
+    host     :u1   # RegisterPortForwardRequest.host
+    reserved :u7
     # Everything whose PRESENCE varies. A udp row carries the datagram group and
     # a tcp row carries none of it -- an existence condition, not a zero -- and
     # the per-endpoint drops appear only when the caller paid for them. A key
@@ -7037,6 +7069,11 @@ format OpenPortForwardRequest:
     # listing shows, no counter counts and no kill can name — the state the
     # registry exists to prevent.
     forward_id      :u64
+    # RegisterPortForwardRequest.host of the registration, restated so this
+    # open's bit is decided from the request alone. An open whose flag differs
+    # from its registration's is refused as no_such_forward.
+    host            :u1
+    reserved        :u7
 
 # OpenPortForwardResponse: stream_id is the data stream for the accepted
 # connection.
@@ -7066,10 +7103,27 @@ format RunnerOpenPortForwardRequest:
     # is being handed. A udp request is a standing instruction: remember that
     # forward_id dials remote_host:remote_port, and expect datagrams naming it.
     protocol :ForwardProtocol
+    # RegisterPortForwardRequest.host. With 0 the runner reads the place from
+    # its own profile of agent_profile, the task's recorded name, and refuses
+    # rather than use its host when it cannot get there.
+    host     :u1
+    reserved :u7
+    agent_profile_len :u8
+    agent_profile     :[agent_profile_len]u8
     # An ip request (direction link) arrives once, like udp, and asks the runner
     # to bring up its end of the link; it answers with ForwardSetupResult.
     if protocol == ForwardProtocol.ip:
         link :IpLinkConfig
+
+# PrepareForwardRequest asks whether a forward's runner end can be where the
+# task's agent runs. The runner answers with ForwardSetupResult naming
+# forward_id: ok at once when the profile is not isolated, ok once its helper in
+# that place has answered when it is, and the reason otherwise.
+format PrepareForwardRequest:
+    task_id    :TaskID
+    forward_id :u64
+    agent_profile_len :u8
+    agent_profile     :[agent_profile_len]u8
 
 # ClosePortForwardRequest tells the runner to release whatever runner-side state
 # this forward holds -- an -R listener, a udp registration, a link's tun.

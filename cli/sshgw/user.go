@@ -32,6 +32,11 @@ type UserOpts struct {
 	// only; elsewhere the runner refuses the exec rather than running it
 	// without the property.
 	SshdParent bool
+
+	// ForwardHost makes every forward of the connection (`ssh -L`, `ssh -W`)
+	// connect from the runner's host instead of from where the task's agent
+	// runs; the two differ on a sandboxed task. Ignored by a shell and an exec.
+	ForwardHost bool
 }
 
 // ParseUserName maps an ssh user name to the task it names and what the
@@ -41,6 +46,7 @@ type UserOpts struct {
 //	<32-hex>.control              control — takes the seat, owns the PTY size
 //	<32-hex>.view                 view    — reads only
 //	<32-hex>.sshd-parent          execs run under a parent process named sshd
+//	<32-hex>.forward-host         ssh -L / -W connect from the runner's host
 //
 // The bare form is cowrite on purpose. A control attach is a takeover
 // server-side (SessionMux.Attach closes the previous controller's stream), so a
@@ -53,7 +59,7 @@ type UserOpts struct {
 // that logs this gateway.
 //
 // The suffix is a comma-separated LIST, and it carries two kinds of thing: at
-// most one attach mode, plus any number of exec options. That mixing is
+// most one attach mode, plus any number of exec and forward options. That mixing is
 // deliberate and worth the note, because this file used to say the suffix
 // selects an attach mode and nothing else.
 //
@@ -62,13 +68,13 @@ type UserOpts struct {
 // may carry nothing else. What argued against it was tcpip.go's note that
 // treating `.view` as read-only for a forward "would advertise an authority
 // boundary the gateway does not have" — and that is an argument about
-// PERMISSIONS, which neither of these options is. They change how a command
-// runs, not what the connection is allowed to reach; anyone who got this far
-// already holds the operator's credentials either way.
+// PERMISSIONS, which none of these options is. sshd-parent changes how a
+// command runs. forward-host asks for another place, and the server decides
+// whether the gateway's own credentials may have it, as for any client.
 //
 // A flat list rather than a second axis because the two kinds never collide in
 // practice: an attach mode governs a shell channel, and these options govern
-// exec channels, which never attach. `.control,sshd-parent` is accepted anyway — a
+// exec and forward channels, which never attach. `.control,sshd-parent` is accepted anyway — a
 // connection may open both kinds of channel, and refusing the combination
 // would be a constraint invented here rather than one anything needs.
 //
@@ -82,7 +88,7 @@ func ParseUserName(name string) (string, UserOpts, error) {
 	// The integration test asserts `.control` and `.view` are in here for that
 	// reason, and it had been failing since the list was reworded — on main as
 	// well as here, which is how a message nobody reads until it fires drifts.
-	const forms = "use <32-hex-task-id>[.<opt>[,<opt>...]]@host — e.g. <id>.control@host, or <id>.view,sshd-parent@host; opt is control | view | sshd-parent (lowercase hex; no suffix means cowrite)"
+	const forms = "use <32-hex-task-id>[.<opt>[,<opt>...]]@host — e.g. <id>.control@host, or <id>.view,sshd-parent@host; opt is control | view | sshd-parent | forward-host (lowercase hex; no suffix means cowrite)"
 	id, suffix, hasSuffix := strings.Cut(name, ".")
 	if !isTaskIDHex(id) {
 		return "", UserOpts{}, fmt.Errorf("ssh user name %q is not a task id: %s", name, forms)
@@ -108,6 +114,8 @@ func ParseUserName(name string) (string, UserOpts, error) {
 			}
 		case "sshd-parent":
 			opts.SshdParent = true
+		case "forward-host":
+			opts.ForwardHost = true
 		default:
 			return "", UserOpts{}, fmt.Errorf("ssh user name %q: unknown option %q: %s", name, tok, forms)
 		}

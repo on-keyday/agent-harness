@@ -19,8 +19,8 @@ func TestIssueCapabilityBits(t *testing.T) {
 	if Capability_All&both != both {
 		t.Fatal("all does not include both issue bits; callerCaps would deny the operator")
 	}
-	if got := bits.Len64(uint64(Capability_All)); got != 45 {
-		t.Fatalf("Capability_All uses %d bits, want 45", got)
+	if got := bits.Len64(uint64(Capability_All)); got != 47 {
+		t.Fatalf("Capability_All uses %d bits, want 47", got)
 	}
 	if uint64(0x7ffffffff)&uint64(both) != 0 {
 		t.Fatal("the previous all already holds an issue bit")
@@ -53,8 +53,18 @@ func TestCapabilityBits(t *testing.T) {
 	// String method, and fmt applies %x to the STRING for a Stringer — so
 	// %#x of Capability_All printed 0x616c6c ("all" in ASCII) and hid the
 	// actual value behind a plausible-looking hex number.
-	if Capability_All != 0x1fffffffffff {
-		t.Fatalf("All = %#x, want 0x1fffffffffff", uint64(Capability_All))
+	if Capability_All != 0x7fffffffffff {
+		t.Fatalf("All = %#x, want 0x7fffffffffff", uint64(Capability_All))
+	}
+	// forward_local_host / forward_remote_host are the 46th and 47th bits
+	// (forward-place spec F2). The previous all lacks them: a grant persisted
+	// as that number keeps forward_local / forward_remote, which no longer
+	// leave a sandboxed task's environment, and does not gain the host.
+	if Capability_ForwardLocalHost != 0x200000000000 || Capability_ForwardRemoteHost != 0x400000000000 {
+		t.Fatalf("forward host bits = %#x %#x", uint64(Capability_ForwardLocalHost), uint64(Capability_ForwardRemoteHost))
+	}
+	if uint64(0x1fffffffffff)&uint64(Capability_ForwardLocalHost|Capability_ForwardRemoteHost) != 0 {
+		t.Fatal("the previous all already holds a forward host bit")
 	}
 	// runner_maint is the 45th bit, after exec_host (runner-maint-bit spec M1).
 	// The previous all lacks it: a grant persisted as that number keeps
@@ -107,6 +117,7 @@ func TestCapabilityBits(t *testing.T) {
 		Capability_ExecView | Capability_ExecCowrite | Capability_ExecResize |
 		Capability_BoardSend | Capability_ExecTap | Capability_BoardPeer |
 		Capability_Resume | Capability_ResumeExact | Capability_ForwardLink |
+		Capability_ForwardLocalHost | Capability_ForwardRemoteHost |
 		Capability_RunnerEnroll | Capability_BoardPersist | Capability_BoardMember |
 		Capability_RecordDelete | Capability_RecordPersist | Capability_TranscriptRead | Capability_ScheduleEdit | Capability_ScheduleRun | Capability_CredentialIssue |
 		Capability_ActionAdmin | Capability_HostLog | Capability_WorktreeMode |

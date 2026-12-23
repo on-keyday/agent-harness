@@ -1111,6 +1111,12 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 			return
 		}
 		go session.handleOpenPortForward(ctx, pf)
+	case protocol.RunnerRequestType_PrepareForward:
+		pf := req.PrepareForward()
+		if pf == nil {
+			return
+		}
+		go session.handlePrepareForward(ctx, pf)
 	case protocol.RunnerRequestType_ClosePortForward:
 		cpf := req.ClosePortForward()
 		if cpf == nil {

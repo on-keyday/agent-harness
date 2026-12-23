@@ -45,6 +45,9 @@ export function FilePreviewHost() {
   const [htmlMode, setHtmlMode] = useState("render"); // "render" | "source"
   const [allowInterrupting, setAllowInterrupting] = useState(false);
   const [apiInput, setApiInput] = useState("");
+  // Where the pinned API is reached from: the task's environment, or the
+  // runner's host when ticked. Set anew for each preview opened.
+  const [apiOnHost, setApiOnHost] = useState(false);
   const [pinKey, setPinKey] = useState("");
   const [pinObj, setPinObj] = useState(null);
   const [imgUrl, setImgUrl] = useState("");
@@ -85,6 +88,7 @@ export function FilePreviewHost() {
       if (imgUrl) { URL.revokeObjectURL(imgUrl); setImgUrl(""); }
       setView(null);
       setErr("");
+      setApiOnHost(false);
       return undefined;
     }
     let cancelled = false;
@@ -93,12 +97,14 @@ export function FilePreviewHost() {
       setErr("");
       releasePin();
       if (imgUrl) { URL.revokeObjectURL(imgUrl); setImgUrl(""); }
+      // A page's API is usually where the page is. A reload keeps the choice.
+      if (!keepMode.current) setApiOnHost(!!(req.http && req.http.onHost));
       try {
         if (req.http) {
-          const { taskId, host, port, path: pagePath = "/" } = req.http;
+          const { taskId, host, port, path: pagePath = "/", onHost = false } = req.http;
           const pin = parsePinTarget(`${host}:${port}`);
           setApiInput(`${host}:${port}`);
-          const res = await harness.httpFetch(taskId, host, port, { method: "GET", path: pagePath, headers: [], body: new Uint8Array(0) });
+          const res = await harness.httpFetch(taskId, host, port, { method: "GET", path: pagePath, headers: [], body: new Uint8Array(0) }, onHost);
           if (cancelled) return;
           const bytes = res.body instanceof Uint8Array ? res.body : new Uint8Array(res.body || 0);
           const cls = classifyPreview(pagePath.endsWith("/") ? "index.html" : pagePath, bytes);
@@ -139,11 +145,11 @@ export function FilePreviewHost() {
     releasePin();
     const key = `pin:${nextPinSeq++}`;
     try {
-      await harness.previewPinOpen(key, taskId, parsed.host, parsed.port);
+      await harness.previewPinOpen(key, taskId, parsed.host, parsed.port, apiOnHost);
       pinKeyRef.current = key;
       setPinKey(key);
       setPinObj(parsed);
-      pushNotice({ level: "info", text: `API pin 接続: ${parsed.origin}` });
+      pushNotice({ level: "info", text: `API pin 接続: ${parsed.origin}${apiOnHost ? " (runner のホスト)" : ""}` });
     } catch (e) {
       pushNotice({ level: "error", text: `pin 失敗: ${e.message}` });
     }
@@ -236,6 +242,8 @@ export function FilePreviewHost() {
       <input class="kit-input data-pin-input" value=${apiInput} placeholder="API pin (例: 8080 または 127.0.0.1:8080)"
         onInput=${(e) => setApiInput(e.currentTarget.value)} />
       <${Button} size="sm" onClick=${openPin}>${pinObj ? `Pin済: ${pinObj.port}` : "API Pin"}<//>
+      <label class="data-check"><input type="checkbox" checked=${apiOnHost}
+        onChange=${(e) => { releasePin(); setApiOnHost(e.currentTarget.checked); }} /> API は runner のホスト (forward_local_host; 既定は task の環境)</label>
       <label class="data-check"><input type="checkbox" checked=${allowInterrupting}
         onChange=${(e) => setAllowInterrupting(e.currentTarget.checked)} /> dialogs/popups 許可</label>
     </div>` : null}

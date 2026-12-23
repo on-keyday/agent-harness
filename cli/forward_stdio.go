@@ -48,12 +48,12 @@ var ErrNoDataTransferred = errors.New("connection ended without transferring any
 // The spec is built before anything is dialled, so a mistyped header costs an
 // error message rather than a forward that is established, registered and then
 // torn down.
-func RunHTTPRequestForward(ctx context.Context, c *Client, taskIDHex, host string, port int, spec HTTPRequestSpec, out io.Writer, logf func(string)) error {
+func RunHTTPRequestForward(ctx context.Context, c *Client, taskIDHex, host string, port int, onHost bool, spec HTTPRequestSpec, out io.Writer, logf func(string)) error {
 	req, err := BuildHTTPRequest(spec, host, port)
 	if err != nil {
 		return err
 	}
-	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, protocol.ClientEndpointKind_InProcessHttp, logf)
+	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, onHost, protocol.ClientEndpointKind_InProcessHttp, logf)
 	if err != nil {
 		return err
 	}
@@ -79,8 +79,8 @@ func RunHTTPRequestForward(ctx context.Context, c *Client, taskIDHex, host strin
 
 // RunStdioForward opens a raw forward to host:port and splices it to this
 // process's stdin/stdout — the harness equivalent of `ssh -W`.
-func RunStdioForward(ctx context.Context, c *Client, taskIDHex, host string, port int, logf func(string)) error {
-	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, protocol.ClientEndpointKind_InProcessStdio, logf)
+func RunStdioForward(ctx context.Context, c *Client, taskIDHex, host string, port int, onHost bool, logf func(string)) error {
+	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, onHost, protocol.ClientEndpointKind_InProcessStdio, logf)
 	if err != nil {
 		return err
 	}

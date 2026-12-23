@@ -133,7 +133,7 @@ func (e *condGateEnv) registerAt(t *testing.T, dir protocol.PortForwardDirection
 			}
 		}
 	}()
-	e.h.Handle(e.conn, encodeTaskControlRequest(t, req))
+	e.handleAnswered(t, req)
 	close(stop)
 	<-done
 	resp := lastTaskControlResponse(t, e.conn)
@@ -142,6 +142,19 @@ func (e *condGateEnv) registerAt(t *testing.T, dir protocol.PortForwardDirection
 		t.Fatal("no register response")
 	}
 	return *r
+}
+
+// handleAnswered serves req and waits for its answer, which a registration the
+// runner is asked about gives off the receive loop.
+func (e *condGateEnv) handleAnswered(t *testing.T, req *protocol.TaskControlRequest) {
+	t.Helper()
+	before := len(e.conn.Sent())
+	e.h.Handle(e.conn, encodeTaskControlRequest(t, req))
+	for deadline := time.Now().Add(2 * remoteForwardBindTimeout); len(e.conn.Sent()) == before; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no answer")
+		}
+	}
 }
 
 func (e *condGateEnv) open(t *testing.T, fid uint64, port uint16) protocol.OpenPortForwardStatus {

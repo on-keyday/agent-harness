@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--sections", default="bound-caps,exec-place,forward-host,identity,issue,issue-scope,runner-maint,runner-scope,runner-view", help="case groups, comma-separated (cases.py `selected`)")
+    ap.add_argument("--sections", default="bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,runner-maint,runner-scope,runner-view", help="case groups, comma-separated (cases.py `selected`)")
     args = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix="authz-current-"))
@@ -43,11 +43,13 @@ def main():
     profiles = json.loads(agent_profiles_json(["bash"]))
     profiles.append({"name": "authz-stream", "bin": "bash",
                      "streamAdapter": str(ROOT / "scripts/verify_authz/stream_fixture.py")})
-    # exec-place: a profile that declares isolation with no way in, and one
-    # whose way in is a fixture that only marks the environment.
+    # exec-place, forward-place: a profile that declares isolation with no way
+    # in, and one whose ways in are fixtures that only leave a mark.
     profiles.append({"name": "authz-sealed", "bin": "bash", "isolated": True})
     profiles.append({"name": "authz-entered", "bin": "bash", "isolated": True,
-                     "execEntry": [str(ROOT / "scripts/verify_authz/exec_entry_fixture.sh")]})
+                     "execEntry": [str(ROOT / "scripts/verify_authz/exec_entry_fixture.sh")],
+                     "forwardEntry": [str(ROOT / "scripts/verify_authz/forward_entry_fixture.sh"),
+                                      str(ROOT / "bin/sandbox-connect-proxy")]})
 
     name = "authz-cur-" + work.name[-6:]
     try:

@@ -51,7 +51,8 @@ func TestForwardIdentitySeparatesDirectionAndProtocol(t *testing.T) {
 }
 
 func TestForwardKeyValueRoundTrips(t *testing.T) {
-	for _, in := range []string{"-L 3000/udp", "-R 0.0.0.0:8080:127.0.0.1:80"} {
+	for _, in := range []string{"-L 3000/udp", "-R 0.0.0.0:8080:127.0.0.1:80",
+		"-L 3000 --host", "-L 3000/udp --host", "-R 8080:127.0.0.1:80   --host"} {
 		k := mustIdentity(t, in)
 		v, err := k.Value()
 		if err != nil {
@@ -64,6 +65,35 @@ func TestForwardKeyValueRoundTrips(t *testing.T) {
 	v, _ := mustIdentity(t, "-L 3000/udp").Value()
 	if !strings.HasSuffix(v, "/udp") {
 		t.Errorf("Value = %q, lost the /udp suffix", v)
+	}
+}
+
+// The place is part of which forward a value is (forward-place spec §7): the
+// same spec with and without --host are two declarations.
+func TestForwardIdentityKeepsThePlace(t *testing.T) {
+	task, host := mustIdentity(t, "-L 3000"), mustIdentity(t, "-L 3000 --host")
+	if task.Host || !host.Host || task == host {
+		t.Fatalf("task %+v, host %+v", task, host)
+	}
+	if v, _ := host.Value(); v != "-L 127.0.0.1:3000:127.0.0.1:3000 --host" {
+		t.Fatalf("Value = %q", v)
+	}
+	ws := &Workspace{Name: "dev"}
+	for _, v := range []string{"-L 3000", "-L 3000 --host"} {
+		if did, err := AddForward(ws, "t1", v); err != nil || !did {
+			t.Fatalf("add %q: %v %v", v, did, err)
+		}
+	}
+	if did, err := RemoveForward(ws, "t1", "-L 3000"); err != nil || !did {
+		t.Fatal(did, err)
+	}
+	if got := ws.TaskByID("t1").Forwards; len(got) != 1 || got[0] != "-L 3000 --host" {
+		t.Fatalf("left %q, want the host one", got)
+	}
+	for _, bad := range []string{"-L --host", "-L 3000--host", "--host -L 3000"} {
+		if _, err := ForwardIdentity(bad); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
 	}
 }
 

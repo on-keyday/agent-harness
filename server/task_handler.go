@@ -772,7 +772,7 @@ func (h *TaskHandler) serveOpenPortForward(c *call) {
 	// an allowed destination and open any other through it (grant conditions
 	// C14). The host checked is the text handleOpenPortForward hands the
 	// runner.
-	openNeed := authority.ForwardCap(protocol.PortForwardDirection_Local)
+	openNeed := authority.ForwardCap(protocol.PortForwardDirection_Local, pf.Host())
 	presp := protocol.OpenPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
 	if p, v := c.RequireObject(c.TargetPermit(), protocol.TaskControlKind_OpenPortForward, openNeed, gate.ForwardObject(string(pf.RemoteHost), pf.RemotePort)); v.Kind == gate.Allowed {
 		presp = h.handleOpenPortForward(p, conn, pf)
@@ -797,15 +797,28 @@ func (h *TaskHandler) serveRegisterPortForward(c *call) {
 	// condition left out; the registration's host and port are checked here
 	// (C14).
 	// RegisterPortForwardResponse shares OpenPortForwardStatus.
-	need := authority.ForwardCap(rf.Direction)
+	need := authority.ForwardCap(rf.Direction, rf.Host())
+	reqID := req.Header.RequestId
+	send := func(rresp protocol.RegisterPortForwardResponse) {
+		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: reqID}
+		resp.SetRegisterPortForward(rresp)
+		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+	}
 	rresp := protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_OutsideCondition}
 	if p, v := c.RequireObject(c.TargetPermit(), protocol.TaskControlKind_RegisterPortForward, need, gate.RegistrationObject(rf.Direction, string(rf.TargetHost), rf.TargetPort, string(rf.BindAddr), rf.BindPort)); v.Kind == gate.Allowed {
-		rresp = h.handleRegisterPortForward(p, conn, rf, cid)
+		// The request aliases the receive loop's buffer, which finish outlives.
+		var own protocol.RegisterPortForwardRequest
+		if err := own.DecodeExact(rf.MustAppend(nil)); err != nil {
+			send(protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_InternalError})
+			return
+		}
+		var finish func() protocol.RegisterPortForwardResponse
+		if rresp, finish = h.beginRegisterPortForward(p, conn, &own, cid); finish != nil {
+			go func() { send(finish()) }()
+			return
+		}
 	}
-	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: req.Header.RequestId}
-	resp.SetRegisterPortForward(rresp)
-	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-	conn.SendMessage(out) //nolint:errcheck
+	send(rresp)
 }
 
 // serveListPortForwards serves ListPortForwards.

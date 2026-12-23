@@ -639,9 +639,10 @@ and the scope forms (`--json` for the machine-readable form).
   `scope_by_cap`, the resolved map, so you never have to work the merge out.
 - **A grant condition bounds which object an override reaches.**
   `--grant-condition CAPS=actions:<32-hex id>,…` (on `exec_run` and / or `exec_host`) or
-  `CAPS=to:HOST:PORT,HOST:PORT,…` (on `forward_local`: the host and port the
-  runner connects to; `forward_remote`: the address and port it listens on,
-  `127.0.0.1` when the spec gives none; `runner_admin`: a dial record's
+  `CAPS=to:HOST:PORT,HOST:PORT,…` (on `forward_local` and
+  `forward_local_host`: the host and port the runner connects to;
+  `forward_remote` and `forward_remote_host`: the address and port it listens
+  on, `127.0.0.1` when the spec gives none; `runner_admin`: a dial record's
   candidates) attaches to the `--scope-for` whose capability list is exactly
   CAPS, so pass both together: `--scope-for forward_local=ids:<worker>
   --grant-condition forward_local=to:db.internal:5432,localhost:8000-8100`.
@@ -787,7 +788,7 @@ and the scope forms (`--json` for the machine-readable form).
 
 Granular names: `spawn`, `resume_exact`, `resume`, `cancel`, `exec_view`, `exec_cowrite`,
 `exec_control`, `exec_resize`, `exec_run`, `exec_host`, `exec_tap`, `file_read`, `file_write`,
-`forward_local`, `forward_remote`, `forward_link`, `forward_tap`, `notify`, `prune`,
+`forward_local`, `forward_remote`, `forward_local_host`, `forward_remote_host`, `forward_link`, `forward_tap`, `notify`, `prune`,
 `runner_admin`, `runner_enroll`, `runner_maint`, `server_maint`, `board_observe`, `board_purge`, `board_send`, `board_peer`, `board_persist`, `board_member`,
 `record_persist`, `record_delete`, `transcript_read`, `schedule_edit`, `schedule_run`, `issue_view`, `issue_edit`, `issue_decide`, `action_admin`, `runner_view`, `reparent` — plus the aliases `none` / `all`. `harness-cli caps`
 prints the authoritative list with a line each; this one can fall behind it.
@@ -815,6 +816,14 @@ its own id, free to change its prompt, agent, args, caps and scope; it implies
 nor `spawn` either of them. A resumed task keeps its recorded caps unless
 `--caps` re-grants them. Opening a session without `-d` takes its control
 seat, so it also needs `exec_control` — whether the session is new or resumed.
+A port forward's runner end is where the worker's agent runs, as `exec`'s is:
+`forward <TASK_ID> -L 3000` reaches the server a sandboxed worker started on its
+own `127.0.0.1:3000`, not port 3000 of the runner's host. `forward_local`
+covers `-L` / `-W` there and `forward_remote` covers `-R`. `forward --host` puts
+that end on the runner's host and needs `forward_local_host` or
+`forward_remote_host`; no bit of the four implies another. A refusal that names
+`--host` means the worker's sandbox cannot be entered: if you lack the host bit,
+do not retry, ask whoever granted you. `forward ls` shows `place=task|host`.
 `forward_tap` reads the PAYLOAD crossing a port forward (`forward tap`) —
 cleartext, so routinely Authorization headers and credentials. Holding a
 forward is a different power from reading what goes through it, so

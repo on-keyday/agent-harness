@@ -542,6 +542,8 @@ type ForwardOpenAction struct {
 	R []string
 	// raw stdio forward host:port (mutually exclusive with -L / -R)
 	W string
+	// put the runner's end of every -L / -R / -W here on the runner's HOST (needs forward_local_host / for…
+	Host bool
 	// ip link: this client's tun address with the shared prefix, e.g. 10.200.0.1/30 (Linux; needs forward_…
 	IP string
 	// ip link: the runner's tun address, inside --ip's prefix, e.g. 10.200.0.2
@@ -1583,6 +1585,8 @@ type WorkspaceAction struct {
 	L []string
 	// a -R spec to declare, as `forward` takes it (repeatable)
 	R []string
+	// the forwards named here are on the runner's host (forward --host); without it, where the task's agen…
+	Host bool
 }
 
 // The builds the declaration implies, one per verb path, registered into
@@ -2378,6 +2382,7 @@ func init() {
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
 			a.W = b.Str("W")
+			a.Host = b.Bool("host")
 			a.IP = b.Str("ip")
 			a.IPPeer = b.Str("ip-peer")
 			a.HTTPMethod = b.Str("http-method")
@@ -3158,6 +3163,7 @@ func init() {
 			a.Sub = "forward-add"
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
+			a.Host = b.Bool("host")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -3171,6 +3177,7 @@ func init() {
 			a.Sub = "forward-add"
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
+			a.Host = b.Bool("host")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -3184,6 +3191,7 @@ func init() {
 			a.Sub = "forward-rm"
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
+			a.Host = b.Bool("host")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -3197,6 +3205,7 @@ func init() {
 			a.Sub = "forward-rm"
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
+			a.Host = b.Bool("host")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}

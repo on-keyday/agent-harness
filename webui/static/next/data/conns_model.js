@@ -6,6 +6,9 @@ export function formatForwardSummary(f) {
   return {
     id,
     title: `#${id} ${f.spec || ""}`.trim(),
+    // "task" (the runner's end is where the task's agent runs) or "host" (the
+    // runner's host); the traffic line carries it too.
+    place: f.place || "",
     meta: [f.traffic, f.counters].filter(Boolean),
   };
 }

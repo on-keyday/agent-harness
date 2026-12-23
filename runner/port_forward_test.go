@@ -20,6 +20,15 @@ func (f *fakeStreamCreator) CreateBidirectionalStream() trsf.BidirectionalStream
 	return &noopBidiStream{streamID: f.id}
 }
 
+// startHostRemoteForward is a tcp -R's listener on this host, accepting.
+func startHostRemoteForward(s *Session, forwardID uint64) (net.Listener, error) {
+	ln, err := listenRemoteForward(context.Background(), hostSockets{}, "127.0.0.1", 0)
+	if err == nil {
+		go func() { _ = s.acceptRemoteForward(forwardID, ln) }()
+	}
+	return ln, err
+}
+
 // TestRemoteForwardListener_AcceptsAndNotifies verifies the runner's
 // remote-forward listener: each accepted connection creates a stream and is
 // announced to the server via RunnerMessage{RemoteForwardConn}.
@@ -27,7 +36,7 @@ func TestRemoteForwardListener_AcceptsAndNotifies(t *testing.T) {
 	ms := &mockSender{}
 	s := &Session{Sender: ms, creator: &fakeStreamCreator{id: 4242}, Now: time.Now}
 
-	ln, err := s.startRemoteForwardListener(context.Background(), 7, "127.0.0.1", 0)
+	ln, err := startHostRemoteForward(s, 7)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
@@ -72,7 +81,7 @@ func TestCloseAllRemoteForwardListeners(t *testing.T) {
 	s := &Session{Now: time.Now}
 	addrs := make([]string, 0, 3)
 	for i, fid := range []uint64{1, 2, 3} {
-		ln, err := s.startRemoteForwardListener(context.Background(), fid, "127.0.0.1", 0)
+		ln, err := startHostRemoteForward(s, fid)
 		if err != nil {
 			t.Fatalf("listen %d: %v", i, err)
 		}
@@ -104,7 +113,7 @@ func TestCloseAllRemoteForwardListeners(t *testing.T) {
 // tracked listener (so a subsequent accept fails).
 func TestCloseRemoteForwardListener(t *testing.T) {
 	s := &Session{Now: time.Now}
-	ln, err := s.startRemoteForwardListener(context.Background(), 9, "127.0.0.1", 0)
+	ln, err := startHostRemoteForward(s, 9)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}

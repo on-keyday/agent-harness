@@ -165,14 +165,15 @@ test-remote:
 
 # Real CLI authorization cases (scripts/verify_authz) against one dummy harness
 # built from this tree. run_all.py compares two revisions and is not this.
-AUTHZ_SECTIONS ?= bound-caps,exec-place,forward-host,identity,issue,issue-scope,runner-maint,runner-scope,runner-view
+AUTHZ_SECTIONS ?= bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,runner-maint,runner-scope,runner-view
 authz-test:
 	$(GO_TEST_ENV) python3 scripts/verify_authz/run_current.py --sections $(AUTHZ_SECTIONS)
 
 # Offline wrapper/preset regressions belong to the ordinary development path.
 scripts-test:
 	bash -n scripts/sandbox/agent-in-podman.sh scripts/sandbox/agent-launch.sh
-	bash -n scripts/sandbox/exec-in-podman.sh scripts/sandbox/probe_exec.sh scripts/verify_authz/exec_entry_fixture.sh
+	bash -n scripts/sandbox/exec-in-podman.sh scripts/sandbox/probe_exec.sh scripts/sandbox/probe_forward.sh scripts/verify_authz/exec_entry_fixture.sh scripts/verify_authz/forward_entry_fixture.sh
+	python3 -m py_compile scripts/sandbox/probe_forward.py
 	python3 -m unittest discover -s examples/memory-viewer -p '*_test.py'
 	python3 scripts/test_agent_presets.py
 	python3 scripts/test_stop_build_start.py

@@ -396,6 +396,11 @@ type Session struct {
 	// these are sockets it dialled for -L, and a udp -L has no listener at all.
 	// Lazily created (see udpForwardRegistry / forward_datagram.go).
 	udpForwards *udpForwards
+	// fwdHelpers tracks the helper processes that hold the sockets of forwards
+	// whose runner end is where an isolated task's agent runs. Lazily created
+	// (see forwardHelperRegistry / forward_place.go).
+	fwdHelpers     *forwardHelpers
+	fwdHelpersOnce sync.Once
 	// ipLinks tracks this session's ip links, one tun device each. Lazily
 	// created (see ipLinkRegistry / ip_link.go).
 	ipLinks     *ipLinks

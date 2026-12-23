@@ -54,7 +54,7 @@ func TestRawModalFormModeNeedsAPane(t *testing.T) {
 	if m.InForm() {
 		t.Fatal("form opened on the [+ new] slot, where there is no connection")
 	}
-	m.AddPane("task-1", "127.0.0.1", 8080, 1)
+	m.AddPane("task-1", "127.0.0.1", 8080, false, 1)
 	m.ToggleForm()
 	if !m.InForm() {
 		t.Fatal("form did not open on a pane")
@@ -70,7 +70,7 @@ func TestRawModalFormModeNeedsAPane(t *testing.T) {
 func TestRawModalSendFormReportsBuildError(t *testing.T) {
 	m := NewRawConnectModal()
 	m.Show("task-1")
-	m.AddPane("task-1", "127.0.0.1", 8080, 1)
+	m.AddPane("task-1", "127.0.0.1", 8080, false, 1)
 	m.SetConn(1, nil, nil, "connected (fwd 1)")
 	m.ToggleForm()
 	m.SetFormForTest("GET", "relative-path", "", "")
@@ -95,7 +95,7 @@ func TestRawModalSendFormReportsBuildError(t *testing.T) {
 func TestRawModalFormEnterSendsTheRequest(t *testing.T) {
 	a := New(Config{})
 	a.rawModal.Show("task-1")
-	a.rawModal.AddPane("task-1", "127.0.0.1", 8080, 1)
+	a.rawModal.AddPane("task-1", "127.0.0.1", 8080, false, 1)
 	a.rawModal.SetConn(1, nil, nil, "connected (fwd 1)")
 	a.rawModal.SetSpec("this-is-the-target-line")
 	a.rawModal.ToggleForm()

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/runner/forwardmux"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -45,6 +46,7 @@ type udpForward struct {
 	drops     protocol.ForwardDropCounters
 	forwardID uint64
 	target    string
+	sockets   forwardSockets
 	send      datagramSender
 
 	mu    sync.Mutex
@@ -55,10 +57,29 @@ type udpForward struct {
 // last used. The socket is per flow rather than shared because the target's
 // reply has to come back on the socket the request left from — that is what
 // makes a reply a reply.
+//
+// conn is nil while it is being dialled, which may mean starting a helper or
+// asking a resolver; datagrams wait in pending meanwhile. All under
+// udpForward.mu but ctx, which ends with the flow.
 type udpFlow struct {
-	conn     *net.UDPConn
+	conn     net.Conn
+	pending  [][]byte
 	lastSeen time.Time
-	stop     chan struct{}
+	ctx      context.Context
+	cancel   context.CancelFunc
+}
+
+// udpFlowPending is how many datagrams wait for a flow's dial; more are dropped
+// and counted.
+const udpFlowPending = 64
+
+// endLocked releases the flow, which its caller has taken out of the table.
+// Caller holds udpForward.mu.
+func (fl *udpFlow) endLocked() {
+	fl.cancel()
+	if fl.conn != nil {
+		_ = fl.conn.Close()
+	}
 }
 
 // datagramSender is the outbound half a udp forward needs. Narrower than Sender
@@ -118,7 +139,7 @@ func (u *udpForwards) closeAll() {
 
 // add records a -L registration, and returns nil when the registry was already
 // released.
-func (u *udpForwards) add(id uint64, target string, send datagramSender) *udpForward {
+func (u *udpForwards) add(id uint64, target string, sockets forwardSockets, send datagramSender) *udpForward {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.closed {
@@ -127,7 +148,7 @@ func (u *udpForwards) add(id uint64, target string, send datagramSender) *udpFor
 	if u.m == nil {
 		u.m = map[uint64]*udpForward{}
 	}
-	f := &udpForward{forwardID: id, target: target, send: send, flows: map[uint32]*udpFlow{}}
+	f := &udpForward{forwardID: id, target: target, sockets: sockets, send: send, flows: map[uint32]*udpFlow{}}
 	u.m[id] = f
 	return f
 }
@@ -139,22 +160,20 @@ func (u *udpForwards) get(id uint64) (*udpForward, bool) {
 	return f, ok
 }
 
-// addRemote records a -R registration and its listening socket, and returns
-// nil when the registry was already released -- the caller then owns conn and
-// must close it.
-func (u *udpForwards) addRemote(id uint64, conn *net.UDPConn, send datagramSender) *udpRemoteForward {
+// addRemote records a -R registration, whose conn is its listening socket, and
+// reports false when the registry was already released -- the caller then owns
+// the socket and must close it.
+func (u *udpForwards) addRemote(r *udpRemoteForward) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.closed {
-		return nil
+		return false
 	}
 	if u.remotes == nil {
 		u.remotes = map[uint64]*udpRemoteForward{}
 	}
-	r := &udpRemoteForward{forwardID: id, conn: conn, send: send,
-		byAddr: map[string]uint32{}, byID: map[uint32]*udpRemotePeer{}}
-	u.remotes[id] = r
-	return r
+	u.remotes[r.forwardID] = r
+	return true
 }
 
 func (u *udpForwards) getRemote(id uint64) (*udpRemoteForward, bool) {
@@ -170,8 +189,8 @@ func (u *udpForwards) getRemote(id uint64) (*udpRemoteForward, bool) {
 //
 // Both maps, unconditionally: the id names one registration and only one map
 // holds it, so asking which first would mean carrying the direction on the
-// close request for no other reason.
-func (u *udpForwards) close(id uint64) {
+// close request for no other reason. It reports whether either held it.
+func (u *udpForwards) close(id uint64) bool {
 	u.mu.Lock()
 	f := u.m[id]
 	delete(u.m, id)
@@ -184,18 +203,17 @@ func (u *udpForwards) close(id uint64) {
 	if r != nil {
 		_ = r.conn.Close()
 	}
+	return f != nil || r != nil
 }
 
 // closeAll drops every flow. Each reader goroutine ends when its socket closes.
 func (f *udpForward) closeAll() {
 	f.mu.Lock()
-	flows := f.flows
-	f.flows = map[uint32]*udpFlow{}
-	f.mu.Unlock()
-	for _, fl := range flows {
-		close(fl.stop)
-		_ = fl.conn.Close()
+	defer f.mu.Unlock()
+	for _, fl := range f.flows {
+		fl.endLocked()
 	}
+	f.flows = nil
 }
 
 // udpForwardRegistry lazily builds the session's registry.
@@ -236,57 +254,93 @@ func (s *Session) handleForwardDatagram(dg *protocol.ForwardDatagram) {
 		// line per in-flight datagram would drown the reason the forward ended.
 		return
 	}
-	flow, err := fwd.flow(dg.FlowId, log)
-	if err != nil {
-		log.Info("udp forward: dial failed", "fwd", dg.ForwardId, "target", fwd.target, "err", err)
-		return
+	fwd.deliver(dg.FlowId, dg.Payload, log)
+}
+
+// deliver sends one datagram to id's socket, dialling it on first use. It does
+// not wait for the dial: this runs on the connection's datagram pump, which
+// every other forward on the runner shares.
+func (f *udpForward) deliver(id uint32, payload []byte, log *slog.Logger) {
+	f.mu.Lock()
+	if f.flows == nil {
+		f.mu.Unlock()
+		return // the forward ended
 	}
-	if _, werr := flow.conn.Write(dg.Payload); werr != nil {
-		log.Info("udp forward: write to target failed", "fwd", dg.ForwardId, "err", werr)
+	fl, ok := f.flows[id]
+	if !ok {
+		if len(f.flows) >= udpFlowsPerForward {
+			f.evictOldestLocked()
+		}
+		fl = &udpFlow{}
+		fl.ctx, fl.cancel = context.WithCancel(context.Background())
+		f.flows[id] = fl
+		go f.dial(id, fl, log)
+	}
+	fl.lastSeen = time.Now()
+	conn := fl.conn
+	if conn == nil {
+		if len(fl.pending) >= udpFlowPending {
+			f.drops.NoteQueue(1)
+		} else {
+			fl.pending = append(fl.pending, append([]byte(nil), payload...))
+		}
+	}
+	f.mu.Unlock()
+	if conn != nil {
+		f.write(conn, payload, log)
 	}
 }
 
-// flow returns the socket for id, dialling and starting its reader on first
-// use.
-func (f *udpForward) flow(id uint32, log *slog.Logger) (*udpFlow, error) {
-	f.mu.Lock()
-	if fl, ok := f.flows[id]; ok {
-		fl.lastSeen = time.Now()
-		f.mu.Unlock()
-		return fl, nil
-	}
-	f.mu.Unlock()
-
-	// Dialled OUTSIDE the lock: a dial can block on DNS, and holding the lock
-	// there would stall every other flow on this forward behind one slow name.
-	raddr, err := net.ResolveUDPAddr("udp", f.target)
+// dial opens fl's socket, sends what waited for it in order, and starts its
+// reader.
+func (f *udpForward) dial(id uint32, fl *udpFlow, log *slog.Logger) {
+	conn, err := f.sockets.DialUDP(fl.ctx, f.target, f.drops.NoteQueue)
 	if err != nil {
-		return nil, err
+		if fl.ctx.Err() == nil {
+			log.Info("udp forward: dial failed", "fwd", f.forwardID, "target", f.target, "err", err)
+		}
+		f.drop(id, fl)
+		return
 	}
-	conn, err := net.DialUDP("udp", nil, raddr)
-	if err != nil {
-		return nil, err
-	}
-
-	f.mu.Lock()
-	// Another datagram for the same flow may have won the race while this one
-	// was dialling. Keep the winner and drop this socket, rather than replacing
-	// it — the replaced one would have a reader goroutine already writing
-	// replies under the same flow id.
-	if fl, ok := f.flows[id]; ok {
+	for {
+		f.mu.Lock()
+		if fl.ctx.Err() != nil { // ended while this was dialling
+			f.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		pending := fl.pending
+		fl.pending = nil
+		if len(pending) == 0 {
+			fl.conn = conn
+			f.mu.Unlock()
+			break
+		}
 		f.mu.Unlock()
-		_ = conn.Close()
-		return fl, nil
+		for _, p := range pending {
+			f.write(conn, p, log)
+		}
 	}
-	if len(f.flows) >= udpFlowsPerForward {
-		f.evictOldestLocked()
-	}
-	fl := &udpFlow{conn: conn, lastSeen: time.Now(), stop: make(chan struct{})}
-	f.flows[id] = fl
-	f.mu.Unlock()
+	f.readReplies(id, fl, conn, log)
+}
 
-	go f.readReplies(id, fl, log)
-	return fl, nil
+func (f *udpForward) write(conn net.Conn, payload []byte, log *slog.Logger) {
+	switch _, err := conn.Write(payload); {
+	case err == forwardmux.ErrQueueFull:
+		f.drops.NoteQueue(1)
+	case err != nil:
+		log.Info("udp forward: write to target failed", "fwd", f.forwardID, "err", err)
+	}
+}
+
+// drop ends fl, unless another flow has taken its id.
+func (f *udpForward) drop(id uint32, fl *udpFlow) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.flows[id] == fl {
+		delete(f.flows, id)
+	}
+	fl.endLocked()
 }
 
 // evictOldestLocked drops the least recently used flow. Caller holds f.mu.
@@ -302,25 +356,22 @@ func (f *udpForward) evictOldestLocked() {
 		return
 	}
 	delete(f.flows, oldestID)
-	close(oldest.stop)
-	_ = oldest.conn.Close()
+	oldest.endLocked()
 }
 
 // readReplies pumps the target's answers back under the same flow id, which is
 // what makes them answers: the client keyed its own source address by that id
 // and has no other way to know where to write them.
-func (f *udpForward) readReplies(id uint32, fl *udpFlow, log *slog.Logger) {
+func (f *udpForward) readReplies(id uint32, fl *udpFlow, conn net.Conn, log *slog.Logger) {
+	// A socket that failed -- the target refused, the helper holding it ended --
+	// carries nothing more: the flow's next datagram dials a new one.
+	defer f.drop(id, fl)
 	buf := make([]byte, 64*1024)
-	for {
-		select {
-		case <-fl.stop:
-			return
-		default:
-		}
+	for fl.ctx.Err() == nil {
 		// A read deadline rather than a bare Read, so a flow whose target never
 		// answers still wakes often enough to be reaped.
-		_ = fl.conn.SetReadDeadline(time.Now().Add(udpFlowSweepInterval))
-		n, err := fl.conn.Read(buf)
+		_ = conn.SetReadDeadline(time.Now().Add(udpFlowSweepInterval))
+		n, err := conn.Read(buf)
 		if n > 0 {
 			f.mu.Lock()
 			fl.lastSeen = time.Now()
@@ -418,8 +469,7 @@ func (u *udpForwards) sweepIdleFlows(now time.Time) {
 				continue
 			}
 			delete(f.flows, id)
-			close(fl.stop)
-			_ = fl.conn.Close()
+			fl.endLocked()
 		}
 		f.mu.Unlock()
 	}
@@ -456,7 +506,7 @@ func (s *Session) handleDatagram(kind appwire.AppKind, payload []byte) {
 type udpRemoteForward struct {
 	drops     protocol.ForwardDropCounters
 	forwardID uint64
-	conn      *net.UDPConn
+	conn      net.PacketConn
 	send      datagramSender
 
 	mu     sync.Mutex
@@ -466,11 +516,11 @@ type udpRemoteForward struct {
 }
 
 type udpRemotePeer struct {
-	addr     *net.UDPAddr
+	addr     net.Addr
 	lastSeen time.Time
 }
 
-func (r *udpRemoteForward) flowFor(addr *net.UDPAddr) uint32 {
+func (r *udpRemoteForward) flowFor(addr net.Addr) uint32 {
 	key := addr.String()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -516,7 +566,9 @@ func (r *udpRemoteForward) deliver(dg *protocol.ForwardDatagram) {
 		// is also what a NAT box would do with the same packet.
 		return
 	}
-	_, _ = r.conn.WriteToUDP(dg.Payload, p.addr)
+	if _, err := r.conn.WriteTo(dg.Payload, p.addr); err == forwardmux.ErrQueueFull {
+		r.drops.NoteQueue(1)
+	}
 }
 
 func (r *udpRemoteForward) reapIdle(now time.Time) {
@@ -531,13 +583,14 @@ func (r *udpRemoteForward) reapIdle(now time.Time) {
 	}
 }
 
-// readLoop carries each arriving datagram to the client under its flow id.
-func (r *udpRemoteForward) readLoop(log *slog.Logger) {
+// readLoop carries each arriving datagram to the client under its flow id until
+// the socket fails or is closed, and returns why.
+func (r *udpRemoteForward) readLoop() error {
 	buf := make([]byte, 64*1024)
 	for {
-		n, addr, err := r.conn.ReadFromUDP(buf)
+		n, addr, err := r.conn.ReadFrom(buf)
 		if err != nil {
-			return // socket closed: the forward ended
+			return err
 		}
 		if n == 0 {
 			continue
@@ -565,12 +618,12 @@ func (r *udpRemoteForward) readLoop(log *slog.Logger) {
 // flow is announced by its first datagram arriving with an id the client has
 // not seen, which is the same rule the client's own -L side already applies in
 // the other direction.
-func (s *Session) startUDPRemoteForward(req *protocol.RunnerOpenPortForwardRequest) {
+func (s *Session) startUDPRemoteForward(ctx context.Context, req *protocol.RunnerOpenPortForwardRequest) {
 	log := s.logger()
-	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	if s.worktreeDirFor(taskIDHex) == "" {
-		log.Error("udp remote forward: unknown task", "task_id", taskIDHex)
-		s.sendSetupResult(req.ForwardId, false, "unknown task")
+	sockets, refusal := s.forwardSocketsFor(hex.EncodeToString(req.TaskId.Id[:]), string(req.AgentProfile), req.Host())
+	if refusal != "" {
+		log.Error("udp remote forward: refused", "task_id", hex.EncodeToString(req.TaskId.Id[:]), "why", refusal)
+		s.sendSetupResult(req.ForwardId, false, refusal)
 		return
 	}
 	if s.Sender == nil {
@@ -582,27 +635,33 @@ func (s *Session) startUDPRemoteForward(req *protocol.RunnerOpenPortForwardReque
 	if bindAddr == "" {
 		bindAddr = "127.0.0.1"
 	}
-	addr, err := net.ResolveUDPAddr("udp", targetAddr(bindAddr, req.BindPort))
-	if err != nil {
-		log.Info("udp remote forward: bad bind address", "err", err)
+	addr := targetAddr(bindAddr, req.BindPort)
+	rem := &udpRemoteForward{forwardID: req.ForwardId, send: s.Sender,
+		byAddr: map[string]uint32{}, byID: map[uint32]*udpRemotePeer{}}
+	lctx, cancel := context.WithTimeout(ctx, forwardSetupTimeout)
+	defer cancel()
+	var err error
+	if rem.conn, err = sockets.ListenUDP(lctx, addr, rem.drops.NoteQueue); err != nil {
+		log.Info("udp remote forward: listen failed", "addr", addr, "err", err)
 		s.sendSetupResult(req.ForwardId, false, err.Error())
 		return
 	}
-	conn, err := net.ListenUDP("udp", addr)
-	if err != nil {
-		log.Info("udp remote forward: listen failed", "addr", addr.String(), "err", err)
-		s.sendSetupResult(req.ForwardId, false, err.Error())
-		return
-	}
-	rem := s.udpForwardRegistry().addRemote(req.ForwardId, conn, s.Sender)
-	if rem == nil {
+	if !s.udpForwardRegistry().addRemote(rem) {
 		// The connection ended while the socket was being bound. Nothing would
 		// ever close a socket registered on this session now.
-		_ = conn.Close()
+		_ = rem.conn.Close()
 		s.sendSetupResult(req.ForwardId, false, "connection ended during setup")
 		return
 	}
 	s.sendSetupResult(req.ForwardId, true, "")
-	log.Info("udp remote forward: listening", "fwd", req.ForwardId, "addr", conn.LocalAddr().String())
-	go rem.readLoop(log)
+	log.Info("udp remote forward: listening", "fwd", req.ForwardId, "addr", rem.conn.LocalAddr().String())
+	go func() {
+		err := rem.readLoop()
+		if s.udpForwardRegistry().close(req.ForwardId) {
+			// Not closed by the server: the socket failed, or the helper holding
+			// it ended.
+			log.Info("udp remote forward: ended", "fwd", req.ForwardId, "err", err)
+			s.sendForwardEnded(req.ForwardId, err.Error())
+		}
+	}()
 }

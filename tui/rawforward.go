@@ -42,6 +42,7 @@ type rawPane struct {
 	taskID string
 	host   string
 	port   int
+	onHost bool // the runner connects from its host, not from where the task's agent runs
 	// gen tags every message this pane's pump sends. It scopes a PANE: a
 	// message whose gen matches no pane belongs to a pane the operator has
 	// already closed, and is dropped.
@@ -63,6 +64,14 @@ type rawPane struct {
 }
 
 func (p *rawPane) target() string { return fmt.Sprintf("%s:%d", p.host, p.port) }
+
+// place is where the runner connects from, in the words `forward ls` uses.
+func (p *rawPane) place() string {
+	if p.onHost {
+		return "host"
+	}
+	return "task"
+}
 
 // sanitizeOutput makes remote bytes safe to draw inside a bordered panel. The
 // far end sends arbitrary bytes; an ESC sequence among them repositions the
@@ -158,8 +167,11 @@ type RawConnectModal struct {
 	// cmdresult panel, which the modal is covering — so the operator got no
 	// feedback at all until they closed the modal and found it behind.
 	newErr string
-	panes  []rawPane
-	active int
+	// newHost is the target prompt's place: the runner connects from its host
+	// (forward -W --host) instead of from where the task's agent runs.
+	newHost bool
+	panes   []rawPane
+	active  int
 	// width/height are the terminal's, set by App like every other modal's
 	// SetSize. Without them the view sized itself to its longest line and
 	// lipgloss.Place centred that narrow blob, which is why this modal looked
@@ -218,6 +230,7 @@ func NewRawConnectModal() RawConnectModal {
 	in.CharLimit = 128
 	cols := []table.Column{
 		{Title: "target", Width: 24},
+		{Title: "place", Width: 5},
 		{Title: "state", Width: 8},
 		{Title: "in", Width: 9},
 		{Title: "out", Width: 9},
@@ -245,9 +258,14 @@ func (m *RawConnectModal) OpenSelected() {
 func (m *RawConnectModal) BeginNew() {
 	m.mode = rawModeNew
 	m.newErr = ""
+	m.newHost = false
 	m.input.SetValue("")
 	m.input.Focus()
 }
+
+// ToggleHost flips the target prompt's place; OnHost reads it.
+func (m *RawConnectModal) ToggleHost()  { m.newHost = !m.newHost }
+func (m *RawConnectModal) OnHost() bool { return m.newHost }
 
 // TargetOrError parses the entered target, reporting inside the modal. The
 // shared parser's message names the `-W` flag it was written for, which means
@@ -290,7 +308,7 @@ func (m *RawConnectModal) syncRows() {
 			state = "opening"
 		}
 		rows = append(rows, table.Row{
-			p.target(), state,
+			p.target(), p.place(), state,
 			formatByteCount(p.inBytes), formatByteCount(p.outBytes), p.note,
 		})
 	}
@@ -400,9 +418,9 @@ func (m *RawConnectModal) PaneForGen(gen uint64) *rawPane {
 }
 
 // AddPane appends a connecting pane and selects it.
-func (m *RawConnectModal) AddPane(taskID, host string, port int, gen uint64) {
+func (m *RawConnectModal) AddPane(taskID, host string, port int, onHost bool, gen uint64) {
 	m.panes = append(m.panes, rawPane{
-		taskID: taskID, host: host, port: port, gen: gen,
+		taskID: taskID, host: host, port: port, onHost: onHost, gen: gen,
 		connecting: true, note: "connecting…",
 	})
 	m.active = len(m.panes)
@@ -673,6 +691,7 @@ func (m *RawConnectModal) View() string {
 			HeaderStyle.Render(fmt.Sprintf("raw connect — task %s", pfShortID(m.taskID))),
 			MutedStyle.Render("connect to a host:port the runner can reach"),
 			m.input.View(),
+			placeLine(m.newHost, "forward_local_host"),
 		}
 		if m.newErr != "" {
 			lines = append(lines, WarnStyle.Render(m.newErr))
@@ -705,7 +724,7 @@ func (m *RawConnectModal) View() string {
 			foot = "ctrl+t back · ctrl+x close · esc: list"
 		}
 		lines = []string{
-			HeaderStyle.Render("raw connect — " + p.target()),
+			HeaderStyle.Render("raw connect — " + p.target() + "  place=" + p.place()),
 			MutedStyle.Render(fmt.Sprintf("%s · in %s / out %s",
 				state, formatByteCount(p.inBytes), formatByteCount(p.outBytes))),
 			m.vp.View(),
@@ -805,14 +824,14 @@ func rawSink(ctx context.Context, program *tea.Program) func(tea.Msg) bool {
 // — never a fresh Dial, matching every other Do* in this package — and pumps
 // received bytes back as messages tagged with gen, so a reply that arrives after
 // the operator moved on is ignored rather than applied to a different session.
-func DoStartRawForward(c *cli.Client, taskID, host string, port int, gen uint64, program *tea.Program) tea.Cmd {
+func DoStartRawForward(c *cli.Client, taskID, host string, port int, onHost bool, gen uint64, program *tea.Program) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithCancel(context.Background())
 		send := rawSink(ctx, program)
 		note := &rawNote{}
 
 		openCtx, openCancel := context.WithTimeout(ctx, rawConnectTimeout)
-		rc, err := cli.OpenRawForward(openCtx, c, taskID, host, port, protocol.ClientEndpointKind_InProcessPane, note.set)
+		rc, err := cli.OpenRawForward(openCtx, c, taskID, host, port, onHost, protocol.ClientEndpointKind_InProcessPane, note.set)
 		openCancel()
 		if err != nil {
 			cancel()

@@ -30,7 +30,8 @@ func b2Server(t *testing.T) (*Server, *fakeConn, *fakeConn) {
 func b2RemoteForward(s *Server, a *fakeConn) uint64 {
 	pf := &portForward{direction: protocol.PortForwardDirection_Remote, protocolKind: protocol.ForwardProtocol_Tcp,
 		taskIDHex: "00112233445566778899aabbccddeeff", runnerID: testRunnerID("runner-a"),
-		runnerCID: a.ConnectionID().String(), control: newRecordingBidiStream(1)}
+		control: newRecordingBidiStream(1)}
+	pf.setHolder(a.ConnectionID().String())
 	return s.taskHandler.pforwards().add(pf)
 }
 

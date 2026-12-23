@@ -18,8 +18,8 @@ import (
 // condition's.
 //
 //	--grant-condition CAPS=actions:<32 hex>[,…]             exec_run, exec_host (server-defined actions)
-//	--grant-condition CAPS=to:<host>:<p>[-<q>|*][,<host>:…]   forward_local (the host and port the runner dials),
-//	                                                        forward_remote (the address and port the runner binds),
+//	--grant-condition CAPS=to:<host>:<p>[-<q>|*][,<host>:…]   forward_local, forward_local_host (the host and port the runner dials),
+//	                                                        forward_remote, forward_remote_host (the address and port the runner binds),
 //	                                                        runner_admin (dial-record candidates)
 //	--grant-condition CAPS=runners:<runner>:<op>[,…]          runner_maint (a runner's machine and the operation on it)
 //	--grant-condition runner_view=runners:<runner>[,…]        runner_view (the runners it shows; no operation)
@@ -46,7 +46,7 @@ const GrantConditionHelp = "bound which object a --scope-for override's capabili
 	"runner_maint=runners:RUNNER:OP,… (the machines runner maint and runner update may be used on, and the operations; RUNNER is a runner key, its first 8+ hex or its label, " +
 	"reached whatever the scope, or * for any runner the scope reaches; OP is a name such as update, or *), " +
 	"runner_view=runners:RUNNER,… (the runners it shows, no operation and no *; the others are left out of ls, conns and every other answer about runners) or " +
-	"CAPS=to:HOST:P[-Q],HOST:P,… (forward_local: the host and port dialled; forward_remote: the address and port bound, 127.0.0.1 when the forward names none; " +
+	"CAPS=to:HOST:P[-Q],HOST:P,… (forward_local and forward_local_host: the host and port dialled; forward_remote and forward_remote_host: the address and port bound, 127.0.0.1 when the forward names none; " +
 	"runner_admin: the dial-record candidates it may write). HOST is a name, .DOMAIN, an address, ADDR/LEN (in [ ] when it holds ':') or * for every host; " +
 	"a name is never resolved, so a name entry admits names only and an address or range addresses only; the port may be * . " +
 	"Short forms: CAPS=ports:P[-Q],… (= to:*:P…) and CAPS=hosts:HOST,…[+ports:P[-Q],…]. Quote a value holding * or [ . " +

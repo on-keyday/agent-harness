@@ -210,7 +210,7 @@ func TestForwardsModalLinkRowConnsEmpty(t *testing.T) {
 	link.Direction = protocol.PortForwardDirection_Link
 	link.Protocol = protocol.ForwardProtocol_Ip
 	var tcp protocol.PortForwardInfo
-	connsCol := 4 // ID, DIR, TASK, SPEC, CONNS
+	connsCol := forwardColIndex(t, "conns")
 	if got := portForwardInfoRow(&link, "")[connsCol]; got != "" {
 		t.Fatalf("link conns cell = %q, want empty", got)
 	}
@@ -653,5 +653,78 @@ func TestForwardsModalApplyEventInsertsAndKeepsTheCursor(t *testing.T) {
 	}
 	if len(m.forwards) != 4 {
 		t.Fatalf("insert did not happen: %d rows", len(m.forwards))
+	}
+}
+
+// Ctrl+G puts the runner's end on the runner's host (forward --host): the spec
+// the modal hands on carries it, the way a workspace line does, and each open
+// starts from the task's own place.
+func TestPortForwardModal_HostToggle(t *testing.T) {
+	a := New(Config{})
+	press := func(msg tea.KeyMsg) { a.inPortForwardModal(msg) }
+	for _, dir := range []ForwardDirection{ForwardLocal, ForwardRemote} {
+		a.openForwardModal("t", dir)
+		press(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3000/udp")})
+		if got := a.portForwardModal.Spec(); got != "3000/udp" {
+			t.Fatalf("%v: spec %q", dir, got)
+		}
+		bit := map[ForwardDirection]string{ForwardLocal: "forward_local_host", ForwardRemote: "forward_remote_host"}[dir]
+		if v := a.portForwardModal.View(); !strings.Contains(v, "[ ] on the runner's host") || !strings.Contains(v, bit) {
+			t.Fatalf("%v: the form does not show the place:\n%s", dir, v)
+		}
+		press(tea.KeyMsg{Type: tea.KeyCtrlG})
+		if got := a.portForwardModal.Spec(); got != "3000/udp --host" {
+			t.Fatalf("%v: spec %q", dir, got)
+		}
+		if v := a.portForwardModal.View(); !strings.Contains(v, "[x] on the runner's host") {
+			t.Fatalf("%v: the form does not show the choice:\n%s", dir, v)
+		}
+		k, ok := sessionIdentity(&PortForwardSession{Direction: dir, Spec: a.portForwardModal.Spec()})
+		if !ok || !k.Host {
+			t.Fatalf("%v: session identity %+v %v", dir, k, ok)
+		}
+		a.portForwardModal.Close()
+	}
+	a.openForwardModal("t", ForwardLocal)
+	if a.portForwardModal.host {
+		t.Fatal("the place outlived the modal it was chosen in")
+	}
+	a.openForwardModal("t", ForwardLink)
+	press(tea.KeyMsg{Type: tea.KeyCtrlG})
+	if a.portForwardModal.host || strings.Contains(a.portForwardModal.View(), "on the runner's host") {
+		t.Fatal("an ip link offers a place")
+	}
+}
+
+func TestPortForwardInfoRowShowsThePlace(t *testing.T) {
+	m := NewForwardsModal()
+	col := -1
+	for i, c := range m.baseCols {
+		if c.Title == "place" {
+			col = i
+		}
+	}
+	fi := protocol.PortForwardInfo{ForwardId: 1}
+	for _, want := range []string{"task", "host"} {
+		fi.SetHost(want == "host")
+		row := portForwardInfoRow(&fi, "")
+		if len(row) != len(m.baseCols) || row[col] != want {
+			t.Fatalf("row %q (column %d), want %q", row, col, want)
+		}
+	}
+}
+
+// "kept" has to survive the widths a terminal really has: the column that says
+// a forward comes back is of no use as "k…".
+func TestForwardsModalKeptFitsASqueezedPane(t *testing.T) {
+	for _, w := range []int{150, 200} {
+		m := NewForwardsModal()
+		m.SetSize(w, 40)
+		if got := m.table.Columns()[forwardColIndex(t, "ws")].Width; got < len("kept") {
+			t.Errorf("at %d columns ws is %d cells", w, got)
+		}
+		if got := m.table.Columns()[forwardColIndex(t, "place")].Width; got < len("task") {
+			t.Errorf("at %d columns place is %d cells", w, got)
+		}
 	}
 }

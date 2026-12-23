@@ -29,6 +29,10 @@ type ForwardSpec struct {
 	// row counts FLOWS, which are created by a datagram arriving rather than
 	// by an accept.
 	Protocol protocol.ForwardProtocol
+	// Host puts the runner's end on the runner's host (forward_local_host)
+	// instead of where the task's agent runs (forward_local). The two differ
+	// on a sandboxed task. Not part of the spec's grammar: --host beside it.
+	Host bool
 }
 
 // ParseForwardSpec parses "port" or "[bind:]localport:remotehost:remoteport".
@@ -111,7 +115,10 @@ func ParseStdioForwardSpec(s string) (string, int, error) {
 // the time it opens: RunForward registers at listener-bind time, OpenRawForward
 // registers first, and PreviewPinFetch rides the pin's. The server refuses an
 // id that names nothing, 0 included — there is no unattributed forward.
-func (c *Client) OpenPortForward(ctx context.Context, taskIDHex, remoteHost string, remotePort int, forwardID uint64) (trsf.BidirectionalStream, error) {
+//
+// host is the registration's own place, restated: it picks the capability bit
+// this open needs, and the server refuses one that differs from the row's.
+func (c *Client) OpenPortForward(ctx context.Context, taskIDHex, remoteHost string, remotePort int, host bool, forwardID uint64) (trsf.BidirectionalStream, error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
 		return nil, fmt.Errorf("forward: parse task id: %w", err)
@@ -123,6 +130,7 @@ func (c *Client) OpenPortForward(ctx context.Context, taskIDHex, remoteHost stri
 		ForwardId:  forwardID,
 	}
 	body.SetRemoteHost([]byte(remoteHost))
+	body.SetHost(host)
 	req.SetOpenPortForward(body)
 
 	resp, err := c.RoundTripTaskControl(ctx, req)
@@ -262,7 +270,7 @@ func RunForward(ctx context.Context, c *Client, taskIDHex string, specs []Forwar
 		bound := ln.Addr().(*net.TCPAddr).Port
 		ctrl, fid, rerr := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
 			sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, protocol.ClientEndpointKind_OsSocket,
-			sp.Protocol, protocol.DataPlaneRoute_Splice)
+			sp.Protocol, protocol.DataPlaneRoute_Splice, sp.Host)
 		if rerr != nil {
 			// A forward the server does not know about cannot be listed or
 			// killed, which is the whole point of registering — fail loudly.
@@ -273,8 +281,8 @@ func RunForward(ctx context.Context, c *Client, taskIDHex string, specs []Forwar
 			onRegistered(sp, fid)
 		}
 		fwdCtx, cancel := context.WithCancel(runCtx)
-		logf(fmt.Sprintf("forwarding %s:%d -> %s:%d (task %s, fwd %d)",
-			sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, taskIDHex[:min(12, len(taskIDHex))], fid))
+		logf(fmt.Sprintf("forwarding %s:%d -> %s:%d (task %s, fwd %d, place=%s)",
+			sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, taskIDHex[:min(12, len(taskIDHex))], fid, forwardPlaceWord(sp.Host)))
 		go acceptLoop(fwdCtx, c, taskIDHex, sp, fid, ln, logf)
 		wg.Add(1)
 		go func(ctrl trsf.BidirectionalStream) {
@@ -346,7 +354,7 @@ func acceptLoop(ctx context.Context, c *Client, taskIDHex string, sp ForwardSpec
 			return // listener closed (ctx done) or fatal accept error
 		}
 		go func() {
-			st, err := c.OpenPortForward(ctx, taskIDHex, sp.RemoteHost, sp.RemotePort, forwardID)
+			st, err := c.OpenPortForward(ctx, taskIDHex, sp.RemoteHost, sp.RemotePort, sp.Host, forwardID)
 			if err != nil {
 				logf("forward: " + err.Error())
 				_ = conn.Close()
@@ -392,6 +400,9 @@ type RemoteForwardSpec struct {
 	// Protocol is what this forward carries, from a trailing /tcp or /udp on
 	// the spec. It decides what the RUNNER listens on.
 	Protocol protocol.ForwardProtocol
+	// Host puts the listener on the runner's host (forward_remote_host)
+	// instead of where the task's agent runs (forward_remote).
+	Host bool
 }
 
 // ParseRemoteForwardSpec parses "port" or "[bind:]runnerport:dialhost:dialport".
@@ -458,10 +469,12 @@ func parsePortForwardEvents(buf []byte) (evs []protocol.PortForwardEvent, rest [
 // RegisterPortForward registers one forward with the server and returns the
 // server-created control stream plus the assigned forward id. The caller has
 // already bound its listener (local) or is asking the runner to bind (remote).
+// host puts the runner's end on the runner's host instead of where the task's
+// agent runs; every caller states it, because it picks the capability bit.
 func (c *Client) RegisterPortForward(ctx context.Context, taskIDHex string, dir protocol.PortForwardDirection,
 	bindAddr string, bindPort int, targetHost string, targetPort int,
 	endpoint protocol.ClientEndpointKind, proto protocol.ForwardProtocol,
-	route protocol.DataPlaneRoute) (trsf.BidirectionalStream, uint64, error) {
+	route protocol.DataPlaneRoute, host bool) (trsf.BidirectionalStream, uint64, error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
 		return nil, 0, fmt.Errorf("forward: parse task id: %w", err)
@@ -471,6 +484,7 @@ func (c *Client) RegisterPortForward(ctx context.Context, taskIDHex string, dir 
 		Protocol: proto, Route: route}
 	body.SetBindAddr([]byte(bindAddr))
 	body.SetTargetHost([]byte(targetHost))
+	body.SetHost(host)
 	return c.registerForward(ctx, body)
 }
 
@@ -516,6 +530,8 @@ func registerResponseError(r *protocol.RegisterPortForwardResponse) error {
 		return errors.New("forward: runner offline")
 	case protocol.OpenPortForwardStatus_BindFailed:
 		return withDetail("forward: runner failed to bind the listen port")
+	case protocol.OpenPortForwardStatus_PlaceUnavailable:
+		return withDetail("forward: the runner cannot connect from where the task's agent runs")
 	case protocol.OpenPortForwardStatus_LinkFailed:
 		return withDetail("forward: ip link failed")
 	case protocol.OpenPortForwardStatus_OutsideCondition:
@@ -574,7 +590,7 @@ func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPort
 func (c *Client) OpenRemoteForward(ctx context.Context, taskIDHex string, sp RemoteForwardSpec) (trsf.BidirectionalStream, uint64, error) {
 	return c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Remote,
 		sp.BindAddr, sp.RunnerPort, sp.DialHost, sp.DialPort, protocol.ClientEndpointKind_OsSocket,
-		sp.Protocol, protocol.DataPlaneRoute_Splice)
+		sp.Protocol, protocol.DataPlaneRoute_Splice, sp.Host)
 }
 
 // RunRemoteForward registers each spec and reads its control stream, dialing the
@@ -598,8 +614,8 @@ func RunRemoteForward(ctx context.Context, c *Client, taskIDHex string, specs []
 		if sp.DialNetwork != "unix" {
 			dialTarget = fmt.Sprintf("%s:%d", sp.DialHost, sp.DialPort)
 		}
-		logf(fmt.Sprintf("remote-forwarding runner:%s:%d -> %s (task %s, fwd %d)",
-			sp.BindAddr, sp.RunnerPort, dialTarget, taskIDHex[:min(12, len(taskIDHex))], fid))
+		logf(fmt.Sprintf("remote-forwarding runner:%s:%d -> %s (task %s, fwd %d, place=%s)",
+			sp.BindAddr, sp.RunnerPort, dialTarget, taskIDHex[:min(12, len(taskIDHex))], fid, forwardPlaceWord(sp.Host)))
 		wg.Add(1)
 		go func(sp RemoteForwardSpec, ctrl trsf.BidirectionalStream, fid uint64) {
 			defer wg.Done()
@@ -736,7 +752,7 @@ func runOneUDPForward(ctx context.Context, c *Client, taskIDHex string, sp Forwa
 	}
 	ctrl, fid, rerr := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
 		sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, protocol.ClientEndpointKind_OsSocket,
-		protocol.ForwardProtocol_Udp, protocol.DataPlaneRoute_Splice)
+		protocol.ForwardProtocol_Udp, protocol.DataPlaneRoute_Splice, sp.Host)
 	if rerr != nil {
 		_ = ln.Close()
 		abort()
@@ -746,8 +762,8 @@ func runOneUDPForward(ctx context.Context, c *Client, taskIDHex string, sp Forwa
 		onRegistered(sp, fid)
 	}
 	fwdCtx, cancel := context.WithCancel(ctx)
-	logf(fmt.Sprintf("forwarding %s:%d -> %s:%d/udp (task %s, fwd %d)",
-		sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, taskIDHex[:min(12, len(taskIDHex))], fid))
+	logf(fmt.Sprintf("forwarding %s:%d -> %s:%d/udp (task %s, fwd %d, place=%s)",
+		sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, taskIDHex[:min(12, len(taskIDHex))], fid, forwardPlaceWord(sp.Host)))
 	go runUDPForward(fwdCtx, c.conn, sp, fid, ln, logf)
 	wg.Add(1)
 	go func() {

@@ -112,6 +112,7 @@ func TestLegacyKindsBecomeHostPortSets(t *testing.T) {
 func TestHostPortSetAppliesToForwardsAndRunnerAdmin(t *testing.T) {
 	c := to(t, hp("db.internal", PortSpan{5432, 5432}))
 	for _, bit := range []protocol.Capability{protocol.Capability_ForwardLocal, protocol.Capability_ForwardRemote,
+		protocol.Capability_ForwardLocalHost, protocol.Capability_ForwardRemoteHost, ForwardPortCaps,
 		protocol.Capability_RunnerAdmin, protocol.Capability_ForwardLocal | protocol.Capability_RunnerAdmin} {
 		back, err := ConditionFromWire(c.ToWire(bit))
 		if err != nil || !back.Equal(c) {

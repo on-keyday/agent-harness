@@ -19,6 +19,9 @@ type ForwardKey struct {
 	TargetHost string
 	TargetPort int
 	Protocol   protocol.ForwardProtocol
+	// Host is the place of the runner's end: the runner's host (`--host`), or
+	// where the task's agent runs. Two places are two forwards.
+	Host bool
 }
 
 // ForwardIdentity parses a `forward` value into its key. Every comparison of a
@@ -31,10 +34,10 @@ func ForwardIdentity(value string) (ForwardKey, error) {
 	}
 	if dir == ForwardRemote {
 		return ForwardKey{Dir: dir, BindAddr: r.BindAddr, BindPort: r.RunnerPort,
-			TargetHost: r.DialHost, TargetPort: r.DialPort, Protocol: r.Protocol}, nil
+			TargetHost: r.DialHost, TargetPort: r.DialPort, Protocol: r.Protocol, Host: r.Host}, nil
 	}
 	return ForwardKey{Dir: dir, BindAddr: l.BindAddr, BindPort: l.LocalPort,
-		TargetHost: l.RemoteHost, TargetPort: l.RemotePort, Protocol: l.Protocol}, nil
+		TargetHost: l.RemoteHost, TargetPort: l.RemotePort, Protocol: l.Protocol, Host: l.Host}, nil
 }
 
 // Value renders the key through cli.PortForwardConfigSpec — the function a save
@@ -48,12 +51,14 @@ func (k ForwardKey) Value() (string, error) {
 	if k.Dir == ForwardRemote {
 		dir = protocol.PortForwardDirection_Remote
 	}
-	v, ok := cli.PortForwardConfigSpec(&protocol.PortForwardInfo{
+	fi := protocol.PortForwardInfo{
 		Direction: dir, ClientEndpoint: protocol.ClientEndpointKind_OsSocket,
 		BindAddr: []byte(k.BindAddr), BindPort: uint16(k.BindPort),
 		TargetHost: []byte(k.TargetHost), TargetPort: uint16(k.TargetPort),
 		Protocol: k.Protocol,
-	})
+	}
+	fi.SetHost(k.Host)
+	v, ok := cli.PortForwardConfigSpec(&fi)
 	if !ok {
 		return "", errors.New("forward cannot be written down")
 	}

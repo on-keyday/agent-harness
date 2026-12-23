@@ -167,7 +167,8 @@ func (s *Session) sendForwardEnded(forwardID uint64, detail string) {
 }
 
 // releaseForwardState drops every forward this session holds runner-side state
-// for: -R listeners, udp registrations and their sockets, ip links. Called when
+// for: -R listeners, udp registrations and their sockets, ip links, and the
+// helpers holding any of those where a task's agent runs. Called when
 // the connection ends -- the server reads that as runner_gone and ends those
 // forwards, and a reconnect builds a fresh Session that holds none of them.
 func (s *Session) releaseForwardState() {
@@ -179,4 +180,5 @@ func (s *Session) releaseForwardState() {
 		s.udpForwards.closeAll()
 	}
 	s.ipLinkRegistry().closeAll()
+	s.forwardHelperRegistry().closeAll()
 }

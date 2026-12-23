@@ -138,14 +138,14 @@ function sessionScopeFields({ resumeTaskId, scope, scopeFor, grantConditions }, 
 
 // conditionKindForCaps is the grant-condition kind an override row may carry,
 // by its capability names: actions for exec_run / exec_host; to (host and port) for
-// forward_local, forward_remote and runner_admin in any combination; runners
+// the four port-forward bits and runner_admin in any combination; runners
 // (a runner and an operation) for runner_maint; shown (the runners it shows)
 // for runner_view; "" otherwise -- so a row cannot build a condition the server would refuse as
 // inapplicable (grant conditions C9, C14 as amended 2026-12-22).
 function conditionKindForCaps(names) {
   if (!names || names.length === 0) return "";
   if (names.every((n) => n === "exec_run" || n === "exec_host")) return "actions";
-  if (names.every((n) => n === "forward_local" || n === "forward_remote" || n === "runner_admin")) return "to";
+  if (names.every((n) => /^forward_(local|remote)(_host)?$/.test(n) || n === "runner_admin")) return "to";
   if (names.every((n) => n === "runner_maint")) return "runners";
   if (names.every((n) => n === "runner_view")) return "shown";
   return "";
@@ -153,7 +153,7 @@ function conditionKindForCaps(names) {
 
 // TO_CONDITION_TITLE says what a host and port condition bounds, for the
 // title of every control that edits one.
-const TO_CONDITION_TITLE = "この絞り込みが使える接続先の host と port。forward_local は runner が接続する先、forward_remote は runner が待ち受けるアドレス (指定なしは 127.0.0.1)、runner_admin は dial record に書ける接続先。"
+const TO_CONDITION_TITLE = "この絞り込みが使える接続先の host と port。forward_local と forward_local_host は runner が接続する先、forward_remote と forward_remote_host は runner が待ち受けるアドレス (指定なしは 127.0.0.1)、runner_admin は dial record に書ける接続先。"
   + "host は 名前、.ドメイン (その下すべて)、IP アドレス、CIDR (10.0.0.0/24 など)、* (どの host も)。名前は解決しないので、名前の条件は IP に、IP の条件は名前に一致しない。port は P、P-Q、* (どの port も)";
 
 // conditionInputHint is the typed condition field's placeholder and title for

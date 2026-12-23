@@ -14,7 +14,7 @@ func TestRunHTTPRequestForwardValidatesBeforeDial(t *testing.T) {
 	for name, spec := range cases {
 		// A nil *Client is safe precisely because validation runs first; if it
 		// ever stops running first this dereferences and the test fails loudly.
-		if err := RunHTTPRequestForward(t.Context(), nil, "task", "h", 1, spec, nil, nil); err == nil {
+		if err := RunHTTPRequestForward(t.Context(), nil, "task", "h", 1, false, spec, nil, nil); err == nil {
 			t.Errorf("%s: want a validation error, got nil", name)
 		}
 	}

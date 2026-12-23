@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/on-keyday/agent-harness/cli"
+	"github.com/on-keyday/agent-harness/cli/workspace"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -62,6 +63,9 @@ type PortForwardModal struct {
 	// workspace, once it registers. keepTarget is "" when nothing is installed.
 	keep       bool
 	keepTarget string
+	// host puts the runner's end on the runner's host (forward --host) instead
+	// of where the task's agent runs.
+	host bool
 }
 
 func (m *PortForwardModal) IsOpen() bool           { return m.open }
@@ -95,6 +99,15 @@ func (m *PortForwardModal) OpenMode(taskID string, dir ForwardDirection) {
 	m.input.Focus()
 	m.open = true
 	m.keep, m.keepTarget = false, ""
+	m.host = false
+}
+
+// ToggleHost flips the place of the runner's end. An ip link has one place, so
+// it has nothing to flip.
+func (m *PortForwardModal) ToggleHost() {
+	if m.mode != ForwardLink {
+		m.host = !m.host
+	}
 }
 
 // SetKeepTarget names the workspace a keep would write into ("" for none).
@@ -116,7 +129,27 @@ func (m *PortForwardModal) Close() {
 	m.input.Blur()
 }
 
-func (m *PortForwardModal) Spec() string { return m.input.Value() }
+// Spec is the entered spec as a workspace `forward` value holds it after its
+// flag: with a trailing --host when the runner's host was chosen.
+func (m *PortForwardModal) Spec() string {
+	if v := m.input.Value(); !m.host || v == "" {
+		return v
+	}
+	if _, typed := workspace.SplitForwardHost(m.input.Value()); typed {
+		return m.input.Value()
+	}
+	return m.input.Value() + cli.ForwardHostSuffix
+}
+
+// placeLine is the row of a form that chooses where the runner's end is; both
+// forward forms (this one and raw connect) draw it.
+func placeLine(host bool, hostBit string) string {
+	mark := "[ ]"
+	if host {
+		mark = "[x]"
+	}
+	return mark + " on the runner's host, not where the task's agent runs (" + hostBit + ")  " + FooterStyle.Render("(Ctrl+G)")
+}
 
 func (m *PortForwardModal) Update(msg tea.Msg) (PortForwardModal, tea.Cmd) {
 	var cmd tea.Cmd
@@ -133,6 +166,13 @@ func (m *PortForwardModal) View() string {
 		BorderForeground(colorFocused).
 		Padding(1, 2)
 	footer := FooterStyle.Render("Enter to start · Esc to cancel")
+	hostLine := ""
+	switch m.mode {
+	case ForwardLocal:
+		hostLine = "\n" + placeLine(m.host, "forward_local_host")
+	case ForwardRemote:
+		hostLine = "\n" + placeLine(m.host, "forward_remote_host")
+	}
 	keepLine := ""
 	switch {
 	case m.mode == ForwardLink:
@@ -145,7 +185,7 @@ func (m *PortForwardModal) View() string {
 		}
 		keepLine = "\n" + mark + " keep in workspace " + m.keepTarget + "  " + FooterStyle.Render("(Tab)")
 	}
-	return box.Render("Port-forward task " + pfShortID(m.taskID) + "  " + m.mode.flag() + " " + m.input.View() + keepLine + "\n\n" + footer)
+	return box.Render("Port-forward task " + pfShortID(m.taskID) + "  " + m.mode.flag() + " " + m.input.View() + hostLine + keepLine + "\n\n" + footer)
 }
 
 // PortForwardSession tracks a running forward so it can be identified for a
@@ -161,6 +201,8 @@ type PortForwardSession struct {
 	ID        int
 	TaskID    string
 	Direction ForwardDirection
+	// Spec is the forward as a workspace value spells it after the flag, a
+	// trailing --host included.
 	Spec      string
 	Cancel    context.CancelFunc
 	ForwardID uint64
@@ -323,10 +365,12 @@ func forwardStatusLogf(ctx context.Context, program *tea.Program) func(string) {
 
 func DoStartPortForward(c *cli.Client, taskID, spec string, id int, program *tea.Program, fromWorkspace bool) tea.Cmd {
 	return func() tea.Msg {
-		sp, err := cli.ParseForwardSpec(spec)
+		rest, host := workspace.SplitForwardHost(spec)
+		sp, err := cli.ParseForwardSpec(rest)
 		if err != nil {
 			return PortForwardStatusMsg{Line: forwardFailLine(taskID, err)}
 		}
+		sp.Host = host
 		ctx, cancel := context.WithCancel(context.Background())
 		program.Send(PortForwardStartedMsg{ID: id, TaskID: taskID, Direction: ForwardLocal, Spec: spec, Cancel: cancel, FromWorkspace: fromWorkspace})
 		go func() {
@@ -348,10 +392,12 @@ func DoStartPortForward(c *cli.Client, taskID, spec string, id int, program *tea
 // "forward started" followed by an error.
 func DoStartRemoteForward(c *cli.Client, taskID, spec string, id int, program *tea.Program, fromWorkspace bool) tea.Cmd {
 	return func() tea.Msg {
-		sp, err := cli.ParseRemoteForwardSpec(spec)
+		rest, host := workspace.SplitForwardHost(spec)
+		sp, err := cli.ParseRemoteForwardSpec(rest)
 		if err != nil {
 			return PortForwardStatusMsg{Line: forwardFailLine(taskID, err)}
 		}
+		sp.Host = host
 		ctx, cancel := context.WithCancel(context.Background())
 		ctrl, fid, err := c.OpenRemoteForward(ctx, taskID, sp)
 		if err != nil {
@@ -490,6 +536,7 @@ func portForwardInfoRow(fi *protocol.PortForwardInfo, mark string) table.Row {
 		cli.PortForwardDirFlag(fi.Direction),
 		pfShortID(FormatTaskID(fi.TaskId)),
 		cli.PortForwardSpecString(fi),
+		cli.PortForwardPlace(fi),
 		// Traffic, always rendered: a forward that has carried nothing shows
 		// 0/0 and 0, because a blank cell would say this row does not report
 		// traffic rather than that there is none.
@@ -543,6 +590,9 @@ func NewForwardsModal() ForwardsModal {
 		{Title: "dir", Width: 4},
 		{Title: "task", Width: 12},
 		{Title: "spec", Width: 44},
+		// Where the runner's end is: "task" (where the task's agent runs) or
+		// "host". On every row, so the column is unconditional too.
+		{Title: "place", Width: 5},
 		// The traffic columns sit BEFORE origin, which is the flex column, so
 		// the row and the column set always have the same length — there is no
 		// width-conditional column here, and adding one would need the rows
@@ -563,8 +613,12 @@ func NewForwardsModal() ForwardsModal {
 		// FILE, because "will this come back" is a property of the file.
 		// Unconditional for the udp column's reason; empty (an existence gate)
 		// when nothing is installed or the row cannot be written down.
-		{Title: "ws", Width: 5},
-		{Title: "origin", Width: 30},
+		// Wider than "kept", so that a pane of 150 columns still shows the word;
+		// at 120 the spec and the cid come first.
+		{Title: "ws", Width: 6},
+		// Its natural width is also its share of a squeezed pane: at 120 columns
+		// it has to keep the whole cid.
+		{Title: "origin", Width: 36},
 	}
 	t := table.New(table.WithColumns(cols), table.WithFocused(true))
 	return ForwardsModal{table: t, baseCols: cols}

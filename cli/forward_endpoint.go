@@ -58,7 +58,10 @@ type RawConn struct {
 // it. There is no default: every caller states its own, because the label is
 // only worth having if it is never a guess, and a caller that says nothing
 // would put `(in-process)` back on a row that had a real answer available.
-func OpenRawForward(ctx context.Context, c *Client, taskIDHex, host string, port int, kind protocol.ClientEndpointKind, logf func(string)) (*RawConn, error) {
+//
+// onHost makes the runner connect from its host (forward_local_host) instead
+// of from where the task's agent runs (forward_local).
+func OpenRawForward(ctx context.Context, c *Client, taskIDHex, host string, port int, onHost bool, kind protocol.ClientEndpointKind, logf func(string)) (*RawConn, error) {
 	if logf == nil {
 		logf = func(string) {}
 	}
@@ -67,11 +70,11 @@ func OpenRawForward(ctx context.Context, c *Client, taskIDHex, host string, port
 	// pane), and a caller that silently inherited a default would be the one
 	// place the protocol axis is not a decision anybody made.
 	ctrl, fid, err := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
-		"", 0, host, port, kind, protocol.ForwardProtocol_Tcp, protocol.DataPlaneRoute_Splice)
+		"", 0, host, port, kind, protocol.ForwardProtocol_Tcp, protocol.DataPlaneRoute_Splice, onHost)
 	if err != nil {
 		return nil, fmt.Errorf("raw forward: register: %w", err)
 	}
-	data, err := c.OpenPortForward(ctx, taskIDHex, host, port, fid)
+	data, err := c.OpenPortForward(ctx, taskIDHex, host, port, onHost, fid)
 	if err != nil {
 		_ = ctrl.CloseBoth()
 		return nil, err

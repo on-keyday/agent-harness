@@ -91,6 +91,34 @@ running on the host under `exec_run` until the slot is brought down and up
 with `--agents sandbox-…` (next section), and a container started by the
 older wrapper has no label, so its task needs a resume too.
 
+### `forward` on a sandboxed task
+
+The runner's end of a forward is inside the task's container too
+(`forward_local` / `forward_remote`): `forward <task> -L 3000` reaches the
+server the agent started on its own `127.0.0.1:3000`, and `-R` listens where
+the agent looks. Each preset names a forward entry, `exec-in-podman.sh --
+/usr/local/bin/sandbox-connect-proxy forward-stdio`: one process per task,
+started with the first forward, that opens the sockets as the agent's user and
+carries them over its stdio. It is therefore under the same firewall as the
+agent: with the proxy firewall it reaches the container's loopback and the
+harness server, and a target outside is refused, not sent through the proxy.
+In the container a program that honours `http_proxy` reaches a `-R` port only
+when told to skip the proxy (`curl --noproxy '*'`).
+`forward --host` (`forward_local_host` / `forward_remote_host`) opens the
+sockets on the runner's host instead.
+
+The helper is a program of the **image**, so rebuild it (`build.sh`) after
+upgrading: until then a forward on a sandboxed task is refused, naming the
+image. A slot restarted from an argv recorded before this has no forward entry
+and refuses them as well, until it is brought down and up with `--agents
+sandbox-…`. `--runtime=firecracker` has no entry; only `--host` works there.
+
+`scripts/sandbox/probe_forward.sh` measures it with real containers under the
+proxy firewall, `--no-firewall` and `--runtime=gvisor`: the same ports served
+on the host and in the container with different answers, for `-L` and `-R`, tcp
+and udp. Point `HARNESS_SANDBOX_IMAGE` at the image to test. Design and
+throughput: `docs/superpowers/specs/2026-12-23-forward-place-design.md`.
+
 ### Upgrading an existing sandbox slot
 
 The wrapper and image were renamed (`claude-in-podman.sh` →

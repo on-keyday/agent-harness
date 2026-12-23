@@ -302,12 +302,13 @@ func TestReleaseForwardStateClosesDatagramForwards(t *testing.T) {
 	s.handleOpenPortForward(context.Background(), lreq)
 	s.handleForwardDatagram(&protocol.ForwardDatagram{ForwardId: 7, FlowId: 1, Payload: []byte("x")})
 	fwd, _ := s.udpForwardRegistry().get(7)
-	fwd.mu.Lock()
-	flow := fwd.flows[1]
-	fwd.mu.Unlock()
-	if flow == nil {
-		t.Fatal("no flow socket was dialled")
-	}
+	var flow *udpFlow
+	eventually(t, func() bool { // dialled off the datagram pump
+		fwd.mu.Lock()
+		defer fwd.mu.Unlock()
+		flow = fwd.flows[1]
+		return flow != nil && flow.conn != nil
+	})
 
 	sweepDone := make(chan struct{})
 	go func() { s.udpForwardRegistry().sweep(context.Background()); close(sweepDone) }()

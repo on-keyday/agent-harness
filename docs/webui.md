@@ -84,8 +84,10 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
   text.
 - **Connections** — the radial topology (desktop) or grouped list
   (mobile), the port-forward, running-exec and armed watcher (await-idle /
-  await-progress, each with its condition) lists, Raw connect, and a
-  collapsed **trsf — transport state** panel: the same connections'
+  await-progress, each with its condition) lists, Raw connect (a checkbox
+  dials from the runner's host instead of from where the task's agent runs; a
+  page preview's API target has the same one, and each forward row a `place=`
+  badge), and a collapsed **trsf — transport state** panel: the same connections'
   cwnd / srtt / loss and where each run loop's time goes, with its own
   target and interval pickers. It is read only while expanded, so a
   collapsed one costs the server nothing. See [Reading a connection's transport state](operations.md#reading-a-connections-transport-state).

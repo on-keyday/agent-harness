@@ -40,7 +40,7 @@ var (
 // paneKey. Any previous connection for paneKey is superseded and closed first.
 // Returns nil (not an error) when a close or a newer open superseded this one
 // while it was connecting — the superseding caller owns the pane's UI state.
-func OpenRawPane(ctx context.Context, c *Client, paneKey, taskIDHex, host string, port int) error {
+func OpenRawPane(ctx context.Context, c *Client, paneKey, taskIDHex, host string, port int, onHost bool) error {
 	rawMu.Lock()
 	old := rawSlots[paneKey]
 	gen := rawGen.Add(1)
@@ -50,7 +50,7 @@ func OpenRawPane(ctx context.Context, c *Client, paneKey, taskIDHex, host string
 		_ = old.conn.Close()
 	}
 
-	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, protocol.ClientEndpointKind_InProcessPane, func(line string) {
+	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, onHost, protocol.ClientEndpointKind_InProcessPane, func(line string) {
 		rawMu.Lock()
 		if slot := rawSlots[paneKey]; slot != nil && slot.gen == gen {
 			slot.note = line

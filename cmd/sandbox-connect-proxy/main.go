@@ -37,6 +37,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/on-keyday/agent-harness/runner/forwardmux"
 )
 
 const (
@@ -289,6 +291,16 @@ func main() {
 	// The host half of HARNESS_SANDBOX_HOST_HTTP (hostpipe_unix.go).
 	if len(os.Args) > 1 && os.Args[1] == "host-pipe" {
 		os.Exit(runHostPipe(os.Args[2:]))
+	}
+	// The end of a task's port forwards that is inside the container: opens
+	// sockets here for the runner on the other side of stdin and stdout
+	// (runner/forwardmux; the agent presets' forwardEntry).
+	if len(os.Args) > 1 && os.Args[1] == "forward-stdio" {
+		if err := forwardmux.Serve(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "[forward-stdio]", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	bind := os.Getenv("SANDBOX_PROXY_BIND")
 	if bind == "" {

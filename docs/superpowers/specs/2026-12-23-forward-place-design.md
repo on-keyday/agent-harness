@@ -2,7 +2,9 @@
 
 Date: 2026-12-23
 
-Status: PROPOSED. Nothing here is built.
+Status: implemented 2026-12-23. §12 lists where the implementation adds to or
+departs from the design as first written; the sections above it are corrected in
+place.
 
 Follows `2026-12-22-exec-place-design.md` (P1–P11), which split exec the same
 way and left forwards alone.
@@ -81,9 +83,10 @@ so the helper gets the agent's uid, environment and privilege limits from the
 existing entry, and the entry's reaper kills it when the runner kills the
 entry's process group. It also exits when its stdin ends.
 
-**Frames.** A new schema, `runner/forwardmux/forwardmux.bgn`; the package holds
-both ends, imported by the runner and by `sandbox-connect-proxy`. Every frame
-has a channel id and a length of at most 64 KiB of payload.
+**Frames.** A new schema, `runner/forwardmux/wire/wire.bgn`; `runner/forwardmux`
+holds both ends, imported by the runner and by `sandbox-connect-proxy`. Every
+frame has a channel id and a length: at most 64 KiB of payload, plus the peer
+address of a `data_from`.
 
 | Frame | Direction | Meaning |
 | --- | --- | --- |
@@ -96,26 +99,33 @@ has a channel id and a length of at most 64 KiB of payload.
 | `data_from` | both | one datagram of a udp listener, with its peer address |
 | `window` | both | tcp only: bytes the receiver has consumed |
 | `close` | both | the channel is over |
+| `drops` | helper → runner | udp only: datagrams the helper dropped since its last one |
 
 - **tcp** channels have a 256 KiB window each, so one stalled connection does
   not stop the others.
 - **udp** has no window. A datagram that finds its channel's queue full is
-  dropped and counted with the forward's existing send-error drops.
+  dropped and counted with the forward's existing queue drops, on either side
+  of the helper (`drops` carries the helper's count over).
 - Closing either direction closes both, as `spliceConnStream` does today. Issue
   5850b3d6 (half-close) covers all places and is not changed here.
 
 **The runner does not trust the helper.** It shares a uid with the agent, so
 the agent can kill or alter it. A frame over the size limit, an `accepted` for
 a listener the runner did not ask for, an id it did not issue, or more than
-1024 open channels ends the helper. The runner never opens a path or a host
+1024 open channels ends the helper. So does a helper that has the runner queue
+more than 16384 answers without reading them. A connection the helper has
+closed still counts toward its own limit of 1024 until the runner has read and
+closed it, and one more than that is refused, not a broken rule. The runner never opens a path or a host
 socket on the helper's word. What the agent can do by altering it is falsify
 traffic of its own environment, which it can do today by being the server.
 
 **Life.** The runner starts the helper at the first use for a task and ends it
-when the task ends, when the runner's connection to the server ends, or after
-60 s with no channel. No `hello` within 4 s is a refusal that says the sandbox
-image predates forwards and must be rebuilt. That is inside the server's 5 s
-wait for a setup result. If the helper dies:
+when the task ends (looked at once a second), when the runner's connection to
+the server ends, or after 60 s with no channel. A helper that exits before its
+`hello`, or sends none within 4 s, is a refusal that gives what it wrote to
+stderr and says that a sandbox image built before this has to be rebuilt. That
+is inside the server's 5 s wait for a setup result. A socket the helper does not
+open or refuse within 35 s is given up. If the helper dies:
 
 - open connections close;
 - a `-R`, tcp or udp, ends through the existing `ForwardEnded` report, since
@@ -213,9 +223,25 @@ pasta and crun, no firewall, a python HTTP server on the container's
 | a listener started by `podman exec -i`, connected to from inside | its bytes arrive on the host's stdout |
 | `podman exec C true`, three times | 0.263, 0.378, 0.359 s |
 
-**Not measured:** gVisor, the firewall modes, and throughput over the
-`podman exec` stdio. An attempt to start a gVisor container by hand failed on
-cgroup permissions before it reached the question.
+Measured with the implementation, 2026-12-23, by
+`scripts/sandbox/probe_forward.sh` with an image built from this tree, through
+a dummy harness on one 4-CPU machine that was running other work: 65 checks
+over the proxy firewall, `--no-firewall` (both podman's default runtime, crun)
+and gVisor, all passed. Throughput of one tcp `-L` connection carrying 128 MiB,
+MB/s toward the client / from it:
+
+| Place | proxy firewall | `--no-firewall` | gVisor |
+| --- | --- | --- | --- |
+| the task's | 28 / 24 | 23 / 26 | 18 / 17 |
+
+The host's place, on the same path without the helper, gave 38 to 52 across the
+runs. A second run with 64 MiB gave 12 / 12, 22 / 25 and 12 / 15 against 39 to
+49, so a single figure is good to about a factor of two on that machine. The
+committed code, after the changes a review asked for, passed the 65 checks again
+(64 MiB: 38 / 14, 36 / 23 and 26 / 20 against 49 to 67).
+
+**Not measured:** throughput of udp, of `-R`, of several connections at once,
+and firecracker, which has no entry.
 
 Entering the network namespace with `nsenter` also reached the server under
 crun. It is not used: it does not run as the agent's uid, which the firewall
@@ -256,3 +282,33 @@ rules match on, and gVisor keeps its loopback in its own netstack.
 - A forward entry for firecracker.
 - X11 into a sandbox.
 - Half-close (issue 5850b3d6).
+
+## 12. What the implementation adds or changes
+
+No operator row of §2 changed.
+
+- **A udp dial no longer blocks.** `udpForward` dialled on the connection's
+  datagram pump, which every forward of the runner shares; starting a helper
+  there would have stalled all of them. A flow is now dialled in its own
+  goroutine, up to 64 datagrams wait for it, and more are counted as queue
+  drops. A flow whose socket fails is dropped and its next datagram dials
+  again, on the host as well as through a helper: that is how a udp `-L`
+  outlives its helper (§4).
+- **A tcp `-R` whose listener fails is reported in both places.** The
+  `ForwardEnded` report existed for udp and ip links only; on the host a failed
+  tcp listener left its row in `forward ls`.
+- **The `drops` frame** (§4). Without it a datagram dropped inside the helper
+  was counted nowhere.
+- **A write to the helper that stalls for 30 s ends it**, so a helper the agent
+  has stopped with a signal does not keep the task's forwards open and silent.
+- **A registration waits for the runner off the client's receive loop.** `-R`
+  and ip links waited on it before this change, up to 5 s in which none of that
+  client's other streams moved; F8 would have extended that to every `-L`. The
+  row is published first, so a client that disconnects meanwhile leaves none.
+- **A udp target is resolved with IPv4 first in both places**, as it was on the
+  host: a plain dialer takes `::1` for `localhost`.
+- **An ip link's row shows `place=host`** (F9: it is always there).
+- **The helper's environment** is that of an exec in the task, without the
+  task's board ticket, which it has no use for.
+- **`forward-stdio` is reached through `exec-in-podman.sh`**, so the kvm-runner
+  kit rewrites the path in `forwardEntry` as it does in `execEntry`.

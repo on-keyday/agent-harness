@@ -49,8 +49,8 @@ type pickerOverride struct {
 }
 
 // condKind is the condition kind that applies to every bit of caps: "actions"
-// for the exec place bits only (exec_run, exec_host), "to" (a host_port_set) for forward_local,
-// forward_remote and runner_admin in any combination, "runners" (a
+// for the exec place bits only (exec_run, exec_host), "to" (a host_port_set) for the four
+// forward place bits and runner_admin in any combination, "runners" (a
 // runner_op_set) for runner_maint, "shown" (a runner_set) for runner_view,
 // "" otherwise.
 func condKind(caps protocol.Capability) string {

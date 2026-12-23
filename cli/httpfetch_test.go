@@ -117,7 +117,7 @@ func TestParseHTTPFetchResponseExactCapIsNotTruncated(t *testing.T) {
 // *Client is safe only while validation runs first; if it stops running first
 // this dereferences and the test fails loudly.
 func TestHTTPFetchValidatesBeforeDial(t *testing.T) {
-	if _, err := HTTPFetch(t.Context(), nil, "task", "h", 1, HTTPRequestSpec{Path: "relative"}); err == nil {
+	if _, err := HTTPFetch(t.Context(), nil, "task", "h", 1, false, HTTPRequestSpec{Path: "relative"}); err == nil {
 		t.Fatal("want a validation error, got nil")
 	}
 }

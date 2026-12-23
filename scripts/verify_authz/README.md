@@ -202,6 +202,22 @@ partial/failed run do not mean that the whole suite passed.
   with real bytes are each allowed; after it is cancelled `exec` is refused
   `is not running` and its command does not run (a marker file stays absent),
   `file ls` and the forward are refused, and `exec --host` runs on the host.
+- Where a forward's runner end is (`forward-place`, current revision only, in
+  the default groups), for `-L` and `-R`, every allowed case with real bytes.
+  On a plain task a forward and a `forward --host` are each refused without
+  their own bit (`forward_local` / `forward_remote`, `forward_local_host` /
+  `forward_remote_host`), naming it, also when the actor holds the other one.
+  On the sealed task the runner refuses the forward, naming `--host`, and
+  `--host` works with the host bit alone. The entered task's forward entry
+  (`forward_entry_fixture.sh`) runs the real helper on this host and leaves a
+  line each time it starts: none after two `--host` forwards, one after a `-L`
+  and a `-R` in the task's place. A `to:` condition on `forward_local_host`
+  refuses another port there and leaves an unconditioned `forward_local` alone.
+  `forward ls` and `forward kill` reach a row only through the bit of its own
+  place. Negative controls (2026-12-23; each run stops at its first failure):
+  with `authority.ForwardCap` ignoring the place, `-L/host/missing-bit` fails;
+  with the runner opening host sockets where the profile has no way in,
+  `-L/sealed/task-refused` fails, both with bytes arriving.
 - Pending/bound schedule create/edit/list/show/run/remove and stored grants
   after creator revocation.
 - Local/remote TCP and UDP forwarding with real data, raw forwarding, port
@@ -258,7 +274,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,exec-place,forward-host,identity,issue,issue-scope,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
+(default `bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

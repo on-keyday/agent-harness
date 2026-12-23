@@ -1252,6 +1252,7 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 		if err != nil {
 			return err
 		}
+		p.Host = a.Host
 		parsed = append(parsed, p)
 	}
 	parsedR := make([]cli.RemoteForwardSpec, 0, len(a.R))
@@ -1260,6 +1261,7 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 		if err != nil {
 			return err
 		}
+		p.Host = a.Host
 		parsedR = append(parsedR, p)
 	}
 	c, err := h.dial()
@@ -1278,11 +1280,11 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 			if berr != nil {
 				return berr
 			}
-			return cli.RunHTTPRequestForward(fctx, c, a.TaskID, wHost, wPort, cli.HTTPRequestSpec{
+			return cli.RunHTTPRequestForward(fctx, c, a.TaskID, wHost, wPort, a.Host, cli.HTTPRequestSpec{
 				Method: a.HTTPMethod, Path: a.HTTPPath, Headers: a.HTTPHeaders, Body: body,
 			}, h.stdout(), logf)
 		}
-		return cli.RunStdioForward(fctx, c, a.TaskID, wHost, wPort, logf)
+		return cli.RunStdioForward(fctx, c, a.TaskID, wHost, wPort, a.Host, logf)
 	}
 	// Both RunForward and RunRemoteForward return as soon as every forward
 	// they started has stopped -- killed remotely, not just on Ctrl-C -- so
@@ -1373,7 +1375,7 @@ func (h cliVerbs) SshGateway(a verb.SSHGatewayAction) error {
 			return err
 		}
 		defer g.Close()
-		fmt.Fprintf(os.Stderr, "harness-cli: ssh gateway on %s — `ssh -p %s <32-hex-task-id>[.control|.view|.sshd-parent]@%s` attaches; Ctrl-C stops it and every session it serves, and so does the server connection dropping\n",
+		fmt.Fprintf(os.Stderr, "harness-cli: ssh gateway on %s — `ssh -p %s <32-hex-task-id>[.control|.view|.sshd-parent|.forward-host]@%s` attaches; Ctrl-C stops it and every session it serves, and so does the server connection dropping\n",
 			a.Listen, sshgw.PortOf(a.Listen), sshgw.HostOf(a.Listen))
 		fmt.Fprintln(os.Stderr, "harness-cli: bare user name = cowrite (evicts nobody), .control takes the seat, .view watches; Ctrl+] detaches")
 		return g.Serve(gctx)

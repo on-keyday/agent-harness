@@ -40,6 +40,8 @@ func ForwardSnapshotRow(fi *protocol.PortForwardInfo) map[string]any {
 		// rendering decision impossible to write once.
 		"protocol": fi.Protocol.String(),
 		"route":    fi.Route.String(),
+		// "task" or "host" (PortForwardPlace); the traffic line carries it too.
+		"place": PortForwardPlace(fi),
 
 		"bytes_to_target":       float64(fi.BytesToTarget),
 		"bytes_from_target":     float64(fi.BytesFromTarget),

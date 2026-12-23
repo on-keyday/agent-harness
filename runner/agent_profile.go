@@ -64,6 +64,12 @@ type AgentProfile struct {
 	// names the task) and must refuse when it cannot reach that place, never
 	// run the command somewhere else. Only on an Isolated profile.
 	ExecEntry []string
+	// ForwardEntry is the argv that starts a forward helper where this
+	// profile's agent runs: a process that opens the sockets of the task's port
+	// forwards there and speaks runner/forwardmux on its stdin and stdout until
+	// its stdin ends (forward-place spec F6). Started and refusing as ExecEntry
+	// is, with nothing appended. Only on an Isolated profile.
+	ForwardEntry []string
 }
 
 // ServesStream reports whether this profile can run an event-stream task.
@@ -120,6 +126,12 @@ func NewProfileSet(defaultP AgentProfile, extra []AgentProfile) (ProfileSet, err
 		if len(p.ExecEntry) > 0 && p.ExecEntry[0] == "" {
 			return ProfileSet{}, fmt.Errorf("agent profile %q: execEntry names no program", p.Name)
 		}
+		if len(p.ForwardEntry) > 0 && !p.Isolated {
+			return ProfileSet{}, fmt.Errorf("agent profile %q: forwardEntry is set on a profile that is not isolated", p.Name)
+		}
+		if len(p.ForwardEntry) > 0 && p.ForwardEntry[0] == "" {
+			return ProfileSet{}, fmt.Errorf("agent profile %q: forwardEntry names no program", p.Name)
+		}
 	}
 	return ProfileSet{profiles: all}, nil
 }
@@ -154,20 +166,34 @@ func (ps ProfileSet) ExecRunPlace(name string) protocol.ExecRunPlace {
 // A set with no profile at all is an unconfigured Session (tests); a runner
 // always has its default profile.
 func (ps ProfileSet) ExecPlace(name string) (entry []string, refusal string) {
+	return ps.place(name, "exec entry", func(p AgentProfile) []string { return p.ExecEntry },
+		"exec --host runs on the runner's host (needs exec_host)")
+}
+
+// ForwardPlace is ExecPlace for the runner end of a port forward (forward-place
+// spec F3): entry is the argv that starts the helper holding its sockets.
+func (ps ProfileSet) ForwardPlace(name string) (entry []string, refusal string) {
+	return ps.place(name, "forward entry", func(p AgentProfile) []string { return p.ForwardEntry },
+		"forward --host uses the runner's host (needs forward_local_host or forward_remote_host)")
+}
+
+// place is what both share: whether the profile's agent runs somewhere else,
+// and whether there is a way in. instead is what a refusal offers.
+func (ps ProfileSet) place(name, what string, entryOf func(AgentProfile) []string, instead string) (entry []string, refusal string) {
 	if len(ps.profiles) == 0 {
 		return nil, ""
 	}
 	p, err := ps.Resolve(name)
 	if err != nil {
-		return nil, fmt.Sprintf("agent profile %q is not one of this runner's, so where the task's agent runs is not known; exec --host runs on the runner's host (needs exec_host)", name)
+		return nil, fmt.Sprintf("agent profile %q is not one of this runner's, so where the task's agent runs is not known; %s", name, instead)
 	}
 	if !p.Isolated {
 		return nil, ""
 	}
-	if len(p.ExecEntry) == 0 {
-		return nil, fmt.Sprintf("agent profile %q is isolated and declares no exec entry; exec --host runs on the runner's host (needs exec_host)", p.Name)
+	if entry = entryOf(p); len(entry) == 0 {
+		return nil, fmt.Sprintf("agent profile %q is isolated and declares no %s; %s", p.Name, what, instead)
 	}
-	return p.ExecEntry, ""
+	return entry, ""
 }
 
 // Resolve looks up a profile by name. An empty name resolves to the default
@@ -314,6 +340,7 @@ type agentProfileJSON struct {
 	TranscriptStore       string   `json:"transcriptStore"`
 	Isolated              bool     `json:"isolated"`
 	ExecEntry             []string `json:"execEntry"`
+	ForwardEntry          []string `json:"forwardEntry"`
 
 	// LogFormat is accepted and ignored since A3: restart.py replays a
 	// runner's argv, and an --agent-profiles written before then carries it
@@ -354,6 +381,7 @@ func ParseAgentProfilesJSON(s string) ([]AgentProfile, error) {
 			TranscriptStore:       r.TranscriptStore,
 			Isolated:              r.Isolated,
 			ExecEntry:             r.ExecEntry,
+			ForwardEntry:          r.ForwardEntry,
 		})
 	}
 	return out, nil

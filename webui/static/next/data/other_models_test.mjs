@@ -1,7 +1,7 @@
 import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseRawHexInput, encodeRawTextInput, formatRawChunks, parseHttpHeaders, formatExecSummary } from "./conns_model.js";
+import { parseRawHexInput, encodeRawTextInput, formatRawChunks, parseHttpHeaders, formatExecSummary, formatForwardSummary } from "./conns_model.js";
 import { createLineSink, formatExecResult } from "./exec_model.js";
 
 test("conns_model parses hex, encodes text, and parses HTTP headers", () => {
@@ -29,4 +29,12 @@ test("conns_model formatExecSummary carries the exec's place", () => {
   assert.equal(formatExecSummary({ ...row, place: "task" }).place, "task");
   // A row from a build before the field: no badge, not a guessed place.
   assert.equal(formatExecSummary(row).place, "");
+});
+
+test("conns_model formatForwardSummary carries the forward's place", () => {
+  const row = { forward_id: 3, spec: "127.0.0.1:80 -> h:80", traffic: "place=host  conns=0/0" };
+  assert.equal(formatForwardSummary({ ...row, place: "host" }).place, "host");
+  assert.equal(formatForwardSummary({ ...row, place: "task" }).place, "task");
+  // A row from a build before the field: no badge, not a guessed place.
+  assert.equal(formatForwardSummary(row).place, "");
 });

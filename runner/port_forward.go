@@ -6,6 +6,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/peer"
@@ -44,7 +45,8 @@ func (r *remoteForwardListeners) add(id uint64, ln net.Listener) bool {
 	return true
 }
 
-func (r *remoteForwardListeners) close(id uint64) {
+// close reports whether id was held.
+func (r *remoteForwardListeners) close(id uint64) bool {
 	r.mu.Lock()
 	ln := r.m[id]
 	delete(r.m, id)
@@ -52,6 +54,7 @@ func (r *remoteForwardListeners) close(id uint64) {
 	if ln != nil {
 		_ = ln.Close()
 	}
+	return ln != nil
 }
 
 // closeAll shuts down every tracked listener. Called on connection teardown:
@@ -79,7 +82,8 @@ func (s *Session) rforwardListeners() *remoteForwardListeners {
 }
 
 // handleOpenPortForward waits for the relayed stream, dials the requested
-// TCP target from the runner host, and splices the two. On dial failure it
+// TCP target from the forward's place (forwardSocketsFor), and splices the two.
+// On dial failure it
 // closes the stream (the server splice propagates EOF to the client, which
 // closes the accepted local connection — connection-refused semantics).
 func (s *Session) handleOpenPortForward(ctx context.Context, req *protocol.RunnerOpenPortForwardRequest) {
@@ -89,7 +93,7 @@ func (s *Session) handleOpenPortForward(ctx context.Context, req *protocol.Runne
 	}
 	if req.Direction == protocol.PortForwardDirection_Remote {
 		if req.Protocol == protocol.ForwardProtocol_Udp {
-			s.startUDPRemoteForward(req)
+			s.startUDPRemoteForward(ctx, req)
 			return
 		}
 		s.startRemoteForward(ctx, req)
@@ -105,14 +109,14 @@ func (s *Session) handleOpenPortForward(ctx context.Context, req *protocol.Runne
 		log.Error("port_forward: stream not visible", "stream_id", req.StreamId)
 		return
 	}
-	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	if s.worktreeDirFor(taskIDHex) == "" {
-		log.Error("port_forward: unknown task", "task_id", taskIDHex)
+	sockets, refusal := s.forwardSocketsFor(hex.EncodeToString(req.TaskId.Id[:]), string(req.AgentProfile), req.Host())
+	if refusal != "" {
+		log.Error("port_forward: refused", "task_id", hex.EncodeToString(req.TaskId.Id[:]), "why", refusal)
 		_ = stream.CloseBoth()
 		return
 	}
 	addr := net.JoinHostPort(string(req.RemoteHost), strconv.Itoa(int(req.RemotePort)))
-	conn, err := net.Dial("tcp", addr)
+	conn, err := sockets.DialTCP(ctx, addr)
 	if err != nil {
 		log.Info("port_forward: dial failed", "addr", addr, "err", err)
 		_ = stream.CloseBoth()
@@ -127,10 +131,10 @@ func (s *Session) handleOpenPortForward(ctx context.Context, req *protocol.Runne
 // client to dial the real target.
 func (s *Session) startRemoteForward(ctx context.Context, req *protocol.RunnerOpenPortForwardRequest) {
 	log := s.logger()
-	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	if s.worktreeDirFor(taskIDHex) == "" {
-		log.Error("remote_forward: unknown task", "task_id", taskIDHex)
-		s.sendSetupResult(req.ForwardId, false, "unknown task")
+	sockets, refusal := s.forwardSocketsFor(hex.EncodeToString(req.TaskId.Id[:]), string(req.AgentProfile), req.Host())
+	if refusal != "" {
+		log.Error("remote_forward: refused", "task_id", hex.EncodeToString(req.TaskId.Id[:]), "why", refusal)
+		s.sendSetupResult(req.ForwardId, false, refusal)
 		return
 	}
 	if s.creator == nil {
@@ -138,7 +142,7 @@ func (s *Session) startRemoteForward(ctx context.Context, req *protocol.RunnerOp
 		s.sendSetupResult(req.ForwardId, false, "no stream creator wired")
 		return
 	}
-	ln, err := s.startRemoteForwardListener(ctx, req.ForwardId, string(req.BindAddr), int(req.BindPort))
+	ln, err := listenRemoteForward(ctx, sockets, string(req.BindAddr), int(req.BindPort))
 	if err != nil {
 		log.Info("remote_forward: listen failed", "addr", net.JoinHostPort(string(req.BindAddr), strconv.Itoa(int(req.BindPort))), "err", err)
 		s.sendSetupResult(req.ForwardId, false, err.Error())
@@ -153,6 +157,15 @@ func (s *Session) startRemoteForward(ctx context.Context, req *protocol.RunnerOp
 	}
 	s.sendSetupResult(req.ForwardId, true, "")
 	log.Info("remote_forward: listening", "forward_id", req.ForwardId, "addr", ln.Addr().String())
+	go func() {
+		err := s.acceptRemoteForward(req.ForwardId, ln)
+		if s.rforwardListeners().close(req.ForwardId) {
+			// Not closed by the server: the listener failed, or the helper
+			// holding it ended.
+			log.Info("remote_forward: ended", "forward_id", req.ForwardId, "err", err)
+			s.sendForwardEnded(req.ForwardId, err.Error())
+		}
+	}()
 }
 
 // sendSetupResult tells the server whether this runner's setup for a forward
@@ -168,26 +181,30 @@ func (s *Session) sendSetupResult(forwardID uint64, ok bool, detail string) {
 	_ = s.Sender.Send(m.MustAppend([]byte{byte(appwire.AppKind_RunnerControl)}))
 }
 
-// startRemoteForwardListener binds a TCP listener and starts an accept loop that
-// routes each connection through onRemoteForwardConn.
-func (s *Session) startRemoteForwardListener(ctx context.Context, forwardID uint64, bindAddr string, bindPort int) (net.Listener, error) {
+// listenRemoteForward binds a -R's TCP listener where sockets opens them.
+func listenRemoteForward(ctx context.Context, sockets forwardSockets, bindAddr string, bindPort int) (net.Listener, error) {
+	ctx, cancel := context.WithTimeout(ctx, forwardSetupTimeout)
+	defer cancel()
 	if bindAddr == "" {
 		bindAddr = "127.0.0.1"
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(bindAddr, strconv.Itoa(bindPort)))
-	if err != nil {
-		return nil, err
-	}
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return // listener closed
-			}
-			go s.onRemoteForwardConn(forwardID, conn)
+	return sockets.ListenTCP(ctx, net.JoinHostPort(bindAddr, strconv.Itoa(bindPort)))
+}
+
+// forwardSetupTimeout bounds opening a -R's socket: past the server's own wait
+// (remoteForwardBindTimeout, 5 s) nobody is left to own it.
+const forwardSetupTimeout = 4800 * time.Millisecond
+
+// acceptRemoteForward routes each connection through onRemoteForwardConn until
+// ln fails or is closed, and returns why.
+func (s *Session) acceptRemoteForward(forwardID uint64, ln net.Listener) error {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return err
 		}
-	}()
-	return ln, nil
+		go s.onRemoteForwardConn(forwardID, conn)
+	}
 }
 
 // onRemoteForwardConn creates a stream for one accepted connection, tells the
@@ -273,9 +290,9 @@ func spliceConnStream(conn net.Conn, st trsf.BidirectionalStream) {
 // target findable by the time one does.
 func (s *Session) registerUDPForward(req *protocol.RunnerOpenPortForwardRequest) {
 	log := s.logger()
-	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
-	if s.worktreeDirFor(taskIDHex) == "" {
-		log.Error("udp forward: unknown task", "task_id", taskIDHex)
+	sockets, refusal := s.forwardSocketsFor(hex.EncodeToString(req.TaskId.Id[:]), string(req.AgentProfile), req.Host())
+	if refusal != "" {
+		log.Error("udp forward: refused", "task_id", hex.EncodeToString(req.TaskId.Id[:]), "why", refusal)
 		return
 	}
 	if s.Sender == nil {
@@ -283,7 +300,7 @@ func (s *Session) registerUDPForward(req *protocol.RunnerOpenPortForwardRequest)
 		return
 	}
 	target := targetAddr(string(req.RemoteHost), req.RemotePort)
-	if s.udpForwardRegistry().add(req.ForwardId, target, s.Sender) == nil {
+	if s.udpForwardRegistry().add(req.ForwardId, target, sockets, s.Sender) == nil {
 		log.Info("udp forward: not registered, the connection has ended", "fwd", req.ForwardId)
 		return
 	}

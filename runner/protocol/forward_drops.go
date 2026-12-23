@@ -28,6 +28,10 @@ type ForwardDropCounters struct {
 // read oversize=0 while the sender logged every one.
 func (c *ForwardDropCounters) NoteOversize() { c.oversize.Add(1) }
 
+// NoteQueue records n datagrams a full queue refused on this endpoint, away from
+// trsf: the queue between a runner and the helper that holds the socket.
+func (c *ForwardDropCounters) NoteQueue(n uint64) { c.queue.Add(n) }
+
 // NoteSendError records the outcome of a SendDatagram. A nil error is not a
 // drop and is counted nowhere; the caller passes it anyway so the call site
 // reads as "account for this send" rather than as a branch.

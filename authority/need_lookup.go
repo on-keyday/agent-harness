@@ -27,17 +27,29 @@ func ResumeCap(resumeID protocol.TaskID, exact bool) protocol.Capability {
 }
 
 // ForwardCap is the bit a port forward of direction d needs: -L local, -R
-// remote, --ip link. An unknown direction is local. It is the bit to create
-// and to kill alike -- one function so the two gates cannot disagree.
-func ForwardCap(d protocol.PortForwardDirection) protocol.Capability {
-	switch d {
-	case protocol.PortForwardDirection_Remote:
-		return protocol.Capability_ForwardRemote
-	case protocol.PortForwardDirection_Link:
+// remote, --ip link. An unknown direction is local. host is where the runner's
+// end is (forward-place spec F2): the runner's host, or where the task's agent
+// runs. A link's is the host's under forward_link whatever host says; one that
+// says host is refused by the handler. It is the bit to create and to kill
+// alike -- one function so the two gates cannot disagree.
+func ForwardCap(d protocol.PortForwardDirection, host bool) protocol.Capability {
+	switch {
+	case d == protocol.PortForwardDirection_Link:
 		return protocol.Capability_ForwardLink
+	case d == protocol.PortForwardDirection_Remote && host:
+		return protocol.Capability_ForwardRemoteHost
+	case d == protocol.PortForwardDirection_Remote:
+		return protocol.Capability_ForwardRemote
+	case host:
+		return protocol.Capability_ForwardLocalHost
 	}
 	return protocol.Capability_ForwardLocal
 }
+
+// ForwardPortCaps is every bit ForwardCap answers for a forward that has a host
+// and a port: the bits a to: / ports: condition bounds.
+const ForwardPortCaps = protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote |
+	protocol.Capability_ForwardLocalHost | protocol.Capability_ForwardRemoteHost
 
 // FileTransferCap is the bit a file transfer of direction d needs: reading for
 // a pull, writing for everything else (push, delete, mkdir, and any direction

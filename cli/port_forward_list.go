@@ -186,6 +186,22 @@ func PortForwardDirFlag(d protocol.PortForwardDirection) string {
 	return "-L"
 }
 
+// PortForwardPlace names where the runner's end of a forward is: "task", where
+// the task's agent runs, or "host", the runner's host. An ip link's end is
+// always the host's (it has a bit of its own, forward_link). Every row has one,
+// and every surface prints it. One implementation for the CLI, the TUI and the
+// browser.
+func PortForwardPlace(fi *protocol.PortForwardInfo) string {
+	return forwardPlaceWord(fi.Host() || fi.Direction == protocol.PortForwardDirection_Link)
+}
+
+func forwardPlaceWord(host bool) string {
+	if host {
+		return "host"
+	}
+	return "task"
+}
+
 // PortForwardInfoLines returns the header plus one line per forward, matching
 // the shape of ConnInfoLines.
 func PortForwardInfoLines(fs []protocol.PortForwardInfo) []string {
@@ -220,8 +236,8 @@ func PortForwardTrafficLine(fi *protocol.PortForwardInfo) string {
 	if fi.LastActivityUnixMs != 0 {
 		last = time.Since(time.UnixMilli(int64(fi.LastActivityUnixMs))).Truncate(time.Second).String() + " ago"
 	}
-	line := fmt.Sprintf("to-target=%s  from-target=%s  last=%s  taps=%d",
-		FormatByteCount(fi.BytesToTarget), FormatByteCount(fi.BytesFromTarget),
+	line := fmt.Sprintf("place=%s  to-target=%s  from-target=%s  last=%s  taps=%d",
+		PortForwardPlace(fi), FormatByteCount(fi.BytesToTarget), FormatByteCount(fi.BytesFromTarget),
 		last, fi.Taps)
 	// A link has no connections and no flows, so it has no conns to report --
 	// gated on the direction, which is whether the subject exists, never on
@@ -280,6 +296,8 @@ type portForwardJSON struct {
 	// omits the datagram columns.
 	Protocol string `json:"protocol"`
 	Route    string `json:"route"`
+	// "task" or "host" (PortForwardPlace), on every row.
+	Place string `json:"place"`
 	// Traffic. Always emitted, zeros included — the JSON form carries
 	// everything, with no elision.
 	BytesToTarget      uint64 `json:"bytes_to_target"`
@@ -388,6 +406,7 @@ func PortForwardInfoJSONLine(fi *protocol.PortForwardInfo) string {
 		// for where relying on it went wrong).
 		Protocol: fi.Protocol.String(),
 		Route:    fi.Route.String(),
+		Place:    PortForwardPlace(fi),
 
 		BytesToTarget:      fi.BytesToTarget,
 		BytesFromTarget:    fi.BytesFromTarget,
@@ -410,6 +429,10 @@ func PortForwardInfoJSONLine(fi *protocol.PortForwardInfo) string {
 func PortForwardOrigin(fi *protocol.PortForwardInfo) string {
 	return strings.ToLower(fi.OriginKind.String()) + " " + string(fi.OriginCid)
 }
+
+// ForwardHostSuffix ends a workspace `forward` value whose runner end is on the
+// runner's host: `-L 3000 --host`, as the command line spells it.
+const ForwardHostSuffix = " --host"
 
 // PortForwardConfigSpec renders a registered forward as the `-L …` / `-R …`
 // value a workspace config holds, and reports whether it can be rendered at
@@ -439,9 +462,15 @@ func PortForwardConfigSpec(fi *protocol.PortForwardInfo) (string, bool) {
 	// The protocol suffix is part of the SPEC, so it has to survive here or a
 	// saved workspace re-applies a udp forward as a tcp one — silently, and
 	// with the wrong thing listening on the port.
-	return fmt.Sprintf("%s %s:%d:%s:%d%s", PortForwardDirFlag(fi.Direction),
+	spec := fmt.Sprintf("%s %s:%d:%s:%d%s", PortForwardDirFlag(fi.Direction),
 		fi.BindAddr, fi.BindPort, fi.TargetHost, fi.TargetPort,
-		protocolSuffix(fi.Protocol)), true
+		protocolSuffix(fi.Protocol))
+	// The place survives for the same reason: without it a forward to the
+	// runner's host would be saved as one into the task's environment.
+	if fi.Host() {
+		spec += ForwardHostSuffix
+	}
+	return spec, true
 }
 
 // PortForwardDatagramCell renders a datagram row's (udp, ip) accounting

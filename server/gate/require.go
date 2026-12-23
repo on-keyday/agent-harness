@@ -83,7 +83,7 @@ func (p Principal) RequireForward(id uint64) (Permit[ForwardDirection], Verdict)
 	if !ok || !p.Visible(f.TaskHex) {
 		return Permit[ForwardDirection]{}, notFound()
 	}
-	need := authority.ForwardCap(f.Direction)
+	need := authority.ForwardCap(f.Direction, f.Host)
 	if !p.Has(need) || !p.InScopeIgnoringCondition(need, f.TaskHex) {
 		return Permit[ForwardDirection]{}, denied(need)
 	}

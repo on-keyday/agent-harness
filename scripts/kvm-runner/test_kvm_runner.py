@@ -190,6 +190,9 @@ class MultiAgentTest(unittest.TestCase):
         # declaration that keeps exec_run off the guest's host travels with it.
         self.assertIs(profiles[0]["isolated"], True)
         self.assertEqual(profiles[0]["execEntry"], [f"{kvm.GUEST_KIT}/scripts/sandbox/exec-in-podman.sh", "--"])
+        # The way in for a forward: the guest's script, then the CONTAINER's binary.
+        self.assertEqual(profiles[0]["forwardEntry"], [f"{kvm.GUEST_KIT}/scripts/sandbox/exec-in-podman.sh", "--",
+                                                       "/usr/local/bin/sandbox-connect-proxy", "forward-stdio"])
 
     def test_a_sandbox_default_runs_the_wrapper_sandbox_put_in_the_guest(self):
         f = self.flags("sandbox-claude,bash")
@@ -197,11 +200,14 @@ class MultiAgentTest(unittest.TestCase):
         self.assertEqual(f["--transcript-helper"], f"{kvm.GUEST_BIN}/harness-transcript")
         self.assertEqual(f["--agent-isolated"], "true")
         self.assertEqual(f["--agent-exec-entry"], f"{kvm.GUEST_KIT}/scripts/sandbox/exec-in-podman.sh --")
+        self.assertEqual(f["--agent-forward-entry"], f"{kvm.GUEST_KIT}/scripts/sandbox/exec-in-podman.sh -- "
+                                                     "/usr/local/bin/sandbox-connect-proxy forward-stdio")
 
     def test_an_unsandboxed_default_declares_no_isolation(self):
         f = self.flags("claude,bash")
         self.assertNotIn("--agent-isolated", f)
         self.assertNotIn("--agent-exec-entry", f)
+        self.assertNotIn("--agent-forward-entry", f)
 
     def test_one_agent_has_no_profiles_flag(self):
         self.assertNotIn("--agent-profiles", self.flags("claude"))

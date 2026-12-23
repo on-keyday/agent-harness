@@ -41,6 +41,11 @@ func TestWorkspaceForwardParse(t *testing.T) {
 	if wa := parseWorkspaceForward(t, "rm", "dev", wfTask, "-L", "3000"); wa.Sub != verb.SubForwardRm {
 		t.Errorf("rm parsed as %q", wa.Sub)
 	}
+	// --host makes every value of the line a forward on the runner's host.
+	wa = parseWorkspaceForward(t, "add", "dev", wfTask, "-L", "3000", "-R", "8080", "--host")
+	if got := strings.Join(workspaceForwardValues(wa), "|"); got != "-L 3000 --host|-R 8080 --host" {
+		t.Errorf("--host gives %q", got)
+	}
 	if _, _, err := verb.ParseCLICommand([]string{"workspace", "forward", "add", "dev", wfTask}, nil); err == nil {
 		t.Error("add with neither -L nor -R parsed")
 	}

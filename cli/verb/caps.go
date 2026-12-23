@@ -45,6 +45,10 @@ func GrantableCaps() []protocol.Capability {
 		protocol.Capability_FileWrite,
 		protocol.Capability_ForwardLocal,
 		protocol.Capability_ForwardRemote,
+		// The same two with the runner's end on the runner's host instead of
+		// where the task's agent runs; no bit of the four implies another.
+		protocol.Capability_ForwardLocalHost,
+		protocol.Capability_ForwardRemoteHost,
 		// forward_link after the two port-forward bits, and implied by neither:
 		// a port forward names one target, a link names none.
 		protocol.Capability_ForwardLink,
@@ -176,19 +180,30 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_FileWrite:
 		return "write or delete files in task worktrees (file push / delete)"
 	case protocol.Capability_ForwardLocal:
-		return "open local port forwards (-L); also lists and stops them (forward ls rows name the target). " +
+		return "open local port forwards (-L, -W): the runner connects FROM WHERE THE TASK'S AGENT RUNS, inside the sandbox of a task whose agent profile is isolated " +
+			"(a profile with no way in refuses), from the runner's host when the profile is not isolated, so it hands over at most what the task's own agent reaches; " +
+			"also lists and stops those (forward ls rows name the target). " +
 			"A to: condition (--grant-condition forward_local=to:HOST:PORT,…) bounds the host and port the runner connects to, compared as text: a name is never resolved"
 	case protocol.Capability_ForwardRemote:
-		return "open remote port forwards (-R); also lists and stops them. " +
+		return "open remote port forwards (-R): the runner listens WHERE THE TASK'S AGENT RUNS, on a sandboxed task's own loopback; also lists and stops those. " +
 			"A to: condition (--grant-condition forward_remote=to:HOST:PORT,…) bounds the address and port the runner listens on (no address given is 127.0.0.1)"
+	case protocol.Capability_ForwardLocalHost:
+		return "open local port forwards that connect FROM THE RUNNER'S HOST (forward -L / -W with --host), whatever the task's agent runs in: " +
+			"the host's loopback and network, which a sandboxed task's own agent does not reach; also lists and stops those. " +
+			"NOT implied by forward_local and does not imply it. " +
+			"A to: condition (--grant-condition forward_local_host=to:HOST:PORT,…) bounds the host and port as for forward_local"
+	case protocol.Capability_ForwardRemoteHost:
+		return "open remote port forwards that listen ON THE RUNNER'S HOST (forward -R with --host), whatever the task's agent runs in; also lists and stops those. " +
+			"NOT implied by forward_remote and does not imply it. " +
+			"A to: condition (--grant-condition forward_remote_host=to:HOST:PORT,…) bounds the address and port the runner listens on as for forward_remote"
 	case protocol.Capability_ForwardLink:
 		return "put a network interface at each end of a forward (forward --ip): every service bound to all addresses " +
 			"on either host becomes reachable from the other, over any IP protocol; " +
-			"NOT implied by forward_local or forward_remote"
+			"always on the runner's host, also for a sandboxed task; NOT implied by any other forward bit"
 	case protocol.Capability_ForwardTap:
 		return "read the payload crossing a port forward (forward tap) — cleartext, " +
 			"so routinely Authorization headers, git credentials and database passwords; " +
-			"NOT implied by forward_local or forward_remote, and not needed for the byte counts on `forward ls`; it also lists the forwards in its scope"
+			"NOT implied by the bits that open a forward, and not needed for the byte counts on `forward ls`; it also lists the forwards in its scope"
 	case protocol.Capability_ExecTap:
 		return "read the payload crossing an out-of-band exec (exec tap) — its stdin as well as its output, " +
 			"which through the ssh gateway is whatever the remote tool speaks, typed passwords included; " +
@@ -598,9 +613,13 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_ForwardTap:    {tier: TierStrong},
 	protocol.Capability_ForwardLocal:  {tier: TierStrong},
 	protocol.Capability_ForwardRemote: {tier: TierStrong},
-	protocol.Capability_ForwardLink:   {tier: TierStrong},
-	protocol.Capability_ExecCowrite:   {tier: TierMid, impliedBy: []protocol.Capability{protocol.Capability_ExecControl}},
-	protocol.Capability_ExecRun:       {tier: TierMid},
+	// Strong as the two they split from: a network position on the runner's
+	// host, outside any sandbox.
+	protocol.Capability_ForwardLocalHost:  {tier: TierStrong},
+	protocol.Capability_ForwardRemoteHost: {tier: TierStrong},
+	protocol.Capability_ForwardLink:       {tier: TierStrong},
+	protocol.Capability_ExecCowrite:       {tier: TierMid, impliedBy: []protocol.Capability{protocol.Capability_ExecControl}},
+	protocol.Capability_ExecRun:           {tier: TierMid},
 	// Strong: the runner's host as the runner's user, outside any sandbox.
 	protocol.Capability_ExecHost:      {tier: TierStrong},
 	protocol.Capability_FileWrite:     {tier: TierMid},

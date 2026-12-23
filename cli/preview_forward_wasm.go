@@ -31,6 +31,7 @@ type pinSlot struct {
 	taskID    string
 	host      string
 	port      int
+	onHost    bool // the runner connects from its host (forward_local_host)
 	gen       uint64
 	stop      context.CancelFunc
 	// ready settles when the registration below finishes, successfully or not.
@@ -54,8 +55,8 @@ var (
 // OpenPreviewPin registers the reach for the preview under key and holds it.
 // Any previous registration for key is superseded and closed first. Returns the
 // forward id so the page can show what an operator would kill.
-func OpenPreviewPin(ctx context.Context, c *Client, key, taskIDHex, host string, port int) (uint64, error) {
-	mine := &pinSlot{gen: 0, taskID: taskIDHex, host: host, port: port, ready: newPinReady()}
+func OpenPreviewPin(ctx context.Context, c *Client, key, taskIDHex, host string, port int, onHost bool) (uint64, error) {
+	mine := &pinSlot{gen: 0, taskID: taskIDHex, host: host, port: port, onHost: onHost, ready: newPinReady()}
 	pinMu.Lock()
 	old := pinSlots[key]
 	gen := pinGen.Add(1)
@@ -72,7 +73,7 @@ func OpenPreviewPin(ctx context.Context, c *Client, key, taskIDHex, host string,
 	// nobody's decision.
 	ctrl, fid, err := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
 		"", 0, host, port, protocol.ClientEndpointKind_InProcessPreview,
-		protocol.ForwardProtocol_Tcp, protocol.DataPlaneRoute_Splice)
+		protocol.ForwardProtocol_Tcp, protocol.DataPlaneRoute_Splice, onHost)
 	if err != nil {
 		pinMu.Lock()
 		if slot := pinSlots[key]; slot != nil && slot.gen == gen {
@@ -167,9 +168,9 @@ func PreviewPinFetch(ctx context.Context, c *Client, key string, spec HTTPReques
 	var taskID, host string
 	var port int
 	var fid uint64
-	var live bool
+	var live, onHost bool
 	if cur != nil {
-		taskID, host, port, fid = cur.taskID, cur.host, cur.port, cur.forwardID
+		taskID, host, port, onHost, fid = cur.taskID, cur.host, cur.port, cur.onHost, cur.forwardID
 		live = cur.ctrl != nil
 	}
 	pinMu.Unlock()
@@ -186,7 +187,7 @@ func PreviewPinFetch(ctx context.Context, c *Client, key string, spec HTTPReques
 	// The fetch rides the PIN's registration rather than making one of its
 	// own — which is what the pin is for — so its bytes land on the pin's row
 	// and are tappable without a row per request.
-	st, err := c.OpenPortForward(ctx, taskID, host, port, fid)
+	st, err := c.OpenPortForward(ctx, taskID, host, port, onHost, fid)
 	if err != nil {
 		return nil, err
 	}

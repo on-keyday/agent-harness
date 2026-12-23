@@ -70,8 +70,9 @@ var InternalPermitCallers = map[string][]string{
 	// handler holding one for another kind cannot end a forward or an exec it
 	// did not register.
 	"RegisteredBy": {
-		"port_forward.go:handleRegisterPortForward",
-		"port_forward.go:registerRemoteForward",
+		"port_forward.go:finishLocalForward",
+		"port_forward.go:finishRemoteForward",
+		"port_forward.go:prepareForwardPlace",
 	},
 	"RollbackOf": {"exec_run.go:openExecRun"},
 	// A watcher's fire, checked against its requester as it stands (D20).

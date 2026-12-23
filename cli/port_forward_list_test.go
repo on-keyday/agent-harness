@@ -310,3 +310,38 @@ func TestForwardSnapshotRowCarriesRawAndRendered(t *testing.T) {
 		t.Fatalf("traffic line: %v", m["traffic"])
 	}
 }
+
+// The place is on every row, in each form: the text line, the JSON line, the
+// browser's row, and the workspace value.
+func TestPortForwardPlaceIsShownEverywhere(t *testing.T) {
+	fi := &protocol.PortForwardInfo{ForwardId: 1, ClientEndpoint: protocol.ClientEndpointKind_OsSocket,
+		BindAddr: []byte("127.0.0.1"), BindPort: 80, TargetHost: []byte("127.0.0.1"), TargetPort: 80}
+	for _, want := range []string{"task", "host"} {
+		fi.SetHost(want == "host")
+		if got := PortForwardTrafficLine(fi); !strings.Contains(got, "place="+want+"  ") {
+			t.Errorf("traffic line %q, want place=%s", got, want)
+		}
+		if got := PortForwardInfoJSONLine(fi); !strings.Contains(got, `"place":"`+want+`"`) {
+			t.Errorf("json %s, want place %s", got, want)
+		}
+		if got := ForwardSnapshotRow(fi)["place"]; got != want {
+			t.Errorf("browser row place %v, want %s", got, want)
+		}
+		if spec, ok := PortForwardConfigSpec(fi); !ok || strings.HasSuffix(spec, " --host") != (want == "host") {
+			t.Errorf("workspace value %q for place %s", spec, want)
+		}
+	}
+	// A link's end is the runner's host whatever the flag says.
+	link := &protocol.PortForwardInfo{Direction: protocol.PortForwardDirection_Link}
+	if got := PortForwardPlace(link); got != "host" {
+		t.Errorf("a link's place is %q", got)
+	}
+}
+
+func TestRegisterPlaceUnavailableCarriesTheReason(t *testing.T) {
+	r := &protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_PlaceUnavailable}
+	r.SetDetail([]byte("runner: no way in; --host needs forward_local_host"))
+	if err := registerResponseError(r); err == nil || !strings.Contains(err.Error(), "forward_local_host") {
+		t.Fatalf("%v", err)
+	}
+}

@@ -39,8 +39,8 @@ const (
 	ClauseAttachMode                        // AttachModeCap(mode)
 	ClauseFileDirection                     // FileTransferCap(direction)
 	ClauseFileList                          // ListFiles: file_read or file_write
-	ClauseForwardOpen                       // OpenPortForward: forward_local
-	ClauseForwardRegister                   // ForwardCap(direction)
+	ClauseForwardOpen                       // OpenPortForward: ForwardCap(local, host)
+	ClauseForwardRegister                   // ForwardCap(direction, host)
 	ClauseActionRead                        // ActionList: action_admin or exec_run
 	ClauseRecordSwitch                      // RecordSwitchCap(on)
 	ClauseRestore                           // RestoreCap(list_only)
@@ -141,7 +141,7 @@ type Need struct {
 //
 // OpenFileTransfer / ListFiles are direction-dependent, RegisterPortForward is
 // direction-dependent (its gate moved off OpenPortForward, which is now
-// unconditionally ForwardLocal); List / ListPortForwards is INFO-scoped
+// always a local one, of either place); List / ListPortForwards is INFO-scoped
 // (visibleToCaller, not a single cap); KillPortForward is direction-dependent AND the
 // direction is only known after the registry lookup, so its gate lives inline
 // in the dispatch case, after the registry lookup.
@@ -446,7 +446,7 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 			Report: protocol.Capability_FileRead,
 		})
 	case protocol.TaskControlKind_OpenPortForward:
-		n.Clauses = append(n.Clauses, same(ClauseForwardOpen, protocol.Capability_ForwardLocal))
+		n.Clauses = append(n.Clauses, same(ClauseForwardOpen, ForwardCap(protocol.PortForwardDirection_Local, bodyOf(req.OpenPortForward()).Host())))
 	case protocol.TaskControlKind_OpenExecRun:
 		n.Clauses = append(n.Clauses, same(ClauseExecPlace, ExecPlaceCap(bodyOf(req.OpenExecRun()).Host())))
 	case protocol.TaskControlKind_ActionList:
@@ -492,7 +492,8 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 			n.Clauses = append(n.Clauses, same(ClauseRecordOn, RecordOnCap))
 		}
 	case protocol.TaskControlKind_RegisterPortForward:
-		n.Clauses = append(n.Clauses, same(ClauseForwardRegister, ForwardCap(bodyOf(req.RegisterPortForward()).Direction)))
+		rf := bodyOf(req.RegisterPortForward())
+		n.Clauses = append(n.Clauses, same(ClauseForwardRegister, ForwardCap(rf.Direction, rf.Host())))
 	case protocol.TaskControlKind_RecordSwitch:
 		rs := bodyOf(req.RecordSwitch())
 		n.Clauses = append(n.Clauses, same(ClauseRecordSwitch, RecordSwitchCap(rs.On())))
@@ -523,10 +524,10 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_SessionMode:
 		n.Later = append(n.Later, scheduleBinding)
 	case protocol.TaskControlKind_KillPortForward:
-		// The bit is ForwardCap of the forward's direction, known after the
+		// The bit is ForwardCap of the forward's direction and place, known after the
 		// registry lookup; the refusal names that bit.
-		n.Later = append(n.Later, Later{ID: LaterForwardDirection, What: "forward direction", Possible: protocol.Capability_ForwardLocal |
-			protocol.Capability_ForwardRemote | protocol.Capability_ForwardLink})
+		n.Later = append(n.Later, Later{ID: LaterForwardDirection, What: "forward direction", Possible: ForwardPortCaps |
+			protocol.Capability_ForwardLink})
 	case protocol.TaskControlKind_ExecRunKill:
 		// Never PermissionDenied: a missing bit answers NotFound, so a refusal
 		// cannot confirm that an exec the caller may not see exists.
@@ -665,11 +666,12 @@ func ScopeBit(req *protocol.TaskControlRequest, held protocol.Capability) (proto
 	case protocol.TaskControlKind_OpenFileTransfer:
 		return FileTransferCap(bodyOf(req.OpenFileTransfer()).Direction), true
 	case protocol.TaskControlKind_OpenPortForward:
-		return ForwardCap(protocol.PortForwardDirection_Local), true
+		return ForwardCap(protocol.PortForwardDirection_Local, bodyOf(req.OpenPortForward()).Host()), true
 	case protocol.TaskControlKind_OpenExecRun:
 		return ExecPlaceCap(bodyOf(req.OpenExecRun()).Host()), true
 	case protocol.TaskControlKind_RegisterPortForward:
-		return ForwardCap(bodyOf(req.RegisterPortForward()).Direction), true
+		rf := bodyOf(req.RegisterPortForward())
+		return ForwardCap(rf.Direction, rf.Host()), true
 	case protocol.TaskControlKind_RecordSwitch:
 		return RecordSwitchCap(bodyOf(req.RecordSwitch()).On()), true
 	case protocol.TaskControlKind_RestoreTasks:
@@ -760,9 +762,19 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 			}))
 		}
 	case protocol.TaskControlKind_RegisterPortForward:
-		for v := 0; v < 256; v++ {
+		for v := 0; v < 512; v++ {
 			out = append(out, mk(func(r *protocol.TaskControlRequest) {
-				r.SetRegisterPortForward(protocol.RegisterPortForwardRequest{Direction: protocol.PortForwardDirection(v)})
+				rf := protocol.RegisterPortForwardRequest{Direction: protocol.PortForwardDirection(v % 256)}
+				rf.SetHost(v >= 256)
+				r.SetRegisterPortForward(rf)
+			}))
+		}
+	case protocol.TaskControlKind_OpenPortForward:
+		for _, host := range []bool{false, true} {
+			out = append(out, mk(func(r *protocol.TaskControlRequest) {
+				var pf protocol.OpenPortForwardRequest
+				pf.SetHost(host)
+				r.SetOpenPortForward(pf)
 			}))
 		}
 	case protocol.TaskControlKind_RecordSwitch:

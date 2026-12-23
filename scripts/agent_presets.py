@@ -112,7 +112,7 @@ _TRANSCRIPT_HELPER = str(bin_path("harness-transcript"))
 #
 # name -> {bin, oneshotArgv, resumeOneshotArgv, interactiveArgv,
 # resumeInteractiveArgv, interactivePrompt, streamAdapter, transcriptStore,
-# agentArgs}, plus isolated and execEntry, which are not written per entry
+# agentArgs}, plus isolated, execEntry and forwardEntry, which are not written per entry
 # but set for the whole table below the sandbox derivation's comment. interactivePrompt is how a PTY open hands over that prompt:
 # "argv" fills the interactive templates' {prompt}; "typed" types it into the
 # terminal once the agent turns bracketed paste on, for an agent whose TUI has
@@ -539,9 +539,18 @@ _SANDBOX_AGENT_ARGS = {
 # there (fail-closed) until that runtime has an entry of its own.
 _SANDBOX_EXEC_ENTRY = [str(_SANDBOX_DIR / "exec-in-podman.sh"), "--"]
 
+# Where the runner's end of a `forward` is
+# (docs/superpowers/specs/2026-12-23-forward-place-design.md, F6): the argv of
+# one process per task that opens sockets where the agent runs and carries them
+# over its stdio. It goes in through the exec entry, so it has the agent's uid
+# and limits, and it is the image's own binary, so an image built before this
+# has none and a sandbox forward is refused until scripts/sandbox/build.sh.
+_SANDBOX_FORWARD_ENTRY = [*_SANDBOX_EXEC_ENTRY, "/usr/local/bin/sandbox-connect-proxy", "forward-stdio"]
+
 for _entry in KNOWN_AGENT_PRESETS.values():
     _entry["isolated"] = False
     _entry["execEntry"] = []
+    _entry["forwardEntry"] = []
 
 for _base, _args in _SANDBOX_AGENT_ARGS.items():
     _entry = dict(KNOWN_AGENT_PRESETS[_base])
@@ -549,6 +558,7 @@ for _base, _args in _SANDBOX_AGENT_ARGS.items():
     _entry["agentArgs"] = _args
     _entry["isolated"] = True
     _entry["execEntry"] = list(_SANDBOX_EXEC_ENTRY)
+    _entry["forwardEntry"] = list(_SANDBOX_FORWARD_ENTRY)
     KNOWN_AGENT_PRESETS[f"sandbox-{_base}"] = _entry
 
 # Back-compat: `sandbox` is what the claude-only kit was called, and existing
@@ -570,6 +580,7 @@ _CONFLICTING_FLAGS = (
     "--agent-transcript-store",
     "--agent-isolated",
     "--agent-exec-entry",
+    "--agent-forward-entry",
     "--agent-profiles",
     "--transcript-helper",
 )
@@ -667,6 +678,7 @@ def agent_profiles_json(names: list[str]) -> str:
                 "agentArgs": p["agentArgs"].split(),
                 "isolated": p["isolated"],
                 "execEntry": list(p["execEntry"]),
+                "forwardEntry": list(p["forwardEntry"]),
             }
         )
     return json.dumps(profiles)
@@ -693,15 +705,16 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     transcriptStore. ``--agent-args`` is
     emitted only when the default preset carries agentArgs (a sandbox-*
     preset), because emitting it empty would collide with a caller's own.
-    ``--agent-isolated`` and ``--agent-exec-entry`` are emitted only for an
-    isolated default (a sandbox-* preset): where an `exec` on its tasks runs.
+    ``--agent-isolated``, ``--agent-exec-entry`` and ``--agent-forward-entry``
+    are emitted only for an isolated default (a sandbox-* preset): where an
+    `exec` on its tasks runs, and where a `forward` on them opens its sockets.
 
     Any REMAINING names are serialized into a single ``--agent-profiles``
     JSON array flag, matching the wire shape
     runner.ParseAgentProfilesJSON expects: objects with
     name/bin/oneshotArgv/resumeOneshotArgv/interactiveArgv/
     resumeInteractiveArgv/interactivePrompt/streamAdapter/transcriptStore/agentArgs/
-    isolated/execEntry,
+    isolated/execEntry/forwardEntry,
     argv fields as
     JSON string arrays (runner/agent_profile.go).
 
@@ -783,6 +796,8 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
         out += ["--agent-isolated", "true"]
     if default["execEntry"]:
         out += ["--agent-exec-entry", shlex.join(default["execEntry"])]
+    if default["forwardEntry"]:
+        out += ["--agent-forward-entry", shlex.join(default["forwardEntry"])]
 
     extra_names = names[1:]
     if extra_names:

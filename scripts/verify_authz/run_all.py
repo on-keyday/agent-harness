@@ -32,7 +32,7 @@ DECIDED = {
 # Case groups of features the baseline does not have: the baseline run leaves
 # them out (--skip-sections) and the comparison ignores them on the current one.
 CURRENT_ONLY = {"issue": "issue-decide/", "issue-scope": "issue-scope/", "bound-caps": "bound-caps/",
-                "runner-scope": "runner-scope/", "runner-maint": "runner-maint/", "runner-view": "runner-view/", "forward-host": "forward-host/", "exec-place": "exec-place/"}
+                "runner-scope": "runner-scope/", "runner-maint": "runner-maint/", "runner-view": "runner-view/", "forward-host": "forward-host/", "exec-place": "exec-place/", "forward-place": "forward-place/"}
 
 
 def main():
@@ -55,10 +55,13 @@ def main():
     profiles = json.loads(agent_profiles_json(["bash"]))
     profiles.append({"name": "authz-stream", "bin": "bash",
                      "streamAdapter": str(root / "scripts/verify_authz/stream_fixture.py")})
-    # exec-place (current only): the baseline runner ignores the two keys.
+    # exec-place, forward-place (current only): the baseline runner ignores
+    # the keys it does not know.
     profiles.append({"name": "authz-sealed", "bin": "bash", "isolated": True})
     profiles.append({"name": "authz-entered", "bin": "bash", "isolated": True,
-                     "execEntry": [str(root / "scripts/verify_authz/exec_entry_fixture.sh")]})
+                     "execEntry": [str(root / "scripts/verify_authz/exec_entry_fixture.sh")],
+                     "forwardEntry": [str(root / "scripts/verify_authz/forward_entry_fixture.sh"),
+                                      str(root / "bin/sandbox-connect-proxy")]})
     baseline = work / "before"
     baseline.mkdir()
     archive = work / "before.tar"

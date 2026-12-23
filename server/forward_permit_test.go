@@ -66,7 +66,8 @@ func TestDisplacedRunnerEndsItsStateForwards(t *testing.T) {
 	h.Registry.Add(&RunnerEntry{ID: oldConn, Identity: testRunnerID("runner-1"), Conn: &fakeConn{id: oldConn}})
 	ctrl := newRecordingBidiStream(1)
 	pf := &portForward{direction: protocol.PortForwardDirection_Remote, protocolKind: protocol.ForwardProtocol_Tcp,
-		taskIDHex: taskHex, runnerID: testRunnerID("runner-1"), runnerCID: oldConn.String(), control: ctrl}
+		taskIDHex: taskHex, runnerID: testRunnerID("runner-1"), control: ctrl}
+	pf.setHolder(oldConn.String())
 	id := h.pforwards().add(pf)
 
 	h.DropRunnerStateForwards(oldConn)
@@ -99,6 +100,7 @@ func TestClosedControlStreamEndsTheForwardOnALiveConnection(t *testing.T) {
 	copyHexToID(t, taskHex, &tid)
 	req := &protocol.RegisterPortForwardRequest{TaskId: tid, Direction: protocol.PortForwardDirection_Local,
 		TargetPort: 5432, BindPort: 18081}
+	req.SetHost(true) // asks no runner
 	cond := gate.TestPermit[gate.Condition](taskHex, 0)
 	resp := h.handleRegisterPortForward(cond, clientConn, req, clientCID)
 	if resp.Status != protocol.OpenPortForwardStatus_Ok {
@@ -288,6 +290,7 @@ func TestResumeBeforeReapEndsThePreviousRunsForwards(t *testing.T) {
 	reg := func(port uint16) uint64 {
 		conn := &fakeConn{id: cid, nextBidi: newRecordingBidiStream(trsf.StreamID(port))}
 		req := &protocol.RegisterPortForwardRequest{TaskId: tid, Direction: protocol.PortForwardDirection_Local, TargetPort: 5432, BindPort: port}
+		req.SetHost(true) // asks no runner
 		resp := h.handleRegisterPortForward(conditionPermit(req.TaskId), conn, req, cid)
 		if resp.Status != protocol.OpenPortForwardStatus_Ok {
 			t.Fatalf("register: %v", resp.Status)

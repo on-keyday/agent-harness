@@ -1163,6 +1163,10 @@
           },
           "type": "array"
         },
+        "host": {
+          "default": false,
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -1198,6 +1202,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "host": {
+          "default": false,
+          "type": "boolean"
         },
         "name": {
           "type": "string"

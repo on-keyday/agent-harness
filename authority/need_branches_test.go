@@ -25,7 +25,8 @@ const (
 	cObserve  = protocol.Capability_BoardObserve
 	cPersistB = protocol.Capability_BoardPersist
 	cMember   = protocol.Capability_BoardMember
-	cFwdAll   = protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote | protocol.Capability_ForwardLink
+	cFwdAll   = protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote | protocol.Capability_ForwardLink |
+		protocol.Capability_ForwardLocalHost | protocol.Capability_ForwardRemoteHost
 )
 
 func req(k protocol.TaskControlKind, set func(*protocol.TaskControlRequest)) *protocol.TaskControlRequest {
@@ -100,6 +101,15 @@ func needWithoutIDs(n Need) Need {
 	return n
 }
 
+// register is a RegisterPortForward of direction d on place host.
+func register(d protocol.PortForwardDirection, host bool) *protocol.TaskControlRequest {
+	r := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RegisterPortForward}}
+	rf := protocol.RegisterPortForwardRequest{Direction: d}
+	rf.SetHost(host)
+	r.SetRegisterPortForward(rf)
+	return r
+}
+
 func TestRequestNeedBranches(t *testing.T) {
 	someone := protocol.TaskID{Id: [16]byte{7}}
 	scheduleBinding := Later{What: "schedule binding", Possible: cSchedEd, Report: cSchedEd}
@@ -145,6 +155,18 @@ func TestRequestNeedBranches(t *testing.T) {
 		{"register remote", req(protocol.TaskControlKind_RegisterPortForward, func(r *protocol.TaskControlRequest) {
 			r.SetRegisterPortForward(protocol.RegisterPortForwardRequest{Direction: protocol.PortForwardDirection_Remote})
 		}), Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ForwardRemote)}}},
+		// The place picks the bit (forward-place spec F2): neither admits the other.
+		{"open port forward on the host", req(protocol.TaskControlKind_OpenPortForward, func(r *protocol.TaskControlRequest) {
+			var of protocol.OpenPortForwardRequest
+			of.SetHost(true)
+			r.SetOpenPortForward(of)
+		}), Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ForwardLocalHost)}}},
+		{"register local on the host", register(protocol.PortForwardDirection_Local, true),
+			Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ForwardLocalHost)}}},
+		{"register remote on the host", register(protocol.PortForwardDirection_Remote, true),
+			Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ForwardRemoteHost)}}},
+		{"register link, whatever host says", register(protocol.PortForwardDirection_Link, true),
+			Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ForwardLink)}}},
 		{"register link", req(protocol.TaskControlKind_RegisterPortForward, func(r *protocol.TaskControlRequest) {
 			r.SetRegisterPortForward(protocol.RegisterPortForwardRequest{Direction: protocol.PortForwardDirection_Link})
 		}), Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_ForwardLink)}}},
@@ -281,6 +303,9 @@ func TestScopeBit(t *testing.T) {
 		er.SetHost(true)
 		r.SetOpenExecRun(er)
 	}), protocol.Capability_All, protocol.Capability_ExecHost, true)
+
+	check("forward where the agent runs", register(protocol.PortForwardDirection_Remote, false), protocol.Capability_All, protocol.Capability_ForwardRemote, true)
+	check("forward on the host", register(protocol.PortForwardDirection_Remote, true), protocol.Capability_All, protocol.Capability_ForwardRemoteHost, true)
 
 	check("cancel (central)", reqOf(protocol.TaskControlKind_Cancel), protocol.Capability_All, 0, false)
 	check("fresh spawn (no target)", open(protocol.TaskID{}, false, true, false), protocol.Capability_All, 0, false)

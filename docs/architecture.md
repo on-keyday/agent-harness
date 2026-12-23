@@ -50,7 +50,9 @@
       `-L [bind:]lport:rhost:rport` (SSH `-L` style — the runner dials
       `rhost:rport`, bytes relayed over the same transport; a bare port
       is shorthand for `port:127.0.0.1:port`, and `-R` takes the same
-      one; `-L` repeatable, foreground until Ctrl-C). A trailing `/udp`
+      one; `-L` repeatable, foreground until Ctrl-C). The runner's end is
+      where the task's agent runs, inside its container for a sandboxed
+      task; `--host` puts it on the runner's host. A trailing `/udp`
       forwards datagrams instead of a stream — no suffix means `/tcp`, so
       every existing spelling is unchanged. A udp row's `conns` count is
       FLOWS, created by a datagram arriving rather than by an accept, and

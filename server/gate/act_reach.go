@@ -37,14 +37,14 @@ func (p Principal) ExecListed(e ExecFacts) bool {
 // and who opened the forward, so it is read through the bit that acts on the
 // forward, not through task visibility:
 //
-//   - the bit of the forward's direction, as `forward kill` checks it: the task
+//   - the bit of the forward's direction and place, as `forward kill` checks it: the task
 //     in its scope and the registration's host and port inside its condition;
 //   - forward_tap, over the forward's task: a tap needs the id.
 //
 // A visibility rank, a view-only id and an id another bit's grant names are
 // none of these.
 func (p Principal) ForwardListed(f ForwardFacts) bool {
-	need := authority.ForwardCap(f.Direction)
+	need := authority.ForwardCap(f.Direction, f.Host)
 	if p.AuthorizeObject(need, f.TaskHex, forwardFactsObject(f)) {
 		return true
 	}

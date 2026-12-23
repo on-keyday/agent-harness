@@ -159,6 +159,7 @@ ssh -p 2222 <32-hex-task-id>@127.0.0.1           # cowrite: type, evict nobody
 ssh -p 2222 <32-hex-task-id>.control@127.0.0.1   # take the seat (owns the PTY size)
 ssh -p 2222 <32-hex-task-id>.view@127.0.0.1      # watch only
 ssh -p 2222 <32-hex-task-id>.sshd-parent@127.0.0.1   # execs run under a parent named sshd
+ssh -p 2222 <32-hex-task-id>.forward-host@127.0.0.1  # -L / -W reach the runner's host
 ```
 
 The user name names the task and picks the mode. The **bare form is cowrite**
@@ -214,9 +215,16 @@ whether killing it was safe — and killing this one ends a remote editor's whol
 session. A client older than the split still shows the bare `(in-process)`.
 
 ```bash
-ssh -p 2222 -N -L 3000:127.0.0.1:3000 <task-id>@127.0.0.1   # runner-side :3000, locally
-ssh -J <task-id>@127.0.0.1:2222 user@runner-host            # jump through it
+ssh -p 2222 -N -L 3000:127.0.0.1:3000 <task-id>@127.0.0.1   # the task's :3000, locally
+ssh -J <task-id>.forward-host@127.0.0.1:2222 user@runner-host   # jump through the runner's host
 ```
+
+The runner dials **from where the task's agent runs** (`forward_local`): from
+inside the container of a task under a `sandbox-*` preset, from the runner's
+host otherwise. `.forward-host` in the user name dials from the runner's host
+instead (`forward_local_host`), as `forward --host` does, for every `-L` / `-W`
+of that ssh connection; a shell or an exec on the same connection ignores it.
+On a task that is not sandboxed the two differ only in the capability needed.
 
 This too was refused for one release, on the grounds that `forward` already did
 it and a second path would drift. It is not a second path — it is the same
@@ -268,8 +276,9 @@ above, applied to every command this connection runs. It lives in the user name
 because that is the only thing that reaches the gateway from a client building
 its own ssh invocation: a `~/.ssh/config` `User` line is written once and covers
 every exec the connection makes, which is the right granularity for a property
-of what the connection is *for*. Order does not matter and the forms compose, so
-`.control,sshd-parent` is a valid name.
+of what the connection is *for*. `forward-host` (above) is the third kind of
+entry. Order does not matter and the forms compose, so
+`.control,sshd-parent,forward-host` is a valid name.
 
 ## X11 forwarding
 
@@ -279,7 +288,10 @@ equivalent; trusted forwarding). Requires `xauth` on both the client and the
 runner, a Linux runner (or a runner with X11 client libraries), and a running
 local X server (Linux with `$DISPLAY`, or Windows/macOS with VcXsrv/XQuartz
 exported as `$DISPLAY`). Override the display number with `--x11-display N`
-(default 10). Not available with `--detach` or for the WebUI client.
+(default 10). Not available with `--detach` or for the WebUI client. It does not
+work on a task under a `sandbox-*` preset: the runner's listener is then inside
+the container, but the sandbox wrapper passes neither `DISPLAY` nor the cookie
+file in.
 
 `$DISPLAY` must name a display the client can dial: `[unix]:N` is the unix
 socket `/tmp/.X11-unix/XN`, `host:N` is TCP `host:6000+N`. On Windows that

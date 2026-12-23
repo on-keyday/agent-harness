@@ -19,7 +19,7 @@ func TestAgentIsolatedFlag(t *testing.T) {
 		cfg.bindFlags(fs)
 		return cfg, fs.Parse(append([]string{"--roots", "/tmp"}, args...))
 	}
-	cfg, err := parse("--agent-isolated", "true", "--agent-exec-entry", "/abs/enter.sh --", "--agent-bin", "bash")
+	cfg, err := parse("--agent-isolated", "true", "--agent-exec-entry", "/abs/enter.sh --", "--agent-forward-entry", "/abs/enter.sh -- helper forward-stdio", "--agent-bin", "bash")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +31,9 @@ func TestAgentIsolatedFlag(t *testing.T) {
 	p, _ := ps.Resolve("")
 	if !p.Isolated || !reflect.DeepEqual(p.ExecEntry, []string{"/abs/enter.sh", "--"}) {
 		t.Errorf("default profile Isolated=%v ExecEntry=%q, want true and the entry", p.Isolated, p.ExecEntry)
+	}
+	if want := []string{"/abs/enter.sh", "--", "helper", "forward-stdio"}; !reflect.DeepEqual(p.ForwardEntry, want) {
+		t.Errorf("default profile ForwardEntry=%q, want %q", p.ForwardEntry, want)
 	}
 	// The value is consumed: --agent-bin after it is still read as a flag.
 	if cfg.AgentBin != "bash" {
@@ -61,6 +64,13 @@ func TestAgentIsolatedFlag(t *testing.T) {
 	}
 	if _, err := cfg.buildProfiles(&warn); err == nil {
 		t.Error("--agent-exec-entry without --agent-isolated was accepted")
+	}
+	cfg, err = parse("--agent-forward-entry", "/abs/enter.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.buildProfiles(&warn); err == nil {
+		t.Error("--agent-forward-entry without --agent-isolated was accepted")
 	}
 }
 

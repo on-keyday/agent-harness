@@ -1374,7 +1374,7 @@ func TestRawForwardRoundTripListKill(t *testing.T) {
 	// closed the data stream, so every TUI raw connect died the moment it was
 	// established ("connection closed", no reason given).
 	openCtx, openCancel := context.WithCancel(context.Background())
-	rc, err := cli.OpenRawForward(openCtx, c, taskID, "127.0.0.1", port, protocol.ClientEndpointKind_InProcessPane, func(string) {})
+	rc, err := cli.OpenRawForward(openCtx, c, taskID, "127.0.0.1", port, false, protocol.ClientEndpointKind_InProcessPane, func(string) {})
 	openCancel()
 	if err != nil {
 		t.Fatalf("OpenRawForward: %v", err)
@@ -1443,7 +1443,7 @@ func TestRawForwardRoundTripListKill(t *testing.T) {
 	hport, _ := strconv.Atoi(hu.Port())
 
 	var httpOut bytes.Buffer
-	if herr := cli.RunHTTPRequestForward(context.Background(), c, taskID, "127.0.0.1", hport,
+	if herr := cli.RunHTTPRequestForward(context.Background(), c, taskID, "127.0.0.1", hport, false,
 		cli.HTTPRequestSpec{
 			Method:  "POST",
 			Path:    "/echo",

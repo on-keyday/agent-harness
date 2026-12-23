@@ -282,7 +282,7 @@ func TestHandleRegisterPortForward_LocalRegisters(t *testing.T) {
 	req.SetTargetHost([]byte("db.internal"))
 	req.SetBindAddr([]byte("127.0.0.1"))
 
-	resp := h.handleRegisterPortForward(conditionPermit(req.TaskId), clientConn, req, clientConn.ConnectionID())
+	resp := runSetupRegister(t, h, clientConn, req, runnerConn, true, "")
 	if resp.Status != protocol.OpenPortForwardStatus_Ok {
 		t.Fatalf("status = %v, want Ok", resp.Status)
 	}
@@ -299,8 +299,15 @@ func TestHandleRegisterPortForward_LocalRegisters(t *testing.T) {
 	if pf.direction != protocol.PortForwardDirection_Local {
 		t.Fatalf("stored direction = %v, want Local", pf.direction)
 	}
-	if sent := runnerConn.Sent(); len(sent) != 0 {
-		t.Fatalf("local registration must not contact the runner; runner.Sent() = %d messages", len(sent))
+	// The runner was asked whether its end can be where the task's agent runs,
+	// and nothing else; it holds nothing for the forward afterwards.
+	sent := runnerConn.Sent()
+	var rr protocol.RunnerRequest
+	if len(sent) != 1 || rr.DecodeExact(sent[0][1:]) != nil || rr.Kind != protocol.RunnerRequestType_PrepareForward || rr.PrepareForward().ForwardId != resp.ForwardId {
+		t.Fatalf("the runner was sent %d messages (%v), want one prepare_forward for %d", len(sent), rr.Kind, resp.ForwardId)
+	}
+	if cid := pf.holder(); cid != "" {
+		t.Fatalf("a tcp -L is held by runner connection %q", cid)
 	}
 }
 
@@ -868,6 +875,7 @@ func TestHandleRegisterPortForward_LocalInProcess(t *testing.T) {
 		ClientEndpoint: protocol.ClientEndpointKind_InProcess,
 	}
 	req.SetTargetHost([]byte("127.0.0.1"))
+	req.SetHost(true) // the other place is asked about first
 
 	resp := h.handleRegisterPortForward(conditionPermit(req.TaskId), clientConn, req, clientConn.ConnectionID())
 	if resp.Status != protocol.OpenPortForwardStatus_Ok {
@@ -1031,4 +1039,14 @@ func TestOpenPortForwardRefusesAnotherTasksRegistration(t *testing.T) {
 	if got := portForwardInfo(pf).ConnsTotal; got != 0 {
 		t.Fatalf("the other task's forward counted %d connections", got)
 	}
+}
+
+// handleRegisterPortForward is a whole registration, the runner's part
+// included, on the caller's goroutine.
+func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], conn ConnHandle, req *protocol.RegisterPortForwardRequest, cid objproto.ConnectionID) protocol.RegisterPortForwardResponse {
+	resp, finish := h.beginRegisterPortForward(p, conn, req, cid)
+	if finish != nil {
+		return finish()
+	}
+	return resp
 }

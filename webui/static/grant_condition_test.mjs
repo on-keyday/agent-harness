@@ -73,6 +73,10 @@ test("conditionKindForCaps", () => {
   // combination (grant conditions C14, amended 2026-12-22).
   eq(page.conditionKindForCaps(["forward_local"]), "to");
   eq(page.conditionKindForCaps(["forward_local", "forward_remote"]), "to");
+  // The host bits take the same kind (forward-place spec F10); a link does not.
+  eq(page.conditionKindForCaps(["forward_local_host"]), "to");
+  eq(page.conditionKindForCaps(["forward_remote_host", "forward_local", "runner_admin"]), "to");
+  eq(page.conditionKindForCaps(["forward_link"]), "");
   eq(page.conditionKindForCaps(["runner_admin"]), "to");
   eq(page.conditionKindForCaps(["runner_admin", "forward_local"]), "to");
   eq(page.conditionKindForCaps(["exec_run"]), "actions");

@@ -25,6 +25,7 @@ runner  = assigned                      # assigned (r/R, default) | any (u/U)
 resume-prompt = Check git status, then continue   # optional: one line, sent as the resumed session's first prompt
 forward = -L 3000:127.0.0.1:3000
 forward = -R 8080:127.0.0.1:8080
+forward = -L 5432:127.0.0.1:5432 --host   # the runner's end on its HOST (forward --host)
 ```
 
 The file is resolved as `--config <path>` → `HARNESS_CONFIG` →
@@ -70,8 +71,9 @@ long form a save writes. Keeping marks the running forward as the workspace's
 does that — and releases it. A forward held by
 another process (a `harness-cli forward` in another terminal) is written
 anyway, and the line says the next apply here will try to bind it too.
-`workspace forward add|rm <name> <task-id> -L <spec> [-R <spec>]…` is the same
-edit on the command line, on both the CLI and the TUI. It edits the file and
+`workspace forward add|rm <name> <task-id> -L <spec> [-R <spec>]… [--host]` is the same
+edit on the command line, on both the CLI and the TUI; `--host` covers every
+spec of the line. It edits the file and
 nothing else. A missing task block is created as `resume = continue`; a
 workspace not in the file is refused — `workspace save` creates one. Comments
 written inside a workspace's own lines are not kept by any write; lines outside
@@ -164,7 +166,9 @@ Stopping is `x`, `forward kill`, or `workspace detach --stop`. Forwards the
 operator started by hand are never stopped, and one with the same
 forward as a declaration counts as running it rather than being bound twice.
 Forwards are compared by what they parse to, not how they are spelled, so
-`-L 3000` and `-L 127.0.0.1:3000:127.0.0.1:3000` are one forward. That is what makes
+`-L 3000` and `-L 127.0.0.1:3000:127.0.0.1:3000` are one forward. A trailing
+`--host` is part of what they parse to: `-L 3000` and `-L 3000 --host` are two
+forwards (they bind the same local port, so only one of them can run). That is what makes
 `workspace apply` the recovery from a port conflict — freeing the port and
 re-applying starts only the forward that failed, leaving the ones that were
 working connected. A failed forward is not retried automatically and does not

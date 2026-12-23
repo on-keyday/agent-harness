@@ -444,8 +444,12 @@ its `record.json`. The rescue unpacks the disk beside it, on disk, bounded
 by the disk's real data plus a margin, and needs that much free space plus
 1 GiB. Nothing prunes the directory. Read what is in it; do not run it.
 
+**No way in for `exec` and `forward`.** A bare `harness-cli exec` or `forward`
+on such a task is refused; `--host` (its own capability) runs the command, or
+opens the forward's sockets, on the runner's host, not in the guest.
+
 **Host-side operations see the copy.** `harness-cli file push`/`pull`,
-`exec` and `git diff` act on the host worktree: a pushed file does not reach
+`exec --host` and `git diff` act on the host worktree: a pushed file does not reach
 the guest (and the guest's later version of it is then a conflict), and
 `pull`/`diff` show what has come back so far: the guest's changes up to a
 few seconds ago (all of them only once the session ends, or never during it
@@ -565,6 +569,21 @@ read-only memory seed can be supplied separately (see [Selected memory](#selecte
   hours behind the host's.
 
 Design and measurements: `docs/superpowers/specs/2026-10-26-sandbox-history-window-design.md`.
+
+## Port forwards into the container (`harness-cli forward`)
+
+`forward <task-id> -L 3000` reaches the container's own `127.0.0.1:3000`, and
+`-R` listens inside it, under every container mode (proxy firewall,
+`--no-firewall`, gVisor), tcp and udp. The sockets belong to a helper run as
+the agent's uid (`sandbox-connect-proxy forward-stdio`, from the image, started
+through `podman exec` with the task's first forward and ended 60 s after its
+last connection), so the container's firewall applies to them. No port of the
+container is published and no pasta option changes. What it needs, how it is
+measured and its upgrade steps:
+[`scripts/sandbox/README.md`](../scripts/sandbox/README.md#forward-on-a-sandboxed-task);
+the capabilities: [Capabilities](capabilities.md). The other direction, the
+agent reaching an HTTP service on the host's loopback, is the next section, or
+a `-R` from a client on that host.
 
 ## Host HTTP services (`HARNESS_SANDBOX_HOST_HTTP`, opt-in, per slot)
 

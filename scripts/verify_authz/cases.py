@@ -1827,6 +1827,140 @@ finally:
         check("issue-scope/archive-needs-issue-edit", ["issue", "archive", operator_closed],
               contains="requires capability issue_edit")
 
+    if selected("forward-place"):
+        # A forward's place picks the bit (forward-place spec): forward_local
+        # and forward_remote open the runner's sockets where the task's agent
+        # runs, forward_local_host and forward_remote_host on the runner's
+        # host. The same two fixture profiles as exec-place: authz-sealed has
+        # no way in, authz-entered's way in is the real helper, on this host,
+        # behind a script that leaves a file each time it is started.
+        class PlaceHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"forward-marker\n")
+            def log_message(self, *unused):
+                pass
+        place_http = ThreadingHTTPServer(("127.0.0.1", 0), PlaceHandler)
+        threading.Thread(target=place_http.serve_forever, daemon=True).start()
+        backend = place_http.server_port
+
+        def forward_task(label, profile):
+            tid = op("session", "new", "-d", "--repo", c.args.repo, "--agent", profile).strip()
+            assert re.fullmatch("[0-9a-f]{32}", tid), tid
+            c.ids[label] = tid
+            return tid
+
+        def place_port():
+            with socket.socket() as reserve:
+                reserve.bind(("127.0.0.1", 0))
+                return reserve.getsockname()[1]
+
+        def through(direction, tid, *flags, port=None):
+            """The request, and how to make it: a fresh port, a real round trip."""
+            port = port or place_port()
+            def run(*argv):
+                return json.loads(op("exec", actor, "python3", "-c", code, str(port), "tcp", c.cli[0], *argv))
+            return ["forward", *flags, direction, f"127.0.0.1:{port}:127.0.0.1:{backend}", tid], run
+
+        def entry_used(tid):
+            return op("exec", "--host", tid, "sh", "-c", "cat .authz-forward-entry 2>/dev/null || true").count("used")
+
+        places = (("-L", "forward_local"), ("-R", "forward_remote"))
+        entered = forward_task("forward-place-entered", "authz-entered")
+        sealed = forward_task("forward-place-sealed", "authz-sealed")
+        try:
+            for direction, cap in places:
+                listing = lambda: op("forward", "ls", "--json")
+                # A profile that is not isolated: both places are the host and
+                # each still needs its own bit.
+                argv, run = through(direction, target)
+                matrix(f"forward-place/{direction}/task", argv, cap, missing_caps=cap + "_host",
+                       contains="forward-marker", request_fn=run, observe=listing)
+                argv, run = through(direction, target, "--host")
+                matrix(f"forward-place/{direction}/host", argv, cap + "_host", missing_caps=cap,
+                       contains="forward-marker", request_fn=run, observe=listing)
+                grant(cap + "_host", "ids:" + target)
+                argv, run = through(direction, target)
+                check(f"forward-place/{direction}/task/named-bit", argv, contains=cap, request_fn=run)
+                grant(cap, "ids:" + target)
+                argv, run = through(direction, target, "--host")
+                check(f"forward-place/{direction}/host/named-bit", argv, contains=cap + "_host", request_fn=run)
+
+                # Isolated with no way in: refused by the runner, naming
+                # --host; the host is open to the host bit alone.
+                grant(cap, "ids:" + sealed)
+                argv, run = through(direction, sealed)
+                check(f"forward-place/{direction}/sealed/task-refused", argv, contains="--host", request_fn=run)
+                argv, run = through(direction, sealed, "--host")
+                check(f"forward-place/{direction}/sealed/host-needs-bit", argv, contains=cap + "_host", request_fn=run)
+                grant(cap + "_host", "ids:" + sealed)
+                argv, run = through(direction, sealed, "--host")
+                check(f"forward-place/{direction}/sealed/host-allowed", argv, True, "forward-marker", request_fn=run)
+
+            # --host does not touch the way in; the task's place goes through it.
+            assert entry_used(entered) == 0
+            grant("forward_local_host,forward_remote_host", "ids:" + entered)
+            for direction, _ in places:
+                argv, run = through(direction, entered, "--host")
+                check(f"forward-place/{direction}/entered/host-bypasses-entry", argv, True, "forward-marker", request_fn=run)
+            assert entry_used(entered) == 0, "a --host forward started the task's helper"
+            grant("forward_local,forward_remote", "ids:" + entered)
+            for direction, _ in places:
+                argv, run = through(direction, entered)
+                check(f"forward-place/{direction}/entered/through-entry", argv, True, "forward-marker", request_fn=run)
+            assert entry_used(entered) == 1, "the task's place did not go through one helper"
+
+            # to: on a host bit bounds the host alone; the task's place beside
+            # it has no condition.
+            grant("forward_local,forward_local_host", "ids:" + entered,
+                  "--scope-for", "forward_local_host=ids:" + entered,
+                  "--grant-condition", f"forward_local_host=to:127.0.0.1:{backend + 1}")
+            argv, run = through("-L", entered, "--host")
+            check("forward-place/condition/host-outside", argv, contains="outside the grant condition", request_fn=run)
+            argv, run = through("-L", entered)
+            check("forward-place/condition/task-unbounded", argv, True, "forward-marker", request_fn=run)
+            grant("forward_local_host", "ids:" + entered, "--scope-for", "forward_local_host=ids:" + entered,
+                  "--grant-condition", f"forward_local_host=to:127.0.0.1:{backend}")
+            argv, run = through("-L", entered, "--host")
+            check("forward-place/condition/host-allowed", argv, True, "forward-marker", request_fn=run)
+
+            # ls and kill read a row through the bit of its own place.
+            held = {}
+            for name, flags in (("task", ()), ("host", ("--host",))):
+                p = subprocess.Popen(c.cli + ["forward", *flags, "-L", f"127.0.0.1:{place_port()}:127.0.0.1:{backend}", entered],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                held[name] = p
+            try:
+                ids = {}
+                end = time.monotonic() + 10
+                while len(ids) < 2 and time.monotonic() < end:
+                    rows = [json.loads(line) for line in op("forward", "ls", "--json").splitlines()]
+                    ids = {r["place"]: str(r["forward_id"]) for r in rows if r["task"] == entered}
+                    time.sleep(.1)
+                assert set(ids) == {"task", "host"}, ids
+                for bit, own, other in (("forward_local", "task", "host"), ("forward_local_host", "host", "task")):
+                    grant(bit, "ids:" + entered)
+                    r = check(f"forward-place/ls/{own}-row", ["forward", "ls", "--json"], True, f'"place":"{own}"')
+                    assert f'"place":"{other}"' not in r["out"], r["out"]
+                    check(f"forward-place/kill/{other}-row-refused", ["forward", "kill", ids[other]])
+                    assert held[other].poll() is None, "a refused kill ended the forward"
+                for bit, own in (("forward_local", "task"), ("forward_local_host", "host")):
+                    grant(bit, "ids:" + entered)
+                    check(f"forward-place/kill/{own}-row-allowed", ["forward", "kill", ids[own]], True, unchanged=False)
+                    held[own].wait(timeout=10)
+            finally:
+                for p in held.values():
+                    if p.poll() is None:
+                        p.terminate()
+                    p.wait(timeout=10)
+        finally:
+            place_http.shutdown()
+            place_http.server_close()
+            for tid in (entered, sealed):
+                subprocess.run(c.cli + ["cancel", tid], capture_output=True, text=True, timeout=15)
+                c.wait_done(tid)
+
     if selected("exec-place"):
         # exec's place picks the bit (exec-place spec): exec_run runs where
         # the task's agent runs, exec_host on the runner's host. Where the

@@ -86,11 +86,11 @@ func ApplicableBits(k protocol.ConditionKind) protocol.Capability {
 	case protocol.ConditionKind_ActionSet:
 		return ExecPlaceCaps
 	case protocol.ConditionKind_PortRange:
-		return protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote
+		return ForwardPortCaps
 	case protocol.ConditionKind_HostSet:
 		return protocol.Capability_RunnerAdmin
 	case protocol.ConditionKind_HostPortSet:
-		return protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote | protocol.Capability_RunnerAdmin
+		return ForwardPortCaps | protocol.Capability_RunnerAdmin
 	case protocol.ConditionKind_RunnerOpSet:
 		return protocol.Capability_RunnerMaint
 	case protocol.ConditionKind_RunnerSet:

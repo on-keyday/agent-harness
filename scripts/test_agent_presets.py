@@ -426,12 +426,20 @@ class ExpandAgentsPresetTest(unittest.TestCase):
                 self.assertEqual(p["isolated"], wrapped)
                 if not wrapped:
                     self.assertEqual(p["execEntry"], [])
+                    self.assertEqual(p["forwardEntry"], [])
                     continue
                 entry = Path(p["execEntry"][0])
                 self.assertTrue(entry.is_absolute())
                 self.assertEqual(entry.name, "exec-in-podman.sh")
                 self.assertTrue(os.access(entry, os.X_OK), f"{entry} is not executable")
                 self.assertEqual(p["execEntry"][1:], ["--"])
+                # The forward's way in is the same entry, running the image's
+                # own helper (forward-place spec F6): the Containerfile puts
+                # it at that path.
+                self.assertEqual(p["forwardEntry"],
+                                 [*p["execEntry"], "/usr/local/bin/sandbox-connect-proxy", "forward-stdio"])
+                containerfile = (entry.parent / "Containerfile").read_text()
+                self.assertRegex(containerfile, r"COPY sandbox-connect-proxy +/usr/local/bin/sandbox-connect-proxy")
 
     def test_an_isolated_default_tells_the_runner(self) -> None:
         sb = expand_agents_preset("sandbox-bash", [])
@@ -441,21 +449,26 @@ class ExpandAgentsPresetTest(unittest.TestCase):
         self.assertTrue(all(f.startswith("--") for f in sb[::2]), sb[::2])
         entry = shlex.split(sb[sb.index("--agent-exec-entry") + 1])
         self.assertEqual(entry, KNOWN_AGENT_PRESETS["sandbox-bash"]["execEntry"])
+        fwd = shlex.split(sb[sb.index("--agent-forward-entry") + 1])
+        self.assertEqual(fwd, KNOWN_AGENT_PRESETS["sandbox-bash"]["forwardEntry"])
         # Control: an unsandboxed default says neither.
         plain = expand_agents_preset("bash", [])
         self.assertNotIn("--agent-isolated", plain)
         self.assertNotIn("--agent-exec-entry", plain)
+        self.assertNotIn("--agent-forward-entry", plain)
 
     def test_an_isolated_extra_profile_tells_the_runner(self) -> None:
         out = expand_agents_preset("bash,sandbox-bash,codex", [])
         profiles = {p["name"]: p for p in json.loads(out[out.index("--agent-profiles") + 1])}
         self.assertIs(profiles["sandbox-bash"]["isolated"], True)
         self.assertEqual(profiles["sandbox-bash"]["execEntry"], KNOWN_AGENT_PRESETS["sandbox-bash"]["execEntry"])
+        self.assertEqual(profiles["sandbox-bash"]["forwardEntry"], KNOWN_AGENT_PRESETS["sandbox-bash"]["forwardEntry"])
         self.assertIs(profiles["codex"]["isolated"], False)
         self.assertEqual(profiles["codex"]["execEntry"], [])
+        self.assertEqual(profiles["codex"]["forwardEntry"], [])
 
     def test_conflict_with_explicit_isolation_flags_rejected(self) -> None:
-        for flag in ("--agent-isolated", "--agent-exec-entry"):
+        for flag in ("--agent-isolated", "--agent-exec-entry", "--agent-forward-entry"):
             with self.subTest(flag=flag), self.assertRaises(AgentsPresetError):
                 expand_agents_preset("claude", [flag, "x"])
 

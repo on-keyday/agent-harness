@@ -29,6 +29,10 @@ func TestParseUserName_Accepted(t *testing.T) {
 		// channel AND exec channels, so the combination is meaningful.
 		{"attach mode with an exec option", validID + ".control,sshd-parent",
 			UserOpts{Mode: protocol.AttachMode_Control, SshdParent: true}},
+		{"forward-host alone", validID + ".forward-host",
+			UserOpts{Mode: protocol.AttachMode_Cowrite, ForwardHost: true}},
+		{"every kind of option", validID + ".view,sshd-parent,forward-host",
+			UserOpts{Mode: protocol.AttachMode_View, SshdParent: true, ForwardHost: true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -66,6 +70,8 @@ func TestParseUserName_Rejected(t *testing.T) {
 		validID + ".Sshd-Parent",
 		validID + ".sshd_parent", // the spelling is sshd-parent
 		validID + ".sshd-parent,bogus",
+		validID + ".forward_host", // the spelling is forward-host
+		validID + ".host",
 		"prefix-" + validID,
 		"01234567-89ab-cdef-0123-456789abcdef",
 	} {

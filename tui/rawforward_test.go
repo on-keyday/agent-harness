@@ -41,8 +41,8 @@ func TestRawConnectModal_ShowHideAndSpec(t *testing.T) {
 func TestRawModalRoutesByGeneration(t *testing.T) {
 	m := NewRawConnectModal()
 	m.Show("task-1")
-	m.AddPane("task-1", "127.0.0.1", 8080, 7)
-	m.AddPane("task-1", "127.0.0.1", 9090, 8)
+	m.AddPane("task-1", "127.0.0.1", 8080, false, 7)
+	m.AddPane("task-1", "127.0.0.1", 9090, false, 8)
 
 	p := m.PaneForGen(7)
 	if p == nil || p.port != 8080 {
@@ -62,8 +62,8 @@ func TestRawModalRoutesByGeneration(t *testing.T) {
 func TestRawModalCloseAllOnQuit(t *testing.T) {
 	m := NewRawConnectModal()
 	m.Show("task-1")
-	m.AddPane("task-1", "a", 1, 1)
-	m.AddPane("task-1", "b", 2, 2)
+	m.AddPane("task-1", "a", 1, false, 1)
+	m.AddPane("task-1", "b", 2, false, 2)
 	m.CloseAllPanes()
 	if m.PaneCount() != 0 {
 		t.Errorf("CloseAllPanes left %d panes", m.PaneCount())
@@ -117,7 +117,7 @@ func TestRawPane_NoMarkerWhenNothingElided(t *testing.T) {
 func TestRawForwardMsgs_UnknownGenerationIgnored(t *testing.T) {
 	a := New(Config{}) // tui/portforward_test.go's app-construction convention
 	a.rawModal.Show("bbbb0000000000000000000000000000")
-	a.rawModal.AddPane("bbbb0000000000000000000000000000", "127.0.0.1", 6379, 2)
+	a.rawModal.AddPane("bbbb0000000000000000000000000000", "127.0.0.1", 6379, false, 2)
 	a.rawModal.SetConn(2, nil, nil, "connected (fwd 9)")
 
 	a.Update(RawForwardDataMsg{Gen: 1, Data: []byte("stale")})
@@ -185,7 +185,7 @@ func TestEntryBytesTerminatorRule(t *testing.T) {
 func TestRawModalFormErrorIsNotDoublePrefixed(t *testing.T) {
 	a := New(Config{})
 	a.rawModal.Show("task-1")
-	a.rawModal.AddPane("task-1", "localhost", 8765, 1)
+	a.rawModal.AddPane("task-1", "localhost", 8765, false, 1)
 	a.rawModal.SetConn(1, nil, nil, "connected")
 	a.rawModal.ToggleForm()
 	a.rawModal.SetFormForTest("GET", "", "", "")
@@ -404,7 +404,7 @@ func TestRawModalViewFillsTheTerminal(t *testing.T) {
 	m := NewRawConnectModal()
 	m.SetSize(100, 24)
 	m.Show("a69a7c86528a0000000000000000000a")
-	m.AddPane("a69a7c86528a0000000000000000000a", "localhost", 8765, 23)
+	m.AddPane("a69a7c86528a0000000000000000000a", "localhost", 8765, false, 23)
 	m.BackToList()
 
 	lines := strings.Split(m.View(), "\n")
@@ -427,7 +427,7 @@ func TestRawModalScreensAreTheSameHeight(t *testing.T) {
 	m := NewRawConnectModal()
 	m.SetSize(100, 24)
 	m.Show("task-1")
-	m.AddPane("task-1", "localhost", 8765, 1)
+	m.AddPane("task-1", "localhost", 8765, false, 1)
 	m.SetConn(1, nil, nil, "connected")
 
 	heights := map[string]int{}
@@ -476,5 +476,27 @@ func TestRawModalBadTargetReportsInsideTheModal(t *testing.T) {
 	}
 	if a.rawModal.Mode() != rawModeNew {
 		t.Error("a bad target must leave the prompt open to fix it")
+	}
+}
+
+// The raw-connect target prompt has the same place toggle as the -L / -R form.
+func TestRawConnectModal_HostToggle(t *testing.T) {
+	a := New(Config{})
+	a.rawModal.Show("task-1")
+	a.rawModal.BeginNew()
+	if a.rawModal.OnHost() || !strings.Contains(a.rawModal.View(), "[ ] on the runner's host") {
+		t.Fatalf("a new target starts on the host:\n%s", a.rawModal.View())
+	}
+	a.inRawModal(tea.KeyMsg{Type: tea.KeyCtrlG})
+	if !a.rawModal.OnHost() || !strings.Contains(a.rawModal.View(), "[x] on the runner's host") {
+		t.Fatalf("Ctrl+G did not choose the host:\n%s", a.rawModal.View())
+	}
+	a.rawModal.AddPane("task-1", "127.0.0.1", 80, a.rawModal.OnHost(), 1)
+	if v := a.rawModal.View(); !strings.Contains(v, "place=host") {
+		t.Fatalf("the pane does not say where it connects from:\n%s", v)
+	}
+	a.rawModal.BeginNew()
+	if a.rawModal.OnHost() {
+		t.Fatal("the place carried over to the next target")
 	}
 }

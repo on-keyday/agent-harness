@@ -3292,7 +3292,10 @@ func harnessForwardKill(this js.Value, args []js.Value) any {
 // paneKey and may rawClose it while this is still in flight — that supersedes
 // the open instead of leaving a registered forward behind.
 //
-//	harness.rawOpen(paneKey, taskIDHex, host, port) -> Promise<void>
+//	harness.rawOpen(paneKey, taskIDHex, host, port, onHost?) -> Promise<void>
+//
+// onHost: the runner connects from its host (forward_local_host), not from
+// where the task's agent runs (forward_local).
 func harnessRawOpen(this js.Value, args []js.Value) any {
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
 		resolve := promiseArgs[0]
@@ -3307,7 +3310,8 @@ func harnessRawOpen(this js.Value, args []js.Value) any {
 				rejectErr(reject, err)
 				return
 			}
-			if err := cli.OpenRawPane(rootCtx, c, args[0].String(), args[1].String(), args[2].String(), args[3].Int()); err != nil {
+			if err := cli.OpenRawPane(rootCtx, c, args[0].String(), args[1].String(), args[2].String(), args[3].Int(),
+				len(args) > 4 && args[4].Truthy()); err != nil {
 				rejectErr(reject, err)
 				return
 			}
@@ -3436,7 +3440,7 @@ func httpSpecFromJS(o js.Value) cli.HTTPRequestSpec {
 // bridge against the target the operator pinned; this binding is the transport
 // and deliberately does not re-litigate it.
 //
-//	harness.httpFetch(taskIDHex, host, port, {method, path, headers, body})
+//	harness.httpFetch(taskIDHex, host, port, {method, path, headers, body}, onHost?)
 //	  -> Promise<{status, statusText, headers, body, truncated}>
 func harnessHTTPFetch(this js.Value, args []js.Value) any {
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
@@ -3452,7 +3456,8 @@ func harnessHTTPFetch(this js.Value, args []js.Value) any {
 				rejectErr(reject, err)
 				return
 			}
-			res, err := cli.HTTPFetch(rootCtx, c, args[0].String(), args[1].String(), args[2].Int(), httpSpecFromJS(args[3]))
+			res, err := cli.HTTPFetch(rootCtx, c, args[0].String(), args[1].String(), args[2].Int(),
+				len(args) > 4 && args[4].Truthy(), httpSpecFromJS(args[3]))
 			if err != nil {
 				rejectErr(reject, err)
 				return
@@ -5361,7 +5366,10 @@ func harnessFilePullBytes(this js.Value, args []js.Value) any {
 // previewed page was reaching. This row stays up while the preview does, and
 // killing it from any surface revokes the reach.
 //
-//	harness.previewPinOpen(key, taskIDHex, host, port) -> Promise<number>
+//	harness.previewPinOpen(key, taskIDHex, host, port, onHost?) -> Promise<number>
+//
+// onHost: the runner connects from its host (forward_local_host), not from
+// where the task's agent runs (forward_local).
 func harnessPreviewPinOpen(this js.Value, args []js.Value) any {
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
 		resolve := promiseArgs[0]
@@ -5376,7 +5384,7 @@ func harnessPreviewPinOpen(this js.Value, args []js.Value) any {
 				rejectErr(reject, err)
 				return
 			}
-			fid, err := cli.OpenPreviewPin(rootCtx, c, args[0].String(), args[1].String(), args[2].String(), args[3].Int())
+			fid, err := cli.OpenPreviewPin(rootCtx, c, args[0].String(), args[1].String(), args[2].String(), args[3].Int(), len(args) > 4 && args[4].Truthy())
 			if err != nil {
 				rejectErr(reject, err)
 				return

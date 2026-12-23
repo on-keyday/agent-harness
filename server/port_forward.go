@@ -20,7 +20,7 @@ import (
 // (tear-down-on-either-close variant) because a TCP forward is not a
 // guaranteed both-EOF request/response. The actual net.Dial happens on the
 // runner. Local-forward only: -R registration goes through
-// handleRegisterPortForward instead.
+// beginRegisterPortForward instead.
 func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn ConnHandle, req *protocol.OpenPortForwardRequest) protocol.OpenPortForwardResponse {
 	errResp := func(s protocol.OpenPortForwardStatus) protocol.OpenPortForwardResponse {
 		return protocol.OpenPortForwardResponse{Status: s}
@@ -42,8 +42,10 @@ func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn 
 	// cannot reach (a short request fails to decode instead). A stream naming
 	// no registration would be a forward no listing shows, no counter counts
 	// and no `forward kill` can name.
+	// So is one whose place is not its registration's: the open was admitted
+	// through the bit its own flag names, and the row says the other.
 	pf, ok := h.forwardForOpen(p, req.ForwardId)
-	if !ok {
+	if !ok || pf.host != req.Host() {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchForward)
 	}
 	if conn == nil {
@@ -71,6 +73,8 @@ func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn 
 		Protocol:   protocol.ForwardProtocol_Tcp,
 		RemotePort: req.RemotePort,
 	}
+	body.SetHost(req.Host())
+	body.SetAgentProfile([]byte(task.AgentProfile))
 	body.SetRemoteHost(req.RemoteHost)
 	rreq.SetOpenPortForward(body)
 	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
@@ -88,24 +92,31 @@ func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn 
 	}
 }
 
-// handleRegisterPortForward registers one forward and returns its id plus the
-// server-created control stream. Local registrations never contact the runner:
-// the listener is already bound client-side, so only task liveness is checked.
-func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], conn ConnHandle, req *protocol.RegisterPortForwardRequest, cid objproto.ConnectionID) protocol.RegisterPortForwardResponse {
+// beginRegisterPortForward registers one forward; the answer carries its id plus
+// the server-created control stream. A local registration's listener is already
+// bound client-side; the runner is asked only whether its end can be where the
+// task's agent runs (prepareForwardPlace), and not even that with host=1.
+//
+// finish is nil when the answer is ready. Otherwise the row is published, the
+// answer is what finish returns, and finish waits for the runner: it must not
+// run on the client's receive loop, which carries every other stream of that
+// client. Publishing first is what has the client's disconnection find the row.
+// req must own its bytes.
+func (h *TaskHandler) beginRegisterPortForward(p gate.Permit[gate.Condition], conn ConnHandle, req *protocol.RegisterPortForwardRequest, cid objproto.ConnectionID) (_ protocol.RegisterPortForwardResponse, finish func() protocol.RegisterPortForwardResponse) {
 	errResp := func(s protocol.OpenPortForwardStatus) protocol.RegisterPortForwardResponse {
 		return protocol.RegisterPortForwardResponse{Status: s}
 	}
 	taskIDHex := hex.EncodeToString(req.TaskId.Id[:])
 	if !p.Covers(taskIDHex, uint64(protocol.TaskControlKind_RegisterPortForward)) {
-		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
+		return errResp(protocol.OpenPortForwardStatus_NoSuchTask), nil
 	}
 	task, ok := taskFor(h, p)
 	if !ok || (task.Status != protocol.TaskStatus_Running && task.Status != protocol.TaskStatus_Detached) {
-		return errResp(protocol.OpenPortForwardStatus_NoSuchTask)
+		return errResp(protocol.OpenPortForwardStatus_NoSuchTask), nil
 	}
 	if conn == nil {
 		slog.Error("port_forward: nil client conn (programmer error)")
-		return errResp(protocol.OpenPortForwardStatus_InternalError)
+		return errResp(protocol.OpenPortForwardStatus_InternalError), nil
 	}
 	// A route the schema accepts but no handler implements is REFUSED, never
 	// quietly downgraded to one that works. Naming forwarded or direct is a
@@ -118,7 +129,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 	if req.Route != protocol.DataPlaneRoute_Splice {
 		slog.Info("port_forward: route not implemented for port forwarding",
 			"task_id", taskIDHex, "route", req.Route.String(), "protocol", req.Protocol.String())
-		return errResp(protocol.OpenPortForwardStatus_RouteUnavailable)
+		return errResp(protocol.OpenPortForwardStatus_RouteUnavailable), nil
 	}
 	pf := &portForward{
 		direction:      req.Direction,
@@ -136,13 +147,21 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 		clientEndpoint: req.ClientEndpoint,
 		protocolKind:   req.Protocol,
 		route:          req.Route,
+		host:           req.Host(),
 	}
 	if !validForwardShape(req.Protocol, req.Direction) {
 		slog.Warn("port_forward: protocol x direction pairing refused",
 			"task_id", taskIDHex, "protocol", req.Protocol.String(), "direction", req.Direction)
-		return errResp(protocol.OpenPortForwardStatus_InternalError)
+		return errResp(protocol.OpenPortForwardStatus_InternalError), nil
 	}
 	if req.Protocol == protocol.ForwardProtocol_Ip {
+		// A link's runner end is the host's under forward_link: a flag that
+		// would change nothing is refused, not ignored (forward-place spec F9).
+		if req.Host() {
+			resp := errResp(protocol.OpenPortForwardStatus_InternalError)
+			resp.SetDetail([]byte("host has no meaning on an ip link: its runner end is the runner's host"))
+			return resp, nil
+		}
 		// Checked again here although the client checked first: a hand-built
 		// request can skip the client, and the runner should not be asked to
 		// bring up an interface no client could have asked for.
@@ -156,7 +175,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 		if err != nil {
 			resp := errResp(protocol.OpenPortForwardStatus_InternalError)
 			resp.SetDetail([]byte("invalid ip link: " + err.Error()))
-			return resp
+			return resp, nil
 		}
 		cp := *link
 		pf.link = &cp
@@ -172,7 +191,7 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 		req.ClientEndpoint.IsInProcess() {
 		slog.Warn("port_forward: remote x in_process registration refused (unimplemented combination)",
 			"task_id", taskIDHex)
-		return errResp(protocol.OpenPortForwardStatus_InternalError)
+		return errResp(protocol.OpenPortForwardStatus_InternalError), nil
 	}
 	// remote and link both wait for the runner's setup: an -R for its bind, a
 	// link for its tun. A link that did not wait would leave the client's tun
@@ -180,39 +199,74 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 	if req.Direction == protocol.PortForwardDirection_Remote || req.Direction == protocol.PortForwardDirection_Link {
 		runner, ok := runnerOf(h, p, task)
 		if !ok || runner.Conn == nil {
-			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
+			return errResp(protocol.OpenPortForwardStatus_RunnerOffline), nil
 		}
-		return h.registerRemoteForward(p, pf, req, runner)
+		return h.beginRemoteForward(p, pf, req, runner, task.AgentProfile)
 	}
 	ctrl := conn.CreateBidirectionalStream()
 	if ctrl == nil {
-		return errResp(protocol.OpenPortForwardStatus_InternalError)
+		return errResp(protocol.OpenPortForwardStatus_InternalError), nil
 	}
 	pf.control = ctrl
 	// A udp -L needs the runner told NOW, because there is no per-connection
 	// open to carry the target later: a flow begins when its first datagram
 	// arrives, and by then the runner must already know where to send it.
 	//
+	// A runner end where the task's agent runs is asked about first, whatever
+	// the protocol, so a refusal reaches the client now and not as a dead
+	// connection later.
+	//
 	// The runner is resolved, and the holder recorded, BEFORE the row is
-	// published: runnerCID is read by other goroutines from the moment add
-	// returns, and a holder written later is one DropRunnerStateForwards could
-	// miss.
-	var udpRunner RunnerEntry
-	if req.Protocol == protocol.ForwardProtocol_Udp {
+	// published: the holder is read by other goroutines from the moment add
+	// returns, and one written later is one DropRunnerStateForwards could miss.
+	var runner RunnerEntry
+	udp := req.Protocol == protocol.ForwardProtocol_Udp
+	if udp || !pf.host {
 		r, ok := runnerOf(h, p, task)
 		if !ok || r.Conn == nil {
 			_ = ctrl.CloseBoth()
-			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
+			return errResp(protocol.OpenPortForwardStatus_RunnerOffline), nil
 		}
-		udpRunner = r
-		pf.runnerCID = r.Conn.ConnectionID().String()
+		runner = r
+		pf.setHolder(r.Conn.ConnectionID().String())
 	}
-	fid := h.pforwards().add(pf)
-	if req.Protocol == protocol.ForwardProtocol_Udp {
-		if err := h.sendUDPForwardInstruction(pf, req, udpRunner); err != nil {
+	h.pforwards().add(pf)
+	finish = func() protocol.RegisterPortForwardResponse {
+		return h.finishLocalForward(p, pf, req, runner, task.AgentProfile)
+	}
+	if pf.host {
+		return finish(), nil // waits for nothing
+	}
+	return protocol.RegisterPortForwardResponse{}, finish
+}
+
+// finishLocalForward is the part of a -L registration after its row is
+// published.
+func (h *TaskHandler) finishLocalForward(p gate.Permit[gate.Condition], pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry, agentProfile string) protocol.RegisterPortForwardResponse {
+	fid, ctrl := pf.forwardID, pf.control
+	errResp := func(s protocol.OpenPortForwardStatus) protocol.RegisterPortForwardResponse {
+		return protocol.RegisterPortForwardResponse{Status: s}
+	}
+	if !pf.host {
+		if why := h.prepareForwardPlace(p, pf, req, runner, agentProfile); why != "" {
 			h.pforwards().remove(gate.RegisteredBy(p, fid), fid)
 			_ = ctrl.CloseBoth()
-			slog.Error("udp forward: could not instruct the runner", "task_id", taskIDHex, "err", err)
+			resp := errResp(protocol.OpenPortForwardStatus_PlaceUnavailable)
+			resp.SetDetail([]byte("runner: " + why))
+			return resp
+		}
+	}
+	if pf.protocolKind == protocol.ForwardProtocol_Udp {
+		if err := h.sendUDPForwardInstruction(pf, req, runner, agentProfile); err != nil {
+			h.pforwards().remove(gate.RegisteredBy(p, fid), fid)
+			_ = ctrl.CloseBoth()
+			slog.Error("udp forward: could not instruct the runner", "task_id", pf.taskIDHex, "err", err)
+			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
+		}
+		// Torn down meanwhile: the close that sent may have reached the runner
+		// before the instruction did.
+		if !h.forwardRegistered(gate.RegisteredBy(p, fid), fid) {
+			sendClosePortForward(runner.Conn, fid)
 			return errResp(protocol.OpenPortForwardStatus_RunnerOffline)
 		}
 	}
@@ -226,27 +280,77 @@ func (h *TaskHandler) handleRegisterPortForward(p gate.Permit[gate.Condition], c
 	}
 }
 
-// registerRemoteForward records the server-created control stream, asks the
-// runner to set up its end -- open the listener for ssh -R, bring up the tun
+// prepareForwardPlace asks the runner whether pf's end can be where the task's
+// agent runs, and returns why not, or "". pf is registered and names runner as
+// its holder, which is what lets the runner's answer in; a tcp -L, whose
+// connections are opened afresh on whatever connection the runner then has, is
+// held by nobody afterwards.
+func (h *TaskHandler) prepareForwardPlace(p gate.Permit[gate.Condition], pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry, agentProfile string) string {
+	fid := pf.forwardID
+	resultCh := h.pforwards().addPending(fid)
+	defer h.pforwards().removePending(fid)
+	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_PrepareForward}
+	body := protocol.PrepareForwardRequest{TaskId: req.TaskId, ForwardId: fid}
+	body.SetAgentProfile([]byte(agentProfile))
+	rreq.SetPrepareForward(body)
+	if err := sendRunnerRequest(runner.Conn, &rreq); err != nil {
+		slog.Error("port_forward: send prepare request to runner failed", "task_id", pf.taskIDHex, "err", err)
+		return "request not sent"
+	}
+	res := awaitSetup(resultCh)
+	if !res.ok {
+		return res.detail
+	}
+	if !pf.runnerHoldsState() {
+		pf.setHolder("")
+	}
+	// Torn down meanwhile, as finishRemoteForward checks.
+	if !h.forwardRegistered(gate.RegisteredBy(p, fid), fid) {
+		return "connection ended during setup"
+	}
+	return ""
+}
+
+// awaitSetup waits for a runner's setup result, for remoteForwardBindTimeout.
+func awaitSetup(ch <-chan setupResult) setupResult {
+	select {
+	case res := <-ch:
+		return res
+	case <-time.After(remoteForwardBindTimeout):
+		return setupResult{detail: "no answer within " + remoteForwardBindTimeout.String()}
+	}
+}
+
+// beginRemoteForward records the server-created control stream and publishes
+// the row; finish, as in beginRegisterPortForward, asks the runner to set up its
+// end -- open the listener for ssh -R, bring up the tun
 // for an ip link -- waits for the answer, and returns the control stream id +
 // assigned forwardId. For -R, per-connection data streams are created later in
 // handleRemoteForwardConn when the runner reports an accepted connection.
-func (h *TaskHandler) registerRemoteForward(p gate.Permit[gate.Condition], pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry) protocol.RegisterPortForwardResponse {
-	errResp := func(s protocol.OpenPortForwardStatus) protocol.RegisterPortForwardResponse {
-		return protocol.RegisterPortForwardResponse{Status: s}
-	}
+func (h *TaskHandler) beginRemoteForward(p gate.Permit[gate.Condition], pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry, agentProfile string) (_ protocol.RegisterPortForwardResponse, finish func() protocol.RegisterPortForwardResponse) {
 	// The server creates the control stream (matches the codebase pattern:
 	// server creates, client picks up by id via WaitForBidirectionalStream).
 	ctrl := pf.clientCxn.CreateBidirectionalStream()
 	if ctrl == nil {
-		return errResp(protocol.OpenPortForwardStatus_InternalError)
+		return protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_InternalError}, nil
 	}
 	pf.control = ctrl
 	// The connection asked is the one that will hold the runner-side state.
 	// Recorded before the row is published, so DropRunnerStateForwards sees it
 	// even if that connection ends while setup is pending.
-	pf.runnerCID = runner.Conn.ConnectionID().String()
-	fid := h.pforwards().add(pf)
+	pf.setHolder(runner.Conn.ConnectionID().String())
+	h.pforwards().add(pf)
+	return protocol.RegisterPortForwardResponse{}, func() protocol.RegisterPortForwardResponse {
+		return h.finishRemoteForward(p, pf, req, runner, agentProfile)
+	}
+}
+
+// finishRemoteForward has the runner set up its end and waits for the result.
+func (h *TaskHandler) finishRemoteForward(p gate.Permit[gate.Condition], pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry, agentProfile string) protocol.RegisterPortForwardResponse {
+	fid, ctrl := pf.forwardID, pf.control
+	errResp := func(s protocol.OpenPortForwardStatus) protocol.RegisterPortForwardResponse {
+		return protocol.RegisterPortForwardResponse{Status: s}
+	}
 	// Register the pending bind channel BEFORE sending, so a fast runner reply
 	// isn't missed.
 	resultCh := h.pforwards().addPending(fid)
@@ -263,6 +367,8 @@ func (h *TaskHandler) registerRemoteForward(p gate.Permit[gate.Condition], pf *p
 		BindPort:  req.BindPort,
 		ForwardId: fid,
 	}
+	body.SetHost(pf.host)
+	body.SetAgentProfile([]byte(agentProfile))
 	body.SetBindAddr(req.BindAddr)
 	if pf.link != nil {
 		body.SetLink(*pf.link) // Protocol is ip, set above
@@ -278,12 +384,7 @@ func (h *TaskHandler) registerRemoteForward(p gate.Permit[gate.Condition], pf *p
 	// Wait for the runner to report whether its setup worked, so the client
 	// learns success/failure instead of a silent no-op (e.g. port already in
 	// use, no CAP_NET_ADMIN).
-	var res setupResult
-	select {
-	case res = <-resultCh:
-	case <-time.After(remoteForwardBindTimeout):
-		res.detail = "no answer within " + remoteForwardBindTimeout.String()
-	}
+	res := awaitSetup(resultCh)
 	// A row no longer registered was torn down while setup was pending --
 	// its runner connection ended (runner_gone) or someone killed it. An ok
 	// answer then would hand the client a forward nobody holds.
@@ -320,11 +421,11 @@ func (h *TaskHandler) registerRemoteForward(p gate.Permit[gate.Condition], pf *p
 }
 
 // remoteForwardBindTimeout bounds how long registration waits for the runner's
-// setup result before giving up with BindFailed / LinkFailed.
+// setup result before giving up with BindFailed / LinkFailed / PlaceUnavailable.
 const remoteForwardBindTimeout = 5 * time.Second
 
 // handleForwardSetupResult delivers a runner's setup result to the
-// registration goroutine blocked in registerRemoteForward.
+// registration goroutine blocked in awaitSetup.
 func (h *TaskHandler) handleForwardSetupResult(report gate.RunnerForwardReport, msg *protocol.ForwardSetupResult) {
 	pf, ok := h.pforwards().get(msg.ForwardId)
 	if !ok || !report.CoversForward(forwardFacts(pf)) {
@@ -451,7 +552,7 @@ func (h *TaskHandler) watchRemoteForwardControl(pf *portForward) {
 // Sent once per registration rather than per connection, which is the whole
 // shape difference between udp and tcp here: stream_id is 0 because there is no
 // stream, and the runner keeps the target until a ClosePortForward arrives.
-func (h *TaskHandler) sendUDPForwardInstruction(pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry) error {
+func (h *TaskHandler) sendUDPForwardInstruction(pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry, agentProfile string) error {
 	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_OpenPortForward}
 	body := protocol.RunnerOpenPortForwardRequest{
 		TaskId:     req.TaskId,
@@ -461,6 +562,8 @@ func (h *TaskHandler) sendUDPForwardInstruction(pf *portForward, req *protocol.R
 		RemotePort: req.TargetPort,
 		ForwardId:  pf.forwardID,
 	}
+	body.SetHost(pf.host)
+	body.SetAgentProfile([]byte(agentProfile))
 	body.SetRemoteHost(req.TargetHost)
 	rreq.SetOpenPortForward(body)
 	return sendRunnerRequest(runner.Conn, &rreq)

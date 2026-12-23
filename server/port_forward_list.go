@@ -120,6 +120,7 @@ func portForwardInfo(pf *portForward) protocol.PortForwardInfo {
 	info.ClientEndpoint = pf.clientEndpoint
 	info.Protocol = pf.protocolKind
 	info.Route = pf.route
+	info.SetHost(pf.host)
 	info.BytesToTarget, info.BytesFromTarget, info.ConnsTotal, info.ConnsOpen,
 		info.LastActivityUnixMs = pf.counters()
 	info.Taps = pf.tapCount()
@@ -246,7 +247,7 @@ func (pf *portForward) runnerHoldsState() bool {
 }
 
 // DropRunnerStateForwards ends every forward whose runner-side state lived on
-// runnerCID, because that state is gone: RunHandle.Close released it when the
+// runnerConn, because that state is gone: RunHandle.Close released it when the
 // connection ended, and a runner on a new connection starts with a fresh
 // session. Before this the row stayed listed and silent -- the relay, which
 // resolves the runner by identity, sent the client's datagrams to the new
@@ -264,7 +265,7 @@ func (h *TaskHandler) DropRunnerStateForwards(runnerConn objproto.ConnectionID) 
 	}
 	runnerCID := runnerConn.String()
 	for _, pf := range h.pforwards().list() {
-		if pf.runnerCID != runnerCID {
+		if pf.holder() != runnerCID {
 			continue
 		}
 		h.teardownPortForward(gone, pf, protocol.PortForwardCloseReason_RunnerGone, "", true)

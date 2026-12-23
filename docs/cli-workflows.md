@@ -464,6 +464,17 @@ bin/harness-cli forward <task-id> -L 3000
 # counted -- `forward ls` prints the size that currently fits beside the drop
 # counts, which is what explains a protocol that will not come up.
 bin/harness-cli forward <task-id> -L 5353:127.0.0.1:5353/udp
+# The runner's end is where the task's AGENT runs: on a task under a sandbox-*
+# preset that is the inside of its container, whose 127.0.0.1 is its own, so the
+# lines above reach the server that agent started and nothing on the host. -R
+# listens there too. --host puts the runner's end of every -L / -R / -W of the
+# invocation on the runner's HOST instead, for a service running beside the
+# sandbox. It needs forward_local_host (-L, -W) or forward_remote_host (-R),
+# neither implied by forward_local / forward_remote. On a task that is not
+# sandboxed both are the host. `forward ls` shows place=task|host. An --ip link
+# is always on the host. TUI: Ctrl+G in the `p` / `b` and raw-connect forms;
+# WebUI: a checkbox in the raw-connect card and beside a preview's API target.
+bin/harness-cli forward --host <task-id> -L 5432:127.0.0.1:5432
 # An IP link: a tun device on this host (10.200.0.1/30) and one on the runner
 # (10.200.0.2), MTU 1100, and `ping 10.200.0.2` answers through the harness.
 # Point-to-point only — nothing behind either end is routed. Linux at both ends,

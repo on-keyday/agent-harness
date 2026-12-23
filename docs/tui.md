@@ -196,6 +196,10 @@ refused, and `--host` is the form that still runs there.
 the running ones; `t` on the execs modal (`e`) taps the selected row, and its
 `place` column reads `task` or `host`. The action form (`!` on the tasks
 table) has a `where` row, switched with `←` / `→`, for the same choice.
+A forward has the same choice: `Ctrl+G` in the port-forward (`p` / `b`) and
+raw-connect forms switches the runner's end between where the task's agent runs
+and the runner's host (`forward_local_host` / `forward_remote_host`), and the
+forwards modal (`f`) has a `place` column reading `task` or `host`.
 `record get` and `transcript get` there need `-o FILE`, except
 `record get --format text [--tail N]`, which holds no escape sequence and
 prints in the cmdresult pane.

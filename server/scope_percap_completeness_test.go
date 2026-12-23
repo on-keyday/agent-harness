@@ -69,11 +69,13 @@ var capTargetClasses = map[protocol.Capability]capTargetClass{
 	protocol.Capability_Prune:       {kind: capResolvedVia, via: "requiredCentral(protocol.TaskControlKind_PruneTasks)"},
 
 	// Chosen at runtime, so passed as a variable rather than by name.
-	protocol.Capability_FileRead:      {kind: capResolvedByRoute, route: protocol.TaskControlKind_ListFiles},
-	protocol.Capability_FileWrite:     {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenFileTransfer},
-	protocol.Capability_ForwardLocal:  {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenPortForward},
-	protocol.Capability_ForwardRemote: {kind: capResolvedByRoute, route: protocol.TaskControlKind_RegisterPortForward},
-	protocol.Capability_ForwardLink:   {kind: capResolvedByRoute, route: protocol.TaskControlKind_RegisterPortForward},
+	protocol.Capability_FileRead:          {kind: capResolvedByRoute, route: protocol.TaskControlKind_ListFiles},
+	protocol.Capability_FileWrite:         {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenFileTransfer},
+	protocol.Capability_ForwardLocal:      {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenPortForward},
+	protocol.Capability_ForwardRemote:     {kind: capResolvedByRoute, route: protocol.TaskControlKind_RegisterPortForward},
+	protocol.Capability_ForwardLocalHost:  {kind: capResolvedByRoute, route: protocol.TaskControlKind_OpenPortForward},
+	protocol.Capability_ForwardRemoteHost: {kind: capResolvedByRoute, route: protocol.TaskControlKind_RegisterPortForward},
+	protocol.Capability_ForwardLink:       {kind: capResolvedByRoute, route: protocol.TaskControlKind_RegisterPortForward},
 
 	// forward_tap names a FORWARD, which resolves to the task that owns it, and
 	// the handler passes the bit to inScope. Not capNoTargetResolution:

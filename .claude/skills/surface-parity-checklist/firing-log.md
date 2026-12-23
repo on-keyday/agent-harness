@@ -5592,3 +5592,34 @@ n/a:     3, 4, 7–10, 14, 16, 18, 18a, 25, 26, 27, 28a, 30, 33, 34, 38, S1–S6
 missed:  24, found by the pre-commit review: the trsf state of a CLIENT takes any connection id, so a
          runner's id given there read a runner the view hides (the runner path beside it was gated).
          11, same review: a runner behind a relay that is not shown printed `link=via:00000000`.
+
+## 2026-12-23 — a forward's place: the runner's end where the task's agent runs, `--host` on the host
+
+done:    1 (`forward --host`, `workspace forward add|rm --host` in cli/verb/table.go;
+         actions_gen.go and the MCP golden regenerated), 2 (`--host` with `--ip` refused in the
+         verb), 3/4/5 (TUI: Ctrl+G in the `p` / `b` and raw-connect forms, driven with real keys;
+         the authority picker offers the `to:` row for the four bits), 6/34a (WebUI next: a
+         checkbox in the raw-connect card, used by Connect and the page preview, and one beside
+         the API target; driven in a browser), 7/8 (the bridge's rawOpen, httpFetch and
+         previewPinOpen take the place), 10/30 (the runner's refusal, naming `--host`, on the CLI,
+         ssh's channel error and the bridge), 11/12 (`forward ls` place=, `--json` place), 15 (the
+         two bits' entries, the two old ones rewritten for where they reach), 23 (`place` in the
+         forward rows), 24 (tcp and udp, -L, -R and -W, register and open, list and kill by the
+         row's own place; server/forward_place_test.go and verify_authz `forward-place`), 25 (one
+         bit: absent = the task's place), 28 (forwards are not persisted; a stored `all` does not
+         gain the bits), 28a (every OpenPortForward / registration call takes the place as an
+         argument, so a caller that says nothing does not compile), 32 (the word comes from
+         cli.PortForwardPlace), 34 (forwards pane: a fixed `place` column; it squeezed `ws` to
+         "k…" at 150 columns, seen live, fixed and pinned), 35 (capabilities, cli-workflows,
+         exec-ssh-x11, workspace-config, sandbox-features, architecture, tui, webui; README.md
+         names no forward capability), 36 (supervising-workers embed + both mirrors), 37, 39 (the
+         spec's §7 table, row by row, live with a plain, a really sandboxed and a sealed task).
+         S1 (forwardEntry derived for every sandbox-* twin; --agent-forward-entry), S5 (the
+         helper gets an exec's environment less the board ticket), S6 (scripts/sandbox/README.md,
+         probe_forward.sh under the proxy firewall, --no-firewall and gVisor).
+omitted: 6 (the classic page gets no control and opens in the task's place: spec §7), 9 (no
+         session default), S6 (.claude/commands/runner-up.md says nothing of exec or forward).
+n/a:     13, 14, 16–22, 18a, 26, 27, 29, 31, 33, 38, S2–S4.
+missed:  26, found by the pre-commit review: a tick given to a page preview stayed on for the file
+         preview opened next. Found beside the walk, older than this change: WebUI next's preview
+         listens for another message name than the shim sends, so a pinned API never answers.

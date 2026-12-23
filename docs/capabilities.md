@@ -65,6 +65,25 @@ worktree is only as narrow as that task's own agent, which writes there too.
 before then holds the old number, keeps `exec_run`, and does not hold it. See
 [Where it runs](exec-ssh-x11.md#where-it-runs).
 
+A port forward (`forward`, `ssh -L` / `-W` through the gateway, the raw-connect
+panes, a WebUI preview's API target) is split the same way, by where the
+**runner's** end is, and by direction. None of the four implies another:
+
+| the runner's end | `-L` / `-W`: it connects out | `-R`: it listens |
+| --- | --- | --- |
+| **where the task's agent runs**: inside the sandbox of a task under a `sandbox-*` preset, on the runner's host for a task whose agent profile is not isolated | `forward_local` | `forward_remote` |
+| **on the runner's host**, whatever the task runs in (`forward --host`) | `forward_local_host` | `forward_remote_host` |
+
+Over a sandboxed task `forward_local` / `forward_remote` reach at most what
+that task's own agent reaches; a runner that has no way into that sandbox
+refuses the forward rather than opening it on the host. Each bit also lists
+(`forward ls`) and stops (`forward kill`) the forwards of its own direction and
+place. On a task that is not isolated both places are the same host, so a
+condition on a host bit bounds nothing its unconditioned counterpart over the
+same task cannot do. The host bits were added on 2026-12-23: a task granted
+`all` before then holds the old number, keeps `forward_local` /
+`forward_remote`, and does not hold them.
+
 Creating a task and bringing one back are separate grants:
 
 | cap | what it allows |
@@ -158,15 +177,16 @@ carries both. `actions:<32-hex>[,…]` applies to `exec_run` and
 `exec_host`, one or both in one override (see
 [Actions](operations.md#actions)).
 
-`to:HOST:PORT[,HOST:PORT…]` applies to `forward_local`, `forward_remote` and
+`to:HOST:PORT[,HOST:PORT…]` applies to `forward_local`, `forward_remote`,
+`forward_local_host`, `forward_remote_host` and
 `runner_admin`, alone or together, and bounds a host and a port as a pair:
 `to:db.internal:5432,10.0.0.0/24:80` is those two and nothing else, not every
 combination of them. What is compared:
 
 | capability | host | port |
 | --- | --- | --- |
-| `forward_local` | the host the runner connects to, as the `-L` spec wrote it, at registration and again on every connection | the target port |
-| `forward_remote` | the address the runner listens on (`127.0.0.1` when the `-R` spec gives none) | the listening port |
+| `forward_local`, `forward_local_host` | the host the runner connects to, as the `-L` spec wrote it, at registration and again on every connection | the target port |
+| `forward_remote`, `forward_remote_host` | the address the runner listens on (`127.0.0.1` when the `-R` spec gives none) | the listening port |
 | `runner_admin` | each candidate of a dial record it adds | its port (a `wss://` URL with no port is 443, `ws://` 80) |
 
 A HOST is a name, `.DOMAIN` (every name strictly below it, not the domain

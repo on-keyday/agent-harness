@@ -57,8 +57,12 @@ func parseDirectTCPIP(payload []byte) (string, int, error) {
 // attaches; treating `.view` as read-only here would advertise an authority
 // boundary the gateway does not have, since reaching it at all already means
 // holding the operator's credentials.
+//
+// `forward-host` picks where the runner connects FROM: without it, where the
+// task's agent runs. Which of the two the caller may use is the server's
+// decision, by its bits (forward_local, forward_local_host).
 func (g *Gateway) serveDirectTCPIP(ctx context.Context, user string, newCh ssh.NewChannel) {
-	taskID, _, err := ParseUserName(user)
+	taskID, opts, err := ParseUserName(user)
 	if err != nil {
 		_ = newCh.Reject(ssh.Prohibited, err.Error())
 		return
@@ -73,7 +77,7 @@ func (g *Gateway) serveDirectTCPIP(ctx context.Context, user string, newCh ssh.N
 	// rejection, where the client prints the reason. Accepting first and then
 	// closing would reach the operator as a bare connection reset and read as
 	// the TARGET having refused them — a diagnosis pointing at the wrong host.
-	rc, err := cli.OpenRawForward(ctx, g.client, taskID, host, port, protocol.ClientEndpointKind_InProcessSshGateway, func(line string) {
+	rc, err := cli.OpenRawForward(ctx, g.client, taskID, host, port, opts.ForwardHost, protocol.ClientEndpointKind_InProcessSshGateway, func(line string) {
 		// The only lines are a forward ending from the far side (killed, or
 		// the server lost): WARN, so harness-cli's default level keeps them.
 		slog.Warn("ssh-gateway: " + line)

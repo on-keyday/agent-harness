@@ -144,7 +144,7 @@ function conditionFromChecklist(rows) {
   return ids.length ? `actions:${ids.join(",")}` : "";
 }
 
-// A host and port condition (forward_local, forward_remote, runner_admin) is
+// A host and port condition (the forward place bits, runner_admin) is
 // edited as a list of HOST:PORT items, never typed whole (grant conditions
 // C14, amended 2026-12-22). A form is handed the condition in its one full
 // spelling, "to:ITEM,ITEM,…" (cli.GrantConditionSpecs), where an item is one

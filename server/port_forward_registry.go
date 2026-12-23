@@ -23,10 +23,12 @@ type portForward struct {
 	runnerID  protocol.RunnerID // = TaskEntry.AssignedTo (an identity); re-finds the runner at teardown
 	// runnerCID is the runner CONNECTION that holds this forward's runner-side
 	// state -- the one that answered setup, or received the udp -L instruction.
-	// Empty when the runner holds none (tcp -L). A runner's session state dies
-	// with its connection, so this, not runnerID, is what decides that a
-	// forward has lost its far end.
-	runnerCID  string
+	// Empty when the runner holds none (tcp -L, once prepareForwardPlace has its
+	// answer). A runner's session state dies with its connection, so this, not
+	// runnerID, is what decides that a forward has lost its far end. Read and
+	// written through holder and setHolder: the row is published before a tcp
+	// -L's is cleared.
+	runnerCID  atomic.Pointer[string]
 	control    trsf.BidirectionalStream
 	clientCxn  ConnHandle
 	clientCID  objproto.ConnectionID
@@ -42,6 +44,9 @@ type portForward struct {
 	bindPort   uint16
 	targetHost string
 	targetPort uint16
+	// host: the runner's end is on its host (RegisterPortForwardRequest.host),
+	// not where the task's agent runs.
+	host bool
 	// clientEndpoint records whether the client side of this forward is a real
 	// socket or lives inside the client process. It changes nothing about the
 	// byte path — it exists so the listing does not report a bind address that
@@ -102,6 +107,17 @@ type portForward struct {
 	statsMu       sync.Mutex
 	lastPublished publishedCounters
 }
+
+// holder is the runner connection holding this forward's runner-side state, ""
+// for none.
+func (pf *portForward) holder() string {
+	if p := pf.runnerCID.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+func (pf *portForward) setHolder(cid string) { pf.runnerCID.Store(&cid) }
 
 // portForwardRegistry maps server-assigned forwardId → registration. Safe for
 // concurrent use. Lives on TaskHandler. It also tracks pending setup-result
