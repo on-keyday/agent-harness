@@ -5,7 +5,7 @@ import { agentOptions } from "./runners_model.js";
 // the bridge's issueList({state, repo, group, query})): the chips are drawn
 // from the answer's `chips` (one per state the filter offers) and `repoChips`
 // (all, then one per repo the list holds, "-" for no repo), and the groups
-// from its `groups` (verb.GroupIssueRowsByRepo), so the page holds no state
+// from its `groups` (verb.GroupIssueRows), so the page holds no state
 // vocabulary, repo matching or group order of its own and its counts are the
 // ones `issue ls --state / --repo` lists.
 export function issueListView(data, state, repo = "") {

@@ -5671,4 +5671,7 @@ done:    1, 2 (`--group`'s word list, help and Notes; actions_gen.go and the MCP
 omitted: 6 for the old page (frozen; its command line takes the flag). 36: supervising-workers shows
          `issue ls [--json]` only, as before.
 n/a:     3, 5, 9–23, 18a, 25, 26, 28, 28a, 29–31, S1–S6 (no field, request, authority or launch change).
-missed:  none known.
+missed:  7/33, found by the diff-only review: the WebUI command line dropped --group, and --repo,
+         --key-prefix and --archived with it since they were added; the walk of 2026-12-10 read "7
+         done" off the bridge's parameters without following the command line to its call. Fixed, and
+         webui/static/issue_test.mjs pins every flag.

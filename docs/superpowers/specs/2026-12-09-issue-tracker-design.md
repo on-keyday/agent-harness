@@ -1606,6 +1606,8 @@ later grouping is a new word. The operator could not read a long list by kind
 - TUI: `g` steps repo → key prefix → none, so leaving the repo grouping takes
   two presses. New WebUI: a second toggle, **key でまとめる**; one grouping at a
   time. The bridge's `issueList` takes the `--group` word in `group`, and a
-  group's `repo` is now `word`. The old page has none (frozen); its command line
-  takes the flag.
+  group's `repo` is now `word`. The old page has none (frozen).
+- The WebUI command line, on both pages, passed only `--json` and `--state` to
+  the bridge: `--repo`, `--key-prefix`, `--group` and `--archived` were accepted
+  and ignored since they were added. All six are passed now.
 - Not built: an order by importance. It needs a stored field (wire and WAL).

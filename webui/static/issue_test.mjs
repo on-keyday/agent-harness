@@ -169,7 +169,12 @@ test("the issue verbs dispatch through the bridge, and the page is told the list
   const ls = await run("issue ls --json", { issueList: { rows: [], text: "[]" } });
   assert.equal(ls.out, "[]");
   const st = await run("issue ls --state open,closed:dropped", { issueList: { rows: [], text: "" } });
-  eq(named(st.calls, "issueList")[0][1], { json: false, state: "open,closed:dropped" });
+  const plain = { json: false, repo: [], keyPrefix: "", group: "none", archived: false };
+  eq(named(st.calls, "issueList")[0][1], { ...plain, state: "open,closed:dropped" });
+  // Every flag the grammar takes reaches the bridge: one dropped here is
+  // accepted and silently ignored.
+  const all = await run("issue ls --repo /r/a --repo - --key-prefix ux: --group key-prefix --archived", { issueList: { rows: [], text: "" } });
+  eq(named(all.calls, "issueList")[0][1], { ...plain, state: "all", repo: ["/r/a", "-"], keyPrefix: "ux:", group: "key-prefix", archived: true });
   const badState = await run("issue ls --state done", { issueList: { rows: [], text: "" } });
   assert.ok(badState.err && badState.err.includes("not an issue state"), `the grammar refuses a bad --state: ${badState.err}`);
   const close = await run(`issue close ${ID}`);

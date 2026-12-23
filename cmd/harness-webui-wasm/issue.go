@@ -151,17 +151,19 @@ func issueRowJS(r protocol.IssueRow, now time.Time) map[string]any {
 	}
 }
 
-// harnessIssueList({json, state, repo, group, query, archived}) →
+// harnessIssueList({json, state, repo, keyPrefix, group, query, archived}) →
 // Promise<{rows, text, chips, repoChips, groups, total}>.
 // state is `issue ls --state`'s word (verb.ParseIssueStateFilter; "" = all),
-// repo one `--repo` word (verb.IssueRepoWord: the registered string, "-" for
-// none; "" = every repo), group the `--group` word (verb.ParseIssueGroupBy; "" =
-// none), query the search box's words (cli.IssueRowMatches; "" = every row). text is what `issue ls`
-// prints with those flags (or --json); rows are the rows all of them admit.
+// repo one `--repo` word or an array of them (verb.IssueRepoWord: the
+// registered string, "-" for none; "" or [] = every repo), keyPrefix
+// `--key-prefix`'s, group the `--group` word (verb.ParseIssueGroupBy; "" =
+// none), query the search box's words (cli.IssueRowMatches; "" = every row).
+// text is what `issue ls` prints with those flags (or --json); rows are the
+// rows all of them admit.
 // chips is one {state, count} per verb.IssueStateChoices, counted over the
-// rows the query and the repo admit; repoChips one {repo, label, count}, all
+// rows the query, the key prefix and the repo admit; repoChips one {repo, label, count}, all
 // first (repo "") then one per repo the list holds (verb.IssueRepoChoices),
-// counted over the rows the query and the state admit: a chip's count is the
+// counted over the rows the query, the key prefix and the state admit: a chip's count is the
 // rows that chip would show. groups, with group, is one {word, heading, rows}
 // per verb.GroupIssueRows of rows. total is the whole list answer.
 // archived true lists the archive (`issue ls --archived`) instead of the live list.
@@ -177,8 +179,10 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 		return opts.Get(k).String()
 	}
 	truthy := func(k string) bool { return !opts.IsUndefined() && opts.Get(k).Truthy() }
-	a := verb.IssueLsAction{JSON: truthy("json"), Archived: truthy("archived")}
-	if r := str("repo"); r != "" {
+	a := verb.IssueLsAction{JSON: truthy("json"), Archived: truthy("archived"), KeyPrefix: str("keyPrefix")}
+	if !opts.IsUndefined() && opts.Get("repo").Type() == js.TypeObject {
+		a.Repos = jsStringArray(opts.Get("repo"))
+	} else if r := str("repo"); r != "" {
 		a.Repos = []string{r}
 	}
 	query := str("query")
@@ -207,7 +211,7 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 			return nil, err
 		}
 		matched := make([]protocol.IssueRow, 0, len(rows))
-		for _, r := range rows {
+		for _, r := range (verb.IssueLsAction{KeyPrefix: a.KeyPrefix}).Filter(rows) {
 			if cli.IssueRowMatches(r, query) {
 				matched = append(matched, r)
 			}
