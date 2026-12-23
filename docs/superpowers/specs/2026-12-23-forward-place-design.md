@@ -183,15 +183,21 @@ registration with `direction = link` and `host = 1` is refused.
 - **Workspace file.** `forward = -L 3000:127.0.0.1:3000 --host`. `ForwardKey`
   gains the place, so the two forms are different forwards;
   `workspace forward add|rm` take `--host`.
-- **ssh gateway.** `ssh -L` and `ssh -W` go to the task's place. The protocol
-  has nowhere to carry the flag, so there is no host form.
+- **ssh gateway.** `ssh -L` and `ssh -W` go to the task's place. The user name
+  `<task-id>.forward-host` sends them to the runner's host: one more option in
+  the comma-separated suffix `ParseUserName` already reads (`control`, `view`,
+  `sshd-parent`), so it also fits an `~/.ssh/config` `User` line. It applies to
+  every forward of that ssh connection and to nothing else: a shell and an exec
+  on the same connection ignore it, as a shell ignores `sshd-parent`. The
+  gateway refuses `ssh -R` today and still does.
 - **`--x11`.** Its `-R` goes to the task's place, unchanged on a task that is
   not isolated. On a sandboxed task X11 does not work today, since the wrapper
   passes neither `DISPLAY` nor the cookie file into the container, and this
   change does not make it work.
 - **The old WebUI page** gets no new control and opens in the task's place.
 - **Docs.** The `caps` catalog, `docs/cli-workflows.md`,
-  `docs/sandbox-features.md`, `docs/workspace-config.md`, and the
+  `docs/sandbox-features.md`, `docs/workspace-config.md`,
+  `docs/exec-ssh-x11.md`, and the
   `supervising-workers` skill with its mirrors.
 
 ## 8. Measurements
@@ -242,6 +248,7 @@ rules match on, and gVisor keeps its loopback in its own netstack.
   not done until all three pass.** It uses the same port on the host and in the
   container with different answers, and checks which one each place returns for
   tcp and udp, `-L` and `-R`. It also records throughput.
+- `cli/sshgw`: `ssh -L` with and without `.forward-host`.
 - The three UIs driven against a dummy harness.
 
 ## 11. Left out
