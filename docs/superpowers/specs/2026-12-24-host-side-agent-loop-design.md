@@ -222,11 +222,22 @@ second process is refused.
   terminal, which this profile refuses. `y`'s line carries `--stream -d` for such
   a task alone: taking both out resumes it on a terminal (operator, 2026-12-24).
 
+**Transcripts** (operator, 2026-12-24). The record is a store of the transcript
+helper (`harness-agent`), so `transcript ls` / `get` / `time` / `usage`, `tok=` in
+`ls` and the UIs read it as any agent's, matched by the directory it records.
+
+- What the loop itself put in as a user message (repository context, the resume
+  note, the line before images) is not listed. Board messages are.
+- The calls of one answer run in turn, so each starts when the one before ended.
+- Cached tokens are recorded apart since then; the cost is the provider's, marked
+  as partial when a call had none reported.
+- The words and the place both sides need are in `runner/agentrecord`.
+
 ## 8. Steps
 
 1. This document without resume and compaction. Done when one real job (read an
    untrusted file, change code, run its tests) finishes from the TUI and WebUI.
-2. Resume (done, §7), compaction, `transcript` / `usage` support.
+2. Resume and `transcript` / `usage` (done, §7), compaction.
 3. Later, if wanted: gVisor and Firecracker, more providers, selected harness
    operations as tools the loop runs.
 

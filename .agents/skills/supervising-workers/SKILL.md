@@ -1392,7 +1392,7 @@ harness-cli transcript get -o s.tar "$TASK_ID" <SESSION>           # the whole s
   entry), gap (neither), then per tool — a shell tool by its command's first
   word — and the `--top N` longest calls with their command. A worker that
   looks stuck while `working` is usually one long call: this names it.
-  Measured for claude, codex and pi; for another agent it says so.
+  Measured for every agent whose transcripts the runner reads.
 - `usage` counts each model request once: input (not read from the cache),
   output, read from the cache, written to it — four counts that do not overlap
   — with the subagents' part apart. Cost appears only where the agent reports

@@ -15,14 +15,11 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/on-keyday/agent-harness/runner/agentrecord"
 	"github.com/on-keyday/agent-harness/runner/streamagent"
 )
 
-const (
-	repoContextPrefix = "[From the repository, not from the user]"
-	resumedNote       = "[The session ended here and was resumed. The sandbox is a new one: processes, and files outside the worktree, are gone, and the worktree may have changed since. Not a message from the user]"
-	noResultNote      = "no result: the session ended before this was answered; it may have run, in whole or in part"
-)
+const noResultNote = "no result: the session ended before this was answered; it may have run, in whole or in part"
 
 // history is what a session's record holds for the one that goes on with it.
 type history struct {
@@ -38,7 +35,7 @@ func resumeRecorder(taskID, model string, warn func(error)) (*recorder, *history
 	if !usableTaskID(taskID) {
 		return nil, nil, errors.New("no task id, so no conversation to resume")
 	}
-	dir, err := recordDir()
+	dir, err := agentrecord.Dir(os.Getenv)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -104,7 +101,7 @@ func readHistory(f *os.File, model string) (h *history, torn bool, err error) {
 						// One model's reasoning, and its signature, is no other's.
 						m.ReasoningDetails = nil
 					}
-					said = said || m.Role == "user" && !strings.HasPrefix(m.Content.Text, repoContextPrefix)
+					said = said || m.Role == "user" && !agentrecord.IsNote(m.Content.Text)
 					h.messages = append(h.messages, m)
 				case l.Kind == "usage" && l.Usage != nil:
 					h.uncostedTokens += l.Usage.UncostedTokens
@@ -175,7 +172,7 @@ func (h *history) events() []streamagent.Event {
 		switch m.Role {
 		case "user":
 			// What the loop put in itself is not shown as the operator's words.
-			if m.Content.Text != resumedNote && !strings.HasPrefix(m.Content.Text, repoContextPrefix) {
+			if !agentrecord.IsNote(m.Content.Text) {
 				evs = append(evs, streamagent.Event{Kind: streamagent.EventUserText, Text: m.Content.Text})
 			}
 		case "assistant":

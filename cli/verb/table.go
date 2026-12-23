@@ -4047,7 +4047,7 @@ var Verbs = []VerbSpec{
 			"where a session's time went, summed on the task's runner from the time the agent's store keeps on each entry (transcript_read); no session = the session last written in the task's directory",
 			"its span split three ways, each instant counted once: tool (any call running, from the call to its result; calls side by side count once), model (from the entry the model answered -- a user turn or a tool result -- to its last entry of that answer), gap (neither: waiting for a human, between runs)",
 			"then per tool the calls and their summed spans (a shell tool split by the command's first word: Bash git, Bash make), and the --top longest calls with what each was given (a shell command's text; cut at 512 bytes)",
-			"measured for claude, codex and pi; for another agent the answer names it and says it is not measured",
+			"measured for every agent whose transcripts the runner reads; for one it cannot measure the answer names it and says so",
 		},
 		Action: "TranscriptTimeAction",
 		Args: []Arg{
@@ -4086,7 +4086,7 @@ var Verbs = []VerbSpec{
 			"no session = every session recorded in the task's own worktree, so a resume, a /clear or a second agent adds up; in a directory shared with other work (a --no-worktree task's) only the session last written",
 			"a model request counts once however often the transcript repeats it, a fork's copy of its parent's included; what subagents used is in the total and shown apart",
 			"cost is what the agent itself reported, or not reported; the harness computes no price. A request the agent does not write to its transcript is not counted",
-			"measured for claude, codex, pi, opencode and agy; kiro records no token counts and reads \"not measured\", never 0",
+			"measured for claude, codex, pi, opencode, agy and harness-agent; kiro records no token counts and reads \"not measured\", never 0",
 		},
 		Action: "TranscriptUsageAction",
 		Args: []Arg{

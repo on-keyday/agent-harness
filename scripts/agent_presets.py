@@ -583,7 +583,7 @@ KNOWN_AGENT_PRESETS["harness-agent"] = {
     "interactiveArgv": "{args} tool-server",
     "resumeInteractiveArgv": "{args} tool-server",
     "interactivePrompt": "argv",
-    "transcriptStore": "",
+    "transcriptStore": "harness-agent",
     "streamAdapter": _HARNESS_AGENT,
     "streamOnly": True,
     "agentArgs": "--no-network=default",

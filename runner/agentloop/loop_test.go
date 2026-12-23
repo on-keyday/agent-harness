@@ -141,7 +141,7 @@ func chunk(w http.ResponseWriter, v any) {
 type obj = map[string]any
 
 func finishStream(w http.ResponseWriter, reason string, cost any) {
-	u := obj{"prompt_tokens": 100, "completion_tokens": 10}
+	u := obj{"prompt_tokens": 100, "completion_tokens": 10, "prompt_tokens_details": obj{"cached_tokens": 40}}
 	if cost != nil {
 		u["cost"] = cost
 	}

@@ -23,6 +23,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/on-keyday/agent-harness/runner/agentrecord"
 )
 
 // Session is one agent session recorded in a directory.
@@ -65,7 +67,7 @@ type Store interface {
 
 // Kinds are the store kinds New knows, as a profile names them
 // (transcriptStore).
-var Kinds = []string{"claude", "codex", "pi", "agy", "opencode", "kiro"}
+var Kinds = []string{"claude", "codex", "pi", "agy", "opencode", "kiro", agentrecord.Agent}
 
 // New returns the store for kind, rooted where that agent keeps it as seen
 // through getenv, the agent's environment (B-D5, B-F8). agentBin is, for a
@@ -86,6 +88,8 @@ func New(kind string, getenv func(string) string, agentBin string) (Store, error
 		return newOpencode(getenv, agentBin)
 	case "kiro":
 		return newKiro(getenv)
+	case agentrecord.Agent:
+		return newHarnessAgent(getenv)
 	}
 	return nil, fmt.Errorf("transcript: no store for agent kind %q", kind)
 }

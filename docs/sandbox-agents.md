@@ -290,10 +290,12 @@ A misspelt field is an error. Reaching a limit ends the turn, naming it.
   the skills and instruction files stay as first read. Leave `--stream` out and
   the open is refused as a terminal.
 - **Not there yet:** compaction (a full context ends the turn, and a resume does
-  not help), `transcript` / `usage`, `--runtime=firecracker`.
+  not help), `--runtime=firecracker`.
 - **Records:** `<state>/harness/harness-agent/<task id>-<time>-<pid>.jsonl` holds
-  the whole conversation, mode 0600, and is what a resume reads. Nothing deletes
-  them.
+  the whole conversation, mode 0600, and is what a resume and `transcript ls` /
+  `get` / `time` / `usage` read. Nothing deletes them. A record from before
+  2026-12-24 does not say which tokens came from the provider's cache: its input
+  counts them all.
 - **In the account:** turn the default plugins off. Each request switches web
   search and context compression off, but an account set to prevent overrides
   wins over that.

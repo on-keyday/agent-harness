@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/on-keyday/agent-harness/runner/agentrecord"
 	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 )
 
@@ -26,7 +27,7 @@ import (
 // a store's times each entry takes is in its reader (messages.go,
 // agy_messages.go). codex's and pi's were read for the same shape (a time on
 // every entry, the result written after the call) without such a check.
-var timingKinds = map[string]bool{"claude": true, "codex": true, "pi": true, "kiro": true, "opencode": true, "agy": true}
+var timingKinds = map[string]bool{"claude": true, "codex": true, "pi": true, "kiro": true, "opencode": true, "agy": true, agentrecord.Agent: true}
 
 // timingNow is the read time; a test pins it.
 var timingNow = time.Now

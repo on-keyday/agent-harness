@@ -267,7 +267,7 @@ func TestSpanArithmetic(t *testing.T) {
 // A reader that stamps an answer when it started, or a result when its call
 // started, measures something else.
 func TestTimingReadsEachStoresEndTimes(t *testing.T) {
-	t0 := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	t0 := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	ms := func(s float64) int64 { return t0.Add(time.Duration(s * float64(time.Second))).UnixMilli() }
 	ns := func(s float64) int64 { return t0.Add(time.Duration(s * float64(time.Second))).UnixNano() }
 	stores := map[string]func(t *testing.T, dir string) (map[string]string, []string, string){
@@ -285,6 +285,20 @@ func TestTimingReadsEachStoresEndTimes(t *testing.T) {
 				p(20, `{"type":"user","content":"more"}`),
 				p(22, `{"type":"tool_call","toolCallId":"d","toolName":"x","status":"pending","args":{}}`),
 			}), nil, "k1"
+		},
+		"harness-agent": func(t *testing.T, dir string) (map[string]string, []string, string) {
+			call := func(id, name, args string) string {
+				return `{"role":"assistant","content":"","tool_calls":[{"id":"` + id + `","function":{"name":"` + name + `","arguments":"` + args + `"}}]}`
+			}
+			vars := haSession(t, dir, []string{
+				haLine(0, "message", `{"role":"user","content":"go"}`),
+				haLine(2, "message", call("c", "shell", `{\"command\":\"sleep 7\"}`)),
+				haLine(9, "message", `{"role":"tool","content":"ok","tool_call_id":"c"}`),
+				haLine(11, "message", `{"role":"assistant","content":"done"}`),
+				haLine(20, "message", `{"role":"user","content":"more"}`),
+				haLine(22, "message", call("d", "x", "{}")),
+			})
+			return vars, nil, "h1"
 		},
 		"opencode": func(t *testing.T, dir string) (map[string]string, []string, string) {
 			export := fmt.Sprintf(`{"info":{"id":"ses_o"},"messages":[
@@ -340,6 +354,26 @@ func TestTimingReadsEachStoresEndTimes(t *testing.T) {
 				t.Fatalf("top %+v", tm.Top)
 			}
 		})
+	}
+}
+
+// harness-agent runs one answer's calls in turn: the second one's time starts
+// when the first ended, not when the model asked for both.
+func TestTimingOfCallsRunInTurn(t *testing.T) {
+	dir := t.TempDir()
+	vars := haSession(t, dir, []string{
+		haLine(0, "message", `{"role":"user","content":"go"}`),
+		haLine(1, "message", `{"role":"assistant","content":"","tool_calls":[{"id":"a","function":{"name":"read","arguments":"{}"}},{"id":"b","function":{"name":"edit","arguments":"{}"}}]}`),
+		haLine(9, "message", `{"role":"tool","content":"1","tool_call_id":"a"}`),
+		haLine(11, "message", `{"role":"tool","content":"2","tool_call_id":"b"}`),
+		haLine(14, "message", `{"role":"assistant","content":"done"}`),
+	})
+	resp, _ := serve(t, transcriptproto.Request{Op: transcriptproto.OpTiming, Dir: dir, Top: 5, Stores: []transcriptproto.Store{{Kind: "harness-agent"}}}, vars)
+	s := int64(time.Second)
+	tm := resp.Timing
+	if tm == nil || tm.ToolNs != 10*s || tm.ModelNs != 4*s || tm.GapNs != 0 || tm.OpenCalls != 0 || len(tm.Top) != 2 ||
+		tm.Top[0].DurationNs != 8*s || tm.Top[1].DurationNs != 2*s {
+		t.Fatalf("%+v", tm)
 	}
 }
 

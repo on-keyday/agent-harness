@@ -265,6 +265,33 @@ func TestPiUsage(t *testing.T) {
 		"pi/a p 2 11 13 15 17", "pi/a cost 3000 partial=false", "pi/b p 1 100 101 102 103", "pi/b cost 0 partial=false")
 }
 
+// harness-agent: a line a model call, the cached tokens inside the input, the
+// model of the last session line, and a cost that covers a part when one call
+// had none reported.
+func TestHarnessAgentUsage(t *testing.T) {
+	dir := t.TempDir()
+	lines := []string{
+		haLine(1, "usage", `{"input_tokens":100,"output_tokens":10,"cached_tokens":60,"cache_write_tokens":30,"cost_usd":0.25}`),
+		haLine(2, "usage", `{"input_tokens":7,"output_tokens":1,"cost_usd":0}`), // from before the cached counts
+		haLine(3, "session", `{"dir":"`+inJSON(dir)+`","model":"m2","resume":true}`),
+		haLine(4, "usage", `{"input_tokens":5,"output_tokens":2,"cached_tokens":9,"cost_usd":0.5}`),
+	}
+	req := transcriptproto.Request{Dir: dir, Stores: []transcriptproto.Store{{Kind: "harness-agent"}}}
+	vars := haSession(t, dir, lines)
+	u := askUsage(t, req, vars)
+	wantUsage(t, "all costed", u, "harness-agent/h1 m 2 17 11 60 30", "harness-agent/h1 m2 1 0 2 5 0", "harness-agent/h1 cost 750000 partial=false")
+
+	// Read on from there, as the runner does at each turn's end.
+	path := filepath.Join(vars["XDG_STATE_HOME"], "harness", "harness-agent", "h1.jsonl")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, string(b)+jl(haLine(5, "usage", `{"input_tokens":3,"output_tokens":3,"uncosted_tokens":6}`)))
+	req.State = u.State
+	wantUsage(t, "read on", askUsage(t, req, vars), "harness-agent/h1 m 2 17 11 60 30", "harness-agent/h1 m2 2 3 5 5 0", "harness-agent/h1 cost 750000 partial=true")
+}
+
 // An agent that records no counts says so, beside one that does.
 func TestUsageUnsupportedIsNotZero(t *testing.T) {
 	f := newClaudeUsage(t)

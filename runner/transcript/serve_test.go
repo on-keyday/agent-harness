@@ -114,6 +114,16 @@ var storeFixtures = map[string]func(t *testing.T) *storeFixture{
 			return true
 		}}
 	},
+	"harness-agent": func(t *testing.T) *storeFixture {
+		state := t.TempDir()
+		return &storeFixture{vars: map[string]string{"XDG_STATE_HOME": state}, plant: func(t *testing.T, dir, id string) bool {
+			if !localID(id) {
+				return false // the file's name is the id
+			}
+			write(t, filepath.Join(state, "harness", "harness-agent", id+".jsonl"), haLine(0, "session", `{"dir":"`+inJSON(dir)+`","model":"m"}`)+"\n")
+			return true
+		}}
+	},
 	"agy": func(t *testing.T) *storeFixture {
 		needSqlite3(t)
 		home := t.TempDir()

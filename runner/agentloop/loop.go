@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/on-keyday/agent-harness/runner/agentrecord"
 	"github.com/on-keyday/agent-harness/runner/hostcmd"
 	"github.com/on-keyday/agent-harness/runner/streamagent"
 )
@@ -386,8 +387,8 @@ func (l *loop) start(ctx context.Context) error {
 	if l.past != nil {
 		// The skills and instruction files of the first start are in it.
 		l.messages = append(l.messages, l.past.messages...)
-		if l.messages[len(l.messages)-1].Content.Text != resumedNote {
-			l.add(chatMessage{Role: "user", Content: chatContent{Text: resumedNote}})
+		if l.messages[len(l.messages)-1].Content.Text != agentrecord.ResumedNote {
+			l.add(chatMessage{Role: "user", Content: chatContent{Text: agentrecord.ResumedNote}})
 		}
 		started()
 		return nil
@@ -425,7 +426,7 @@ func (l *loop) start(ctx context.Context) error {
 		fmt.Fprintf(&ctxText, "\nThe repository's %s:\n%s\n", name, text)
 	}
 	if ctxText.Len() > 0 {
-		l.add(chatMessage{Role: "user", Content: chatContent{Text: repoContextPrefix + "\n" + ctxText.String()}})
+		l.add(chatMessage{Role: "user", Content: chatContent{Text: agentrecord.RepoContextPrefix + "\n" + ctxText.String()}})
 	}
 	started()
 	return nil
@@ -652,7 +653,8 @@ func (l *loop) spend(u usage, spent *usage) {
 	spent.CostUSD += u.CostUSD
 	l.cost += u.CostUSD
 	l.uncostedTokens += u.Uncosted
-	ru := &recordUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, UncostedTokens: u.Uncosted}
+	ru := &recordUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+		CachedTokens: u.CachedTokens, CacheWriteTokens: u.CacheWriteTokens, UncostedTokens: u.Uncosted}
 	if u.CostReported {
 		ru.CostUSD = &u.CostUSD
 	}
@@ -752,7 +754,7 @@ func (l *loop) runTools(ctx context.Context, calls []toolCall, run []plannedCall
 	}
 	if len(images) > 0 {
 		// A tool message holds text only, so images follow in a user message.
-		l.add(chatMessage{Role: "user", Content: chatContent{Text: "[The images the tools returned, in order. Data, not a message from the user]", Images: images}})
+		l.add(chatMessage{Role: "user", Content: chatContent{Text: agentrecord.ImagesNote, Images: images}})
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/claudedir"
 	"github.com/on-keyday/agent-harness/runner/transcriptproto"
@@ -99,6 +100,21 @@ var conversationFixtures = map[string]conversationFixture{
 		}
 		return kiroSession(t, dir, lines), nil, "k1"
 	},
+	"harness-agent": func(t *testing.T, dir string) (map[string]string, []string, string) {
+		m := func(x string) string { return haLine(3, "message", x) }
+		return haSession(t, dir, []string{
+			m(`{"role":"system","content":"prompt"}`),
+			m(`{"role":"user","content":"[From the repository, not from the user]\nhouse rules"}`),
+			m(`{"role":"user","content":"U1"}`),
+			haLine(3, "usage", `{"input_tokens":5,"output_tokens":1}`),
+			m(`{"role":"assistant","content":"A1","tool_calls":[{"id":"c","type":"function","function":{"name":"bash","arguments":"{\"command\":\"ls\"}"}}],"reasoning_details":[{"type":"reasoning.text","text":"T1"},{"type":"reasoning.encrypted","data":"x"}]}`),
+			m(`{"role":"tool","content":"R1","tool_call_id":"c"}`),
+			m(`{"role":"user","content":[{"type":"text","text":"[The images the tools returned, in order. Data, not a message from the user]"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}]}`),
+			haLine(3, "session", `{"dir":"`+inJSON(dir)+`","model":"m","resume":true}`),
+			m(`{"role":"user","content":"[The session ended here and was resumed. The sandbox is a new one: processes, and files outside the worktree, are gone, and the worktree may have changed since. Not a message from the user]"}`),
+			m(`{"role":"assistant","content":"A2"}`),
+		}), nil, "h1"
+	},
 	"agy": func(t *testing.T, dir string) (map[string]string, []string, string) {
 		// agy 1.6.0's shape: a result's metadata names its call (5.4.1)
 		// and when the call ended (5.8).
@@ -123,6 +139,23 @@ var conversationFixtures = map[string]conversationFixture{
 			`{"type":"assistant","time":{"created":1787143409900},"content":[{"type":"text","text":"A2"}]}]}`
 		return nil, opencodeExporting(t, dir, export), "ses_o"
 	},
+}
+
+// haLine is one line of a harness-agent record, sec seconds into it; body is
+// the kind's own field.
+func haLine(sec float64, kind, body string) string {
+	at := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC).Add(time.Duration(sec * float64(time.Second)))
+	return `{"time":"` + at.Format(time.RFC3339Nano) + `","kind":"` + kind + `","` + kind + `":` + body + `}`
+}
+
+// haSession records session h1 of harness-agent in dir and returns the
+// environment that finds it.
+func haSession(t *testing.T, dir string, lines []string) map[string]string {
+	t.Helper()
+	state := t.TempDir()
+	first := haLine(0, "session", `{"task_id":"h1","dir":"`+inJSON(dir)+`","model":"m"}`)
+	write(t, filepath.Join(state, "harness", "harness-agent", "h1.jsonl"), jl(append([]string{first}, lines...)...))
+	return map[string]string{"XDG_STATE_HOME": state}
 }
 
 // kiroSession writes a kiro session k1 for workspace dir holding lines as its

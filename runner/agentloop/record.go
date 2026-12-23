@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/on-keyday/agent-harness/harnessdirs"
+	"github.com/on-keyday/agent-harness/runner/agentrecord"
 )
 
 // recorder appends the session to a file of its own, one JSON object a line:
@@ -42,16 +42,20 @@ type recordSession struct {
 }
 
 type recordUsage struct {
-	InputTokens  int64    `json:"input_tokens"`
-	OutputTokens int64    `json:"output_tokens"`
-	CostUSD      *float64 `json:"cost_usd,omitempty"` // absent = not reported
+	InputTokens  int64 `json:"input_tokens"`
+	OutputTokens int64 `json:"output_tokens"`
+	// CachedTokens and CacheWriteTokens are the parts of InputTokens read from
+	// the provider's cache and written to it.
+	CachedTokens     int64    `json:"cached_tokens,omitempty"`
+	CacheWriteTokens int64    `json:"cache_write_tokens,omitempty"`
+	CostUSD          *float64 `json:"cost_usd,omitempty"` // absent = not reported
 	// UncostedTokens is the part of the tokens with no reported cost.
 	UncostedTokens int64 `json:"uncosted_tokens,omitempty"`
 }
 
 // newRecorder creates the session's file under <state>/harness/harness-agent/.
 func newRecorder(taskID string, warn func(error)) (*recorder, error) {
-	dir, err := recordDir()
+	dir, err := agentrecord.Dir(os.Getenv)
 	if err != nil {
 		return nil, err
 	}
@@ -72,14 +76,6 @@ func newRecorder(taskID string, warn func(error)) (*recorder, error) {
 		return nil, err
 	}
 	return &recorder{f: f, warn: warn}, nil
-}
-
-func recordDir() (string, error) {
-	state, err := harnessdirs.State()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(state, "harness-agent"), nil
 }
 
 func usableTaskID(id string) bool { return id != "" && !strings.ContainsAny(id, "/\x00") }

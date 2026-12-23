@@ -140,8 +140,10 @@ type completion struct {
 }
 
 type usage struct {
-	InputTokens  int64
+	InputTokens  int64 // cached ones included
 	OutputTokens int64
+	// The parts of InputTokens read from the provider's cache, and written to it.
+	CachedTokens, CacheWriteTokens int64
 	// CostUSD is meaningful only with CostReported: 0 is a price too.
 	CostUSD      float64
 	CostReported bool
@@ -150,11 +152,15 @@ type usage struct {
 }
 
 type wireUsage struct {
-	PromptTokens     int64    `json:"prompt_tokens"`
-	CompletionTokens int64    `json:"completion_tokens"`
-	Cost             *float64 `json:"cost"`
-	IsBYOK           bool     `json:"is_byok"`
-	CostDetails      *struct {
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+	PromptDetails    struct {
+		Cached     int64 `json:"cached_tokens"`
+		CacheWrite int64 `json:"cache_write_tokens"`
+	} `json:"prompt_tokens_details"`
+	Cost        *float64 `json:"cost"`
+	IsBYOK      bool     `json:"is_byok"`
+	CostDetails *struct {
 		Upstream *float64 `json:"upstream_inference_cost"`
 	} `json:"cost_details"`
 }
@@ -263,6 +269,8 @@ func (p *provider) complete(ctx context.Context, req chatRequest, h streamHooks)
 		u := c.used(req)
 		spent.InputTokens += u.InputTokens
 		spent.OutputTokens += u.OutputTokens
+		spent.CachedTokens += u.CachedTokens
+		spent.CacheWriteTokens += u.CacheWriteTokens
 		spent.CostUSD += u.CostUSD
 		if u.CostReported {
 			spent.CostReported = true
@@ -417,7 +425,8 @@ func readStream(r io.Reader, c *completion, h streamHooks) error {
 			return &providerError{message: "a chunk that does not parse: " + err.Error(), retry: true}
 		}
 		if u := ch.Usage; u != nil {
-			c.Usage = usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens}
+			c.Usage = usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens,
+				CachedTokens: u.PromptDetails.Cached, CacheWriteTokens: u.PromptDetails.CacheWrite}
 			if u.Cost != nil {
 				c.Usage.CostUSD, c.Usage.CostReported = *u.Cost, true
 				// With the account's own upstream key, cost is the

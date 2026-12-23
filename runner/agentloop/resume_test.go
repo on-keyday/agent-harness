@@ -3,6 +3,7 @@
 package agentloop
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/on-keyday/agent-harness/runner/streamagent"
+	"github.com/on-keyday/agent-harness/runner/transcript"
+	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 )
 
 func (s *session) records() []string {
@@ -221,5 +224,56 @@ func TestResumeRefusals(t *testing.T) {
 	s.turnEnd()
 	if !strings.Contains(string(f.requests()[0]), "remember this") {
 		t.Errorf("%s", f.requests()[0])
+	}
+}
+
+// What the loop writes is what `transcript` reads.
+func TestTheTranscriptStoreReadsTheRecord(t *testing.T) {
+	files := map[string]string{"shot.png": string(png), "AGENTS.md": "house rules"}
+	f := newFakeProvider(t, callTools(tcall{"read", obj{"path": "shot.png"}}), say("first answer"))
+	s := startSession(t, f, sessionOpts{prompt: "first question", files: files})
+	s.turnEnd()
+	s.end()
+	f = newFakeProvider(t, say("second answer"))
+	s = startSession(t, f, sessionOpts{resume: s, prompt: "second question"})
+	s.turnEnd()
+	// The replay shows no note as the user's either.
+	if shown := s.text(streamagent.EventUserText); strings.Contains(shown, "The images the tools") {
+		t.Errorf("shown as the user's: %s", shown)
+	}
+	s.end()
+
+	stores := []transcriptproto.Store{{Kind: "harness-agent"}}
+	st, err := transcript.New("harness-agent", os.Getenv, "")
+	must(t, err)
+	ss, err := st.Sessions(s.dir)
+	must(t, err)
+	if len(ss) != 1 {
+		t.Fatalf("%d sessions", len(ss))
+	}
+	var got []string
+	must(t, st.EachMessage(s.dir, ss[0].ID, func(m transcript.Message) {
+		if m.Time.IsZero() {
+			t.Errorf("no time on %+v", m)
+		}
+		if m.Text != "" {
+			got = append(got, m.Role+" "+m.Name)
+		}
+	}))
+	if want := "user |thinking |tool_use read|tool_result read|assistant |user |assistant "; strings.Join(got, "|") != want {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, "|"), want)
+	}
+	req, _ := json.Marshal(transcriptproto.Request{V: transcriptproto.Version, Op: transcriptproto.OpUsage, Dir: s.dir, Stores: stores})
+	var out bytes.Buffer
+	must(t, transcript.Serve(bytes.NewReader(append(req, '\n')), &out, os.Getenv))
+	var resp transcriptproto.Response
+	must(t, json.Unmarshal(out.Bytes(), &resp))
+	u := resp.Usage
+	if u == nil || len(u.Sessions) != 1 || len(u.Sessions[0].Rows) != 1 {
+		t.Fatalf("usage %s", out.Bytes())
+	}
+	r := u.Sessions[0].Rows[0]
+	if r.Model != "vendor/model" || r.Requests != 3 || r.Input != 3*60 || r.CacheRead != 3*40 || r.Output != 30 || u.Sessions[0].CostMicroUSD == nil {
+		t.Errorf("%+v", u.Sessions[0])
 	}
 }

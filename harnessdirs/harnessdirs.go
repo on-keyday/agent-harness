@@ -41,8 +41,12 @@ func Config() (string, error) {
 // <home>/.local/state (a relative value is ignored, as the XDG spec says),
 // on every OS, as scripts/harness_dirs.sh decides it. What is kept there is
 // kept across runs (an update's log, runner-update spec §4).
-func State() (string, error) {
-	if x := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(x) {
+func State() (string, error) { return StateFrom(os.Getenv) }
+
+// StateFrom is State as seen through getenv, for a reader of what a process
+// with another environment keeps there.
+func StateFrom(getenv func(string) string) (string, error) {
+	if x := getenv("XDG_STATE_HOME"); filepath.IsAbs(x) {
 		return filepath.Join(x, "harness"), nil
 	}
 	home, err := os.UserHomeDir()
