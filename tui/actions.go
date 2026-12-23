@@ -752,6 +752,17 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 		// another runner ties on this repo's roots score. u/U deliberately
 		// use Any instead, which can reopen the ambiguous runner picker.
 		c, id, auth, conv := a.client, a.tasks.SelectedID(), a.authority(), act.ResumeConversation
+		if resumeKind(t) == protocol.TaskKind_Stream {
+			retry := func(c *cli.Client, sel cli.SelectorOpts, agent string) tea.Cmd {
+				return resumeStream(c, sel, resumeArgs(t, agent), id, auth, conv, agent)
+			}
+			// The pin and the profile as for a terminal, below.
+			sel, agent := resumeSelectorOpts(t.AssignedTo), string(t.AgentProfile)
+			if unpinnedResume {
+				sel, agent = cli.SelectorOpts{}, ""
+			}
+			return withRetry(retry(c, sel, agent), retry), true
+		}
 		retry := func(c *cli.Client, sel cli.SelectorOpts, agent string) tea.Cmd {
 			return DoOpenDetachableSession(c, "", sel, resumeArgs(t, agent), id, auth, false, conv, false, agent, cli.RunModeFlags{}, false)
 		}
@@ -777,7 +788,8 @@ func (a *App) onResume(msg tea.KeyMsg) (tea.Cmd, bool) {
 // whole `session new --resume` by hand, so this writes it out — the agent and,
 // while it is connected, the runner r would pin to, the conversation kept, and
 // one --agent-arg per recorded arg, shell-quoted for the command line's
-// splitter. A background task's resume needs a prompt and a deadline, which
+// splitter. An event-stream task's line carries --stream -d; taking both out
+// resumes it on a terminal. A background task's resume needs a prompt and a deadline, which
 // its form has fields for, so y opens that form, as r does.
 func (a *App) onResumeEdit(msg tea.KeyMsg) (tea.Cmd, bool) {
 	t := a.tasks.SelectedTask()
@@ -807,6 +819,9 @@ func (a *App) onResumeEdit(msg tea.KeyMsg) (tea.Cmd, bool) {
 func resumeEditLine(t *protocol.TaskInfo, id string, pin protocol.RunnerID) string {
 	var sb strings.Builder
 	sb.WriteString("session new --resume " + id + " --resume-conversation")
+	if resumeKind(t) == protocol.TaskKind_Stream {
+		sb.WriteString(" --stream -d") // --stream needs the -d
+	}
 	if len(t.AgentProfile) > 0 {
 		sb.WriteString(" --agent " + cli.ShellQuoteArgs([]string{string(t.AgentProfile)}))
 	}

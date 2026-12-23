@@ -229,10 +229,21 @@ function openPty(req, note) {
   });
 }
 
+// openResumed opens a one-tap resume: an event stream into its chat, anything
+// else on the terminal. It rejects as openPty does.
+async function openResumed(req, note) {
+  if (!req.eventStream) return openPty(req, note);
+  return gate.runAttach(async () => {
+    const id = await harness.startInteractive(req);
+    await openChatFor(id);
+    return id;
+  });
+}
+
 const runnerRows = () => (getState().snap && getState().snap.runners) || [];
 
-// resumeOneClick (intent): a finished task resumed on the terminal, with or
-// without its conversation. anyRunner true / false names the destination (the
+// resumeOneClick (intent): a finished task resumed on the terminal, or in the
+// chat for an event stream, with or without its conversation. anyRunner true / false names the destination (the
 // explicit four, tasks C19-C22); undefined lets the D3 rule pick it.
 export async function resumeOneClick(task, opts = {}) {
   if (!task) return;
@@ -249,12 +260,12 @@ async function resumeOn(task, conversation, runner) {
   const note = `${conversation ? "resumed conversation" : "resumed"} ${runner ? "assigned" : "any runner"}`;
   const req = resumeRequest(task, { conversation, runner });
   try {
-    await openPty(req, note);
+    await openResumed(req, note);
   } catch (err) {
     if (isAmbiguous(err)) {
       const pick = await pickRunner(err.candidates);
       if (!pick) return;
-      try { await openPty({ ...req, host: "", ip: "", runner: pick.pin, agent: pick.agent }, note); }
+      try { await openResumed({ ...req, host: "", ip: "", runner: pick.pin, agent: pick.agent }, note); }
       catch (e2) { report(`retry: ${e2.message}`, "error"); }
       return;
     }

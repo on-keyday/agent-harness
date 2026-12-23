@@ -174,7 +174,8 @@ func (h *history) events() []streamagent.Event {
 	for _, m := range h.messages {
 		switch m.Role {
 		case "user":
-			if !strings.HasPrefix(m.Content.Text, repoContextPrefix) {
+			// What the loop put in itself is not shown as the operator's words.
+			if m.Content.Text != resumedNote && !strings.HasPrefix(m.Content.Text, repoContextPrefix) {
 				evs = append(evs, streamagent.Event{Kind: streamagent.EventUserText, Text: m.Content.Text})
 			}
 		case "assistant":

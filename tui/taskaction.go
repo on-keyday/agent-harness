@@ -114,6 +114,15 @@ func x11OpenAction(t *protocol.TaskInfo, held bool) taskAction {
 	return taskAction{Kind: actionX11Restart}
 }
 
+// resumeKind is the kind a one-key resume of t opens: an event stream stays one
+// (its profile may serve no terminal), anything else opens a terminal.
+func resumeKind(t *protocol.TaskInfo) protocol.TaskKind {
+	if t != nil && t.Kind == protocol.TaskKind_Stream {
+		return protocol.TaskKind_Stream
+	}
+	return protocol.TaskKind_Interactive
+}
+
 // resumeArgs is the agent args a resume of t sends: the ones its current run
 // was opened with (TaskInfo.extra_args), so a sandbox task keeps its
 // --toolchain or --history-window across r without retyping them. The server

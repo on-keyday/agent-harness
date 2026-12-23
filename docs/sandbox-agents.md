@@ -283,9 +283,9 @@ A misspelt field is an error. Reaching a limit ends the turn, naming it.
   [the security model](sandbox-security.md). `harness-cli` in the container
   reaches the server only in a mode that opens it: `--agent-arg --harness-only`
   opens that and nothing else. Dependencies come from `--toolchain`.
-- **Resume:** `session new --resume <id> --resume-conversation --stream -d` goes on
-  with the task's newest conversation on that host, also after the loop was
-  killed. The sandbox is a new one, the ceilings above count what was spent before
+- **Resume:** the TUI's `r`, the WebUI's 会話を継いで再開, or `session new --resume
+  <id> --resume-conversation --stream -d` goes on with the task's newest
+  conversation on that host, also after the loop was killed. The sandbox is a new one, the ceilings above count what was spent before
   (a call cut off by a kill is not in that count), and
   the skills and instruction files stay as first read. Leave `--stream` out and
   the open is refused as a terminal.

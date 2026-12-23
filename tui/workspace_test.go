@@ -169,6 +169,14 @@ func TestWorkspaceResumeRequestCarriesThePrompt(t *testing.T) {
 	if req.ResumeTaskID != wsTaskA || !req.ResumeConversation {
 		t.Errorf("the request is not a conversation-keeping resume of the task: %+v", req)
 	}
+	if req.Kind != protocol.TaskKind_Interactive {
+		t.Errorf("a terminal task resumes as %v", req.Kind)
+	}
+	stream := *info
+	stream.Kind = protocol.TaskKind_Stream
+	if got := workspaceResumeRequest(&stream, with, TermSize{}).Kind; got != protocol.TaskKind_Stream {
+		t.Errorf("an event-stream task resumes as %v", got)
+	}
 	without := workspace.Task{ID: wsTaskA, Resume: workspace.ResumeFresh}
 	if got := (Authority{}).opts(workspaceResumeRequest(info, without, TermSize{})).Prompt; got != "" {
 		t.Errorf("a block with no resume-prompt sent %q", got)

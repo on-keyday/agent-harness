@@ -217,6 +217,10 @@ second process is refused.
 - The operator is shown the earlier conversation as claude's adapter shows it,
   with the same bounds.
 - Nothing to resume is a refusal, not a new conversation.
+- A one-key resume (TUI `r`/`R`/`u`/`U`, a workspace, the WebUI's buttons) opens
+  an event-stream task as an event stream, whatever its agent; it opened a
+  terminal, which this profile refuses. `y`'s line carries `--stream -d` for such
+  a task alone: taking both out resumes it on a terminal (operator, 2026-12-24).
 
 ## 8. Steps
 

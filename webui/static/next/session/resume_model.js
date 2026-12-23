@@ -52,7 +52,9 @@ export function resumeRequest(task, { conversation, runner }) {
     agentArgs: resumeArgsModel(task, ""),
     resumeTaskId: task.id,
     resumeConversation: !!conversation,
-    eventStream: false,
+    // An event stream stays one (its agent may serve no terminal); Resume…
+    // chooses another kind.
+    eventStream: task.kind === "Stream",
     scope: "", scopeFor: [], grantConditions: [],
     resumeCapsOverride: false, scopePresent: false,
     delegateCapsPresent: false, delegateScopePresent: false,

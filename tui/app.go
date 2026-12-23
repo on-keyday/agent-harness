@@ -1990,6 +1990,10 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(short) > 12 {
 			short = short[:12]
 		}
+		if msg.OpenChat {
+			a.cmdresult.Append(OKStyle.Render("resumed: ") + short)
+			return a, tea.Batch(a.refreshSnapshot(), a.openChat(msg.TaskID, a.replayFor(0)))
+		}
 		a.cmdresult.Append(OKStyle.Render("started detached: ") + short)
 		// A workspace resume only makes the task exist again; its forwards were
 		// deliberately held back (see applyWorkspace). Re-arm so the snapshot

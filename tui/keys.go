@@ -381,11 +381,11 @@ func (b keyBinding) isGlobal() bool { return b.Scope == scopeGlobal }
 var mainKeyBindings = []keyBinding{
 	// --- tasks pane ---
 	{Keys: []string{mainKeys.ResumeAssignedContinue, mainKeys.ResumeAssignedFresh}, Scope: scopeTasks, Do: (*App).onResume,
-		Short: "r/R assigned resume", Long: "reattach / resume on the assigned runner (r keeps the agent's conversation, R starts fresh). On a live EVENT-STREAM task it opens the chat view instead — that kind has no terminal to take over, but it is driven from there"},
+		Short: "r/R assigned resume", Long: "reattach / resume on the assigned runner (r keeps the agent's conversation, R starts fresh). On a live EVENT-STREAM task it opens the chat view instead — that kind has no terminal to take over, but it is driven from there; a finished one is resumed as an event stream too, into its chat"},
 	{Keys: []string{mainKeys.ResumeAnyContinue, mainKeys.ResumeAnyFresh}, Scope: scopeTasks, Do: (*App).onResume,
 		Short: "u/U any resume", Long: "same as r/R but unpinned — any runner may take it"},
 	{Keys: []string{mainKeys.ResumeEdit}, Scope: scopeTasks, Do: (*App).onResumeEdit,
-		Short: "y resume with args", Long: "put the resume r would send on the command line — `session new --resume <id> --resume-conversation`, the task's agent and runner, and each of its agent args as --agent-arg — to edit (add --history-window, drop a --toolchain) and send with Enter; a background task opens the resume form instead, whose agent args field is prefilled the same way"},
+		Short: "y resume with args", Long: "put the resume r would send on the command line — `session new --resume <id> --resume-conversation`, the task's agent and runner, each of its agent args as --agent-arg, and --stream -d for an event-stream task (take both out to resume it on a terminal) — to edit (add --history-window, drop a --toolchain) and send with Enter; a background task opens the resume form instead, whose agent args field is prefilled the same way"},
 	{Keys: []string{mainKeys.ViewOnly}, Scope: scopeTasks, Do: (*App).onViewOnly, Short: "v view-only", Long: "attach read-only (no input forwarded)"},
 	{Keys: []string{mainKeys.Cancel}, Scope: scopeTasks, Do: (*App).onCancel, Short: "c cancel", Long: "cancel the selected task"},
 	{Keys: []string{mainKeys.ReGrant}, Scope: scopeTasks, Do: (*App).onReGrant, Short: "a re-grant", Long: "open the re-grant picker for the selected task's caps/scope (operator-only)"},

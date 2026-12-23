@@ -147,6 +147,25 @@ func DoResumeSession(c *cli.Client, assignedTo protocol.RunnerID, extraArgs []st
 	}
 }
 
+// resumeStream is DoResumeStream, a variable so a test can see what r opens
+// for an event-stream task without a server.
+var resumeStream = DoResumeStream
+
+// DoResumeStream resumes a finished event-stream task as an event stream and
+// asks for its chat: the r/R/u/U of that kind, which has no terminal to hand
+// over. selOpts pins the runner, with DoResumeSession's fallback when the pin
+// is gone.
+func DoResumeStream(c *cli.Client, selOpts cli.SelectorOpts, extraArgs []string, resumeTaskID string, auth Authority, resumeConversation bool, agentProfile string) tea.Cmd {
+	return func() tea.Msg {
+		_, taskID, err := openResumeWithRetry(c, selOpts, sessionRequest{
+			ExtraArgs: extraArgs, ResumeTaskID: resumeTaskID,
+			ResumeConversation: resumeConversation, AgentProfile: agentProfile,
+			Kind: protocol.TaskKind_Stream, Detached: true,
+		}, auth)
+		return SessionStartedMsg{TaskID: taskID, Err: err, OpenChat: true}
+	}
+}
+
 // openResumeWithRetry opens a resumed session with opts, retrying once with the
 // Any selector when a PINNED attempt reports the runner is gone or does not
 // serve the repo (cli.PinMissed). Extracted from
@@ -275,6 +294,7 @@ func workspaceResumeRequest(info *protocol.TaskInfo, decl workspace.Task, size T
 		prompt = ""
 	}
 	return sessionRequest{
+		Kind:               resumeKind(info),
 		ExtraArgs:          resumeArgs(info, string(info.AgentProfile)),
 		ResumeTaskID:       decl.ID,
 		ResumeConversation: decl.Resume == workspace.ResumeContinue,
@@ -385,6 +405,9 @@ func DoAttachSession(c *cli.Client, taskIDHex string, mode protocol.AttachMode, 
 type SessionStartedMsg struct {
 	TaskID string
 	Err    error
+	// OpenChat: show the started session's chat (a one-key resume of an
+	// event-stream task), as a terminal resume shows its terminal.
+	OpenChat bool
 	// Retry re-issues this start pinned to a picked runner and agent. Set
 	// (by startDetachedWithRetry) only on the starts that offer a picker — the
 	// `s` popup and the command line's `session new -d`; nil elsewhere (the

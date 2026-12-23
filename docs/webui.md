@@ -52,7 +52,8 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
     folds under a one-line 権限 summary, the PTY record under 録画など. It
     creates only: a resume is the task sheet's.
   - A finished task's sheet keeps its one-click Resume buttons (assigned /
-    any runner, with or without the conversation) and adds **▶ Resume…**: a
+    any runner, with or without the conversation; an event-stream task comes
+    back as one, in its chat, any other on the terminal) and adds **▶ Resume…**: a
     dialog with the mode, runner, conversation, agent, args, a prompt, a
     background run's conditions, and an authority override that re-grants
     caps and scope only while it is open. A background task offers only

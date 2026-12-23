@@ -97,6 +97,11 @@ func TestResume(t *testing.T) {
 	if _, all := contents(t, f.requests()[0]); !strings.Contains(all, "first question") || !strings.Contains(all, "second answer") || strings.Count(all, "house rules") != 1 {
 		t.Errorf("third: %s", all)
 	}
+	// The first resume's note is the loop's, not shown as what a user said.
+	shown := s.text(streamagent.EventUserText)
+	if !strings.Contains(shown, "second question") || strings.Contains(shown, "was resumed") {
+		t.Errorf("shown as the user's: %s", shown)
+	}
 }
 
 // A loop that was killed leaves a call without its answer and half a line.

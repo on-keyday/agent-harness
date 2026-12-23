@@ -6975,8 +6975,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       openResumeDialog(t);
       return;
     }
-    const req = sessionReq({ agent, agentArgs: resumeArgsModel(t, agent), resumeTaskId: t.id, resumeConversation: a.conversation, runner: a.runner });
+    const req = sessionReq({ agent, agentArgs: resumeArgsModel(t, agent), resumeTaskId: t.id, resumeConversation: a.conversation, runner: a.runner, eventStream: t.kind === "Stream" });
     try {
+      if (req.eventStream) { await openSession(req, a.note); return; }
       const id = await window.harness.startInteractive(req);
       showTerminalView();
       attachedTask.textContent = `attached: ${id} (${a.note})`;
@@ -7114,8 +7115,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // spawns (checklist 26).
     const agent = agentSelect ? (agentSelect.value || "") : "";
     const args = known ? resumeArgsModel(known, agent) : [];
-    const req = sessionReq({ agent, agentArgs: args, resumeTaskId: id, resumeConversation: true });
+    const req = sessionReq({ agent, agentArgs: args, resumeTaskId: id, resumeConversation: true, eventStream: !!known && known.kind === "Stream" });
     try {
+      if (req.eventStream) { await openSession(req, "resumed conversation"); return; }
       const taskID = await window.harness.startInteractive(req);
       showTerminalView();
       attachedTask.textContent = `attached: ${taskID} (resumed conversation)`;

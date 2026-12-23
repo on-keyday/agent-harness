@@ -51,6 +51,11 @@ test("the request pins the runner only when assigned, re-grants nothing, and kee
   assert.equal(any.resumeConversation, false);
 });
 
+test("an event stream is resumed as one, everything else on the terminal", () => {
+  const of = (kind) => resumeRequest(task({ kind }), { conversation: true, runner: "" }).eventStream;
+  assert.deepEqual(["Stream", "Interactive", "Oneshot"].map(of), [true, false, false]);
+});
+
 test("one-tap resume is for a finished, non-background task", () => {
   assert.equal(oneTapAvailable(task()), true);
   assert.equal(oneTapAvailable(task({ status: "Detached" })), false);
