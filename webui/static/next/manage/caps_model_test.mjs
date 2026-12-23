@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import {
   PRESETS, capsLabelOf, maskOfNames, presetHeld, togglePreset, toggleBit, withoutNames,
   scopeArgs, overrideSpecs, grantConditionSpecs, parseOverride, claimedByOthers,
-  newAuthority, authorityFlags, applyParsedDefaults, newOverride, conditionKindOf,
+  newAuthority, authorityFlags, applyParsedDefaults, newOverride, conditionKindOf, groupCaps,
 } from "./caps_model.js";
 
 // The real catalog's shape: 37 capabilities, bit i = 2^i. issue_edit is 2^35
@@ -127,4 +127,12 @@ test("caps set-defaults: only the fields present change", () => {
   assert.equal(c.scope.base, "global");
   assert.equal(c.scope.visBase, "none");
   assert.equal(c.limits.max, "");
+});
+
+test("groupCaps: groups in catalog order, items in the order given, nothing dropped", () => {
+  const d = [{ name: "a", group: "G1" }, { name: "b", group: "G2" }, { name: "c", group: "G1" }];
+  assert.deepEqual(groupCaps(d, d).map((g) => [g.group, g.items.map((x) => x.name)]), [["G1", ["a", "c"]], ["G2", ["b"]]]);
+  const rows = [{ cap: "c" }, { cap: "zz" }, { cap: "a" }];
+  assert.deepEqual(groupCaps(d, rows, (r) => r.cap).map((g) => [g.group, g.items.map((x) => x.cap)]), [["G1", ["c", "a"]], ["その他", ["zz"]]]);
+  assert.deepEqual(groupCaps(d, null), []);
 });

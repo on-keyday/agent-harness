@@ -40,6 +40,11 @@
 }
 .manage-actions { margin: 0.4rem 0; }
 .manage-chips { margin: 0.4rem 0; }
+.manage-capgroup { flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 0.5rem; align-items: start; border-top: 1px solid var(--border-soft); padding-top: 0.3rem; }
+/* On a phone the chips do not fit beside the name and go under it. */
+.manage-capgroup-name { flex: 0 0 12rem; padding-top: 0.2rem; }
+.manage-capgroup-chips { flex: 1 1 20rem; display: flex; flex-wrap: wrap; gap: 0.3rem; min-width: 0; }
+.manage-audit-group { margin: 0.9rem 0 0.2rem; font-size: 1em; }
 
 .manage-choice {
   display: inline-flex;

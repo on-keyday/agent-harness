@@ -49,6 +49,20 @@ export function capsLabelOf(defs, mask) {
   return defs.filter((c) => capHas(mask, c.bit)).map((c) => c.name).join(",");
 }
 
+// groupCaps: items under their capability's group (Go's verb.CapGroup, on
+// harness.capList), as [{group, items}]: groups in the order defs first name
+// them, items in the order given. nameOf gives an item's capability name.
+export function groupCaps(defs, items, nameOf = (x) => x.name) {
+  const groupOf = new Map((defs || []).map((c) => [c.name, c.group]));
+  const by = new Map([...groupOf.values()].map((g) => [g, []]));
+  for (const it of items || []) {
+    const g = groupOf.get(nameOf(it)) || "その他"; // never drop an item for want of a group
+    if (!by.has(g)) by.set(g, []);
+    by.get(g).push(it);
+  }
+  return [...by].filter(([, list]) => list.length).map(([group, list]) => ({ group, items: list }));
+}
+
 // maskOfNames: the mask of the named capabilities (unknown names ignored).
 export function maskOfNames(defs, names) {
   const want = new Set(names || []);

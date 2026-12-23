@@ -21,7 +21,7 @@ import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInput
 import { harness } from "./bridge.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
-  PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, allMaskOf, withoutNames,
+  PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, allMaskOf, withoutNames, groupCaps,
   scopeText, newOverride, conditionKindOf, claimedByOthers, overrideSpecs,
 } from "./caps_model.js";
 
@@ -29,7 +29,8 @@ const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
 const NO_RUNNERS = [];
 const snapRunners = (s) => (s.snap && s.snap.runners) || NO_RUNNERS;
 
-// CapsChips: [all] [none] and one chip per capability. exclude: names the
+// CapsChips: [all] [none] and one chip per capability, a line per group with
+// how many of it are on. exclude: names the
 // holder can never have (a credential's masked bits): no chip, and [all]
 // leaves them out. claimed: bits another override row holds (disabled).
 export function CapsChips({ mask, onChange, exclude = [], claimed = 0 }) {
@@ -38,12 +39,17 @@ export function CapsChips({ mask, onChange, exclude = [], claimed = 0 }) {
   return html`<div class="manage-chips">
     <${Button} size="sm" onClick=${() => onChange(all)}>[all]<//>
     <${Button} size="sm" onClick=${() => onChange(0)}>[none]<//>
-    ${defs.map((c) => {
-      const blocked = capHas(claimed, c.bit);
-      return html`<${Button} key=${c.name} size="sm" pressed=${capHas(mask, c.bit)} disabled=${blocked}
-        title=${blocked ? "別の絞り込みが既にこの capability を持っています" : c.name}
-        onClick=${() => onChange(toggleBit(mask, c.bit))}>${c.name}<//>`;
-    })}
+    ${groupCaps(defs, defs).map((g) => html`<div key=${g.group} class="manage-capgroup" role="group" aria-label=${g.group}>
+      <span class="manage-capgroup-name">${g.group} <span class="manage-note">${g.items.filter((c) => capHas(mask, c.bit)).length}/${g.items.length}</span></span>
+      <div class="manage-capgroup-chips">
+        ${g.items.map((c) => {
+          const blocked = capHas(claimed, c.bit);
+          return html`<${Button} key=${c.name} size="sm" pressed=${capHas(mask, c.bit)} disabled=${blocked}
+            title=${blocked ? "別の絞り込みが既にこの capability を持っています" : c.name}
+            onClick=${() => onChange(toggleBit(mask, c.bit))}>${c.name}<//>`;
+        })}
+      </div>
+    </div>`)}
   </div>`;
 }
 

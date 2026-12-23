@@ -20,7 +20,7 @@ import { spawnDefaults, capDefs, scopeSpec } from "./state.js";
 import { authoritySummary } from "./caps_model.js";
 import { AuthorityBlock, Check } from "./authority.js";
 import { ApproveScope } from "./approve_scope.js";
-import { maskOfNames } from "./caps_model.js";
+import { groupCaps, maskOfNames } from "./caps_model.js";
 import { capsRequestGroups, capsRequestActions, capsRequestDecideTokens, capsRequestForgetTokens, capsRequestCountsLabel } from "../kernel/classic.js";
 
 const TIER_TONE = { "強": "danger", "中": "warn", "弱": "neutral" };
@@ -46,6 +46,7 @@ function Audit() {
   const seq = useStore((s) => (s.snap ? s.snap.seq : 0));
   const [ended, setEnded] = useState(false);
   const [empty, setEmpty] = useState(false);
+  const [byTier, setByTier] = useState(false);
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
   const [openCaps, setOpenCaps] = useState(() => new Set());
@@ -59,12 +60,36 @@ function Audit() {
     return () => { live = false; };
   }, [ended, empty, seq, gen]);
   const toggle = (cap) => setOpenCaps((s) => { const n = new Set(s); if (n.has(cap)) n.delete(cap); else n.add(cap); return n; });
+  // One capability's holders. Rows come strongest first, and stay so within a group.
+  const row = (r) => html`<div key=${r.cap} class="manage-audit-cap">
+    <button type="button" class="manage-link" aria-expanded=${String(openCaps.has(r.cap))} onClick=${() => toggle(r.cap)}>
+      <strong>${r.cap}</strong> <${Badge} tone=${TIER_TONE[r.tier] || "neutral"}>${r.tier}<//> <span class="manage-note">${r.holders.length} holders</span>
+      ${r.implied_by.length ? html`<span class="manage-note">(also: ${r.implied_by.join(", ")})</span>` : null}
+    </button>
+    <div class="manage-actions">
+      ${r.holders.length ? r.holders.map((h) => html`<${Button} key=${holderKey(h)} size="sm" title=${h.schedule ? "schedule を開く" : "ツリーで位置を示す"}
+          onClick=${() => showHolder(h, r.cap)}>${h.schedule ? "⏱ " : ""}${h.label} <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.live ? "" : " (ended)"}${h.marker ? " ⚠" : ""}<//>`)
+        : html`<span class="manage-note">—</span>`}
+    </div>
+    ${openCaps.has(r.cap) && r.holders.length ? html`<div class="manage-audit-detail">
+      ${r.holders.map((h) => html`<div key=${holderKey(h)} class="manage-row-inline">
+        <span>${h.schedule ? "⏱ " : ""}${h.label} — 親 ${h.parent} / scope <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.override ? ` (${h.schedule ? "保存済み権限" : "task"} 全体は ${h.task_scope})` : ""} / ${h.live ? "live" : "ended"}${h.delegates ? " deleg" : ""}${h.authority ? ` granter=${h.authority}` : ""}</span>
+        ${h.writes ? html`<span class="manage-warn">${h.writes}</span>` : null}
+        ${h.marker ? html`<span class="manage-warn">${h.marker}</span>` : null}
+        ${h.schedule ? html`<${Button} size="sm" onClick=${() => invoke("openSchedules", { id: h.schedule })}>⏱ Schedule<//>` : null}
+        ${h.task_id ? html`<${Button} size="sm" onClick=${() => invoke("showInTree", h.task_id, { capName: r.cap })}>🌳 ツリー<//>` : null}
+        ${h.task_id && !h.schedule ? html`<${Button} size="sm" onClick=${() => invoke("enterReach", h.task_id)}>🎯 到達範囲<//>` : null}
+        <p class="manage-note">revoke: <code>${h.revoke}</code></p>
+      </div>`)}
+    </div>` : null}
+  </div>`;
   return html`<section class="manage-audit">
     <div class="manage-listhead">
       <span class="manage-label">権限の棚卸し</span>
       <span class="manage-actions">
         <${Check} checked=${ended} onChange=${setEnded}>終了した task も<//>
         <${Check} checked=${empty} onChange=${setEmpty}>持ち主 0 の bit も<//>
+        <${Check} checked=${byTier} onChange=${setByTier}>分類せず強い順に<//>
         <${Button} onClick=${() => setGen((g) => g + 1)}>↻ 更新<//>
       </span>
     </div>
@@ -75,28 +100,10 @@ function Audit() {
     ${rows === null && !err ? html`<p class="manage-note">読み込み中…</p>` : null}
     ${rows && !rows.length ? html`<p class="manage-note">この条件で capability を持つ task も schedule もない(終了した task も、で広げられる)</p>` : null}
     <div class="manage-list">
-      ${(rows || []).map((r) => html`<div key=${r.cap} class="manage-audit-cap">
-        <button type="button" class="manage-link" aria-expanded=${String(openCaps.has(r.cap))} onClick=${() => toggle(r.cap)}>
-          <strong>${r.cap}</strong> <${Badge} tone=${TIER_TONE[r.tier] || "neutral"}>${r.tier}<//> <span class="manage-note">${r.holders.length} holders</span>
-          ${r.implied_by.length ? html`<span class="manage-note">(also: ${r.implied_by.join(", ")})</span>` : null}
-        </button>
-        <div class="manage-actions">
-          ${r.holders.length ? r.holders.map((h) => html`<${Button} key=${holderKey(h)} size="sm" title=${h.schedule ? "schedule を開く" : "ツリーで位置を示す"}
-              onClick=${() => showHolder(h, r.cap)}>${h.schedule ? "⏱ " : ""}${h.label} <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.live ? "" : " (ended)"}${h.marker ? " ⚠" : ""}<//>`)
-            : html`<span class="manage-note">—</span>`}
-        </div>
-        ${openCaps.has(r.cap) && r.holders.length ? html`<div class="manage-audit-detail">
-          ${r.holders.map((h) => html`<div key=${holderKey(h)} class="manage-row-inline">
-            <span>${h.schedule ? "⏱ " : ""}${h.label} — 親 ${h.parent} / scope <${Badge} tone=${scopeTone(h)}>${h.scope_text}<//>${h.override ? ` (${h.schedule ? "保存済み権限" : "task"} 全体は ${h.task_scope})` : ""} / ${h.live ? "live" : "ended"}${h.delegates ? " deleg" : ""}${h.authority ? ` granter=${h.authority}` : ""}</span>
-            ${h.writes ? html`<span class="manage-warn">${h.writes}</span>` : null}
-            ${h.marker ? html`<span class="manage-warn">${h.marker}</span>` : null}
-            ${h.schedule ? html`<${Button} size="sm" onClick=${() => invoke("openSchedules", { id: h.schedule })}>⏱ Schedule<//>` : null}
-            ${h.task_id ? html`<${Button} size="sm" onClick=${() => invoke("showInTree", h.task_id, { capName: r.cap })}>🌳 ツリー<//>` : null}
-            ${h.task_id && !h.schedule ? html`<${Button} size="sm" onClick=${() => invoke("enterReach", h.task_id)}>🎯 到達範囲<//>` : null}
-            <p class="manage-note">revoke: <code>${h.revoke}</code></p>
-          </div>`)}
-        </div>` : null}
-      </div>`)}
+      ${byTier ? (rows || []).map(row) : groupCaps(capDefs(), rows, (r) => r.cap).map((g) => html`<section key=${g.group} aria-label=${g.group}>
+        <h3 class="manage-audit-group">${g.group} <span class="manage-note">${g.items.length} bit</span></h3>
+        ${g.items.map(row)}
+      </section>`)}
     </div>
   </section>`;
 }

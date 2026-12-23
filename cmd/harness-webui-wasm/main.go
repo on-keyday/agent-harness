@@ -1127,17 +1127,17 @@ func harnessSetParent(this js.Value, args []js.Value) any {
 	return js.Global().Get("Promise").New(executor)
 }
 
-// harnessCapList returns the granular caps as [{name, bit}] for the UI chips
+// harnessCapList returns the granular caps as [{name, bit, group}] for the UI chips
 // (excludes none/all — those are quick-set buttons). Names from Capability.String().
 //
-//	harness.capList() -> [{name: string, bit: number}, ...]
+//	harness.capList() -> [{name: string, bit: number, group: string}, ...]
 func harnessCapList(this js.Value, args []js.Value) any {
 	var out []any
 	for _, c := range cli.GrantableCaps() {
 		if c == protocol.Capability_None || c == protocol.Capability_All {
 			continue
 		}
-		out = append(out, map[string]any{"name": c.String(), "bit": float64(uint64(c))})
+		out = append(out, map[string]any{"name": c.String(), "bit": float64(uint64(c)), "group": verb.CapGroup(c)})
 	}
 	return js.ValueOf(out)
 }

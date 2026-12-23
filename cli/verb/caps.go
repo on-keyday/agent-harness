@@ -354,6 +354,46 @@ func ScopesCatalog() []ScopeInfo {
 	}
 }
 
+// CapGroup is the heading a capability is listed under where the whole set is
+// too long to scan (the WebUI's chips and holder list). It names what the bit
+// acts on and carries no authority. "" only for none, all and a bit nobody has
+// placed, which TestEveryGrantableCapHasAGroup refuses.
+func CapGroup(c protocol.Capability) string {
+	switch c {
+	case protocol.Capability_Spawn, protocol.Capability_ResumeExact, protocol.Capability_Resume,
+		protocol.Capability_Cancel, protocol.Capability_Prune, protocol.Capability_Reparent,
+		protocol.Capability_WorktreeMode,
+		// A credential is a task of its own, held outside the harness.
+		protocol.Capability_CredentialIssue:
+		return "タスク"
+	case protocol.Capability_ExecView, protocol.Capability_ExecCowrite, protocol.Capability_ExecControl,
+		protocol.Capability_ExecResize, protocol.Capability_ExecRun, protocol.Capability_ExecHost,
+		protocol.Capability_ExecTap:
+		return "画面・コマンド実行"
+	case protocol.Capability_FileRead, protocol.Capability_FileWrite, protocol.Capability_RecordPersist,
+		protocol.Capability_RecordDelete, protocol.Capability_TranscriptRead:
+		return "ファイル・記録"
+	case protocol.Capability_ForwardLocal, protocol.Capability_ForwardRemote,
+		protocol.Capability_ForwardLocalHost, protocol.Capability_ForwardRemoteHost,
+		protocol.Capability_ForwardLink, protocol.Capability_ForwardTap:
+		return "通信の転送"
+	case protocol.Capability_BoardObserve, protocol.Capability_BoardPurge, protocol.Capability_BoardSend,
+		protocol.Capability_BoardPeer, protocol.Capability_BoardPersist, protocol.Capability_BoardMember,
+		protocol.Capability_Notify, protocol.Capability_NotifyView:
+		return "掲示板・通知"
+	case protocol.Capability_RunnerView, protocol.Capability_RunnerAdmin, protocol.Capability_RunnerEnroll,
+		protocol.Capability_RunnerMaint, protocol.Capability_ServerMaint, protocol.Capability_HostLog:
+		return "runner・server"
+	case protocol.Capability_ScheduleEdit, protocol.Capability_ScheduleRun, protocol.Capability_ActionAdmin:
+		return "schedule・action"
+	case protocol.Capability_IssueView, protocol.Capability_IssueEdit, protocol.Capability_IssueDecide:
+		return "issue"
+	case protocol.Capability_WorkspaceView, protocol.Capability_WorkspaceEdit:
+		return "workspace"
+	}
+	return ""
+}
+
 // CapInfo is the machine-readable description of one capability, emitted by
 // `harness-cli caps --json`.
 type CapInfo struct {

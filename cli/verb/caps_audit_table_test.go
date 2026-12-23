@@ -26,6 +26,14 @@ func TestEveryGrantableCapHasATier(t *testing.T) {
 	}
 }
 
+func TestEveryGrantableCapHasAGroup(t *testing.T) {
+	for _, c := range granularCaps() {
+		if CapGroup(c) == "" {
+			t.Errorf("%s has no group: add it to CapGroup", c)
+		}
+	}
+}
+
 func TestAuditOrderIsStrongFirstAndComplete(t *testing.T) {
 	order := AuditOrder()
 	if len(order) != len(granularCaps()) || len(order) != 48 {
