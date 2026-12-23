@@ -667,21 +667,17 @@ done
 
 def sandbox_build_script() -> str:
     """Agent-user script: build the image from the shipped kit and the prebuilt proxy
-    (the guest has no Go toolchain). The image carries a label with the hash of what it
-    was built from, so a second run on an unchanged kit builds nothing."""
+    (the guest has no Go toolchain), unless it was built from the same files."""
     return f"""set -e
 cd {GUEST_KIT}
 chmod +x bin/* scripts/sandbox/*.sh
-want=$(cat bin/sandbox-connect-proxy scripts/sandbox/Containerfile scripts/sandbox/*.sh | sha256sum | cut -d' ' -f1)
-have=$(podman image inspect {SANDBOX_IMAGE} --format '{{{{index .Labels "harness.kit-sha256"}}}}' 2>/dev/null || true)
-if [ "$want" = "$have" ]; then echo "build: skipped (the image was built from this kit)"; exit 0; fi
-if ! HARNESS_SANDBOX_PROXY_BIN="$PWD/bin/sandbox-connect-proxy" scripts/sandbox/build.sh \
-     --label "harness.kit-sha256=$want" < /dev/null > /tmp/sandbox-build.log 2>&1; then
+if ! HARNESS_SANDBOX_PROXY_BIN="$PWD/bin/sandbox-connect-proxy" HARNESS_SANDBOX_IMAGE={SANDBOX_IMAGE} \\
+     scripts/sandbox/build.sh --if-changed < /dev/null > /tmp/sandbox-build.log 2>&1; then
   tail -20 /tmp/sandbox-build.log
   echo "build: FAILED"
   exit 1
 fi
-echo "build: done ({SANDBOX_IMAGE})"
+tail -1 /tmp/sandbox-build.log
 """
 
 
@@ -1747,7 +1743,8 @@ systemctl --user is-active {unit}
 
 def cmd_runner_update(args) -> int:
     """provision, expand the presets into the slot's launch file again
-    (refresh_launch_in_guest), then restart the slot's unit: the one command a
+    (refresh_launch_in_guest), for a slot with a sandbox-* profile bring the kit
+    and the image up to date, then restart the slot's unit: the one command a
     roots file's `update` entry runs to update a guest (runner update,
     docs/operations.md).
     The slot's tasks end, as on any runner restart; the server asked for
@@ -1758,6 +1755,10 @@ def cmd_runner_update(args) -> int:
     names = refresh_launch_in_guest(args)
     if names and any(n == "sandbox" or n.startswith("sandbox-") for n in names):
         _sync(args, "kit", GUEST_KIT, sandbox_kit(ship_files(args, "sandbox")))
+        # The kit and the image go together: the wrapper calls programs of the
+        # image. Before the restart, so a failed build leaves the slot running.
+        if guest_sh(args, sandbox_build_script(), check=False).returncode != 0:
+            die("building the sandbox image in the guest failed; the slot was not restarted")
     guest_sh(args, runner_restart_script(slot_unit_name(args)))
     return 0
 

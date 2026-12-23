@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("kvm_runner", HERE / "kvm-runner.py")
@@ -964,8 +965,8 @@ class SandboxTest(unittest.TestCase):
         s = kvm.sandbox_build_script()
         self.assertIn("HARNESS_SANDBOX_PROXY_BIN=", s)
         self.assertNotIn("go build", s)
-        self.assertIn("skipped", s)
-        self.assertIn("sha256sum", s)
+        # Whether to build is build.sh's own decision (test_build_proxy_bin.py).
+        self.assertIn("build.sh --if-changed", s)
 
     def test_the_smoke_script_parses_and_fails_unless_all_three_checks_hold(self):
         import subprocess
@@ -2262,7 +2263,7 @@ class UpdateRefreshesPresetsTest(unittest.TestCase):
         self.assertIn("printf '%s\\n' bash,sandbox-bash > /r/agent-runner-bash.agents", script)
         self.assertLess(script.index(".launch <<'LAUNCH'"), script.index(".agents"))
 
-    def _update(self, launch, record=""):
+    def _update(self, launch, record="", image_rc=0):
         scripts = []
         self.synced = []
         saved = {n: getattr(kvm, n) for n in ("cmd_provision", "guest_sh", "ship_files", "_sync")}
@@ -2272,6 +2273,8 @@ class UpdateRefreshesPresetsTest(unittest.TestCase):
             scripts.append(s)
             if kw.get("capture"):
                 return subprocess.CompletedProcess([], 0, stdout=f"{launch}{kvm._LAUNCH_SPLIT}\n{record}", stderr="")
+            if "build.sh --if-changed" in s:
+                return subprocess.CompletedProcess([], image_rc, stdout="", stderr="")
             return subprocess.CompletedProcess([], 0, stdout="", stderr="")
         kvm.cmd_provision = lambda a: 0
         kvm.guest_sh = guest_sh
@@ -2281,9 +2284,22 @@ class UpdateRefreshesPresetsTest(unittest.TestCase):
             self.synced.append((label, dest, [rel for _, rel in files]))
             scripts.append(f"SYNC {label}")
         kvm._sync = sync
+        self.scripts = scripts
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(kvm.cmd_runner_update(self.A()), 0)
         return scripts, out.getvalue()
+
+    def test_update_of_a_sandbox_slot_refreshes_the_image_between_kit_and_restart(self):
+        scripts, _ = self._update(self.old_launch(), record="bash,sandbox-bash\n")
+        at = [next(i for i, s in enumerate(scripts) if n in s)
+              for n in ("SYNC kit", "build.sh --if-changed", "systemctl --user restart")]
+        self.assertEqual(at, sorted(at))
+
+    def test_a_failed_image_leaves_the_slot_running(self):
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
+            self._update(self.old_launch(), record="bash,sandbox-bash\n", image_rc=1)
+        self.assertTrue([s for s in self.scripts if "build.sh --if-changed" in s])
+        self.assertFalse([s for s in self.scripts if "systemctl --user restart" in s])
 
     def test_update_rewrites_the_launch_before_the_restart_and_records_the_list(self):
         scripts, out = self._update(self.old_launch())

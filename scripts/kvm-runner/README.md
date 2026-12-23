@@ -80,7 +80,9 @@ scripts/kvm-runner/kvm-runner.py ssh -- systemctl --user restart agent-runner-<s
 ```
 
 `runner update` does both: provision, then restart the slot's unit (refused
-for a slot no unit runs). To do it from the TUI or the WebUI (`runner maint`,
+for a slot no unit runs). For a slot with a `sandbox-*` profile it also sends
+the podman kit and, when what the image is built from changed, rebuilds the
+image; if that fails the slot is not restarted. To do it from the TUI or the WebUI (`runner maint`,
 docs/operations.md, "Maintenance operations"), give the VM host's runner an
 `update` entry naming the guest's key, with that command as its argv, e.g.
 `["/usr/bin/python3", "<checkout>/scripts/kvm-runner/kvm-runner.py", "--name",
@@ -330,8 +332,8 @@ each safe to repeat and each reporting what it did or why it skipped:
 
 To run a slot's tasks in the sandbox, name a `sandbox-*` preset in `--agent`, e.g.
 `--agent bash,sandbox-claude --slot bash runner up`: the profile's bin is the wrapper
-`sandbox` put in `~/harness/scripts/sandbox/`, so run `sandbox` first, and again after
-the kit changes.
+`sandbox` put in `~/harness/scripts/sandbox/`, so run `sandbox` first. `runner update`
+keeps the kit and the image current after that.
 
 **No login, token or credential is created or copied.** An agent in the sandbox still
 needs its own way to a credential (`relay` below). Together with

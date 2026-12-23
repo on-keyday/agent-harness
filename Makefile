@@ -109,7 +109,11 @@ clients: $(CLIENT_TARGETS)
 
 # Static (no libc): the Firecracker runtime runs this copy jailed in the run's
 # network namespace with nothing else in its root (plan ruling R8).
+# No VCS stamp or paths in it: a kvm-runner guest's image is built from this
+# file, and build.sh --if-changed compares its bytes.
 bin/sandbox-connect-proxy$(GOEXE): export CGO_ENABLED=0
+bin/sandbox-connect-proxy$(GOEXE): STAMP_LDFLAGS :=
+bin/sandbox-connect-proxy$(GOEXE): BUILD_FLAGS += -buildvcs=false -trimpath
 
 $(BIN_TARGETS): bin/%$(GOEXE):
 	@mkdir -p bin

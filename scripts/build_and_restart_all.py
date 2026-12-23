@@ -40,6 +40,11 @@ A slot registered by runner-autostart.py (a systemd unit, a Task Scheduler
 task) is started again through its registration, which re-expands --agents;
 any other slot with the argv it was running with.
 
+Sandbox image: when a slot being restarted offers a sandbox-* agent, the
+podman image is rebuilt before any slot is stopped, if what it is built from
+changed (scripts/sandbox/build.sh --if-changed). A failure stops the run there,
+as a failed make build does. --skip-build skips it too.
+
 Usage:
     python scripts/build_and_restart_all.py
     python scripts/build_and_restart_all.py --skip-build
@@ -132,6 +137,23 @@ def _run_git_pull() -> None:
 def _run_make_build() -> None:
     print("==> make build")
     subprocess.check_call(["make", "build"], cwd=str(_ROOT))
+
+
+def _offers_sandbox(pids: list[int]) -> bool:
+    """Whether a running slot launches an agent through the podman wrapper."""
+    for pid in pids:
+        try:
+            _, flags, _ = _restart._read_proc_state(pid)
+        except (procutil.Error, OSError):
+            continue
+        if any("-in-podman.sh" in f for f in flags):
+            return True
+    return False
+
+
+def _refresh_sandbox_image() -> None:
+    print("==> sandbox image: scripts/sandbox/build.sh --if-changed", flush=True)
+    subprocess.check_call(["bash", str(_HERE / "sandbox" / "build.sh"), "--if-changed"], cwd=str(_ROOT))
 
 
 def _restart_slot(slot: str) -> None:
@@ -350,6 +372,13 @@ def main(argv: list[str]) -> int:
             _run_git_pull()
         except subprocess.CalledProcessError as e:
             print(f"==> git pull failed (exit {e.returncode}); nothing was built or restarted")
+            return 1
+
+    if not args.skip_build and _offers_sandbox(list(pid_to_slot)):
+        try:
+            _refresh_sandbox_image()
+        except (subprocess.CalledProcessError, OSError) as e:
+            print(f"==> building the sandbox image failed ({e}); nothing was restarted")
             return 1
 
     if args.stop_first:

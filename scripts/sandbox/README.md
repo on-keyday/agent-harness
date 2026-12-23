@@ -50,6 +50,13 @@ tools (`iptables`/`ipset`/`iproute2`/`dnsutils`/`aggregate`/`jq`/`gosu`). No
 agent is in the image: each runs the host's own binary (see
 [docs/sandbox-agents.md](../../docs/sandbox-agents.md)).
 
+After that, `scripts/build_and_restart_all.py` (a runner's `update` operation)
+rebuilds it when a slot it restarts offers a `sandbox-*` agent and what the
+image is built from changed, before it stops any slot (`build.sh
+--if-changed`; a KVM guest's `runner update` does the same). That does not
+look for newer packages or a newer base image: run `build.sh --pull --no-cache`
+for those.
+
 ## Use it from a runner
 
 The `sandbox-*` presets carry the wrapper path AND each agent's argv templates,
@@ -107,8 +114,8 @@ when told to skip the proxy (`curl --noproxy '*'`).
 `forward --host` (`forward_local_host` / `forward_remote_host`) opens the
 sockets on the runner's host instead.
 
-The helper is a program of the **image**, so rebuild it (`build.sh`) after
-upgrading: until then a forward on a sandboxed task is refused, naming the
+The helper is a program of the **image**, so the image has to be rebuilt after
+upgrading ("Build the image" above): until then a forward on a sandboxed task is refused, naming the
 image. A slot restarted from an argv recorded before this has no forward entry
 and refuses them as well, until it is brought down and up with `--agents
 sandbox-…`. `--runtime=firecracker` has no entry; only `--host` works there.

@@ -3,7 +3,14 @@
 #
 #   scripts/sandbox/build.sh                       # :latest
 #   HARNESS_SANDBOX_IMAGE=foo:dev scripts/sandbox/build.sh
+#   scripts/sandbox/build.sh --if-changed          # only when what it is built from changed
+#
+# Any other argument goes to `podman build`. --if-changed compares the image's
+# harness.build-sha256 label with the same hash of this checkout's inputs. It
+# does not look for a newer base image or newer packages: a build without it does.
 set -euo pipefail
+if_changed=0
+if [ "${1:-}" = --if-changed ]; then if_changed=1; shift; fi
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$DIR/../.." && pwd)"
 IMAGE="${HARNESS_SANDBOX_IMAGE:-harness-agent-sandbox:latest}"
@@ -29,9 +36,23 @@ if [ -n "${HARNESS_SANDBOX_PROXY_BIN:-}" ]; then
   cp -- "$HARNESS_SANDBOX_PROXY_BIN" "$DIR/sandbox-connect-proxy"
 else
   echo "building sandbox-connect-proxy for the image..." >&2
-  CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
+  # -buildvcs=false: the same source gives the same bytes at every commit.
+  CGO_ENABLED=0 GOOS=linux go build -buildvcs=false -trimpath -ldflags="-s -w" \
     -o "$DIR/sandbox-connect-proxy" "$REPO/cmd/sandbox-connect-proxy"
 fi
 trap 'rm -f "$DIR/sandbox-connect-proxy"' EXIT
 
-podman build -t "$IMAGE" "$@" -f "$DIR/Containerfile" "$DIR"
+# The files the image is made of, read from the Containerfile's COPY lines so
+# that a new one counts without being listed here.
+copied=$(awk '$1 == "COPY" { for (i = 2; i < NF; i++) if ($i !~ /^--/) print $i }' "$DIR/Containerfile")
+key=$(cd "$DIR" && { sha256sum -- Containerfile build.sh $copied; printf '%s\n' "$@"; } | sha256sum | cut -d' ' -f1)
+if [ "$if_changed" = 1 ]; then
+  have=$(podman image inspect "$IMAGE" --format '{{index .Config.Labels "harness.build-sha256"}}' 2>/dev/null) || have=""
+  if [ "$have" = "$key" ]; then
+    echo "build: skipped ($IMAGE was built from these files)"
+    exit 0
+  fi
+fi
+
+podman build -t "$IMAGE" --label "harness.build-sha256=$key" "$@" -f "$DIR/Containerfile" "$DIR"
+echo "build: done ($IMAGE)"

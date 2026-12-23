@@ -1,4 +1,4 @@
-"""Offline tests for build_and_restart_all.py's --pull.
+"""Offline tests for build_and_restart_all.py's --pull and sandbox image step.
 
 Run directly::
 
@@ -27,11 +27,18 @@ class PullTest(unittest.TestCase):
     def setUp(self) -> None:
         self.calls: list[str] = []
         self.git_fails = False
+        self.image_fails = False
+        self.flags = ["--max-tasks", "4"]
 
         def check_call(argv, **kw):
             if argv[:1] == ["git"]:
                 self.calls.append("git " + " ".join(argv[1:]) + f" @{kw.get('cwd')}")
                 if self.git_fails:
+                    raise subprocess.CalledProcessError(1, argv)
+                return 0
+            if argv[:1] == ["bash"]:
+                self.calls.append("image " + " ".join([Path(argv[1]).name, *argv[2:]]))
+                if self.image_fails:
                     raise subprocess.CalledProcessError(1, argv)
                 return 0
             raise AssertionError(f"unexpected command {argv}")
@@ -44,6 +51,7 @@ class PullTest(unittest.TestCase):
             mock.patch.object(bra, "_run_make_build", side_effect=lambda: self.calls.append("build")),
             mock.patch.object(bra, "_restart_slot", side_effect=lambda s: self.calls.append("restart " + s)),
             mock.patch.object(bra, "_capture_slots", return_value=[]),
+            mock.patch.object(bra._restart, "_read_proc_state", side_effect=lambda pid: ("agent-runner", self.flags, "/w")),
             mock.patch.object(bra._sbs, "write_plan"),
             mock.patch.object(bra, "_spawn_stop_build_start", side_effect=lambda: self.calls.append("stop-build-start") or 1),
             mock.patch.object(bra.subprocess, "check_call", side_effect=check_call),
@@ -82,6 +90,30 @@ class PullTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 bra.main(["--pull", "--skip-build"])
         self.assertEqual(self.calls, [])
+
+    IMAGE = "image build.sh --if-changed"
+
+    def _sandboxed(self) -> None:
+        self.flags = ["--agent-profiles", '[{"name": "sandbox-claude", "bin": "/r/scripts/sandbox/claude-in-podman.sh"}]']
+
+    def test_a_slot_with_a_sandbox_agent_refreshes_the_image_before_any_stop(self) -> None:
+        self._sandboxed()
+        self.assertEqual(self.run_main(), 0)
+        self.assertEqual(self.calls, [self.IMAGE, "build", "restart agent-runner"])
+        self.calls.clear()
+        self.assertEqual(self.run_main("--pull", "--stop-first"), 0)
+        self.assertEqual(self.calls, [f"git pull --ff-only @{bra._ROOT}", self.IMAGE, "stop-build-start"])
+
+    def test_a_failed_image_restarts_nothing(self) -> None:
+        self._sandboxed()
+        self.image_fails = True
+        self.assertNotEqual(self.run_main(), 0)
+        self.assertEqual(self.calls, [self.IMAGE])
+
+    def test_skip_build_leaves_the_image(self) -> None:
+        self._sandboxed()
+        self.assertEqual(self.run_main("--skip-build"), 0)
+        self.assertEqual(self.calls, ["restart agent-runner"])
 
 
 class StartSlotTest(unittest.TestCase):
