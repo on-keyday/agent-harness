@@ -587,7 +587,13 @@ and the scope forms (`--json` for the machine-readable form).
   `--scope none --scope-for exec_view=global` is a worker that can enumerate
   nothing and look at any task whose id it is handed over the agentboard.
   Task ids are 128 random bits, so a wide action rank buys no discovery, and
-  `whoami --json`'s `scope_by_cap` states the reach in full either way.
+  `whoami --json`'s `scope_by_cap` states the reach in full either way. The
+  exception is a verb with a listing of its own (`forward ls`, `exec ls`,
+  `issue ls`, `schedule ls`, `record ls`, `restore --list`): its rows follow
+  the scope of the bit it needs, not visibility. So the worker above does see
+  the ids of recorded tasks in `record ls`, and `prune=global` shows the id,
+  repo and prompt of pruned tasks in `restore --list`, whosever they were.
+  Grant neither globally to a worker that must not learn of other tasks.
   `board topics`, `board read` and `board subscribers` are the one thing that
   stayed a capability, now named `board_observe`: the board is keyed by topic,
   which the task hierarchy does not contain, so no task scope can bound it. It

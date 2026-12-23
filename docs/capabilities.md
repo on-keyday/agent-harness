@@ -164,6 +164,15 @@ so a wide action rank buys no discovery on its own —
 `authority/scope.go`'s `Validate` carries the full reasoning, and it
 compares the two ranks nowhere.
 
+The exception is a verb with a listing of its own: its rows follow the scope
+of the bit it needs, not the visibility half. `forward ls`, `exec ls`,
+`issue ls`, `schedule ls` and `record ls` work this way, so the
+`exec_view=global` task above does learn the ids of tasks that have a PTY
+record. So does `restore --list`, which needs `prune` and shows the id, repo
+and prompt of the newest pruned tasks in `prune`'s scope: `--scope none
+--scope-for prune=global` shows them whosever they were, though `ls` shows its
+holder no other task.
+
 Both halves are editable from every surface: `--scope` on the CLI and on the
 TUI and WebUI command lines takes the whole grammar, and the **WebUI spawn form / re-grant
 dialog** and the **TUI `a` picker** each carry a visibility rank row

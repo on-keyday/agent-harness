@@ -218,7 +218,7 @@ func CapDescription(c protocol.Capability) string {
 			"An await-idle / await-progress notification counts as from the task it watched. One from no task (the operator's own, an external client's) is shown only with a global scope, " +
 			"and one from a pruned task leaves a subtree. NOT implied by board_observe or notify, and implies neither"
 	case protocol.Capability_Prune:
-		return "prune terminal tasks; over a limited subtree it frees places, and pruning an ended task in the middle lifts the limits for the tasks below it"
+		return "prune terminal tasks, list the pruned ones in its scope (id, repo, prompt) and put them back (restore); over a limited subtree it frees places, and pruning an ended task in the middle lifts the limits for the tasks below it"
 	case protocol.Capability_RunnerAdmin:
 		return "runner administration: server dial-runner, and the dial records the server keeps dialing (runner dial add, runner dial ls, runner dial rm). " +
 			"Its scope is the tasks a record's key is bound to (runner enroll --bind): a record on an unbound key, and server dial-runner, need it global. " +

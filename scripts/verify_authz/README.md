@@ -181,6 +181,14 @@ partial/failed run do not mean that the whole suite passed.
   Negative control (2026-12-23; the run stops at its first failure): with the
   replay sending every ring entry to a holder of the bit, the `subtree` backlog
   holds all six and the run fails there.
+- What a prune forgot (`restore-list`, current revision only, in the default
+  groups; the baseline lists it to a caller holding no bit): `restore --list`
+  is refused without `prune`, under a global scope and under `none/global`.
+  With `prune` it lists the task when it is in that bit's scope, a visibility
+  of `none` included, and lists nothing when it is outside, a visibility of
+  `global` included. Negative control (2026-12-23; the run stops at its first
+  failure): with the listing needing no bit, `restore-list/cli/missing-bit`
+  fails, the pruned task printed.
 - A forward bounded by host and port (`forward-host`, current revision only,
   in the default groups): a task whose `forward_local` carries a
   `to:HOST:PORT` condition is refused another address on the admitted port,
@@ -285,7 +293,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
+(default `bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,restore-list,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

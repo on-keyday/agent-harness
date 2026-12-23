@@ -2433,7 +2433,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "with no ids (or --list): list what a prune forgot and could still be put back — ids, when they were pruned, and the repo/prompt that identify them. The ids live only in the server's WAL, so this is the only way to learn them",
+    "description": "with no ids (or --list): list what a prune forgot and could still be put back — ids, when they were pruned, and the repo/prompt that identify them. The ids live only in the server's WAL, so this is the only way to learn them. Requires the `prune` capability; lists the tasks in its scope",
     "inputSchema": {
       "properties": {
         "list": {

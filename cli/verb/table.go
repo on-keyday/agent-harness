@@ -2834,9 +2834,9 @@ var Verbs = []VerbSpec{
 		Path: []string{"restore"}, CmdlineSurfaces: CLI | TUI | WebUI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_RestoreTasks},
 		WebUIDispatch: WebUIDispatch{Fn: "restore"},
-		SurfaceNotes:  map[Surface][]string{TUI: {"with no ids (or --list): what a prune forgot and could still be put back \u2014 the ids live only in the server's WAL. With ids: put those back (needs `prune` and the same scope; the record returns, the worktree is untouched)"}},
+		SurfaceNotes:  map[Surface][]string{TUI: {"with no ids (or --list): what a prune forgot and could still be put back \u2014 the ids live only in the server's WAL. With ids: put those back (the record returns, the worktree is untouched). Both need `prune` and reach the tasks in its scope"}},
 		Notes: []string{
-			"with no ids (or --list): list what a prune forgot and could still be put back \u2014 ids, when they were pruned, and the repo/prompt that identify them. The ids live only in the server's WAL, so this is the only way to learn them",
+			"with no ids (or --list): list what a prune forgot and could still be put back \u2014 ids, when they were pruned, and the repo/prompt that identify them. The ids live only in the server's WAL, so this is the only way to learn them. Requires the `prune` capability; lists the tasks in its scope",
 			"with ids: put those back, rebuilt from the WAL. Requires the `prune` capability and the same scope: what you could forget, you can un-forget",
 			"the RECORD returns; the worktree was never touched. An id with no task_created cannot be rebuilt",
 		},

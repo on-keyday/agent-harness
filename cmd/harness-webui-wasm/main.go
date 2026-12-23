@@ -4193,7 +4193,7 @@ func harnessWatch(this js.Value, args []js.Value) any {
 //	harness.prune({taskIds: ["<32hex>", ...]}) -> Promise<string>  // id mode
 //
 // harnessRestore puts back task records a prune forgot, rebuilt from the
-// server's WAL. Operator-only, enforced server-side.
+// server's WAL. Needs `prune` over them, enforced server-side.
 //
 //	harness.restore([taskIDHex, ...]) -> Promise<string>
 func harnessRestore(this js.Value, args []js.Value) any {

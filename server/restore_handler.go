@@ -20,8 +20,11 @@ import (
 // name are the ids it could already have pruned, and everything it does with a
 // restored task afterwards passes the ordinary gate.
 //
-// Both gates, and separately: scope says WHICH tasks, the cap says WHETHER.
-// The list half takes the scope filter alone, on purpose.
+// Both gates, and separately: the cap says WHETHER (authority.CentralCap, before
+// this handler runs), scope says WHICH tasks. Both apply to both halves. The
+// listing's rows are not filtered by visibility: like the rows of `forward ls`
+// and `exec ls`, they are read through the scope of the bit that acts on them,
+// so prune=global lists any pruned task whatever the caller's `ls` shows.
 //
 // The target set needs the WAL. childIndex is built from the LIVE store, so a
 // forgotten task has no parent link there and would fall out of every subtree
@@ -59,14 +62,6 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, who 
 		return
 	}
 
-	// The mutating half needs the CAP, not only the scope: the gate checked
-	// prune (authority.RestoreCap) before this handler ran. Listing stays open
-	// deliberately: the ids of forgotten tasks live only in the WAL, so gating
-	// it too would leave the verb usable only by someone who had written the
-	// id down before the accident. (Scope answers "which tasks" and never
-	// "whether": with the scope alone, a caller whose prune had been revoked
-	// could still put records back.)
-
 	if h.RestoreFn == nil {
 		slog.Error("TaskHandler: RestoreFn is not wired")
 		respond(protocol.RestoreTasksResponse{})
@@ -98,21 +93,17 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, who 
 	})
 }
 
-// requiredRestoreScope is the bit whose scope bounds both halves of a restore
-// -- the listing needs no bit and is still filtered by it.
-var requiredRestoreScope, _ = authority.ScopeBit(&protocol.TaskControlRequest{
-	Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RestoreTasks}}, 0)
-
 // restoreScope is the caller's target set for a restore: the prune scope,
 // widened to see the tasks a prune already removed.
 func (h *TaskHandler) restoreScope(who caller) (all bool, allowed map[string]bool) {
+	bit := requiredCentral(protocol.TaskControlKind_RestoreTasks)
 	if h.RestoreEventsFn == nil {
 		// No WAL to widen with. Fall back to the live set rather than to
 		// "everything": a restore that could not read the log cannot justify
 		// a wider target set than a prune would have had.
-		return who.ActionSet(requiredRestoreScope)
+		return who.ActionSet(bit)
 	}
-	return who.ActionSetWith(requiredRestoreScope,
+	return who.ActionSetWith(bit,
 		walChildIndex(h.childIndex(), h.RestoreEventsFn()))
 }
 

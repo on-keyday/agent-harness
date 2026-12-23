@@ -43,7 +43,6 @@ const (
 	ClauseForwardRegister                   // ForwardCap(direction, host)
 	ClauseActionRead                        // ActionList: action_admin or exec_run
 	ClauseRecordSwitch                      // RecordSwitchCap(on)
-	ClauseRestore                           // RestoreCap(list_only)
 	ClauseSpawnOrResume                     // ResumeCap(resume id, exact)
 	ClauseControlSeat                       // an attached open's AttachModeCap(control)
 	ClauseRecordOn                          // RecordOnCap, asked by an open, a schedule or an issue decision
@@ -217,7 +216,10 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	// Host process logs (pillar C, C-D2): server log and runner log. No scope (G19).
 	protocol.TaskControlKind_HostLog:    protocol.Capability_HostLog,
 	protocol.TaskControlKind_PruneTasks: protocol.Capability_Prune,
-	protocol.TaskControlKind_Notify:     protocol.Capability_Notify,
+	// Both halves, the listing (list_only) included: its rows are ids, repo
+	// paths and prompts of tasks no other listing shows any more.
+	protocol.TaskControlKind_RestoreTasks: protocol.Capability_Prune,
+	protocol.TaskControlKind_Notify:       protocol.Capability_Notify,
 	// Emptying another task's progress line: whoever may end the task may
 	// empty its status line, which is the weaker act. Target-gated on
 	// cancel's scope in handleProgressClear.
@@ -497,12 +499,6 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_RecordSwitch:
 		rs := bodyOf(req.RecordSwitch())
 		n.Clauses = append(n.Clauses, same(ClauseRecordSwitch, RecordSwitchCap(rs.On())))
-	case protocol.TaskControlKind_RestoreTasks:
-		c := RestoreCap(bodyOf(req.RestoreTasks()).ListOnly)
-		if c == 0 {
-			return Need{Class: NeedNone}
-		}
-		n.Clauses = append(n.Clauses, same(ClauseRestore, c))
 	case protocol.TaskControlKind_OpenInteractive:
 		oi := bodyOf(req.OpenInteractive())
 		n.Clauses = append(n.Clauses, same(ClauseSpawnOrResume, ResumeCap(oi.ResumeTaskId, oi.ResumeExact())))
@@ -644,10 +640,9 @@ func bodyOf[T any](p *T) *T {
 // other kind rather than a guess. It differs from the clauses where the server
 // scopes by something other than the bit it checked: ListFiles is satisfied by
 // either file bit and scoped by the one held (file_read first); an attach is
-// satisfied by AttachModeCap(mode) and scoped by AttachModeScopeCap(mode); a
-// restore's listing needs no bit and is still scoped by prune. A SET of bits is
-// returned where the server walks several bits' scopes (a resume: each resume
-// bit held; RecordKeep: persist and delete).
+// satisfied by AttachModeCap(mode) and scoped by AttachModeScopeCap(mode). A SET
+// of bits is returned where the server walks several bits' scopes (a resume:
+// each resume bit held; RecordKeep: persist and delete).
 //
 // Not answered here: a central kind that names a target is scoped by its
 // CentralCap; an await is bounded by visibility, not a bit; a schedule that
@@ -674,8 +669,6 @@ func ScopeBit(req *protocol.TaskControlRequest, held protocol.Capability) (proto
 		return ForwardCap(rf.Direction, rf.Host()), true
 	case protocol.TaskControlKind_RecordSwitch:
 		return RecordSwitchCap(bodyOf(req.RecordSwitch()).On()), true
-	case protocol.TaskControlKind_RestoreTasks:
-		return RestoreCap(0), true
 	case protocol.TaskControlKind_RecordKeep:
 		return protocol.Capability_RecordPersist | protocol.Capability_RecordDelete, true
 	case protocol.TaskControlKind_OpenInteractive:
@@ -791,12 +784,6 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 				var er protocol.ExecRunRequest
 				er.SetHost(host)
 				r.SetOpenExecRun(er)
-			}))
-		}
-	case protocol.TaskControlKind_RestoreTasks:
-		for v := 0; v < 256; v++ {
-			out = append(out, mk(func(r *protocol.TaskControlRequest) {
-				r.SetRestoreTasks(protocol.RestoreTasksRequest{ListOnly: uint8(v)})
 			}))
 		}
 	case protocol.TaskControlKind_AwaitIdle:

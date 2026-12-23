@@ -1332,9 +1332,8 @@ func (h *TaskHandler) serveAgentRetract(c *call) {
 func (h *TaskHandler) serveRestoreTasks(c *call) {
 	req := c.Req()
 	conn := c.Conn()
-	// Gated on prune in handleRestoreTasks, on the restoring half only:
-	// listing (list_only) needs no bit. Not in authority.CentralCap because
-	// the two halves are one kind and only the request tells them apart.
+	// Both halves are gated on prune by authority.CentralCap; which tasks they
+	// reach is handleRestoreTasks'.
 	rt := req.RestoreTasks()
 	if rt == nil {
 		slog.Error("TaskHandler: RestoreTasks variant is nil")

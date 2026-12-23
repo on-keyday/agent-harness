@@ -179,7 +179,7 @@ func TestRequestNeedBranches(t *testing.T) {
 			Need{Class: NeedBits, Clauses: []Clause{bits(cDelete)}}},
 		{"restore list only", req(protocol.TaskControlKind_RestoreTasks, func(r *protocol.TaskControlRequest) {
 			r.SetRestoreTasks(protocol.RestoreTasksRequest{ListOnly: 1})
-		}), Need{Class: NeedNone}},
+		}), Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_Prune)}}},
 		{"restore", reqOf(protocol.TaskControlKind_RestoreTasks),
 			Need{Class: NeedBits, Clauses: []Clause{bits(protocol.Capability_Prune)}}},
 		// The record clause is answered with RecordNotPermitted, not
@@ -287,11 +287,6 @@ func TestScopeBit(t *testing.T) {
 	check("file pull", req(protocol.TaskControlKind_OpenFileTransfer, func(r *protocol.TaskControlRequest) {
 		r.SetOpenFileTransfer(protocol.OpenFileTransferRequest{Direction: protocol.FileTransferDirection_Pull})
 	}), protocol.Capability_All, cRead, true)
-	// Listing what could be restored needs no bit, and is still filtered by
-	// prune's scope: the halves share one target set.
-	check("restore list-only", req(protocol.TaskControlKind_RestoreTasks, func(r *protocol.TaskControlRequest) {
-		r.SetRestoreTasks(protocol.RestoreTasksRequest{ListOnly: 1})
-	}), 0, protocol.Capability_Prune, true)
 	check("record keep", reqOf(protocol.TaskControlKind_RecordKeep), 0, cPersist|cDelete, true)
 	check("exact resume", open(protocol.TaskID{Id: [16]byte{7}}, true, true, false), 0, cResume|cExact, true)
 
@@ -368,9 +363,6 @@ func TestLookupHelpers(t *testing.T) {
 	}
 	if s := spec(false, false); SpecBinds(&s) || SpecAsksRecord(&s) {
 		t.Error("an empty spec: SpecBinds / SpecAsksRecord true")
-	}
-	if RestoreCap(1) != 0 || RestoreCap(0) != protocol.Capability_Prune {
-		t.Errorf("RestoreCap: list_only %v, restore %v", RestoreCap(1), RestoreCap(0))
 	}
 	if got := withoutIDs(ScheduleRunPower(protocol.ScheduleTaskState_Bound)); !reflect.DeepEqual(got, []Clause{bits(cResume | cExact)}) {
 		t.Errorf("ScheduleRunPower(bound) = %+v", got)

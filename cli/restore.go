@@ -29,7 +29,8 @@ type RestorableTask struct {
 	Prompt    string
 }
 
-// Restorable lists what a restore could put back, newest prune first.
+// Restorable lists what a restore could put back, newest prune first. It needs
+// `prune`, as a restore does, and lists the tasks in that bit's scope.
 //
 // This is the half that makes `restore` usable at all: the verb takes ids, and
 // the ids of forgotten tasks are in a file on the server host that no listing

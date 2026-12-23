@@ -31,6 +31,7 @@ func TestEveryKindIsClassified(t *testing.T) {
 var pureMapKinds = []protocol.TaskControlKind{
 	protocol.TaskControlKind_Cancel,
 	protocol.TaskControlKind_PruneTasks,
+	protocol.TaskControlKind_RestoreTasks,
 	protocol.TaskControlKind_DialRunner,
 	protocol.TaskControlKind_Notify,
 	protocol.TaskControlKind_HostLog,

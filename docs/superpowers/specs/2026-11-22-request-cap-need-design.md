@@ -395,7 +395,7 @@ absence of a further check was established by search, not a full read.
 | ExecRunKill | LOOKUP | exec_run on the exec's task via authorize | th.go:819-830; exec_run.go:415-422 | never PermissionDenied |
 | OpenForwardTap | MAP | forward_tap | cap.go:119; forward_tap_handler.go:39-45 | |
 | OpenExecTap | MAP | exec_tap | cap.go:123; exec_tap_handler.go:27-33 | |
-| RestoreTasks | REQ | list_only → —; else prune | restore_handler.go:40-91 | stale comment th.go:1302 |
+| RestoreTasks | REQ | list_only → —; else prune | restore_handler.go:40-91 | stale comment th.go:1302. Amended 2026-12-23: MAP, prune for list_only too, because the listing gave ids, repos and prompts of pruned tasks to a caller holding no bit; its rows are read through prune's scope, not visibility (the counts in §3 are the original survey's) |
 | TrsfState | NONE | — | trsf_state.go:97-110 | needs global visibility rank, not a bit |
 | AgentSend | LOOKUP | reach of destination and reply_to (`publishableFor`) | agent_taskcontrol.go:166-189; agentboard/reach.go:125-196 | reported as board_peer |
 | AgentSubscribe / AgentWait | LOOKUP | `readableFor` | agent_taskcontrol.go:85-88, 298-301; reach.go:110-121 | reported as board_observe |

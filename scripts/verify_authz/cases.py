@@ -408,6 +408,27 @@ finally:
         assert doomed in c.state()
         target = original_target
 
+    if selected("restore-list"):
+        # The listing takes the bit and the scope a restore takes, and
+        # visibility neither opens nor closes it.
+        doomed = c.new("restore-list-target")
+        op("cancel", doomed)
+        c.wait_done(doomed)
+        op("prune", doomed)
+        assert doomed not in c.state()
+        target = doomed
+        listing = ["restore", "--list"]
+        matrix("restore-list/cli", listing, "prune", contains=doomed, filtered_outside="nothing to put back")
+        grant("none", "none/global")
+        check("restore-list/missing-bit-visibility-none", listing)
+        grant("prune", "none/ids:" + doomed)
+        check("restore-list/visibility-none-allowed", listing, True, contains=doomed)
+        grant("prune", "global/ids:" + actor)
+        r = check("restore-list/visibility-global-outside-scope", listing, filtered=True,
+                  contains="nothing to put back")
+        assert doomed not in r["out"] + r["err"], r
+        target = original_target
+
     if selected("admin"):
         # Administrative powers are deliberately independent and often have no
         # target scope; holding a task action bit cannot substitute for them.

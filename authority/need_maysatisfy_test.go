@@ -26,7 +26,8 @@ func TestMaySatisfy(t *testing.T) {
 		{"a detached spawn with spawn", protocol.TaskControlKind_OpenInteractive, cSpawn, true},
 		{"an open with nothing", protocol.TaskControlKind_OpenInteractive, 0, false},
 		{"set caps is identity, not a bit", protocol.TaskControlKind_SetCaps, 0, true},
-		{"restore: listing needs nothing", protocol.TaskControlKind_RestoreTasks, 0, true},
+		{"restore with nothing: the listing needs prune too", protocol.TaskControlKind_RestoreTasks, 0, false},
+		{"restore with prune", protocol.TaskControlKind_RestoreTasks, protocol.Capability_Prune, true},
 		{"attach view with exec_control", protocol.TaskControlKind_AttachSession, cControl, true},
 		{"record keep with record_delete", protocol.TaskControlKind_RecordKeep, cDelete, true},
 	}

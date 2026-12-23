@@ -61,8 +61,8 @@ type Scope struct {
 //
 // An override may be wider OR narrower than the base, on any axis. In
 // particular its rank is not bounded by the visibility rank: `scope=none
-// +exec_view:global` is a task that can enumerate nothing and look at anything
-// it is handed an id for, which is the shape a board-driven observer wants.
+// +exec_view:global` is a task that `ls` lists nothing to and that may look at
+// anything it is handed an id for, which is the shape a board-driven observer wants.
 // See Validate for why the bound that used to exist was dropped.
 //
 // Ids named here join the VISIBLE set (see VisibleSet) even though the rank
@@ -157,7 +157,10 @@ func CapsLabel(m protocol.Capability) string {
 // to withhold.
 //
 // Nor did the rule protect much. Task ids are 128 random bits, so a wide action
-// rank buys no discovery; it only lets a task act on ids it already holds. And
+// rank buys no discovery by itself; it only lets a task act on ids it already
+// holds. A verb with a listing of its own is the exception: its rows follow the
+// bit's scope, so exec_view:global lists every recorded task (`record ls`) and
+// prune:global the pruned ones (`restore --list`). And
 // the operator's view of the authority is the scope column, which states it in
 // full either way — it was the TASK's own ls that stopped bounding its reach,
 // which is introspection rather than confinement, and `whoami --json` answers
