@@ -101,11 +101,8 @@ _STREAM_ADAPTER = str(bin_path("harness-stream-adapter"))
 # flag is emitted anyway so --dry-run says which helper the slot reads with.
 _TRANSCRIPT_HELPER = str(bin_path("harness-transcript"))
 
-# harness-agent, the adapter that is itself the agent loop (cmd/harness-agent),
-# and the file without which it refuses every session (model, provider). `all`
-# takes the preset only where both are there.
+# harness-agent, the adapter that is itself the agent loop (cmd/harness-agent).
 _HARNESS_AGENT = str(bin_path("harness-agent"))
-_HARNESS_AGENT_CONFIG = Path(os.path.expanduser("~/.config/harness/harness-agent.json"))
 
 # The interactive templates carry {prompt}: a session's initial prompt is the
 # agent's first turn (pillar A spec, A-D3; each form read from the agent's own
@@ -646,13 +643,13 @@ def _launchable(name: str) -> bool:
     nothing; it needs podman and the base agent's host binary, which the
     wrapper bind-mounts. Whether the image is built is not checked. bash goes
     through bash_bin(), because on Windows the bare name finds the WSL
-    launcher. harness-agent needs podman, its own binary, which `make build`
-    writes on Linux only, and its config file: without one it ends every
-    session at the start.
+    launcher. harness-agent needs podman and its own binary, which `make build`
+    writes on Linux only. Its config file is not asked for: the loop reads it at
+    each session's start and says what to write, so one written later needs no
+    restart, which would end the slot's agents.
     """
     if name == "harness-agent":
-        return (shutil.which("podman") is not None and os.access(_HARNESS_AGENT, os.X_OK)
-                and _HARNESS_AGENT_CONFIG.is_file())
+        return shutil.which("podman") is not None and os.access(_HARNESS_AGENT, os.X_OK)
     if name.startswith("sandbox-"):
         return shutil.which("podman") is not None and _launchable(name[len("sandbox-"):])
     if name == "bash":

@@ -249,9 +249,13 @@ make build            # bin/harness-agent
 mkdir -p ~/.config/harness
 echo '{"model": "<vendor>/<model>"}' > ~/.config/harness/harness-agent.json
 ( umask 077; cat > ~/.config/harness/harness-agent-key )   # paste the key, Enter, Ctrl-D
-scripts/runner.sh up --as <tag> --agents harness-agent …   # or in a list; `all` takes it once the config exists
+scripts/runner.sh up --as <tag> --agents harness-agent …   # or in a list; `all` includes it
 harness-cli session new -d --stream --agent harness-agent --repo <repo> --prompt '…'
 ```
+
+The config and the key are read at each session's start: write or change them
+while the runner runs, no restart. Without them a session ends at once, saying
+what to write.
 
 As a slot's default profile it is addressed by its bin,
 `--agent harness-agent-in-podman.sh` ("Addressing the default profile" above).

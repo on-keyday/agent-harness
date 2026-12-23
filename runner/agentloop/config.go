@@ -67,6 +67,9 @@ func DefaultConfigPath() (string, error) {
 func LoadConfig(path string) (Config, string, error) {
 	cfg := defaultConfig()
 	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return cfg, "", fmt.Errorf(`config: %s is not there; write {"model": "<vendor>/<model>"} in it and the API key in %s beside it (mode 0600), then start a new session: they are read at each start, the runner needs no restart`, path, keyFileName)
+	}
 	if err != nil {
 		return cfg, "", fmt.Errorf("config: %w", err)
 	}
@@ -133,6 +136,9 @@ func checkModel(model string) error {
 // readKey reads the key file, refusing one that anybody but its owner can read.
 func readKey(path string) (string, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("key: %s is not there; write the API key in it, on one line (mode 0600), then start a new session", path)
+	}
 	if err != nil {
 		return "", fmt.Errorf("key: %w", err)
 	}

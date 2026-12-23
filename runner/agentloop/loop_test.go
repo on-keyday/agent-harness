@@ -976,6 +976,25 @@ func TestCeilingsAndFailures(t *testing.T) {
 	}
 }
 
+// The preset is offered before its config is written, so a missing file says
+// where it goes and what is in it, and writing it is enough.
+func TestMissingConfigSaysWhatToWrite(t *testing.T) {
+	dir := t.TempDir()
+	path, key := filepath.Join(dir, configFileName), filepath.Join(dir, keyFileName)
+	if _, _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), path) ||
+		!strings.Contains(err.Error(), `{"model": "<vendor>/<model>"}`) || !strings.Contains(err.Error(), "no restart") {
+		t.Fatalf("no config: %v", err)
+	}
+	must(t, os.WriteFile(path, []byte(`{"model": "v/m"}`), 0o600))
+	if _, _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), key+" is not there") {
+		t.Fatalf("no key: %v", err)
+	}
+	must(t, os.WriteFile(key, []byte("k\n"), 0o600))
+	if cfg, k, err := LoadConfig(path); err != nil || cfg.Model != "v/m" || k != "k" {
+		t.Fatalf("both written: %+v %q %v", cfg, k, err)
+	}
+}
+
 func TestConfigRefusals(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "c.json")

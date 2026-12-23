@@ -490,24 +490,23 @@ class ExpandAgentsPresetTest(unittest.TestCase):
         with self.assertRaises(AgentsPresetError):
             expand_agents_preset("claude", ["--agent-stream-only", "true"])
 
-    def test_harness_agent_joins_all_only_when_set_up(self) -> None:
-        def names(podman: bool, binary: bool, config: bool) -> list[str]:
+    def test_harness_agent_joins_all_where_it_can_run(self) -> None:
+        def names(podman: bool, binary: bool) -> list[str]:
             with tempfile.TemporaryDirectory() as d:
-                b, c = Path(d) / "harness-agent", Path(d) / "harness-agent.json"
+                b = Path(d) / "harness-agent"
                 if binary:
                     b.write_text("")
                     b.chmod(0o755)
-                if config:
-                    c.write_text("{}")
                 which = lambda cmd, *a, **kw: f"/usr/bin/{cmd}" if cmd == "claude" or (podman and cmd == "podman") else None
                 with mock.patch.object(shutil, "which", which), \
-                        mock.patch.object(agent_presets, "_HARNESS_AGENT", str(b)), \
-                        mock.patch.object(agent_presets, "_HARNESS_AGENT_CONFIG", c):
+                        mock.patch.dict(os.environ, {"HOME": d}), \
+                        mock.patch.object(agent_presets, "_HARNESS_AGENT", str(b)):
                     self.assertNotIn("harness-agent", agent_presets._keyword_presets("all-sandbox"))
                     return agent_presets.launchable_presets()
 
-        self.assertIn("harness-agent", names(True, True, True))
-        for missing in ((False, True, True), (True, False, True), (True, True, False)):
+        # HOME has no config file: it can be written while the slot runs.
+        self.assertIn("harness-agent", names(True, True))
+        for missing in ((False, True), (True, False)):
             with self.subTest(missing=missing):
                 self.assertNotIn("harness-agent", names(*missing))
 
@@ -656,9 +655,9 @@ class AllAgentsTest(unittest.TestCase):
         def fake_which(cmd: str, *a, **kw):
             return f"/usr/bin/{cmd}" if cmd in on_path else None
 
-        # harness-agent's own condition is a file of this host, not the PATH.
+        # harness-agent's own condition is a file of this checkout, not the PATH.
         with mock.patch.object(shutil, "which", fake_which), \
-                mock.patch.object(agent_presets, "_HARNESS_AGENT_CONFIG", Path("/nonexistent")):
+                mock.patch.object(agent_presets, "_HARNESS_AGENT", "/nonexistent"):
             return expand_agents_preset("all", existing or [])
 
     @staticmethod

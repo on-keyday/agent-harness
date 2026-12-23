@@ -159,8 +159,9 @@ Arguments: $ARGUMENTS
    which is the PATH the runner inherits — for a registered slot, the unit's
    frozen `Environment=PATH=…`. A preset is left out when its binary is not on
    that PATH, and a `sandbox-*` one also when `podman` is not (whether the image
-   is built is not checked). `harness-agent` is included when `podman`,
-   `bin/harness-agent` and its config file are there. The legacy `sandbox` alias is never included.
+   is built is not checked). `harness-agent` is included when `podman` and
+   `bin/harness-agent` are there; its config may be written later, with no
+   restart. The legacy `sandbox` alias is never included.
    On Windows that includes **both shells**: `bash` (Git for Windows' bash,
    never the WSL launcher — see the bash details below) and `cmd` (the same
    bin + argv as the `cmd` tag row above, as a preset; its bin path resolves on

@@ -259,8 +259,11 @@ Chosen by the author, none from a real job yet: revisit them after the first one
   context-compression plugin and no usage field (§5), the inbox at every turn
   (§3): each because the code, the provider's documentation or a live run said
   otherwise.
-- The preset is in `--agents all` only where its config file exists, and never in
-  `all-sandbox`, whose agents all run in the container. A KVM guest refuses it:
+- The preset is in `--agents all` wherever podman and its binary are, and never in
+  `all-sandbox`, whose agents all run in the container. It was first left out
+  where the config file was missing; the loop reads that file at each session's
+  start, so the condition only made a config written later cost a runner restart
+  (operator, 2026-12-24). A KVM guest refuses it:
   nothing puts its binary, config or key there.
 - Not run: a real provider (the key is not placed), so the form of its streamed
   tool calls is taken from its documentation.
