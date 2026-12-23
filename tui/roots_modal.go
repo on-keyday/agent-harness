@@ -157,24 +157,26 @@ func (m *RootsModal) View(r *protocol.RunnerInfo) string {
 		sb.WriteString(WarnStyle.Render("this runner is not connected any more") + "\n")
 	case m.mode == rootsList:
 		roots := cli.RunnerRootSwitches(*r)
+		// The list may have got shorter since the last key.
+		cursor := max(min(m.cursor, len(roots)-1), 0)
 		// What fits: the frame, the title, max_tasks, the status and the footer
 		// take the rest.
 		rows := max(m.h-14, 3)
-		start := max(0, min(m.cursor-rows+1, len(roots)-rows))
+		start := max(0, min(cursor-rows+1, len(roots)-rows))
 		for i := start; i < len(roots) && i < start+rows; i++ {
 			sw := "(modes not reported)"
 			if roots[i].Known {
 				sw = fmt.Sprintf("worktree=%-3s inject=%-3s", onOffWord(roots[i].Worktree), onOffWord(roots[i].Inject))
 			}
 			line := clipLine(sw+"  "+roots[i].Path, 0, inner-2)
-			if i == m.cursor {
+			if i == cursor {
 				sb.WriteString(CursorStyle.Render("▸ "+line) + "\n")
 			} else {
 				sb.WriteString("  " + line + "\n")
 			}
 		}
 		if len(roots) > rows {
-			sb.WriteString(MutedStyle.Render(fmt.Sprintf("  %d of %d", m.cursor+1, len(roots))) + "\n")
+			sb.WriteString(MutedStyle.Render(fmt.Sprintf("  %d of %d", cursor+1, len(roots))) + "\n")
 		}
 		fmt.Fprintf(&sb, "\nmax tasks: %d (%d running)\n", r.MaxTasks, len(r.ActiveTasks))
 		if help := cli.RunnerRemoteEditHelp(*r); help != "" {

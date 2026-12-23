@@ -188,6 +188,22 @@ func TestRootsModalAnswer(t *testing.T) {
 	}
 }
 
+// The last row removed while the cursor is on it: the marker moves up with the
+// list, before any key.
+func TestRootsModalMarksARowWhenTheListShrinks(t *testing.T) {
+	a := rootsApp(rootsRunnerInfo(true, true))
+	a.typeRoots("j")
+	if v := a.rootsView(); !strings.Contains(v, "▸ worktree=off inject=off  /srv/data") {
+		t.Fatalf("the second row is not marked:\n%s", v)
+	}
+	r := &a.runners.rowRunners[0]
+	r.SetAllowedRoots(r.AllowedRoots[:1])
+	r.SetRootModes((*r.RootModes())[:1])
+	if v := a.rootsView(); !strings.Contains(v, "▸ worktree=on  inject=on   /srv/repo") {
+		t.Fatalf("no row is marked:\n%s", v)
+	}
+}
+
 // The typed line sends the same edit.
 func TestTypedRunnerRoots(t *testing.T) {
 	for line, want := range map[string]string{
