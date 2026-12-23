@@ -280,8 +280,9 @@ A misspelt field is an error. Reaching a limit ends the turn, naming it.
   --omit-harness-cli` takes all of it away.
 - **Network:** `--no-network` unless the task names another mode
   (`--agent-arg --allow-domain=…`, `--firewall-proxy`, …); see
-  [the security model](sandbox-security.md). Dependencies come from
-  `--toolchain`.
+  [the security model](sandbox-security.md). `harness-cli` in the container
+  reaches the server only in a mode that opens it: `--agent-arg --harness-only`
+  opens that and nothing else. Dependencies come from `--toolchain`.
 - **Not there yet:** resume (refused), compaction (a full context ends the turn),
   `transcript` / `usage`, `--runtime=firecracker`.
 - **Records:** `<state>/harness/harness-agent/<task id>-<time>-<pid>.jsonl` holds

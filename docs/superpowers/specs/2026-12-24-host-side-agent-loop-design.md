@@ -1,7 +1,7 @@
 # An agent loop outside the sandbox
 
-Status: step 1 implemented 2026-12-24 and run against a fake provider; not yet
-against the real one, so §8's step 1 is not done. §12 lists where the code
+Status: step 1 implemented 2026-12-24 and run against the real provider; not yet
+from the TUI and WebUI, so §8's step 1 is not done. §12 lists where the code
 differs from what was first proposed; the sections above it say what is built.
 
 ## 1. Intent
@@ -267,5 +267,9 @@ Chosen by the author, none from a real job yet: revisit them after the first one
 - A KVM guest can carry it (operator, 2026-12-24; first refused): the sandbox kit
   brings the binary, the loop runs in the guest, and the operator puts the config
   and key there.
-- Not run: a real provider (the key is not placed), so the form of its streamed
-  tool calls is taken from its documentation.
+- `--harness-only` (operator, 2026-12-24): a mode between §4's and the proxy, for
+  a task whose sandboxed code needs `harness-cli` against the server. It opens the
+  server's one port; the profile's default stays no network. The loop tells the
+  model which of the two it has.
+- Run against the real provider 2026-12-24: one job, read a file, fix the code, run
+  its test. Not yet from the TUI and WebUI, which §8's step 1 asks for.

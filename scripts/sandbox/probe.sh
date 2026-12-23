@@ -44,6 +44,7 @@ add() { R="${R}${1}: ${2}"$'\n'; }
 # a partial sweep reads later as a full one.
 if [ "${SANDBOX_FIREWALL_PROXY:-0}" = "1" ]; then fw="proxy (deny-all + CONNECT proxy)"
 elif [ "${SANDBOX_FIREWALL:-0}" = "1" ]; then fw="ip (iptables+ipset allowlist)"
+elif [ "${SANDBOX_HARNESS_ONLY:-0}" = "1" ]; then fw="harness-only (the harness server's port alone)"
 elif [ "${SANDBOX_NO_NETWORK:-0}" = "1" ]; then fw="no-network (podman --network=none)"
 else fw="none (open egress)"; fi
 # Auth mode is MEASURED, not declared: only a bind mount proves a host config
@@ -204,14 +205,15 @@ tcp_probe() {  # host port -> open | refused-or-blocked (DROP shows as the timeo
 }
 if [ -n "$srv_ip" ] && [ -n "$srv_port" ]; then
 	add "server_own_port" "$srv_ip:$srv_port -> $(tcp_probe "$srv_ip" "$srv_port") (expect open: harness-cli needs it; refused-or-blocked under no-network)"
-	add "server_other_port" "$srv_ip:22 -> $(tcp_probe "$srv_ip" 22) (expect refused-or-blocked under --firewall*; open = the carve-out is host-wide again)"
+	add "server_other_port" "$srv_ip:22 -> $(tcp_probe "$srv_ip" 22) (expect refused-or-blocked under --firewall* and --harness-only; open = the carve-out is host-wide again)"
 else
 	add "server_own_port" "HARNESS_SERVER_CID unparsable ('${HARNESS_SERVER_CID:-unset}') — server probes skipped"
 fi
 
 # The interfaces, a name, the resolver, a model provider, the LAN's router and
 # the host by podman's own address for it: under
-# --no-network every one must fail, and only loopback may be up. Under
+# --no-network every one must fail, and only loopback may be up; under
+# --harness-only every one must fail too, with an interface up. Under
 # --no-firewall they answer, which is the control for the same lines. A closed
 # port is an answer too ("refused" = the host was reached), so each is told apart
 # from no route. The host's LOOPBACK is server_own_port above, when the harness

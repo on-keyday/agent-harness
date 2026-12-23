@@ -457,6 +457,24 @@ For sandbox setup and overview, see [`scripts/sandbox/README.md`](../scripts/san
   Measured 2026-12-24 with `probe.sh` (runc and gVisor): DNS, a model provider,
   the LAN, the host and the harness server on the host's loopback had no route;
   the same probe under `--no-firewall` reached each of them (runc).
+- **`--harness-only` (opt-in): the harness server's one port and nothing else.**
+  For an agent that needs `harness-cli` and no other host. It is the proxy mode's
+  firewall without the proxy: no DNS, no gateway, no other port of the server's
+  machine. Under a runner that listens the port is the runner's own (above).
+  - Everything said of `--no-network` about the runner's environment, the
+    toolchain cache, Firecracker, and pi and claude holds here too. It exits 2
+    together with the same flags, with `--no-network` and `--omit-harness-cli`,
+    and when no server port is known. It replaces `--no-network=default`.
+  - What it opens beyond `--no-network` is what the task's capabilities let
+    `harness-cli` do: board messages, files, forwards, new tasks. A task that can
+    start another agent can start one with a network.
+  - **Rebuild the image** (`build.sh`): the firewall script and entrypoint are in
+    it. The wrapper refuses an image without the mode.
+
+  Measured 2026-12-24 on runc and gVisor: `harness-cli whoami` answered; DNS, the
+  gateway's ports 53 and 80, a public address and the server's port 22 did not,
+  and all of them did under `--no-firewall` (runc). With the port on the host's
+  loopback, that port answered and another one there did not.
 - **An allowed name reaches public addresses only (`--allow-net` adds
   networks), both firewall modes.** The allowlist holds names, and whoever
   answers for a name decides where it points; a `*.` entry covers names nobody

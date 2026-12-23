@@ -381,6 +381,8 @@ func describe() description {
 	switch {
 	case os.Getenv("SANDBOX_NO_NETWORK") != "":
 		d.Network = netNone
+	case os.Getenv("SANDBOX_HARNESS_ONLY") != "":
+		d.Network = netHarness
 	case os.Getenv("SANDBOX_FIREWALL_PROXY") != "":
 		d.Network = netProxy
 	case os.Getenv("SANDBOX_FIREWALL") != "":

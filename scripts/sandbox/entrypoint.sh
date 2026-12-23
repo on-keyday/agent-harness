@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sandbox entrypoint. Used whenever the wrapper enables egress filtering (the
-# default proxy mode, or --firewall): the container then starts as root
+# default proxy mode, --firewall, or --harness-only): the container then starts as root
 # (--user 0 + NET_ADMIN/NET_RAW) so this can apply the iptables rules, after
 # which it drops to the agent user (the keep-id host uid) and execs the real
 # command (claude ...).
@@ -8,6 +8,14 @@
 # Under --no-firewall the wrapper runs claude directly as the keep-id user and
 # this entrypoint is not used.
 set -euo pipefail
+
+# Asked for no mode this script knows, it would drop to the agent with an open
+# network: a wrapper newer than the image. Refused.
+case "${SANDBOX_FIREWALL_PROXY:-0}${SANDBOX_FIREWALL:-0}${SANDBOX_HARNESS_ONLY:-0}" in
+  *1*) ;;
+  *) echo "FATAL: no egress mode this image knows was asked for; refusing to run unconfined (rebuild it: scripts/sandbox/build.sh)" >&2
+     exit 1 ;;
+esac
 
 # Capture HOME before gosu. gosu resets HOME from the target uid's /etc/passwd
 # entry, and the node base image already owns uid 1000 as user `node`
@@ -127,6 +135,14 @@ if [ "${SANDBOX_FIREWALL:-0}" = "1" ]; then
   # unconfined — a firewall that silently fails open is worse than none.
   /usr/local/bin/sandbox-init-firewall.sh || {
     echo "FATAL: egress firewall setup failed; refusing to run unconfined" >&2
+    exit 1
+  }
+fi
+
+if [ "${SANDBOX_HARNESS_ONLY:-0}" = "1" ]; then
+  # The proxy mode's firewall with no proxy: the harness server's port alone.
+  /usr/local/bin/sandbox-init-firewall-proxy.sh || {
+    echo "FATAL: harness-only firewall setup failed; refusing to run unconfined" >&2
     exit 1
   }
 fi

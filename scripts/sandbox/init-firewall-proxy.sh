@@ -46,7 +46,9 @@ fi
 "$IPT" -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT
 "$IPT" -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
 # The proxy uid may egress (DNS + the allowlisted TLS connections it brokers).
-"$IPT" -A OUTPUT -m owner --uid-owner "$PROXY_UID" -j ACCEPT
+# Under --harness-only there is no proxy, so its uid gets nothing either.
+harness_only="${SANDBOX_HARNESS_ONLY:-0}"
+[ "$harness_only" = 1 ] || "$IPT" -A OUTPUT -m owner --uid-owner "$PROXY_UID" -j ACCEPT
 # harness-cli (agent uid) talks directly to the harness server (no proxy) — at
 # its own ip:proto:port, parsed by the wrapper out of HARNESS_SERVER_CID. No port
 # means no carve-out: harness-cli then fails, which is the fail-closed direction.
@@ -73,7 +75,7 @@ if [ "${SANDBOX_RUNTIME:-}" = gvisor ]; then
   "$IP6T" -P OUTPUT DROP || exit 1
   "$IP6T" -A INPUT  -i lo -j ACCEPT || exit 1
   "$IP6T" -A OUTPUT -o lo -j ACCEPT || exit 1
-  "$IP6T" -A OUTPUT -m owner --uid-owner "$PROXY_UID" -j ACCEPT || exit 1
+  [ "$harness_only" = 1 ] || "$IP6T" -A OUTPUT -m owner --uid-owner "$PROXY_UID" -j ACCEPT || exit 1
   "$IP6T" -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT || exit 1
 else
   "$IPT" -A OUTPUT -j REJECT --reject-with icmp-admin-prohibited || exit 1
@@ -85,8 +87,12 @@ else
   "$IP6T" -P OUTPUT DROP 2>/dev/null || true
   "$IP6T" -A INPUT  -i lo -j ACCEPT 2>/dev/null || true
   "$IP6T" -A OUTPUT -o lo -j ACCEPT 2>/dev/null || true
-  "$IP6T" -A OUTPUT -m owner --uid-owner "$PROXY_UID" -j ACCEPT 2>/dev/null || true
+  [ "$harness_only" = 1 ] || "$IP6T" -A OUTPUT -m owner --uid-owner "$PROXY_UID" -j ACCEPT 2>/dev/null || true
   "$IP6T" -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
 fi
 
+if [ "$harness_only" = 1 ]; then
+  echo "Harness-only firewall configured (backend=$IPT; egress -> harness server ${SANDBOX_SERVER_IP:-none}:${SANDBOX_SERVER_PORT:-none} only)."
+  exit 0
+fi
 echo "Proxy-broker firewall configured (backend=$IPT; agent egress -> proxy uid=$PROXY_UID + harness server ${SANDBOX_SERVER_IP:-none}:${SANDBOX_SERVER_PORT:-none} only)."

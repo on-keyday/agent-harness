@@ -1,4 +1,4 @@
-"""Offline regressions for --no-network and the harness-agent entry.
+"""Offline regressions for --no-network, --harness-only and the harness-agent entry.
 
 The wrapper runs against a stub podman that records its argv, so each case
 reads the argv the container would have been started with.
@@ -138,6 +138,61 @@ class NoNetworkTests(unittest.TestCase):
                 self.assertNotIn("--network=none", argv)
                 self.assertFalse([a for a in argv if a.startswith("SANDBOX_NO_NETWORK")])
 
+    LABELLED = {"STUB_IMAGE_INSPECT": "1"}  # an image that has the mode's label
+
+    def assert_harness_only(self, r, argv, ip="192.0.2.7"):
+        self.assertEqual(self.mode(r), "harness-only")
+        for want in ("SANDBOX_HARNESS_ONLY=1", f"SANDBOX_SERVER_IP={ip}", "SANDBOX_SERVER_PORT=8539",
+                     "SANDBOX_SERVER_PROTO=tcp", "/usr/local/bin/sandbox-entrypoint.sh"):
+            self.assertIn(want, argv)
+        self.assertTrue(any(a.endswith("/harness-cli:ro") for a in argv), argv)
+        for a in argv:
+            for bad in ("SANDBOX_FIREWALL", "SANDBOX_PROXY", "SANDBOX_AGENT_DOMAINS", "SANDBOX_HOST_HTTP",
+                        "SANDBOX_NO_NETWORK", "--network=none"):
+                self.assertFalse(a.startswith(bad), a)
+
+    def test_harness_only(self):
+        # What the runner's env opens in the proxy mode is not read here either.
+        opens = {"SANDBOX_PROXY_ALLOW": "open.example", "SANDBOX_PROXY_ALLOW_NET": "10.0.0.0/8",
+                 "HARNESS_SANDBOX_HOST_HTTP": "9000", "HARNESS_SANDBOX_AGENT_DOMAINS_BASH": "a.example",
+                 "HARNESS_SANDBOX_RELAY_BIN": "/nonexistent"}
+        for args in (("--harness-only",), ("--no-network=default", "--harness-only")):
+            r, argv = self.ok("bash", *args, env={**self.LABELLED, **opens})
+            self.assert_harness_only(r, argv)
+            self.assertFalse([a for a in argv if "example" in a or "10.0.0.0" in a], argv)
+        # A listening runner's port on the host's loopback is what is opened.
+        r, argv = self.ok("bash", "--harness-only",
+                          env={**self.LABELLED, "HARNESS_PROXY_VIA_RUNNER": "ws:127.0.0.1:8539-1"})
+        self.assert_harness_only(r, argv, ip="127.0.0.1")
+        self.assertIn("pasta:-T,8539", argv)
+
+    def test_harness_only_refusals(self):
+        for flag in ("--no-network", "--firewall", "--firewall-proxy", "--no-firewall", "--allow-domain=a.example",
+                     "--allow-net=10.0.0.0/8", "--default-domains", "--omit-harness-cli"):
+            for args in ((flag, "--harness-only"), ("--harness-only", flag)):
+                with self.subTest(args=args):
+                    r, argv = self.run_agent("bash", *args, env=self.LABELLED)
+                    self.assertEqual((r.returncode, argv), (2, None), r.stderr)
+                    self.assertIn("contradict", r.stderr)
+                    self.assertIn(flag.split("=")[0], r.stderr)
+        # An older image would start with an open network: refused by its missing label.
+        r, argv = self.run_agent("bash", "--harness-only")
+        self.assertEqual((r.returncode, argv), (2, None))
+        self.assertIn("build.sh", r.stderr)
+        for cid in ("", "ws:192.0.2.7"):
+            r, argv = self.run_agent("bash", "--harness-only", env={**self.LABELLED, "HARNESS_SERVER_CID": cid})
+            self.assertEqual((r.returncode, argv), (2, None))
+            self.assertIn("no harness server", r.stderr)
+        r, argv = self.run_agent("bash", "--harness-only", "--runtime=firecracker", env=self.LABELLED)
+        self.assertEqual((r.returncode, argv), (2, None))
+        self.assertIn("--harness-only is not supported yet", r.stderr)
+
+    def test_entrypoint_refuses_a_mode_it_does_not_know(self):
+        r = subprocess.run(["bash", str(WRAPPER.parent / "entrypoint.sh"), "true"], capture_output=True, text=True,
+                           env={"PATH": "/usr/bin:/bin", "HOME": "/", "SANDBOX_SOME_LATER_MODE": "1"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("refusing to run unconfined", r.stderr)
+
     def test_injection_has_no_proxy_to_go_through(self):
         r, argv = self.run_agent("claude", "--no-network")
         self.assertEqual((r.returncode, argv), (2, None))
@@ -171,6 +226,9 @@ class NoNetworkTests(unittest.TestCase):
                 time.sleep(0.1)
             self.assertFalse(os.path.exists(os.path.dirname(c)))
         self.assertEqual(len(seen), 2)
+        r, argv = self.ok("bash", "--harness-only", "--toolchain=x", env={**env, **self.LABELLED})
+        self.assert_harness_only(r, argv)
+        self.assertFalse([a for a in argv if "tc.example" in a or shared in a], argv)
         _, argv = self.ok("bash", "--toolchain=x", env=env)  # control
         self.assertEqual(cache(argv), shared)
         self.assertTrue([a for a in argv if "tc.example" in a], argv)

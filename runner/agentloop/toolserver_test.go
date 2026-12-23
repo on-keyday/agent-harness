@@ -217,10 +217,10 @@ func TestListSkills(t *testing.T) {
 func TestDescribeNetwork(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, c := range []struct{ env, want string }{
-		{"", netOpen}, {"SANDBOX_NO_NETWORK", netNone}, {"SANDBOX_FIREWALL_PROXY", netProxy}, {"SANDBOX_FIREWALL", netIP},
+		{"", netOpen}, {"SANDBOX_NO_NETWORK", netNone}, {"SANDBOX_HARNESS_ONLY", netHarness}, {"SANDBOX_FIREWALL_PROXY", netProxy}, {"SANDBOX_FIREWALL", netIP},
 	} {
 		t.Run(c.want, func(t *testing.T) {
-			for _, k := range []string{"SANDBOX_NO_NETWORK", "SANDBOX_FIREWALL_PROXY", "SANDBOX_FIREWALL"} {
+			for _, k := range []string{"SANDBOX_NO_NETWORK", "SANDBOX_HARNESS_ONLY", "SANDBOX_FIREWALL_PROXY", "SANDBOX_FIREWALL"} {
 				t.Setenv(k, "")
 			}
 			if c.env != "" {

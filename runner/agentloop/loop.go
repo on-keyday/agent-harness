@@ -362,7 +362,7 @@ func (l *loop) start(ctx context.Context) error {
 	if rep.IsError || json.Unmarshal([]byte(rep.Content), &d) != nil {
 		return l.tools.fail("described itself with: %s", clip(rep.Content, 200))
 	}
-	if !slices.Contains([]string{netNone, netProxy, netIP, netOpen}, d.Network) {
+	if !slices.Contains([]string{netNone, netHarness, netProxy, netIP, netOpen}, d.Network) {
 		return l.tools.fail("described its network as %q", clip(d.Network, 50))
 	}
 
@@ -418,6 +418,8 @@ func (l *loop) surroundings(d description) string {
 	case netNone:
 		b.WriteString("The sandbox has no network: downloads, package installs and any command that dials out fail. Work with what is installed.")
 		server = "It cannot reach the harness server from there, so only what needs no server works (harness-cli skill, harness-cli help)."
+	case netHarness:
+		b.WriteString("The sandbox's network reaches the harness server and nothing else: downloads and package installs fail. Work with what is installed.")
 	case netOpen:
 		b.WriteString("The sandbox has an open network.")
 	default:

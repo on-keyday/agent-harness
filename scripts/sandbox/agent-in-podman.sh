@@ -116,6 +116,11 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #   --no-network=default  the same, unless one of those flags is given too: then
 #                       that one counts. For a profile's own arguments, which
 #                       come here in one list with the task's.
+#   --harness-only      the harness server's one port and nothing else: no proxy,
+#                       no DNS, no gateway. For an agent that needs harness-cli
+#                       and no other host. Everything said of --no-network above
+#                       holds (the conflicts, the runner's env, {CACHE}), and
+#                       --omit-harness-cli conflicts too.
 #   --proxy-log[=PATH]  write the proxy's ALLOW/DENY/BUSY lines to a HOST file
 #                       instead of the container's stderr — PATH, or
 #                       ${TMPDIR:-/tmp}/sandbox-proxy-<task>.log, which is also
@@ -325,6 +330,7 @@ firewall_proxy=0
 no_firewall=0
 no_network=0
 no_network_default=0
+harness_only=0
 mount_auth=0
 token_auth=0
 inject_auth=0
@@ -361,6 +367,7 @@ for a in "$@"; do
     --firewall-proxy)   firewall_proxy=1 ;;
     --no-firewall)      no_firewall=1 ;;
     --no-network)       no_network=1 ;;
+    --harness-only)     harness_only=1 ;;
     --no-network=default) no_network_default=1 ;;
     --no-network=*)     echo "[agent-in-podman] $a: --no-network takes no value but default" >&2; exit 2 ;;
     --proxy-log)        proxy_log="$default_proxy_log" ;;
@@ -515,6 +522,11 @@ declare -a net_flags=()   # the flags given that name a mode with a network
 [ "${#allow_domains[@]}" -gt 0 ] && net_flags+=( --allow-domain )
 [ -n "$allow_net_flag" ] && net_flags+=( --allow-net )
 [ "$default_domains" = 1 ] && net_flags+=( --default-domains )
+if [ "$harness_only" = 1 ]; then
+  [ "${#net_flags[@]}" -gt 0 ] && conflict --harness-only "${net_flags[0]}"
+  [ "$bridge_cli" = 1 ] || conflict --harness-only --omit-harness-cli
+  net_flags+=( --harness-only )
+fi
 if [ "${#net_flags[@]}" -gt 0 ]; then
   [ "$no_network" = 1 ] && conflict --no-network "${net_flags[0]}"
 elif [ "$no_network_default" = 1 ]; then
@@ -539,13 +551,16 @@ if [ "$bridge_cli" = 1 ]; then
 fi
 fw_mode=proxy
 if [ "$no_network" = 1 ]; then fw_mode=no-network
+elif [ "$harness_only" = 1 ]; then fw_mode=harness-only
 elif [ "$firewall_proxy" = 1 ]; then fw_mode=proxy
 elif [ "$firewall" = 1 ]; then fw_mode=ip
 elif [ "$no_firewall" = 1 ]; then fw_mode=none
 fi
-# Whether an egress firewall runs in the container: not in an open network, and
-# not where there is no network.
+# Whether an egress allowlist applies in the container: not in an open network,
+# and not where there is nothing to list (sealed).
 fw_on=0
+sealed=0
+case "$fw_mode" in no-network|harness-only) sealed=1 ;; esac
 case "$fw_mode" in proxy|ip) fw_on=1 ;; esac
 if [ -n "$proxy_log" ] && [ "$fw_mode" != proxy ]; then
   echo "[agent-in-podman] --proxy-log ignored: there is no proxy in firewall=$fw_mode" >&2
@@ -560,7 +575,7 @@ fi
 if [ -n "$toolchain_names" ]; then
   tc_domains=$(python3 "$sandbox_dir/toolchain.py" --config "$toolchain_config" \
     --name "$toolchain_names" --domains) || exit 2
-  if [ -n "$tc_domains" ] && [ "$no_network" != 1 ]; then
+  if [ -n "$tc_domains" ] && [ "$sealed" != 1 ]; then
     IFS=, read -r -a _tc <<<"$tc_domains"
     allow_domains+=( "${_tc[@]}" )
   fi
@@ -708,7 +723,7 @@ case "$runtime" in
     # iptables tables exist only with it, and the firewall needs them; the agent
     # itself never holds CAP_NET_RAW (gosu drops to the keep-id uid).
     PODMAN_GLOBAL=( --runtime "$runsc_bin" --runtime-flag ignore-cgroups )
-    if [ "$fw_mode" = proxy ]; then PODMAN_GLOBAL+=( --runtime-flag net-raw ); fi
+    case "$fw_mode" in proxy|harness-only) PODMAN_GLOBAL+=( --runtime-flag net-raw ) ;; esac
     # Memory: gVisor ignores --memory (with ignore-cgroups nothing places the
     # sandbox in the container cgroup; measured: 1.5 GiB allocated under a 512m
     # limit). So podman is exec'd inside a systemd user scope carrying the bound.
@@ -784,7 +799,7 @@ case "$runtime" in
     [ -n "${HARNESS_SANDBOX_HOST_HTTP:-}" ] && fc_refuse "HARNESS_SANDBOX_HOST_HTTP is not supported yet"
     [ "$fw_mode" = ip ] && fc_refuse "--firewall: egress is filtered outside the guest, through the proxy only"
     [ "$fw_mode" = none ] && fc_refuse "--no-firewall: egress is filtered outside the guest, through the proxy only"
-    [ "$fw_mode" = no-network ] && fc_refuse "--no-network is not supported yet"
+    [ "$sealed" = 1 ] && fc_refuse "--$fw_mode is not supported yet"
     [ "$mem_limit" = none ] && fc_refuse "HARNESS_SANDBOX_MEMORY=none: a VM needs a memory size"
     case "$mem_limit" in
       *[gG]) fc_mem_mib=$(( ${mem_limit%?} * 1024 )) ;;
@@ -854,6 +869,17 @@ case "${cid%%:*}" in udp) server_proto=udp ;; *) server_proto=tcp ;; esac
 # no forward: losing the control plane is the fail-closed outcome, re-opening
 # the host is not.
 [[ "$server_port" =~ ^[0-9]+$ ]] || server_port=""
+if [ "$harness_only" = 1 ]; then
+  [ -n "$server_port" ] || {
+    echo "[agent-in-podman] --harness-only: no harness server to open (HARNESS_SERVER_CID is unset or names no port)" >&2
+    exit 2
+  }
+  # An entrypoint from before this mode applies no firewall for it at all.
+  [ "$(podman image inspect "$IMAGE" --format '{{index .Config.Labels "harness.sandbox.harness-only"}}' 2>/dev/null)" = 1 ] || {
+    echo "[agent-in-podman] --harness-only: image $IMAGE predates it (no harness.sandbox.harness-only label); rebuild it: scripts/sandbox/build.sh" >&2
+    exit 2
+  }
+fi
 
 # Host HTTP services (HARNESS_SANDBOX_HOST_HTTP, the runner's env): an HTTP
 # service on the host's loopback, reached in the container at the same
@@ -864,7 +890,7 @@ case "${cid%%:*}" in udp) server_proto=udp ;; *) server_proto=tcp ;; esac
 # docs/superpowers/specs/2026-12-04-sandbox-host-http-design.md.
 host_http_spec=""
 declare -a host_http_ports=()
-if [ "$no_network" != 1 ] && [[ "${HARNESS_SANDBOX_HOST_HTTP:-}" =~ [^[:space:]] ]]; then
+if [ "$sealed" != 1 ] && [[ "${HARNESS_SANDBOX_HOST_HTTP:-}" =~ [^[:space:]] ]]; then
   hh_refuse() { echo "[agent-in-podman] HARNESS_SANDBOX_HOST_HTTP: $1" >&2; exit 2; }
   [ "$fw_mode" = proxy ] ||
     hh_refuse "its listener lives in the egress proxy, and firewall=$fw_mode has none; use the proxy mode (the default)"
@@ -2149,6 +2175,19 @@ if [ "$no_network" = 1 ]; then
   # first process, as under --no-firewall.
   FW=( --network=none --env SANDBOX_NO_NETWORK=1 )
   for e in "${A_FW_ENV[@]}"; do FW+=( --env "$e" ); done
+elif [ "$harness_only" = 1 ]; then
+  FW=(
+    --user 0
+    --cap-add=NET_ADMIN --cap-add=NET_RAW
+    --env DROP_UID="$(id -u)" --env DROP_GID="$(id -g)"
+    --env SANDBOX_HARNESS_ONLY=1
+    --env SANDBOX_SERVER_IP="$server_ip"
+    --env SANDBOX_SERVER_PORT="$server_port"
+    --env SANDBOX_SERVER_PROTO="$server_proto"
+    --entrypoint /usr/local/bin/sandbox-entrypoint.sh
+  )
+  for e in "${A_FW_ENV[@]}"; do FW+=( --env "$e" ); done
+  if [ "$runtime" = gvisor ]; then FW+=( --env SANDBOX_RUNTIME=gvisor ); fi
 elif [ "$fw_on" = 1 ]; then
   fw_server_ip="" fw_server_port=""
   [ "$bridge_cli" = 1 ] && fw_server_ip="$server_ip" fw_server_port="$server_port"
@@ -2289,10 +2328,10 @@ if [ -n "$toolchain_names" ]; then
   declare -a tc_cpus=()
   if [ -n "$cpu_jobs" ]; then tc_cpus=( --cpus "$cpu_jobs" ); fi
   # The shared cache is written by every sandbox of this host, so under
-  # --no-network it would carry output to one that has a network: this run gets
+  # --no-network and --harness-only it would carry output to one that has a network: this run gets
   # its own, removed with the container.
   tc_cache="$harness_cache_dir/sandbox"
-  if [ "$no_network" = 1 ]; then
+  if [ "$sealed" = 1 ]; then
     mkdir -p "$tc_cache/no-network"
     task_cache=$(mktemp -d "$tc_cache/no-network/run.XXXXXX")
     tc_cache="$task_cache"
@@ -2730,7 +2769,7 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
   # The host pipe removed its sockets when this wrapper went; the directory is
   # left to here, once the container that mounted them is gone.
   case "$host_http_dir" in "${TMPDIR:-/tmp}"/harness-sandbox-hosthttp.*) rm -rf -- "$host_http_dir" ;; esac
-  # The toolchain cache of a --no-network run (what ran in
+  # The toolchain cache of a --no-network or --harness-only run (what ran in
   # there may have left directories it cannot be removed from).
   case "$task_cache" in */sandbox/no-network/run.*) chmod -R u+rwX -- "$task_cache"; rm -rf -- "$task_cache" ;; esac
   export_rollouts

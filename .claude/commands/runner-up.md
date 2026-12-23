@@ -85,7 +85,8 @@ Arguments: $ARGUMENTS
    `--agent-arg` (any profile) or per slot with runner `--agent-args` (the
    DEFAULT profile only): `--firewall` (default-deny IP allowlist instead of
    the proxy), `--no-firewall` (open network), `--no-network` (none at all;
-   exits 2 with any flag that opens something), `--proxy-log=PATH` (another log
+   exits 2 with any flag that opens something), `--harness-only` (the harness
+   server's port and nothing else; the same conflicts), `--proxy-log=PATH` (another log
    file), `--no-proxy-log` (lines on the terminal; an interactive agy TUI
    becomes unusable under them), `--token-auth` (claude only: revocable
    setup-token, no `~/.claude` mount, no resume), `--no-web-search` (claude and pi

@@ -46,6 +46,9 @@ LABEL harness.sandbox.inject-allow="1"
 # wrapper asks for this label where that check is the image's proxy's: pi, and
 # claude with HARNESS_SANDBOX_RELAY_SOCKET.
 LABEL harness.sandbox.inject-body="1"
+# The entrypoint knows --harness-only; one that does not would run it with an
+# open network, so the wrapper refuses that flag without this label.
+LABEL harness.sandbox.harness-only="1"
 RUN chmod +x /usr/local/bin/sandbox-init-firewall.sh \
              /usr/local/bin/sandbox-init-firewall-proxy.sh \
              /usr/local/bin/sandbox-connect-proxy \

@@ -82,6 +82,8 @@ const (
 	netProxy = "proxy"
 	netIP    = "ip"
 	netOpen  = "open"
+	// netHarness reaches the harness server and nothing else.
+	netHarness = "harness-only"
 )
 
 type shellArgs struct {
