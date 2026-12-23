@@ -3,6 +3,7 @@
 package hostgit
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -13,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -288,81 +288,111 @@ func TestConfinedGitBehavesAsAProcess(t *testing.T) {
 	}
 }
 
+const (
+	askerEnv   = "HOSTGIT_TEST_ASKER"
+	askerCalls = 30000
+)
+
+// askForExecve is a process in git's place: it puts itself under the filter,
+// sends the listener as the trampoline does, and asks as fast as it can.
+func askForExecve() error {
+	runtime.LockOSThread()
+	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+		return err
+	}
+	listener, err := filterExecve()
+	if err != nil {
+		return err
+	}
+	err = unix.Sendmsg(trampolineSocket, []byte{0}, unix.UnixRights(listener), nil, 0)
+	unix.Close(listener)
+	unix.Close(trampolineSocket)
+	if err != nil {
+		return err
+	}
+	path, err := unix.BytePtrFromString("/not/git")
+	if err != nil {
+		return err
+	}
+	for i := range askerCalls {
+		_, _, e := unix.Syscall(unix.SYS_EXECVE, uintptr(unsafe.Pointer(path)), 0, 0)
+		if e != unix.EACCES {
+			return fmt.Errorf("execve %d of %d: %v, want the refusal %v", i, askerCalls, e, unix.EACCES)
+		}
+	}
+	return nil
+}
+
 // Signals reach every thread of a Go process. One that lands in a call on the
 // listener must neither close it (the execve then fails with ENOSYS and git
-// does not start) nor lose an answer (the execve then never returns). A thread
-// here takes the place of git and asks as fast as it can.
+// does not start) nor lose an answer (the execve then never returns).
+//
+// The asking is another process, this test run again with askerEnv set. A
+// thread of this one would not do: the filter lasts as long as its thread, and
+// Go parks a main thread it should end, so the listener would never hang up.
 func TestSignalsDoNotStopTheSupervisor(t *testing.T) {
+	if os.Getenv(askerEnv) != "" {
+		if err := askForExecve(); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	needConfinement(t)
 	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const calls = 30000
-	var asked atomic.Int64
-	result := make(chan error, 1)
-	go func() {
-		runtime.LockOSThread() // never unlocked: the thread ends, and its filter
-		result <- func() error {
-			if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
-				return err
-			}
-			listener, err := filterExecve()
-			if err != nil {
-				return err
-			}
-			err = unix.Sendmsg(pair[1], []byte{0}, unix.UnixRights(listener), nil, 0)
-			unix.Close(listener)
-			unix.Close(pair[1])
-			if err != nil {
-				return err
-			}
-			path, err := unix.BytePtrFromString("/not/git")
-			if err != nil {
-				return err
-			}
-			for i := range calls {
-				_, _, e := unix.Syscall(unix.SYS_EXECVE, uintptr(unsafe.Pointer(path)), 0, 0)
-				if e != unix.EACCES {
-					return fmt.Errorf("execve %d of %d: %v, want the refusal %v", i, calls, e, unix.EACCES)
-				}
-				asked.Add(1)
-			}
-			return nil
-		}()
-	}()
+	theirs := os.NewFile(uintptr(pair[1]), "asker")
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	asker := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^"+t.Name()+"$")
+	asker.Env = append(os.Environ(), askerEnv+"=1")
+	asker.ExtraFiles = []*os.File{theirs}
+	var out bytes.Buffer
+	asker.Stdout, asker.Stderr = &out, &out
+	err = asker.Start()
+	theirs.Close()
+	if err != nil {
+		unix.Close(pair[0])
+		t.Fatal(err)
+	}
 	c := &Cmd{listenerErr: make(chan error, 1)}
 	supervised := make(chan struct{})
 	go func() {
 		defer close(supervised)
 		c.supervise(pair[0], nil, t.Name())
 	}()
+	asked := make(chan error, 1)
+	go func() { asked <- asker.Wait() }()
 
-	timeout := time.After(40 * time.Second)
 	for {
 		select {
-		case err := <-result:
+		case err := <-asked:
+			if ctx.Err() != nil {
+				t.Fatalf("an execve got no answer: %d calls did not end in time", askerCalls)
+			}
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("%v\n%s", err, out.String())
 			}
 			select {
 			case <-supervised:
 			case <-time.After(5 * time.Second):
 				t.Fatal("the supervisor outlived the filter's last user")
 			}
+			if err := <-c.listenerErr; err != nil || c.refused.Load() == nil {
+				t.Fatalf("nothing was asked of the supervisor (listener: %v)", err)
+			}
 			return
-		case <-timeout:
-			t.Fatalf("no answer to execve %d of %d", asked.Load(), calls)
 		default:
 		}
-		threads, err := os.ReadDir("/proc/self/task")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, th := range threads {
-			tid, _ := strconv.Atoi(th.Name())
-			// What the Go scheduler itself sends to preempt a goroutine.
-			_ = unix.Tgkill(os.Getpid(), tid, unix.SIGURG)
+		for _, pid := range []int{os.Getpid(), asker.Process.Pid} {
+			// The asker may have ended by now.
+			threads, _ := os.ReadDir(fmt.Sprintf("/proc/%d/task", pid))
+			for _, th := range threads {
+				tid, _ := strconv.Atoi(th.Name())
+				// What the Go scheduler itself sends to preempt a goroutine.
+				_ = unix.Tgkill(pid, tid, unix.SIGURG)
+			}
 		}
 		time.Sleep(20 * time.Microsecond)
 	}
