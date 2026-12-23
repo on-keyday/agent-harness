@@ -576,7 +576,10 @@ class FirecrackerTests(unittest.TestCase):
         r = self.run_agent("claude", "--isolated-state", "--inject-auth", "-p", "hi",
                            env={"HARNESS_SANDBOX_RUN_ARCHIVE": str(arch), "STUB_STATE": "1", "STUB_SYNCED": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(self.wait_for(lambda: any(arch.glob("*/state.tar"))), list(arch.rglob("*")))
+        # tar creates the file before it writes it: the archive is whole once
+        # the reaper has removed the run dir.
+        run_dir = Path(self.config()["run_dir"])
+        self.assertTrue(self.wait_for(lambda: not run_dir.exists()), "run dir left")
         with tarfile.open(next(arch.glob("*/state.tar"))) as t:
             self.assertIn("./from-guest", t.getnames())
         r = self.run_agent("claude", "--isolated-state", "--inject-auth", "-p", "hi",
