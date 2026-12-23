@@ -66,7 +66,11 @@ function useSettled(value, ms) {
 // The list's filters outlive the list: opening an issue remounts IssueList
 // (MasterDetail), and the chips, the grouping and the search words the
 // operator chose were reset to all / ungrouped / empty on every open.
-const kept = { state: "all", repo: "", grouped: false, text: "", archived: false };
+const kept = { state: "all", repo: "", group: "", text: "", archived: false };
+const GROUPINGS = [
+  { by: "repo", label: "repo でまとめる", title: "issue ls --group repo: a heading per repo with its issues beneath" },
+  { by: "key-prefix", label: "key でまとめる", title: "issue ls --group key-prefix: a heading per key up to its first \":\" (ux:, flaky:) with its issues beneath" },
+];
 function useKept(key) {
   const [v, setV] = useState(kept[key]);
   return [v, (x) => { kept[key] = x; setV(x); }];
@@ -75,17 +79,17 @@ function useKept(key) {
 // IssueList: the state chips (all / open / running / closed, the words
 // `issue ls --state` takes, each with its count), the repo chips (all, then
 // each repo the list holds: `issue ls --repo`, matched exactly, - for no
-// repo), the "repo でまとめる" toggle (`issue ls --group repo`: a heading per
-// repo, which is not a row and opens nothing) and the search box (title, id
+// repo), the "repo でまとめる" / "key でまとめる" toggles, one at a time (`issue ls
+// --group`: a heading per repo or key prefix, which is not a row and opens nothing) and the search box (title, id
 // prefix, key, repo; words separated by spaces must all match) above the rows.
 function IssueList({ current }) {
   const [state, setState] = useKept("state");
   const [repo, setRepo] = useKept("repo");
-  const [grouped, setGrouped] = useKept("grouped");
+  const [group, setGroup] = useKept("group");
   const [text, setText] = useKept("text");
   const [archived, setArchived] = useKept("archived");
   const query = useSettled(text, 200);
-  const st = useLoad(() => harness.issueList({ state, repo, group: grouped, query, archived }), [state, repo, grouped, query, archived]);
+  const st = useLoad(() => harness.issueList({ state, repo, group, query, archived }), [state, repo, group, query, archived]);
   useReloadOn(st.reload);
   const { chips, repoChips, rows, groups, note } = issueListView(st.data, state, repo);
   const rowOf = (r) => {
@@ -117,13 +121,13 @@ function IssueList({ current }) {
       <div class="manage-chips manage-repo-chips" role="group" aria-label="repo で絞り込み">
         ${repoChips.map((c) => html`<${Button} key=${`r:${c.repo}`} size="sm" pressed=${c.pressed}
           title=${c.repo ? `issue ls --repo ${c.repo}` : "every repo"} onClick=${() => setRepo(c.repo)}>${c.label} ${c.count}<//>`)}
-        <${Button} size="sm" pressed=${grouped} title="issue ls --group repo: a heading per repo with its issues beneath"
-          onClick=${() => setGrouped(!grouped)}>repo でまとめる<//>
+        ${GROUPINGS.map((g) => html`<${Button} key=${`g:${g.by}`} size="sm" pressed=${group === g.by} title=${g.title}
+          onClick=${() => setGroup(group === g.by ? "" : g.by)}>${g.label}<//>`)}
       </div>
     </div>
     <${Loading} st=${st} />
     ${note ? html`<p class="manage-note">${note}</p>` : null}
-    ${grouped && groups ? groups.map((g) => html`<section key=${`g:${g.repo}`} class="manage-issue-group" aria-label=${`repo ${g.heading}`}>
+    ${group && groups ? groups.map((g) => html`<section key=${`g:${g.word}`} class="manage-issue-group" aria-label=${`${group} ${g.heading}`}>
         <h3 class="manage-group-head">${g.heading} <span class="manage-group-count">${g.rows.length}</span></h3>
         <div class="manage-list">${g.rows.map(rowOf)}</div>
       </section>`)

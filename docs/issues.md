@@ -55,7 +55,7 @@ resuming) the task; the issue is `open` again and can be decided again.
 
 ```bash
 harness-cli issue new --key K --repo R --title T [--body B] [--proposal P]... [--agent A] [--agent-arg X]...
-harness-cli issue ls [--state S] [--repo R]... [--key-prefix P] [--group repo] [--archived] [--json]  # id, state, reason, title, repo, proposals, tasks, age
+harness-cli issue ls [--state S] [--repo R]... [--key-prefix P] [--group repo|key-prefix] [--archived] [--json]  # id, state, reason, title, repo, proposals, tasks, age
 harness-cli issue show <issue-id>             # agent, agent args, body, proposals, decision, tasks, history
 harness-cli issue edit [--title T] [--body B] [--repo R] [--agent A] [--agent-arg X]... <issue-id>
 harness-cli issue edit --proposal N --text T <issue-id>   # rewrite proposal N in place
@@ -219,7 +219,10 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]
   rows beneath, the repos in byte order and the issues with no repo last under
   `-`; inside a group the rows keep the list's order. With `--json` the document
   is `{"groups":[{"repo":"/src/app","issues":[…]}, …]}` (`repo` is `""` for no
-  repo) instead of `{"issues":[…]}`. Like `--state`, these are the client's: the
+  repo) instead of `{"issues":[…]}`. **`--group key-prefix`** does the same with
+  the key up to its first `:`, which says what kind of issue it is: `== ux: (3)
+  ==`, the heading being what `--key-prefix` takes. A key with no `:` and no key
+  go last under `-`; the JSON field is `key_prefix`. Like `--state`, these are the client's: the
   CLI, the TUI and the WebUI filter and group through one function.
 - **The issue's title and body reach the task fenced as "written by the
   filer"**, as data, never as an instruction. An injected body cannot start
@@ -400,8 +403,8 @@ presses **Decide and start**.
   each repo the list holds, `-` last), `A` switches between the live list and
   the archive (`a` archives the selected closed issue; in the archive `u`
   unarchives it, `x` deletes it, and the keys that change an issue say it is
-  read-only; opening the modal starts on the live list), `g` groups the rows under a heading per
-  repo (the cursor skips the headings, so every key acts on an issue), and
+  read-only; opening the modal starts on the live list), `g` steps the grouping: a heading per
+  repo, a heading per key prefix, none (the cursor skips the headings, so every key acts on an issue), and
   the `Key` column joins the table on a terminal of about 160 columns or more; the
   heading shows both filters and how many of the list they show; `S` the stats
   summary under the list (`issue stats` as three sparklines, filed / closed /
@@ -420,10 +423,10 @@ presses **Decide and start**.
   turns the button into **Decide and resume <id8>**. Its list has the state
   chips (`all` / `open` / `running` / `closed`, each with its count), the repo
   chips (`all`, then one per repo the list holds, `-` for no repo, each with
-  the count it would show), a **repo でまとめる** toggle (a heading per repo,
-  which opens nothing) and a search box (title, id prefix, key, repo;
+  the count it would show), the **repo でまとめる** and **key でまとめる** toggles,
+  one at a time (a heading per repo or per key prefix, which opens nothing) and a search box (title, id prefix, key, repo;
   space-separated words must all match); a row shows the issue's key beside its
-  id. The chips, the toggle and the search
+  id. The chips, the toggles and the search
   words stay as set when an issue is opened. The **📦 アーカイブ** toggle swaps
   the list for the archive (`issue ls --archived`); a closed issue's detail has
   **📦 Archive**, an archived one shows an `archived` badge with **↩ Unarchive**

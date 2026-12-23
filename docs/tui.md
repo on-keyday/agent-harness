@@ -97,9 +97,9 @@ filer, proposals, decision, tasks, history), `N` file one, `E` edit, `p` add a
 proposal, `c` drop it with no reason (`issue close`), `r` reopen, `x` delete after a `y`, `Esc` / `q` close.
 `s` steps the state filter (all → open → running → closed), `R` the repo filter
 (all, then each repo the list holds, `-` for an issue with no repo), and `g`
-lists the rows under a `== repo (n) ==` heading per repo, which the cursor
-skips; the line above the list names both filters and how many issues they
-show. These are `issue ls --state / --repo / --group repo`. `A` switches the
+steps the grouping: a `== repo (n) ==` heading per repo, a `== ux: (n) ==`
+heading per key prefix, none; the cursor skips the headings; the line above the list names both filters and how many issues they
+show. These are `issue ls --state / --repo / --group`. `A` switches the
 list to the archive (`issue ls --archived`; opening the modal always starts on
 the live list): there `u` unarchives the selected issue, `x` deletes it, and the
 keys that change an issue (`E`, `p`, `Enter`, `c`, `r`) say it is read-only;

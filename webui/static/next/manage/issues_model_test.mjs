@@ -34,7 +34,7 @@ test("the repo chips are the bridge's, all first, the current one pressed; - is 
 
 test("groups are the bridge's when it sends them, else null (an ungrouped list)", () => {
   assert.equal(issueListView(data, "all").groups, null);
-  const groups = [{ repo: "/src/a", heading: "/src/a", rows: [{ id: "a" }] }, { repo: "-", heading: "-", rows: [] }];
+  const groups = [{ word: "/src/a", heading: "/src/a", rows: [{ id: "a" }] }, { word: "-", heading: "-", rows: [] }];
   assert.deepEqual(issueListView({ ...data, groups }, "all").groups, groups);
 });
 

@@ -5658,3 +5658,17 @@ n/a:     2, 3, 6–11, 13–23, 18a, 25–30, 28a, 32–34, 34a, 36, 38, S1–S6
          request field, capability or launch change; the caps text for board_observe stays true).
 missed:  none known. Seen beside the walk, not part of it: the TUI lists issues when it starts, so a
          caller without issue_view still files a request for that bit by opening it.
+
+## 2026-12-24 — issue ls --group key-prefix: the list under a heading per kind of key
+
+done:    1, 2 (`--group`'s word list, help and Notes; actions_gen.go and the MCP golden regenerated),
+         4 (TUI `g` steps repo → key prefix → none; the `Y` help line), 6, 34a (new page: a second toggle
+         beside "repo でまとめる"), 7, 8 (the bridge's `group` is the word, a bad one refused), 24, 33
+         (with the filters, an empty answer, --json), 27, 32 (one GroupIssueRows for both groupings; a
+         heading is what --key-prefix takes, pinned by a test), 34, 38 (headings through the existing
+         rows), 35 (docs/issues.md, docs/tui.md), 37 (issue-tracker spec amendment), 39 (that
+         amendment: CLI, TUI and the new page driven on a dummy harness).
+omitted: 6 for the old page (frozen; its command line takes the flag). 36: supervising-workers shows
+         `issue ls [--json]` only, as before.
+n/a:     3, 5, 9–23, 18a, 25, 26, 28, 28a, 29–31, S1–S6 (no field, request, authority or launch change).
+missed:  none known.

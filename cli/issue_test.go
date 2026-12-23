@@ -539,3 +539,40 @@ func TestIssueRowMatchesKey(t *testing.T) {
 		}
 	}
 }
+
+func TestIssueLsRenderGroupKeyPrefix(t *testing.T) {
+	var rows []protocol.IssueRow
+	for _, k := range []string{"ux:a", "", "bug:b"} {
+		var r protocol.IssueRow
+		r.SetKey([]byte(k))
+		rows = append(rows, r)
+	}
+	render := func(a verb.IssueLsAction) string {
+		var out bytes.Buffer
+		if err := cli.IssueLsRender(&out, rows, a, time.Unix(0, 0)); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	var heads []string
+	for _, l := range strings.Split(render(verb.IssueLsAction{Group: verb.IssueGroupKeyPrefix}), "\n") {
+		if strings.HasPrefix(l, "==") {
+			heads = append(heads, l)
+		}
+	}
+	if got, want := strings.Join(heads, "|"), "== bug: (1) ==|== ux: (1) ==|== - (1) =="; got != want {
+		t.Errorf("headings = %q, want %q", got, want)
+	}
+	var doc struct {
+		Groups []map[string]json.RawMessage `json:"groups"`
+	}
+	js := render(verb.IssueLsAction{JSON: true, Group: verb.IssueGroupKeyPrefix})
+	if err := json.Unmarshal([]byte(js), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{`"bug:"`, `"ux:"`, `""`} {
+		if len(doc.Groups) != 3 || string(doc.Groups[i]["key_prefix"]) != want || doc.Groups[i]["repo"] != nil {
+			t.Fatalf("group %d: want key_prefix %s and no repo: %s", i, want, js)
+		}
+	}
+}

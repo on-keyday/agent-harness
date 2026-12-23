@@ -1004,13 +1004,13 @@ func IssueLsWith(ctx context.Context, c *Client, a verb.IssueLsAction, out io.Wr
 
 // IssueLsRender writes what `issue ls` prints for the list answer rows: the
 // rows a admits (verb.IssueLsAction.Admits), as text or --json, under one
-// heading per repo with --group repo. A surface that fetched the rows itself
+// heading per group with --group. A surface that fetched the rows itself
 // (the wasm bridge) renders through it.
 func IssueLsRender(out io.Writer, rows []protocol.IssueRow, a verb.IssueLsAction, now time.Time) error {
 	shown := a.Filter(rows)
 	if a.JSON {
-		if a.Group == verb.IssueGroupRepo {
-			return IssueListGroupedJSON(out, verb.GroupIssueRowsByRepo(shown))
+		if a.Group != verb.IssueGroupNone {
+			return IssueListGroupedJSON(out, verb.GroupIssueRows(shown, a.Group), a.Group)
 		}
 		return IssueListJSON(out, shown, now)
 	}
@@ -1018,8 +1018,8 @@ func IssueLsRender(out io.Writer, rows []protocol.IssueRow, a verb.IssueLsAction
 		_, err := fmt.Fprintf(out, "no issues match %s (%d in all)\n", a.FilterFlags(), len(rows))
 		return err
 	}
-	if a.Group == verb.IssueGroupRepo && len(shown) > 0 {
-		IssueListGroupedText(out, verb.GroupIssueRowsByRepo(shown), now)
+	if a.Group != verb.IssueGroupNone && len(shown) > 0 {
+		IssueListGroupedText(out, verb.GroupIssueRows(shown, a.Group), now)
 		return nil
 	}
 	IssueListText(out, shown, now)
@@ -1159,20 +1159,20 @@ func IssueListText(out io.Writer, rows []protocol.IssueRow, now time.Time) {
 	}
 }
 
-// IssueRepoHeading is a group's heading line in `issue ls --group repo` and the
-// TUI's grouped list: the repo word and how many rows are beneath it.
-func IssueRepoHeading(g verb.IssueRepoGroup) string {
+// IssueGroupHeading is a group's heading line in `issue ls --group` and the
+// TUI's grouped list: the group's word and how many rows are beneath it.
+func IssueGroupHeading(g verb.IssueGroup) string {
 	return fmt.Sprintf("== %s (%d) ==", oneLine(g.Word()), len(g.Rows))
 }
 
-// IssueListGroupedText prints `issue ls --group repo`: each group's heading,
+// IssueListGroupedText prints `issue ls --group`: each group's heading,
 // then its rows as `issue ls` prints them, a blank line between groups.
-func IssueListGroupedText(out io.Writer, groups []verb.IssueRepoGroup, now time.Time) {
+func IssueListGroupedText(out io.Writer, groups []verb.IssueGroup, now time.Time) {
 	for i, g := range groups {
 		if i > 0 {
 			fmt.Fprintln(out)
 		}
-		fmt.Fprintln(out, IssueRepoHeading(g))
+		fmt.Fprintln(out, IssueGroupHeading(g))
 		for _, r := range g.Rows {
 			fmt.Fprintln(out, IssueRowLine(r, now))
 		}
@@ -1233,19 +1233,26 @@ func IssueListJSON(out io.Writer, rows []protocol.IssueRow, _ time.Time) error {
 	return json.NewEncoder(out).Encode(doc)
 }
 
-// IssueListGroupedJSON writes `issue ls --group repo --json`: one entry per
-// group, its repo as registered ("" for no repo) and its rows as --json
-// writes them.
-func IssueListGroupedJSON(out io.Writer, groups []verb.IssueRepoGroup) error {
+// IssueListGroupedJSON writes `issue ls --group --json`: one entry per group,
+// its repo as registered or its key prefix, as by says ("" for none), and its
+// rows as --json writes them.
+func IssueListGroupedJSON(out io.Writer, groups []verb.IssueGroup, by verb.IssueGroupBy) error {
 	type group struct {
-		Repo   string         `json:"repo"`
-		Issues []issueRowJSON `json:"issues"`
+		Repo      *string        `json:"repo,omitempty"`
+		KeyPrefix *string        `json:"key_prefix,omitempty"`
+		Issues    []issueRowJSON `json:"issues"`
 	}
 	doc := struct {
 		Groups []group `json:"groups"`
 	}{Groups: []group{}}
 	for _, g := range groups {
-		j := group{Repo: g.Repo, Issues: make([]issueRowJSON, 0, len(g.Rows))}
+		value := g.Value
+		j := group{Issues: make([]issueRowJSON, 0, len(g.Rows))}
+		if by == verb.IssueGroupKeyPrefix {
+			j.KeyPrefix = &value
+		} else {
+			j.Repo = &value
+		}
 		for _, r := range g.Rows {
 			j.Issues = append(j.Issues, newIssueRowJSON(r))
 		}

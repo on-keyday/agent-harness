@@ -70,8 +70,8 @@ func TestIssueLsFiltersCombineWithAnd(t *testing.T) {
 	}
 }
 
-func TestGroupIssueRowsByRepo(t *testing.T) {
-	groups := GroupIssueRowsByRepo(filterRows)
+func TestGroupIssueRowsRepo(t *testing.T) {
+	groups := GroupIssueRows(filterRows, IssueGroupRepo)
 	var words []string
 	var ids [][]byte
 	n := 0
@@ -91,25 +91,64 @@ func TestGroupIssueRowsByRepo(t *testing.T) {
 	if n != len(filterRows) {
 		t.Errorf("%d rows grouped, want %d", n, len(filterRows))
 	}
-	if groups[3].Repo != "" {
-		t.Errorf("no-repo group Repo = %q, want empty", groups[3].Repo)
+	if groups[3].Value != "" {
+		t.Errorf("no-repo group Value = %q, want empty", groups[3].Value)
 	}
 	if got := IssueRepoChoices(filterRows); !reflect.DeepEqual(got, words) {
 		t.Errorf("choices = %v, want the group words %v", got, words)
 	}
-	if len(GroupIssueRowsByRepo(nil)) != 0 {
+	if len(GroupIssueRows(nil, IssueGroupRepo)) != 0 {
 		t.Error("no rows, no groups")
 	}
 }
 
 func TestIssueGroupByWords(t *testing.T) {
-	for _, w := range []string{"none", "repo"} {
+	for _, w := range []string{"none", "repo", "key-prefix"} {
 		g, err := ParseIssueGroupBy(w)
 		if err != nil || g.String() != w {
 			t.Errorf("%q: %v %v", w, g, err)
 		}
 	}
-	if _, err := ParseIssueGroupBy("state"); err == nil || !strings.Contains(err.Error(), "none or repo") {
+	if _, err := ParseIssueGroupBy("state"); err == nil || !strings.Contains(err.Error(), "none or repo or key-prefix") {
 		t.Errorf("bad word: %v", err)
+	}
+}
+
+// A key's group is its part up to the first ":", the word --key-prefix takes:
+// filtering by a heading lists that group's rows. A key with no ":" and no key
+// share the last group.
+func TestGroupIssueRowsKeyPrefix(t *testing.T) {
+	var rows []protocol.IssueRow
+	for i, k := range []string{"ux:a", "", "flaky:TestX", "ux:b:c", "no-colon"} {
+		var r protocol.IssueRow
+		r.Id.Id[0] = byte(i + 1)
+		r.SetKey([]byte(k))
+		rows = append(rows, r)
+	}
+	var words []string
+	var ids [][]byte
+	for _, g := range GroupIssueRows(rows, IssueGroupKeyPrefix) {
+		words = append(words, g.Word())
+		ids = append(ids, issueIDs(g.Rows))
+		if g.Value != "" {
+			if got := issueIDs(IssueLsAction{KeyPrefix: g.Word()}.Filter(rows)); !reflect.DeepEqual(got, issueIDs(g.Rows)) {
+				t.Errorf("--key-prefix %s = %v, want the group's rows", g.Word(), got)
+			}
+		}
+	}
+	if want := []string{"flaky:", "ux:", "-"}; !reflect.DeepEqual(words, want) {
+		t.Errorf("groups = %v, want %v", words, want)
+	}
+	if want := [][]byte{{3}, {1, 4}, {2, 5}}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("rows = %v, want %v", ids, want)
+	}
+}
+
+func TestIssueGroupByNext(t *testing.T) {
+	g := IssueGroupNone
+	for _, want := range []IssueGroupBy{IssueGroupRepo, IssueGroupKeyPrefix, IssueGroupNone} {
+		if g = g.Next(); g != want {
+			t.Fatalf("Next = %v, want %v", g, want)
+		}
 	}
 }

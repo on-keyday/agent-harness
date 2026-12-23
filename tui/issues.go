@@ -30,8 +30,8 @@ type IssuesModel struct {
 	width    int
 	w, h     int // the screen, for the modal box
 	// all is the list answer; filter (the s key) and repo (the R key, a repo
-	// word or "" for every repo) pick the rows shown, and grouped (the g key)
-	// lists them under one heading per repo (verb.GroupIssueRowsByRepo).
+	// word or "" for every repo) pick the rows shown, and group (the g key)
+	// lists them under one heading per repo or key prefix (verb.GroupIssueRows).
 	// rows[i] is the full IssueRow for table row i, mirrored for the keys
 	// (which act on the full 32-hex id); a heading row is a zero IssueRow
 	// with header[i] its text, and the cursor never rests on one
@@ -44,7 +44,7 @@ type IssuesModel struct {
 	archived         bool
 	filter           verb.IssueStateFilter
 	repo             string
-	grouped          bool
+	group            verb.IssueGroupBy
 	rows             []protocol.IssueRow
 	header           []string
 	shown            int // issues among rows (headings not counted)
@@ -231,9 +231,12 @@ func (m *IssuesModel) ToggleArchived() {
 // filters, how many of the issues they show, and the keys that change them.
 // Every count is printed, 0 included.
 func (m *IssuesModel) filterLine() string {
-	group := "g group by repo"
-	if m.grouped {
-		group = "g ungroup"
+	group := "g ungroup"
+	switch m.group.Next() {
+	case verb.IssueGroupRepo:
+		group = "g group by repo"
+	case verb.IssueGroupKeyPrefix:
+		group = "g group by key"
 	}
 	return fmt.Sprintf("state: %s · repo: %s · %d of %d · s next state · R next repo · %s", m.filter, m.repoLabel(), m.shown, len(m.all), group)
 }
@@ -248,12 +251,9 @@ func (m *IssuesModel) repoLabel() string {
 // action is the list the modal shows, as `issue ls` flags would name it: the
 // state filter and the repo filter (verb.IssueLsAction.Admits).
 func (m *IssuesModel) action() verb.IssueLsAction {
-	a := verb.IssueLsAction{State: m.filter, Archived: m.archived}
+	a := verb.IssueLsAction{State: m.filter, Archived: m.archived, Group: m.group}
 	if m.repo != "" {
 		a.Repos = []string{m.repo}
-	}
-	if m.grouped {
-		a.Group = verb.IssueGroupRepo
 	}
 	return a
 }
@@ -285,11 +285,12 @@ func (m *IssuesModel) NextRepo() {
 	m.skipHeader(+1)
 }
 
-// ToggleGroup is the g key: one heading per repo above its rows, or none.
+// NextGroup is the g key: a heading per repo above its rows, then one per key
+// prefix, then none.
 // The cursor stays on the issue it was on.
-func (m *IssuesModel) ToggleGroup() {
+func (m *IssuesModel) NextGroup() {
 	keep := m.SelectedID()
-	m.grouped = !m.grouped
+	m.group = m.group.Next()
 	m.applyFilter()
 	m.table.SetCursor(0)
 	for i, r := range m.rows {
@@ -302,18 +303,18 @@ func (m *IssuesModel) ToggleGroup() {
 }
 
 // applyFilter derives the shown rows from the list answer and the filters,
-// with a heading row before each repo's rows when grouped, keeping the cursor
+// with a heading row before each group's rows when grouped, keeping the cursor
 // inside the shorter list and off a heading.
 func (m *IssuesModel) applyFilter() {
 	a := m.action()
 	shown := a.Filter(m.all)
 	m.shown = len(shown)
 	m.rows, m.header = shown, nil
-	if m.grouped && len(shown) > 0 {
+	if m.group != verb.IssueGroupNone && len(shown) > 0 {
 		m.rows, m.header = nil, nil
-		for _, g := range verb.GroupIssueRowsByRepo(shown) {
+		for _, g := range verb.GroupIssueRows(shown, m.group) {
 			m.rows = append(m.rows, protocol.IssueRow{})
-			m.header = append(m.header, cli.IssueRepoHeading(g))
+			m.header = append(m.header, cli.IssueGroupHeading(g))
 			for _, r := range g.Rows {
 				m.rows = append(m.rows, r)
 				m.header = append(m.header, "")
@@ -662,7 +663,7 @@ func (a *App) inIssuesModal(msg tea.KeyMsg) tea.Cmd {
 	case "R":
 		a.issues.NextRepo()
 	case "g":
-		a.issues.ToggleGroup()
+		a.issues.NextGroup()
 	case "S":
 		cmd = a.onIssueStatsKey()
 	case "x":

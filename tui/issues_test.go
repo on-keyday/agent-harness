@@ -131,13 +131,15 @@ func issueRepoRow(b byte, title, repo string) protocol.IssueRow {
 }
 
 // R steps the repo filter all → each repo listed (byte order, - last) → all;
-// g puts a heading above each repo's rows, and the cursor, moved by the arrow
+// g puts a heading above each repo's rows, then above each key prefix's, and the cursor, moved by the arrow
 // keys, never rests on a heading: the keys act on an issue.
 func TestIssuesRepoFilterAndGrouping(t *testing.T) {
+	keyed := issueRepoRow(3, "a one", "/src/a")
+	keyed.SetKey([]byte("ux:x"))
 	a := issuesApp(t,
 		issueRepoRow(1, "b one", "/src/b"),
 		issueRepoRow(2, "no repo", ""),
-		issueRepoRow(3, "a one", "/src/a"),
+		keyed,
 		issueRepoRow(4, "b two", "/src/b"),
 	)
 	steps := []struct {
@@ -178,8 +180,8 @@ func TestIssuesRepoFilterAndGrouping(t *testing.T) {
 		}
 		at = i
 	}
-	if !strings.Contains(v, "g ungroup") {
-		t.Errorf("the heading does not say g ungroups:\n%s", v)
+	if !strings.Contains(v, "g group by key") {
+		t.Errorf("the heading does not say what g does next:\n%s", v)
 	}
 	// g keeps the cursor on the issue it was on (b one, the first row before
 	// grouping); every up / down lands on an issue, the top heading included.
@@ -204,7 +206,15 @@ func TestIssuesRepoFilterAndGrouping(t *testing.T) {
 	// Ungrouping keeps the cursor on the issue it was on; the filters and the
 	// grouping combine (R in grouped mode shows that repo's heading only).
 	a = press(t, a, runes("g"))
+	sel("grouped by key", 2)
+	if v := a.issues.ModalView(""); !strings.Contains(v, "== ux: (1) ==") || !strings.Contains(v, "== - (3) ==") || strings.Contains(v, "== /src/a") || !strings.Contains(v, "g ungroup") {
+		t.Errorf("grouped by key prefix:\n%s", v)
+	}
+	a = press(t, a, runes("g"))
 	sel("after ungroup", 2)
+	if v := a.issues.ModalView(""); strings.Contains(v, "== ") {
+		t.Errorf("ungrouped, a heading is left:\n%s", v)
+	}
 	a = press(t, a, runes("g"))
 	a = press(t, a, runes("R"))
 	v = a.issues.ModalView("")

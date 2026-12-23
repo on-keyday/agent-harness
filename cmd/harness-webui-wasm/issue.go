@@ -155,15 +155,15 @@ func issueRowJS(r protocol.IssueRow, now time.Time) map[string]any {
 // Promise<{rows, text, chips, repoChips, groups, total}>.
 // state is `issue ls --state`'s word (verb.ParseIssueStateFilter; "" = all),
 // repo one `--repo` word (verb.IssueRepoWord: the registered string, "-" for
-// none; "" = every repo), group true for `--group repo`, query the search
-// box's words (cli.IssueRowMatches; "" = every row). text is what `issue ls`
+// none; "" = every repo), group the `--group` word (verb.ParseIssueGroupBy; "" =
+// none), query the search box's words (cli.IssueRowMatches; "" = every row). text is what `issue ls`
 // prints with those flags (or --json); rows are the rows all of them admit.
 // chips is one {state, count} per verb.IssueStateChoices, counted over the
 // rows the query and the repo admit; repoChips one {repo, label, count}, all
 // first (repo "") then one per repo the list holds (verb.IssueRepoChoices),
 // counted over the rows the query and the state admit: a chip's count is the
-// rows that chip would show. groups, with group, is one {repo, heading, rows}
-// per verb.GroupIssueRowsByRepo of rows. total is the whole list answer.
+// rows that chip would show. groups, with group, is one {word, heading, rows}
+// per verb.GroupIssueRows of rows. total is the whole list answer.
 // archived true lists the archive (`issue ls --archived`) instead of the live list.
 func harnessIssueList(this js.Value, args []js.Value) any {
 	var opts js.Value
@@ -178,9 +178,6 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 	}
 	truthy := func(k string) bool { return !opts.IsUndefined() && opts.Get(k).Truthy() }
 	a := verb.IssueLsAction{JSON: truthy("json"), Archived: truthy("archived")}
-	if truthy("group") {
-		a.Group = verb.IssueGroupRepo
-	}
 	if r := str("repo"); r != "" {
 		a.Repos = []string{r}
 	}
@@ -192,6 +189,13 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 				return nil, fmt.Errorf("issue ls: --state: %w", err)
 			}
 			a.State = f
+		}
+		if w := str("group"); w != "" {
+			g, err := verb.ParseIssueGroupBy(w)
+			if err != nil {
+				return nil, fmt.Errorf("issue ls: %w", err)
+			}
+			a.Group = g
 		}
 		rows, err := c.IssueListArchivedOr(rootCtx, a.Archived)
 		if err != nil {
@@ -225,14 +229,14 @@ func harnessIssueList(this js.Value, args []js.Value) any {
 			out = append(out, issueRowJS(r, now))
 		}
 		res := map[string]any{"rows": out, "text": text.String(), "chips": chips, "repoChips": repoChips, "total": float64(len(rows))}
-		if a.Group == verb.IssueGroupRepo {
+		if a.Group != verb.IssueGroupNone {
 			groups := make([]any, 0)
-			for _, g := range verb.GroupIssueRowsByRepo(shown) {
+			for _, g := range verb.GroupIssueRows(shown, a.Group) {
 				gr := make([]any, 0, len(g.Rows))
 				for _, r := range g.Rows {
 					gr = append(gr, issueRowJS(r, now))
 				}
-				groups = append(groups, map[string]any{"repo": g.Word(), "heading": cli.IssueOneLine(g.Word()), "rows": gr})
+				groups = append(groups, map[string]any{"word": g.Word(), "heading": cli.IssueOneLine(g.Word()), "rows": gr})
 			}
 			res["groups"] = groups
 		}

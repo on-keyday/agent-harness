@@ -10,7 +10,7 @@ import (
 
 // The issue list's repo filter, key-prefix filter and grouping: `issue ls
 // --repo / --key-prefix / --group`, the TUI issue modal's R and g keys and the
-// WebUI's repo chips and "repo でまとめる" toggle all apply them here, beside
+// WebUI's repo chips and "… でまとめる" toggles all apply them here, beside
 // the state filter (issue_state.go), so the surfaces cannot disagree on which
 // rows a repo admits or which group a row is listed under. The list answer is
 // unchanged: every filter here is the client's.
@@ -29,15 +29,17 @@ func IssueRepoWord(repo string) string {
 	return repo
 }
 
-// IssueGroupBy is how a list is grouped: not at all, or one group per repo.
+// IssueGroupBy is how a list is grouped: not at all, or one group per repo or
+// per key prefix (IssueKeyPrefix).
 type IssueGroupBy uint8
 
 const (
 	IssueGroupNone IssueGroupBy = iota
 	IssueGroupRepo
+	IssueGroupKeyPrefix
 )
 
-var issueGroupWords = []string{"none", "repo"}
+var issueGroupWords = []string{"none", "repo", "key-prefix"}
 
 func (g IssueGroupBy) String() string {
 	if int(g) < len(issueGroupWords) {
@@ -46,7 +48,10 @@ func (g IssueGroupBy) String() string {
 	return fmt.Sprintf("IssueGroupBy(%d)", uint8(g))
 }
 
-// ParseIssueGroupBy reads --group's word: none or repo.
+// Next is the grouping after g, the first again after the last: the TUI's g key.
+func (g IssueGroupBy) Next() IssueGroupBy { return (g + 1) % IssueGroupBy(len(issueGroupWords)) }
+
+// ParseIssueGroupBy reads --group's word.
 func ParseIssueGroupBy(s string) (IssueGroupBy, error) {
 	for i, w := range issueGroupWords {
 		if s == w {
@@ -117,33 +122,49 @@ func (a IssueLsAction) FilterFlags() string {
 	return strings.Join(parts, " ")
 }
 
-// IssueRepoGroup is one repo's rows of a grouped list.
-type IssueRepoGroup struct {
-	Repo string // as registered; "" for no repo
-	Rows []protocol.IssueRow
+// IssueKeyPrefix is a key's part up to and including its first ":", which a
+// filer writes to say what kind of issue it is ("ux:", "flaky:"), as
+// --key-prefix takes it; "" for a key with no ":" and for no key.
+func IssueKeyPrefix(key string) string {
+	return key[:strings.Index(key, ":")+1]
 }
 
-// Word is the group's heading: the repo, or IssueRepoNone.
-func (g IssueRepoGroup) Word() string { return IssueRepoWord(g.Repo) }
+// value is what r is grouped by under g, "" when r has none.
+func (g IssueGroupBy) value(r protocol.IssueRow) string {
+	if g == IssueGroupKeyPrefix {
+		return IssueKeyPrefix(string(r.Key))
+	}
+	return string(r.Repo)
+}
 
-// GroupIssueRowsByRepo is rows in one group per repo: the groups in the repo
-// strings' byte order with the no-repo group last, each group's rows in their
-// order in rows. Every row lands in exactly one group.
-func GroupIssueRowsByRepo(rows []protocol.IssueRow) []IssueRepoGroup {
+// IssueGroup is one group of a grouped list: the rows that share Value, the
+// repo as registered or the key prefix, "" for the rows with none.
+type IssueGroup struct {
+	Value string
+	Rows  []protocol.IssueRow
+}
+
+// Word is the group's heading: its value, or IssueRepoNone.
+func (g IssueGroup) Word() string { return IssueRepoWord(g.Value) }
+
+// GroupIssueRows is rows in one group per repo or per key prefix, as by says:
+// the groups in their values' byte order with the no-value group last, each
+// group's rows in their order in rows. Every row lands in exactly one group.
+func GroupIssueRows(rows []protocol.IssueRow, by IssueGroupBy) []IssueGroup {
 	at := map[string]int{}
-	var groups []IssueRepoGroup
+	var groups []IssueGroup
 	for _, r := range rows {
-		repo := string(r.Repo)
-		i, ok := at[repo]
+		v := by.value(r)
+		i, ok := at[v]
 		if !ok {
 			i = len(groups)
-			at[repo] = i
-			groups = append(groups, IssueRepoGroup{Repo: repo})
+			at[v] = i
+			groups = append(groups, IssueGroup{Value: v})
 		}
 		groups[i].Rows = append(groups[i].Rows, r)
 	}
 	sort.SliceStable(groups, func(i, j int) bool {
-		gi, gj := groups[i].Repo, groups[j].Repo
+		gi, gj := groups[i].Value, groups[j].Value
 		if (gi == "") != (gj == "") {
 			return gj == ""
 		}
@@ -153,10 +174,10 @@ func GroupIssueRowsByRepo(rows []protocol.IssueRow) []IssueRepoGroup {
 }
 
 // IssueRepoChoices are the repo words a surface offers one key step or chip
-// each: every repo present in rows, in GroupIssueRowsByRepo's order. The TUI's
+// each: every repo present in rows, in GroupIssueRows's order. The TUI's
 // R key steps through all and then these; the WebUI draws one chip each.
 func IssueRepoChoices(rows []protocol.IssueRow) []string {
-	groups := GroupIssueRowsByRepo(rows)
+	groups := GroupIssueRows(rows, IssueGroupRepo)
 	out := make([]string, len(groups))
 	for i, g := range groups {
 		out[i] = g.Word()

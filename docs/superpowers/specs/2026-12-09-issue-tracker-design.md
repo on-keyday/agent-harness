@@ -1590,3 +1590,22 @@ runner reads `done` for the feature's own surfaces.
 
 Agent-launch audit S1–S6 does not fire: no agent preset, argv, credentials,
 launch environment or addressing contract changed.
+
+## Amendment — 2026-12-24: `--group key-prefix`
+
+**Added to:** Amendment 2026-12-10 (9), whose `--group` takes a word so that a
+later grouping is a new word. The operator could not read a long list by kind
+(2026-12-24); the key names it, before its first `:`.
+
+- `verb.IssueKeyPrefix(key)` is the key up to and including the first `:`, so a
+  heading is what `--key-prefix` takes. A key with no `:` and an absent key are
+  one group, `-`, last. Display side only, no wire change.
+- `GroupIssueRowsByRepo` / `IssueRepoGroup` / `IssueRepoHeading` became
+  `GroupIssueRows(rows, by)` / `IssueGroup` / `IssueGroupHeading`: one grouping
+  for both. `--json` names the value `key_prefix`, and `repo` as before.
+- TUI: `g` steps repo → key prefix → none, so leaving the repo grouping takes
+  two presses. New WebUI: a second toggle, **key でまとめる**; one grouping at a
+  time. The bridge's `issueList` takes the `--group` word in `group`, and a
+  group's `repo` is now `word`. The old page has none (frozen); its command line
+  takes the flag.
+- Not built: an order by importance. It needs a stored field (wire and WAL).

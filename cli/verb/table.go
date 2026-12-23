@@ -4308,7 +4308,7 @@ var Verbs = []VerbSpec{
 		WebUIDispatch: WebUIDispatch{Fn: "issueList"},
 		ModalSurfaces: []ModalSurface{{Surface: TUI, At: "tui/issues.go:IssuesModel"}, {Surface: WebUI, At: "webui/index.html#issues-modal"}},
 		Notes: []string{
-			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo lists it under one heading per repo. Needs issue_view, issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a wider scope for the issue bit it holds",
+			"one row per issue you can reach: id, state, close reason, title, repo, proposals, tasks, age. --state, --repo and --key-prefix each narrow the list and combine with AND; --group repo or --group key-prefix lists it under one heading per repo or per key prefix. Needs issue_view, issue_edit or issue_decide; an operator sees every issue; a task by default only those its own subtree filed, more with a wider scope for the issue bit it holds",
 		},
 		Action: "IssueLsAction",
 		Flags: []Flag{
@@ -4324,10 +4324,10 @@ var Verbs = []VerbSpec{
 				Help: "list the archive instead of the live list: closed issues moved out by `issue archive` or by the server a week after they closed. The other flags narrow it as they narrow the live list"},
 			{Name: "group", Type: FlagString, Default: "none", Field: "Group",
 				FieldType: "IssueGroupBy", Convert: "parseIssueGroupFlag",
-				Help: "none, or repo: a heading per repo (in byte order, issues with no repo last under -) with its rows beneath. With --json the document is {\"groups\":[{\"repo\":...,\"issues\":[...]}]}, repo \"\" for no repo"},
+				Help: "none, repo or key-prefix: a heading per repo, or per key up to its first \":\" (ux:, flaky:), with its rows beneath; in byte order, issues with none last under -. With --json the document is {\"groups\":[{\"repo\":...,\"issues\":[...]}]}, key_prefix in place of repo for key-prefix, \"\" for none"},
 		},
 		Examples: []string{"issue ls", "issue ls --json", "issue ls --state running", "issue ls --state open,running", "issue ls --state closed:task_failed",
-			"issue ls --repo /src/app --repo /src/lib", "issue ls --group repo", "issue ls --key-prefix flaky:", "issue ls --archived"},
+			"issue ls --repo /src/app --repo /src/lib", "issue ls --group repo", "issue ls --group key-prefix", "issue ls --key-prefix flaky:", "issue ls --archived"},
 	},
 	{
 		Path: []string{"issue", "show"}, CmdlineSurfaces: CLI | TUI | WebUI,
