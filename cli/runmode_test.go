@@ -118,6 +118,12 @@ func TestRunStr(t *testing.T) {
 	if got := RunStr(&lacks); got != "run=bg wait=lacks_root:cloud-vm" {
 		t.Errorf("lacks_root: %q", got)
 	}
+	agent := lacks
+	agent.WaitReason = protocol.WaitReason_LacksAgent
+	agent.SetAgentProfile([]byte("codex"))
+	if got := RunStr(&agent); got != "run=bg wait=lacks_agent:codex" {
+		t.Errorf("lacks_agent: %q", got)
+	}
 	if j := newTaskJSON(&lacks, nil); j.WaitReason != "lacks_root" || j.WaitRunner != "cloud-vm" {
 		t.Errorf("json: wait_reason=%q wait_runner=%q", j.WaitReason, j.WaitRunner)
 	}

@@ -166,6 +166,9 @@ setsid nohup "$BIN/agent-runner" --listen "127.0.0.1:$port" \
   hop3` places a task on one.
 - A runner started this way has no `bash` profile. Copy the instance runner's:
   the value after `--agent-profiles` in `tr '\0' '\n' </proc/$RUNNER_PID/cmdline`.
+- To check a runner that rereads its agents, write an agents file
+  (`docs/operations.md`, "Runner agents") and start the instance with
+  `up … -- --agents-file FILE`: the script then passes no agent flags of its own.
 - `down` stops only the instance's own two processes. Stop these runners
   yourself first, by pid: `pgrep -f "[a]gent-runner --listen 127.0.0.1:.*$TMP"`
   (the key-file path scopes it to this instance; the pid `$!` gave may be

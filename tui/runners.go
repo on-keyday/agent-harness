@@ -479,8 +479,9 @@ func runnerRootsCell(r protocol.RunnerInfo) string {
 	labels := cli.RunnerRootLabels(r)
 	path := string(r.AllowedRoots[0].Path)
 	first := truncateLeft(path, 24) + strings.TrimPrefix(labels[0], path)
-	// "!": the last reread of the roots file failed; the detail (d) says why.
-	if r.RootsFileErrorPresent() {
+	// "!": the last reread of the roots or the agents file failed; the detail
+	// (d) says which and why.
+	if r.RootsFileErrorPresent() || r.AgentsFileErrorPresent() {
 		first = "! " + first
 	}
 	if len(r.AllowedRoots) > 1 {

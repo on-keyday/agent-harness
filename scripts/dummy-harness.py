@@ -39,7 +39,8 @@ that needs a task to have its own `harness/<id>` branch and worktree (a worker
 pool resumed task after task, a branch read to see where a worker stands) passes
 `--worktree` instead: the root then keeps the runner's own default, worktrees on.
 `-- --roots-file FILE` replaces that default root with the file's roots (the
-dummy repo is then a root only if the file lists it).
+dummy repo is then a root only if the file lists it). `-- --agents-file FILE`
+does the same for the agents: none of the profiles below is passed.
 
 --tls serves wss:// and an https:// WebUI with a throwaway self-signed
 certificate for 127.0.0.1 (needs openssl); the instance's CID is then wss:.
@@ -437,6 +438,13 @@ def default_root_args(repo: Path, extra: list[str], worktree: bool = False) -> l
     return ["--roots", str(repo), "--no-worktree"]
 
 
+def names_agents_file(extra: list[str]) -> bool:
+    """Whether the flags after `--` name an agents file: agent-runner refuses
+    it beside any profile flag, so the instance then passes none of its own and
+    the file decides every agent."""
+    return any(a.startswith("-") and a.lstrip("-").split("=", 1)[0] == "agents-file" for a in extra)
+
+
 def fake_agent_runner_args(fake: Path, python: str) -> list[str]:
     """The runner flags that make the `fake` agent a profile every launch path
     can use. agent-bin is the interpreter and the script leads every argv
@@ -547,7 +555,10 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
     # where a WSL launcher answers with a namespace error about a path nobody
     # asked for. Said at `up` time because that is when it can still be fixed.
     bash = bash_bin()
-    if bash:
+    own_agents = not names_agents_file(extra)
+    if not own_agents:
+        pass
+    elif bash:
         # The preset table's own profile, not a copy: the dummy must launch the
         # agents the way a real runner does, or it passes checks they fail.
         runner_args += ["--agent-profiles", agent_profiles_json(["bash"])]
@@ -557,7 +568,9 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
             "This instance has no 'bash' profile, so the agent-side hands "
             "documented in the dummy-harness skill are unavailable on it.\n"
         )
-    if agent == "claude":
+    if not own_agents:
+        pass
+    elif agent == "claude":
         # Expanded from the preset table, exactly as `runner.sh up --agents
         # claude` does. The hand-copied argv this replaced had drifted: it
         # lacked the event-stream adapter, so every stream task on a claude

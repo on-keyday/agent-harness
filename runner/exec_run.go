@@ -223,7 +223,7 @@ func (s *Session) handleExecRun(ctx context.Context, req *protocol.RunnerExecRun
 		return
 	}
 
-	argv, why := execPlaceArgv(s.Profiles, req, &body)
+	argv, why := execPlaceArgv(s.profilesFor(taskIDHex, string(body.AgentProfile)), req, &body)
 	if why != "" {
 		_ = stream.CloseBoth()
 		finish(protocol.ExecEventKind_Failed, -1, why)
@@ -330,7 +330,8 @@ func (s *Session) handleCloseExecRun(req *protocol.CloseExecRunRequest) {
 // agent runs, which the runner reads from its own profile of the task's
 // recorded name (ProfileSet.ExecPlace): through that profile's entry, on the
 // host when the profile is not isolated, and not at all when the profile is
-// isolated with no entry or is not this runner's.
+// isolated with no entry or is not this runner's. profiles is the task's own
+// (Session.profilesFor).
 func execPlaceArgv(profiles ProfileSet, req *protocol.RunnerExecRunRequest, body *protocol.RunnerExecRunBody) (argv []string, refusal string) {
 	var entry []string
 	if !req.Host() {

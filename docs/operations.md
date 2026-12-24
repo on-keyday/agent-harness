@@ -329,6 +329,54 @@ in another directory, where its conversation is not — the open is refused
 `mode_change_with_conversation`. Design:
 `docs/superpowers/specs/2026-12-04-runner-roots-file-design.md`.
 
+## Runner agents
+
+`scripts/runner.sh up --agents NAME[,NAME…]` writes the named presets, expanded,
+to the slot's **agents file**, `<home>/.config/harness/agents/<slot>.json`, and
+starts the runner with `--agents-file`. The runner rereads the file while it
+runs, so none of these needs a restart:
+
+```bash
+scripts/runner.sh refresh-agents                           # after scripts/agent_presets.py changed: every slot's file
+scripts/runner.sh refresh-agents --as 2 --agents claude,pi # slot 2 offers other agents from now on
+scripts/runner.sh refresh-agents --dry-run                 # what would change
+```
+
+- A change applies within a few seconds, whole or not at all. New tasks get the
+  new agents; the first is the slot's default. **A running task keeps the agent
+  it started with**, and so do `exec` and port forwards into it, even when that
+  agent is removed.
+- A file that does not read changes nothing: the runner keeps the agents in
+  use, and the reason shows as `agents_file_error=` on its `ls` row (`--json`:
+  `agents_file_error`), with a `!` and an `agents file:` line in the TUI runners
+  table and detail, and on its card in the WebUI. An unknown key is such an
+  error. At start there are no agents to keep: the runner exits, and
+  `runner.sh up` prints the reason and exits 1.
+- Starting a task on an agent no runner offers is refused by name, with the
+  agents the runners it could use do offer. A queued task that names one waits `wait=lacks_agent:<agent>`
+  and starts when it is offered again.
+- `refresh-agents --agents` holds across restarts, a registered slot's too,
+  although its command line still names the old list; `up` says so. An `up` with
+  another `--agents` list replaces it.
+- The file may be edited by hand, or written by hand and named with
+  `--agents-file PATH`. Its entries have the keys of `--agent-profiles`; `name`
+  may be left out of the first, which is then named after its `bin`. Neither
+  `up` nor `refresh-agents` overwrites a file somebody edited; remove it to have
+  `up --agents` write it again.
+- It is changed on the machine only: no client verb writes it, `runner_edit`
+  included. A root that contains `<home>/.config/harness` lets agents and
+  `file_write` reach it, as it does `runner-key`.
+- `--agents-file` is refused beside the `--agent-*` flags that describe an agent,
+  so `restart.py <slot> --agent-args …` is refused too: use `refresh-agents`.
+  A runner started from those flags works as before and changes only with a
+  restart: `kvm-runner` guests, `local-harness.py`, and any runner whose start
+  line has them. `refresh-agents` names this checkout's running slots of that
+  kind. A slot registered with `--agents` moves to a file at its next restart.
+- Update the server first. An older one ignores the message about changed
+  agents and lists the ones from the runner's last connection.
+
+Design: `docs/superpowers/specs/2026-12-24-runner-agents-reload-design.md`.
+
 ## Runner enrollment
 
 A runner proves an Ed25519 key, and the server lets it register only if that

@@ -19,7 +19,6 @@ import (
 	_ "net/http/pprof" // registers /debug/pprof/* on http.DefaultServeMux
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -52,6 +51,7 @@ type mainConfig struct {
 	AgentResumeInteractiveArgv string
 	AgentInteractivePrompt     string
 	AgentProfilesJSON          string
+	AgentsFile                 string
 	AgentTranscriptStore       string
 	AgentIsolated              bool
 	AgentStreamOnly            bool
@@ -87,12 +87,6 @@ type mainConfig struct {
 	// Used by validate to distinguish "user set --server-cid AND --listen"
 	// (which is an error) from "default --server-cid + --listen" (fine).
 	serverCIDExplicit bool
-
-	// Profiles is derived (not flag-bound): built in main() after flag
-	// parsing from the default single-agent flags (AgentBin/AgentArgs/
-	// AgentOneshotArgv/...) plus AgentProfilesJSON, then threaded into
-	// runCfg.Profiles (runner.Config) below.
-	Profiles runner.ProfileSet
 
 	// ShutdownFile, when non-empty, is polled by shutdownwatch.WatchShutdownFile every
 	// 250ms; once the file appears the runner triggers a graceful shutdown.
@@ -140,6 +134,7 @@ func (c *mainConfig) bindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&c.AgentResumeInteractiveArgv, "agent-resume-interactive-argv", c.AgentResumeInteractiveArgv, "argv template for --resume-conversation interactive opens; tokens {args} and {prompt}, as --agent-interactive-argv; default \"{args} --continue\"")
 	fs.StringVar(&c.AgentInteractivePrompt, "agent-interactive-prompt", c.AgentInteractivePrompt, "how an interactive open hands the default profile its initial prompt: argv (the default; the interactive templates' {prompt}) or typed (typed into the terminal as a bracketed paste once the agent turns bracketed paste on, for an agent whose TUI has no argv form for a first turn; the interactive templates then must not hold {prompt})")
 	fs.StringVar(&c.AgentProfilesJSON, "agent-profiles", c.AgentProfilesJSON, "JSON array of extra agent profiles: [{name,bin,oneshotArgv,resumeOneshotArgv,interactiveArgv,resumeInteractiveArgv,interactivePrompt,agentArgs,streamAdapter,streamOnly,transcriptStore,isolated,execEntry,forwardEntry}]; a logFormat key is ignored since A3, kept so a replayed argv still starts")
+	fs.StringVar(&c.AgentsFile, "agents-file", c.AgentsFile, "a JSON file on this host listing the agent profiles: {\"agents\": [{\"bin\": \"claude\", …}, {\"name\": \"codex\", \"bin\": \"codex\", …}]}, each with the keys of --agent-profiles (an unknown one is refused); the first is the default profile and may leave \"name\" out. Replaces --agent-profiles and every --agent-* flag, which it refuses beside it. Reread while running: a saved edit applies within a few seconds and stops no task, running tasks keep the profile they started under, and a file that does not read changes nothing. `scripts/runner.sh up --agents` writes it, `refresh-agents` rewrites it")
 	// Bound and discarded: restart.py replays a runner's argv, and an unknown
 	// flag would stop the replayed runner from starting (spec A-D32).
 	fs.String("agent-log-format", "", "ignored since A3; kept so a replayed argv still starts")
@@ -301,9 +296,8 @@ func parseAgentArgsFlag(name, value string) ([]string, error) {
 }
 
 // buildProfiles turns the default-profile flags and --agent-profiles into the
-// runner's ProfileSet, writing the startup warnings about values consumed later
-// in the task path to warn. Bins are not resolved here: ResolveBinPaths stays
-// in main, after this.
+// runner's ProfileSet, writing warnProfiles' lines to warn. Bins are not
+// resolved here: resolveAgents does, after this.
 func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 	oneshotArgv, err := parseAgentArgsFlag("--agent-oneshot-argv", c.AgentOneshotArgv)
 	if err != nil {
@@ -354,7 +348,7 @@ func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 	// `--agent-bin C:/.../claude.exe` and `--agent-bin claude` advertise the
 	// same profile name across the mixed-OS fleet.
 	defaultProfile := runner.AgentProfile{
-		Name:                  protocol.NormalizeAgentProfileName(filepath.Base(c.AgentBin)),
+		Name:                  runner.DefaultProfileName(c.AgentBin),
 		Bin:                   c.AgentBin,
 		AgentArgs:             strings.Fields(c.AgentArgs),
 		OneshotArgv:           oneshotArgv,
@@ -377,13 +371,20 @@ func (c *mainConfig) buildProfiles(warn io.Writer) (runner.ProfileSet, error) {
 	if err != nil {
 		return runner.ProfileSet{}, fmt.Errorf("--agent-profiles: %w", err)
 	}
+	warnProfiles(warn, profiles)
+	return profiles, nil
+}
+
+// warnProfiles reports values consumed later in the task path that a task
+// would find missing or misplaced: at startup, and for each reread of an
+// agents file.
+func warnProfiles(warn io.Writer, profiles runner.ProfileSet) {
 	if bad := profiles.UnresolvableStreamAdapters(); len(bad) > 0 {
 		fmt.Fprintf(warn, "agent-runner: event-stream adapter not resolvable now (event-stream tasks on these profiles will fail until it appears; `make build` writes it) for %v\n", bad)
 	}
 	if bad := profiles.UndeclaredSandboxWrappers(); len(bad) > 0 {
 		fmt.Fprintf(warn, "agent-runner: these profiles run a podman sandbox wrapper and do not declare isolation, so `exec` (exec_run) on their tasks runs on THIS HOST, outside the sandbox: %v; start the slot with --agents (which declares it), not from an older recorded argv\n", bad)
 	}
-	return profiles, nil
 }
 
 // checkTranscriptHelper reports, once at startup, what would otherwise show
@@ -499,6 +500,17 @@ func main() {
 	if cfg.RootsFile != "" {
 		slog.Info("roots file", "path", cfg.RootsFile, "roots", len(roots))
 	}
+	// Minted here, above PersistLoop, for the reason runnerID is (below): the
+	// task registry has to outlive any one link, or a held child's cancel func
+	// dies with the connection whose loss the hold exists to survive.
+	tasks := runner.NewTaskRegistry()
+	// Before the git checks below, which take time per root: a file that cannot
+	// be used has to end the start while runner.py up is still looking.
+	agentsState, agentsWatcher, err := resolveAgents(cfg, explicit, tasks.SendRunnerAgents, os.Stderr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
+		os.Exit(1)
+	}
 	// A worktree root that cannot give a task a worktree is warned about, not
 	// refused: it can be fixed later (git init, a commit) with no restart, and
 	// every open checks it again (roots-file spec D12).
@@ -508,16 +520,7 @@ func main() {
 	for _, problem := range runner.WorktreeRootProblems(roots) {
 		slog.Warn("worktree root unusable until fixed", "problem", problem)
 	}
-	profiles, err := cfg.buildProfiles(os.Stderr)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
-		os.Exit(1)
-	}
-	if bad := profiles.ResolveBinPaths(); len(bad) > 0 {
-		fmt.Fprintf(os.Stderr, "agent-runner: agent bin not resolvable now (kept verbatim; spawn will fail unless it appears on PATH) for %v\n", bad)
-	}
-	cfg.Profiles = profiles
-	checkTranscriptHelper(os.Stderr, cfg.TranscriptHelper, profiles)
+	checkTranscriptHelper(os.Stderr, cfg.TranscriptHelper, agentsState.Load())
 
 	hostname := cfg.Hostname
 	if hostname == "" {
@@ -615,11 +618,6 @@ func main() {
 	// Minted once, here, above PersistLoop: this names the PROCESS, so every
 	// reconnect must carry the same value and a restart must not.
 	runnerID := runner.NewRunnerID()
-	// Minted here for the same reason as the identity, and it is the same
-	// mistake to make per connection: the task registry has to outlive any one
-	// link, or a held child's cancel func dies with the connection whose loss
-	// the hold exists to survive. ctx is the process's, for the same reason.
-	tasks := runner.NewTaskRegistry()
 	rootsState := runner.NewRootsState(rootsCfg, cfg.MaxTasks)
 	// A roots file is reread while the runner runs (roots-reload spec R1):
 	// the watcher swaps rootsState and reports to the server on whatever
@@ -630,6 +628,14 @@ func main() {
 		rootsWatcher.SendTargets = tasks.SendMaintenanceTargets
 		rootsWatcher.Prime()
 		go rootsWatcher.Run(ctx, runner.RootsWatchInterval)
+	}
+	if agentsWatcher != nil {
+		slog.Info("agents file", "path", cfg.AgentsFile, "agents", agentsState.Load().Names())
+		agentsWatcher.Check = func(ps runner.ProfileSet) {
+			warnProfiles(os.Stderr, ps)
+			checkTranscriptHelper(os.Stderr, cfg.TranscriptHelper, ps)
+		}
+		go agentsWatcher.Run(ctx, runner.AgentsWatchInterval)
 	}
 	// The machine this runner runs on, every HostStatsInterval (issue
 	// 9907147f). The disk is read where its worktrees are made: the roots in
@@ -657,7 +663,8 @@ func main() {
 		RootsWatcher:     rootsWatcher,
 		HostStats:        hostStats,
 		Hostname:         hostname,
-		Profiles:         cfg.Profiles,
+		AgentsState:      agentsState,
+		AgentsWatcher:    agentsWatcher,
 		TranscriptHelper: cfg.TranscriptHelper,
 		Logger:           slog.Default(),
 		HostLog:          hostLogReader,

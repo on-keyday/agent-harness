@@ -130,6 +130,34 @@ class MergeFlagsTest(unittest.TestCase):
                 restart._split_unset(bad)
 
 
+class BesideAgentsFileTest(unittest.TestCase):
+    """agent-runner refuses a profile flag beside --agents-file, which a
+    detached restart would only find out after stopping the old runner."""
+
+    FLAGS = ["--agents-file", "/a.json", "--transcript-helper", "h", "--agentskills-dir=/s", "--max-tasks", "1"]
+
+    def _main(self, *argv):
+        spawned = []
+        err = io.StringIO()
+        with (mock.patch.object(restart, "registration", return_value=None),
+              mock.patch.object(restart, "_resolve_state", return_value=("agent-runner", self.FLAGS, "/")),
+              mock.patch.object(restart._daemon, "restart_log", return_value=Path(tempfile.gettempdir()) / "x.log"),
+              mock.patch.object(restart, "_spawn_detached_child", side_effect=lambda a, log: spawned.append(a) or 1),
+              redirect_stderr(err), redirect_stdout(io.StringIO())):
+            return restart.main(["agent-runner-x", *argv]), spawned, err.getvalue()
+
+    def test_an_agent_flag_is_refused_before_anything_stops(self):
+        for extra in (["--agent-args", "--model x"], ["--agent-bin=codex"], ["--agent-profiles", "[]"]):
+            rc, spawned, err = self._main(*extra)
+            self.assertEqual((rc, spawned), (2, []), extra)
+            self.assertIn("refresh-agents", err)
+
+    def test_the_others_restart(self):
+        for extra in ([], ["--max-tasks", "4"], ["--agent-bin", "codex", "--unset", "agents-file"]):
+            rc, spawned, err = self._main(*extra)
+            self.assertEqual((rc, len(spawned)), (0, 1), (extra, err))
+
+
 class RegisteredUnitTest(unittest.TestCase):
     """A slot registered as a systemd user unit is restarted THROUGH the unit.
 

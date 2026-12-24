@@ -53,6 +53,10 @@ there FIRST, or the server generates a new one into it::
 but the value form is still visible in ``ps`` on the new process — use
 the ``-file`` form when that matters.)
 
+An override that describes an agent (``--agent-args``, ``--agent-bin``, …) is
+refused for a slot started by ``runner.py up --agents``: its agents are in a
+file, which ``runner.py refresh-agents`` changes without a restart.
+
 Examples::
 
     python scripts/restart.py agent-runner
@@ -148,6 +152,18 @@ def _split_unset(overrides: list[str]) -> tuple[list[str], list[str]]:
         rest.append(tok)
         i += 1
     return rest, unset
+
+
+def _beside_agents_file(flags: list[str]) -> list[str]:
+    """The flags in *flags* that describe an agent profile, when --agents-file
+    is there too: agent-runner refuses them together, by the same rule
+    (resolveAgents in cmd/agent-runner/agentsfile.go)."""
+    names = set(_override_names([a for a in flags if a.startswith("--")]))
+    names = {n.lstrip("-") for n in names}
+    if "agents-file" not in names:
+        return []
+    return sorted("--" + n for n in names
+                  if n.startswith("agent") and n not in ("agents-file", "agent-log-format", "agentskills-dir"))
 
 
 def _merge_flags(inherited: list[str], overrides: list[str], unset: list[str] = ()) -> list[str]:
@@ -612,6 +628,12 @@ def main(argv: list[str]) -> int:
     bin_name, flags, cwd = state
     if overrides or unset:
         flags = _merge_flags(flags, overrides, unset)
+        if conflicts := _beside_agents_file(flags):
+            # agent-runner would refuse the start, after the old one and its
+            # tasks were stopped.
+            sys.stderr.write(f"[{slot}] {', '.join(conflicts)}: this slot's agents are in its agents file; "
+                             "`runner.sh refresh-agents` changes them with no restart. Nothing was restarted\n")
+            return 2
 
     log = _daemon.restart_log(slot)
     log.parent.mkdir(parents=True, exist_ok=True)

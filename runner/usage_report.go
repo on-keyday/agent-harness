@@ -51,8 +51,8 @@ type usageTrack struct {
 	id        protocol.TaskID
 	dir       string
 	shared    bool
-	stores    []transcriptproto.Store
-	helper    string // Session.TranscriptHelper, resolved at each read
+	stores    func() []transcriptproto.Store // asked at each read: the profiles can be reread
+	helper    string                         // Session.TranscriptHelper, resolved at each read
 	env       []string
 	state     json.RawMessage      // the helper's, passed back unread
 	rows      []protocol.TaskUsage // the last reading, one per agent
@@ -84,7 +84,10 @@ func (s *Session) startUsage(id protocol.TaskID, repo string, noWorktree bool) {
 	if t.dir != dir {
 		t.state = nil
 	}
-	t.dir, t.shared, t.stores = dir, noWorktree, s.Profiles.TranscriptStores()
+	t.dir, t.shared = dir, noWorktree
+	// Not s: it is one connection's, and this outlives it.
+	now, reg := s.profileSource(), s.reg
+	t.stores = func() []transcriptproto.Store { return withLaunched(now(), reg, key).TranscriptStores() }
 	t.helper, t.env = s.TranscriptHelper, s.transcriptEnv
 	t.runs++
 }
@@ -151,9 +154,10 @@ func (r *TaskRegistry) readUsage(ctx context.Context, key string, log *slog.Logg
 		u.mu.Unlock()
 		return
 	}
-	req := transcriptproto.Request{Op: transcriptproto.OpUsage, Dir: t.dir, Stores: t.stores, State: t.state}
-	id, shared, helper, env := t.id, t.shared, t.helper, t.env
+	req := transcriptproto.Request{Op: transcriptproto.OpUsage, Dir: t.dir, State: t.state}
+	id, shared, helper, env, stores := t.id, t.shared, t.helper, t.env, t.stores
 	u.mu.Unlock()
+	req.Stores = stores()
 
 	var rows []protocol.TaskUsage
 	state := req.State

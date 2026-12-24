@@ -158,7 +158,13 @@ runner's unnamed default profile, addressed by its bin basename rather than by
 the preset name: `--agent claude-in-podman.sh`, not `--agent sandbox-claude`.
 `harness-cli session new` without `--agent` lists the exact flag for each
 profile when more than one is configured, so this is discoverable, but it is
-worth knowing before you type the name you expected to work.
+worth knowing before you type the name you expected to work. Putting another
+agent first (`runner.sh refresh-agents --as TAG --agents …`, no restart)
+changes both what an open without `--agent` starts and these names: the former
+default is then addressed by its preset name. What recorded the bin name keeps
+it until it is edited: deciding such an issue is refused `profile_unavailable`,
+and such a schedule still fires, into a task that waits `lacks_agent` until its
+queue timeout.
 
 **What each agent actually writes, measured through a real runner slot:**
 

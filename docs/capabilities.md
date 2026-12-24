@@ -304,7 +304,11 @@ bin/harness-cli caps set --caps spawn,resume --scope subtree \
   firing starts the agent and args stored then, whatever its creator holds now.
 - The name is all the server knows. Whether a profile called `sandbox-…` is a
   sandbox is the runner's configuration, and `exec_host` runs programs on the
-  host whatever `spawn` is bounded to.
+  host whatever `spawn` is bounded to. That configuration can change while the
+  runner runs ([Runner agents](operations.md#runner-agents)), on its machine
+  only: the condition then admits whatever the name starts by then. Do not give
+  such a holder `file_write`, or an agent on the host, in a root that contains
+  `~/.config/harness`.
 
 `agents:STORE[,STORE…]` on `transcript_read` says which transcript stores it
 reads (`claude`, `codex`, `pi`, `agy`, `opencode`, `kiro`, `harness-agent`): a

@@ -354,8 +354,8 @@ func TestTimerFiringIsNotJudgedAgain(t *testing.T) {
 	if !ok || e.AgentProfile != "gone" || !slices.Equal(e.ExtraArgs, []string{"--a"}) || e.Status != protocol.TaskStatus_Queued {
 		t.Fatalf("task %+v", e)
 	}
-	if w := s.taskHandler.waitReasonFor(operatorRunnerView(s.taskHandler), e); w != protocol.WaitReason_NoCandidate {
-		t.Errorf("wait reason %v, want no_candidate", w)
+	if w := s.taskHandler.waitReasonFor(operatorRunnerView(s.taskHandler), e); w != protocol.WaitReason_LacksAgent {
+		t.Errorf("wait reason %v, want lacks_agent", w)
 	}
 }
 

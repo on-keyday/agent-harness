@@ -215,5 +215,12 @@ class FakeAgentArgsTest(unittest.TestCase):
             self.assertEqual(shlex.split(self.value(flag))[0], str(self.FAKE), flag)
 
 
+class NamesAgentsFileTest(unittest.TestCase):
+    def test_both_spellings_and_nothing_else(self):
+        for extra, want in ((["--agents-file", "/a"], True), (["--x", "1", "--agents-file=/a"], True),
+                            ([], False), (["--agent-bin", "agents-file"], False)):
+            self.assertIs(dummy_harness.names_agents_file(extra), want, extra)
+
+
 if __name__ == "__main__":
     unittest.main()

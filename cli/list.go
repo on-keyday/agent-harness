@@ -369,7 +369,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			"  remote_edit="+RunnerRemoteEditStr(r)+runnerRootsFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
+			"  remote_edit="+RunnerRemoteEditStr(r)+runnerFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
 		)
 	}
 
@@ -665,7 +665,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			"  remote_edit="+RunnerRemoteEditStr(r)+runnerRootsFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
+			"  remote_edit="+RunnerRemoteEditStr(r)+runnerFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
 		)
 	}
 
@@ -740,6 +740,9 @@ type runnerJSON struct {
 	// RootsFileError is why the runner's last reread of its roots file
 	// failed; omitted when it read well (roots-reload spec R4).
 	RootsFileError string `json:"roots_file_error,omitempty"`
+	// AgentsFileError is the same for its agents file: agents then lists the
+	// ones still in use.
+	AgentsFileError string `json:"agents_file_error,omitempty"`
 	// RootModes is each root's worktree mode and skill injection, omitted
 	// for a runner that declared none (roots-file spec).
 	RootModes []rootModeJSON `json:"root_modes,omitempty"`
@@ -1131,6 +1134,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			Roots:                roots,
 			RootModes:            rootModesJSON(r),
 			RootsFileError:       runnerRootsFileError(r),
+			AgentsFileError:      RunnerAgentsFileError(r),
 			RemoteEdit:           RunnerRemoteEditStr(r),
 			Key:                  hex.EncodeToString(r.Key[:]),
 			KeyLabel:             string(r.KeyLabel),

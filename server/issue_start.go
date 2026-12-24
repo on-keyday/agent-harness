@@ -335,7 +335,11 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 	shown.Repo = repo // the prompt names where the task runs
 	prompt := issuePrompt(shown, *snap.Decision, spec.Cond)
 	var actErr error
-	if s.taskHandler != nil && !s.taskHandler.profileOffered(repo, in.Selector, taskID, agent) {
+	offered := true
+	if s.taskHandler != nil {
+		offered, _ = s.taskHandler.profileOffered(repo, in.Selector, taskID, agent)
+	}
+	if !offered {
 		// As `session new --agent` in the background: a name no candidate runner
 		// advertises is refused now rather than left queued until the queue
 		// timeout. No candidate at all still queues, as it does there.

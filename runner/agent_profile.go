@@ -334,8 +334,8 @@ func (ps *ProfileSet) ResolveBinPaths() []string {
 	return warns
 }
 
-// agentProfileJSON is the --agent-profiles wire shape: a JSON array of
-// objects, one per extra profile.
+// agentProfileJSON is one profile as --agent-profiles (a JSON array of the
+// extra ones) and an agents file (agents_file.go) write it.
 type agentProfileJSON struct {
 	Name                  string   `json:"name"`
 	Bin                   string   `json:"bin"`
@@ -359,6 +359,30 @@ type agentProfileJSON struct {
 	LogFormat string `json:"logFormat"`
 }
 
+// profile is r as a profile; what a profile set requires of it is NewProfileSet's.
+func (r agentProfileJSON) profile() (AgentProfile, error) {
+	ip, err := ParseInteractivePrompt(r.InteractivePrompt)
+	if err != nil {
+		return AgentProfile{}, err
+	}
+	return AgentProfile{
+		Name:                  r.Name,
+		Bin:                   r.Bin,
+		AgentArgs:             r.AgentArgs,
+		OneshotArgv:           r.OneshotArgv,
+		ResumeOneshotArgv:     r.ResumeOneshotArgv,
+		InteractiveArgv:       r.InteractiveArgv,
+		ResumeInteractiveArgv: r.ResumeInteractiveArgv,
+		InteractivePrompt:     ip,
+		StreamAdapter:         r.StreamAdapter,
+		StreamOnly:            r.StreamOnly,
+		TranscriptStore:       r.TranscriptStore,
+		Isolated:              r.Isolated,
+		ExecEntry:             r.ExecEntry,
+		ForwardEntry:          r.ForwardEntry,
+	}, nil
+}
+
 // ParseAgentProfilesJSON parses the JSON array accepted by --agent-profiles
 // into extra AgentProfile values. An empty string parses to (nil, nil).
 func ParseAgentProfilesJSON(s string) ([]AgentProfile, error) {
@@ -374,26 +398,11 @@ func ParseAgentProfilesJSON(s string) ([]AgentProfile, error) {
 		if r.Name == "" {
 			return nil, fmt.Errorf("--agent-profiles[%d]: name is required", i)
 		}
-		ip, err := ParseInteractivePrompt(r.InteractivePrompt)
+		p, err := r.profile()
 		if err != nil {
 			return nil, fmt.Errorf("--agent-profiles[%d] (%s): %w", i, r.Name, err)
 		}
-		out = append(out, AgentProfile{
-			Name:                  r.Name,
-			Bin:                   r.Bin,
-			AgentArgs:             r.AgentArgs,
-			OneshotArgv:           r.OneshotArgv,
-			ResumeOneshotArgv:     r.ResumeOneshotArgv,
-			InteractiveArgv:       r.InteractiveArgv,
-			ResumeInteractiveArgv: r.ResumeInteractiveArgv,
-			InteractivePrompt:     ip,
-			StreamAdapter:         r.StreamAdapter,
-			StreamOnly:            r.StreamOnly,
-			TranscriptStore:       r.TranscriptStore,
-			Isolated:              r.Isolated,
-			ExecEntry:             r.ExecEntry,
-			ForwardEntry:          r.ForwardEntry,
-		})
+		out = append(out, p)
 	}
 	return out, nil
 }
@@ -414,7 +423,7 @@ func (ps ProfileSet) UnrecognisedTranscriptStores(known []string) []string {
 }
 
 // TranscriptStores returns the distinct store kinds the profiles name, in
-// profile order, each with the Bin of every profile naming it (after
+// profile order, each with the distinct Bins of the profiles naming it (after
 // ResolveBinPaths, the exact binaries those agents run): several profiles —
 // an agent and its sandboxed variant — share one store, which is asked once.
 // Which of the bins a store runs, if any, is the helper's to decide; so is
@@ -433,7 +442,9 @@ func (ps ProfileSet) TranscriptStores() []transcriptproto.Store {
 			at[k] = i
 			out = append(out, transcriptproto.Store{Kind: k})
 		}
-		out[i].Bins = append(out[i].Bins, p.Bin)
+		if !slices.Contains(out[i].Bins, p.Bin) {
+			out[i].Bins = append(out[i].Bins, p.Bin)
+		}
 	}
 	return out
 }

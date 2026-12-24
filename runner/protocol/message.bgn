@@ -51,6 +51,9 @@ enum RunnerMessageType:
                                    # answer set reads_task_usage
     roots_edited                   # appended: the answer to an edit_roots; only toward the
                                    # server that asked
+    runner_agents                  # appended: the agent profiles in use, after the runner reread
+                                   # its agents file; replaces what the hello registered. A server
+                                   # from before it drops the message and keeps the connection
 
 enum RunnerRequestType:
     :u8
@@ -569,13 +572,19 @@ enum WaitReason:
     :u8
     none = 0
     no_candidate = 1  # no connected runner has the repo as a root and matches
-                      # the selector and advertises the profile
+                      # the selector (or the caller may not be told more:
+                      # lacks_agent)
     all_busy = 2      # candidates exist and none has a free slot
     # The selector names runners (not any), runners it picks are connected and
     # would take the task, and none of them has the repo as a root -- a root
     # must BE the repo (G9). TaskInfo.wait_selector says which runners.
     # Appended.
     lacks_root = 3
+    # Runners that have the repo as a root and match the selector are
+    # connected, and none of them advertises the task's agent: it was removed
+    # from their agents file, or never there. The task is placed when one
+    # offers it. TaskInfo.agent_profile says which. Appended.
+    lacks_agent = 4
 
 # The conditions of a background run (A-D7). In every *_ms field 0 means the
 # server's default; for deadline_ms 0 means absent, which a background open
@@ -813,6 +822,7 @@ format RunnerMessage:
         RunnerMessageType.task_exec_place => task_exec_place :TaskExecPlace
         RunnerMessageType.task_usage => task_usage :TaskUsage
         RunnerMessageType.roots_edited => roots_edited :RootsEdited
+        RunnerMessageType.runner_agents => runner_agents :RunnerAgents
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -884,6 +894,25 @@ format RunnerConfig:
         error :[error_len]u8     # at most 256 bytes
     if roots_streamed == 1:
         roots_stream_id :u64
+
+# RunnerAgents is a runner's agent profiles after it reread its agents file
+# (docs/superpowers/specs/2026-12-24-runner-agents-reload-design.md §5.3): the
+# hello's agent_bin, agent_profiles and isolated_state, which the server puts
+# in place of the registered ones, and the reason of the last reread that
+# failed (then the rest is what is still in use). Apart from RunnerConfig,
+# whose file is read by a watcher of its own. Always one datagram: the runner
+# refuses a file whose names together pass 512 bytes.
+format RunnerAgents:
+    agent_bin_len :u8
+    agent_bin :[agent_bin_len]u8     # the default profile's binary, basename
+    isolated_state :u1               # RunnerHello.isolated_state
+    error_present :u1
+    reserved :u6
+    agent_profiles_len :u8
+    agent_profiles :[agent_profiles_len]AgentProfileName   # default first
+    if error_present == 1:
+        error_len :u16
+        error :[error_len]u8         # at most 256 bytes
 
 # RootsBody: a RunnerConfig's roots when they do not fit one datagram.
 format RootsBody:
@@ -1835,7 +1864,10 @@ format RunnerInfo:
     # 1 = its roots file in use says "remote_edit": true
     # (RunnerConfig.remote_edit): a client offers the edits only then.
     remote_edit :u1
-    reserved :u6
+    # 1 = agents_file_error follows maintenance: the runner's last reread of its
+    # agents file failed, and why (agents-reload spec A9).
+    agents_file_error_present :u1
+    reserved :u5
     if root_modes_present == 1:
         root_modes :[allowed_roots_len]TaskWorkMode
     if roots_file_error_present == 1:
@@ -1855,6 +1887,9 @@ format RunnerInfo:
         last_update :RunnerUpdateRecord
     if maintenance_present == 1:
         maintenance :MaintenanceInfo
+    if agents_file_error_present == 1:
+        agents_file_error_len :u16
+        agents_file_error :[agents_file_error_len]u8
 
 enum RunnerLink:
     :u8
@@ -3554,7 +3589,8 @@ format OpenInteractiveResponse:
                        # PTY claude session.
     # Why the request was refused, when the server can say more than the
     # status: on scope_not_permitted the refused id and which bound refused
-    # it; on pinned_lacks_root the runner and the repo. Empty otherwise; a
+    # it; on pinned_lacks_root the runner and the repo; on profile_unavailable
+    # the agent and what the repo's runners offer. Empty otherwise; a
     # client prints its fixed text then.
     error_msg_len :u16
     error_msg :[error_msg_len]u8

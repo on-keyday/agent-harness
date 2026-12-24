@@ -182,6 +182,7 @@ scripts-test:
 	python3 -m py_compile scripts/sandbox/probe_forward.py
 	python3 -m unittest discover -s examples/memory-viewer -p '*_test.py'
 	python3 scripts/test_agent_presets.py
+	python3 scripts/test_agents_file.py
 	python3 scripts/test_stop_build_start.py
 	python3 scripts/test_ssh_reach.py
 	python3 scripts/test_tour_draw.py

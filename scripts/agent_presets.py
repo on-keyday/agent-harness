@@ -690,6 +690,27 @@ def _has_flag(args: list[str], name: str) -> bool:
     return any(a == name or a.startswith(eq_prefix) for a in args)
 
 
+def _profile_entry(name: str) -> dict:
+    """Preset *name* as one agent profile, every key written out."""
+    p = KNOWN_AGENT_PRESETS[name]
+    return {
+        "name": name,
+        "bin": p["bin"],
+        "oneshotArgv": p["oneshotArgv"].split(),
+        "resumeOneshotArgv": p["resumeOneshotArgv"].split(),
+        "interactiveArgv": p["interactiveArgv"].split(),
+        "resumeInteractiveArgv": p["resumeInteractiveArgv"].split(),
+        "interactivePrompt": p["interactivePrompt"],
+        "streamAdapter": p["streamAdapter"],
+        "streamOnly": p["streamOnly"],
+        "transcriptStore": p["transcriptStore"],
+        "agentArgs": p["agentArgs"].split(),
+        "isolated": p["isolated"],
+        "execEntry": list(p["execEntry"]),
+        "forwardEntry": list(p["forwardEntry"]),
+    }
+
+
 def agent_profiles_json(names: list[str]) -> str:
     """The ``--agent-profiles`` JSON for preset *names*, in the wire shape
     runner.ParseAgentProfilesJSON expects (runner/agent_profile.go): argv
@@ -699,28 +720,37 @@ def agent_profiles_json(names: list[str]) -> str:
     from this table rather than from a copy of it. Raises KeyError for a name
     that is not a preset; expand_agents_preset validates names first.
     """
-    profiles = []
-    for n in names:
-        p = KNOWN_AGENT_PRESETS[n]
-        profiles.append(
-            {
-                "name": n,
-                "bin": p["bin"],
-                "oneshotArgv": p["oneshotArgv"].split(),
-                "resumeOneshotArgv": p["resumeOneshotArgv"].split(),
-                "interactiveArgv": p["interactiveArgv"].split(),
-                "resumeInteractiveArgv": p["resumeInteractiveArgv"].split(),
-                "interactivePrompt": p["interactivePrompt"],
-                "streamAdapter": p["streamAdapter"],
-                "streamOnly": p["streamOnly"],
-                "transcriptStore": p["transcriptStore"],
-                "agentArgs": p["agentArgs"].split(),
-                "isolated": p["isolated"],
-                "execEntry": list(p["execEntry"]),
-                "forwardEntry": list(p["forwardEntry"]),
-            }
+    return json.dumps([_profile_entry(n) for n in names])
+
+
+def preset_names(agents_csv: str, with_agent_args: bool = False) -> list[str]:
+    """The presets *agents_csv* names, a set keyword expanded for this host,
+    the default first. Raises AgentsPresetError as expand_agents_preset says;
+    *with_agent_args*: the caller gave runner --agent-args, which a set
+    refuses."""
+    names = [n.strip() for n in agents_csv.split(",") if n.strip()]
+    if not names:
+        raise AgentsPresetError("--agents requires at least one agent name")
+    if keyword := next((n for n in names if n in _SET_KEYWORDS), None):
+        if names != [keyword]:
+            raise AgentsPresetError(f"--agents {keyword} names a set of presets; do not combine it with others: {names!r}")
+        if with_agent_args:
+            _refuse_slot_agent_args_with_all([_AGENT_ARGS_FLAG], keyword)
+        names = _keyword_presets(keyword)
+        if not names:
+            needs = "podman plus a base agent's binary" if keyword == ALL_SANDBOX else "a preset's binary"
+            raise AgentsPresetError(
+                f"--agents {keyword}: nothing launchable here (needs {needs} on this PATH; "
+                f"known presets: {sorted(KNOWN_AGENT_PRESETS)})"
+            )
+
+    unknown = [n for n in names if n not in KNOWN_AGENT_PRESETS]
+    if unknown:
+        raise AgentsPresetError(
+            f"no built-in preset for {unknown!r}; use --agent-profiles JSON "
+            f"directly (known presets: {sorted(KNOWN_AGENT_PRESETS)})"
         )
-    return json.dumps(profiles)
+    return names
 
 
 def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]:
@@ -771,7 +801,7 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     A caller's --agent-args is refused on the same grounds when
     the default preset carries its own (Go's flag package keeps the last
     value, so one would silently replace the other), and allowed otherwise.
-    runner.py goes through apply_agents_preset, which folds the caller's into
+    apply_agents_preset folds the caller's into
     the preset's instead of refusing.
 
     ``all`` (alone) expands to launchable_presets(): every preset whose
@@ -784,28 +814,7 @@ def expand_agents_preset(agents_csv: str, existing_args: list[str]) -> list[str]
     "gemini" — no authoritative built-in argv exists in this repo for it;
     pass --agent-profiles JSON directly).
     """
-    names = [n.strip() for n in agents_csv.split(",") if n.strip()]
-    if not names:
-        raise AgentsPresetError("--agents requires at least one agent name")
-    if keyword := next((n for n in names if n in _SET_KEYWORDS), None):
-        if names != [keyword]:
-            raise AgentsPresetError(f"--agents {keyword} names a set of presets; do not combine it with others: {names!r}")
-        _refuse_slot_agent_args_with_all(existing_args, keyword)
-        names = _keyword_presets(keyword)
-        if not names:
-            needs = "podman plus a base agent's binary" if keyword == ALL_SANDBOX else "a preset's binary"
-            raise AgentsPresetError(
-                f"--agents {keyword}: nothing launchable here (needs {needs} on this PATH; "
-                f"known presets: {sorted(KNOWN_AGENT_PRESETS)})"
-            )
-
-    unknown = [n for n in names if n not in KNOWN_AGENT_PRESETS]
-    if unknown:
-        raise AgentsPresetError(
-            f"no built-in preset for {unknown!r}; use --agent-profiles JSON "
-            f"directly (known presets: {sorted(KNOWN_AGENT_PRESETS)})"
-        )
-
+    names = preset_names(agents_csv, _has_flag(existing_args, _AGENT_ARGS_FLAG))
     default = KNOWN_AGENT_PRESETS[names[0]]
     flags = _CONFLICTING_FLAGS
     if default["agentArgs"]:
@@ -873,22 +882,9 @@ def _refuse_slot_agent_args_with_all(args: list[str], keyword: str = ALL) -> Non
         )
 
 
-def apply_agents_preset(agents_csv: str, args: list[str]) -> list[str]:
-    """runner.py's entry point: the expanded preset flags followed by *args*,
-    with a caller's --agent-args FOLDED into the default preset's own.
-
-    Folded rather than refused because runner --agent-args is also how a
-    sandbox slot hands the wrapper its own control flags (`--firewall`,
-    `--omit-harness-cli`; scripts/sandbox/README.md), which must keep working
-    beside the preset's skip-the-prompt flag. The preset's tokens come first,
-    and a caller token equal to one of them is dropped, so a slot still passing
-    the flag the preset now carries does not hand the agent it twice.
-
-    When the default preset carries no agentArgs this is
-    ``expand_agents_preset(agents_csv, args) + args`` unchanged.
-    """
-    if keyword := _set_keyword(agents_csv):
-        _refuse_slot_agent_args_with_all(args, keyword)
+def split_agent_args(args: list[str]) -> tuple[str | None, list[str]]:
+    """The caller's --agent-args value (None when not given) and *args* without
+    it."""
     caller: str | None = None
     rest: list[str] = []
     i = 0
@@ -905,12 +901,12 @@ def apply_agents_preset(agents_csv: str, args: list[str]) -> list[str]:
             continue
         rest.append(a)
         i += 1
+    return caller, rest
 
-    out = expand_agents_preset(agents_csv, rest)
-    if caller is None or "--agent-args" not in out:
-        return expand_agents_preset(agents_csv, args) + args
-    at = out.index("--agent-args") + 1
-    preset = out[at].split()
+
+def _fold_agent_args(preset_args: str, caller: str) -> list[str]:
+    """The preset's own agent args followed by the caller's."""
+    preset = preset_args.split()
     extra = caller.split()
     # The preset's flags are dropped from the caller's only as the whole
     # sequence: `--permission-mode auto` is a flag and its value, and folding
@@ -921,5 +917,59 @@ def apply_agents_preset(agents_csv: str, args: list[str]) -> list[str]:
         if extra[i:i + n] == preset:
             del extra[i:i + n]
             break
-    out[at] = " ".join(preset + extra)
+    return preset + extra
+
+
+# What an agents file leaves out: a key at the value agent-runner takes when it
+# is absent. An agent-runner older than a key refuses a file that names it, so
+# naming it only where it says something keeps the rest readable there.
+_PROFILE_DEFAULTS = {"interactivePrompt": "argv", "streamAdapter": "", "streamOnly": False,
+                     "transcriptStore": "", "isolated": False}
+
+
+def agents_file_profiles(agents_csv: str, agent_args: str | None = None) -> list[dict]:
+    """What ``--agents`` *agents_csv* with ``--agent-args`` *agent_args* offers,
+    as the "agents" of an agent-runner --agents-file: the profiles
+    apply_agents_preset makes the flags of. The first is the default; it has no
+    "name", so agent-runner names it after its bin, as --agent-bin does and as
+    tasks and schedules have recorded it."""
+    entries = [_profile_entry(n) for n in preset_names(agents_csv, agent_args is not None)]
+    del entries[0]["name"]
+    if agent_args is not None:
+        entries[0]["agentArgs"] = _fold_agent_args(" ".join(entries[0]["agentArgs"]), agent_args)
+    return [{k: v for k, v in e.items() if v != [] and _PROFILE_DEFAULTS.get(k) != v} for e in entries]
+
+
+def refuse_profile_flags(args: list[str]) -> None:
+    """Refuse a caller's explicit profile flags beside --agents."""
+    if conflicting := [f for f in _CONFLICTING_FLAGS if _has_flag(args, f)]:
+        raise AgentsPresetError(
+            f"--agents conflicts with explicit {conflicting}; pass one or "
+            "the other, not both, in a single runner.py up invocation"
+        )
+
+
+def apply_agents_preset(agents_csv: str, args: list[str]) -> list[str]:
+    """For a runner started from flags (local-harness.py; runner.py writes an
+    agents file instead, agents_file.py): the preset flags followed by *args*,
+    with a caller's --agent-args FOLDED into the default preset's own.
+
+    Folded rather than refused because runner --agent-args is also how a
+    sandbox slot hands the wrapper its own control flags (`--firewall`,
+    `--omit-harness-cli`; scripts/sandbox/README.md), which must keep working
+    beside the preset's skip-the-prompt flag. The preset's tokens come first,
+    and a caller token equal to one of them is dropped, so a slot still passing
+    the flag the preset now carries does not hand the agent it twice.
+
+    When the default preset carries no agentArgs this is
+    ``expand_agents_preset(agents_csv, args) + args`` unchanged.
+    """
+    if keyword := _set_keyword(agents_csv):
+        _refuse_slot_agent_args_with_all(args, keyword)
+    caller, rest = split_agent_args(args)
+    out = expand_agents_preset(agents_csv, rest)
+    if caller is None or "--agent-args" not in out:
+        return expand_agents_preset(agents_csv, args) + args
+    at = out.index("--agent-args") + 1
+    out[at] = " ".join(_fold_agent_args(out[at], caller))
     return out + rest

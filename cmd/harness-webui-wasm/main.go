@@ -2046,6 +2046,9 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// Why the last reread of its roots file failed, "" when
 					// it read well (roots-reload spec R4).
 					"rootsFileError": runnerRootsFileError(r),
+					// The same for its agents file; the agents are then the
+					// ones in use.
+					"agentsFileError": cli.RunnerAgentsFileError(r),
 					// The roots with their two switches, and whether the
 					// runner takes edits of them: ls's remote_edit= word,
 					// and how to allow them ("" when it does).

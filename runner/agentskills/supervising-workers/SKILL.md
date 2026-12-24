@@ -234,8 +234,10 @@ TASK_ID=$(harness-cli session new --background --repo /path/to/repo --agent clau
   `end=deadline`, `end=blocked_timeout`, … While it runs the row shows
   `run=bg deadline=<time left> until=<clock time>`, and while queued
   `wait=all_busy` (runners that could take it are full), `wait=no_candidate`
-  (none could) or `wait=lacks_root:<runner>` (the runner you pinned is
-  connected, and none of its roots is the repo). The reason is about runners,
+  (none could), `wait=lacks_root:<runner>` (the runner you pinned is
+  connected, and none of its roots is the repo) or `wait=lacks_agent:<agent>`
+  (no runner with the repo offers that agent any more; the task starts when one
+  does, so cancel it or tell the operator). The reason is about runners,
   so a caller without `runner_view`, or whose `runner_view` does not name every
   runner it rests on, sees no `wait=` at all.
 - **A directory its agent has never trusted stops the run at the trust

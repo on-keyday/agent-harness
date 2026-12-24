@@ -61,9 +61,10 @@ func (hostSockets) Ready(context.Context) error { return nil }
 // forwardSocketsFor is where the runner end of a forward on a task goes
 // (forward-place spec F1, F3), or why it must not be opened. host=1 was
 // admitted through forward_local_host / forward_remote_host. host=0 goes where
-// the task's agent runs, which this runner reads from its own profile; the
-// name of the profile is the one the server recorded for the task, no part of
-// the client's request. It never falls back to the host.
+// the task's agent runs, which this runner reads from the profile it started
+// the task under (profilesFor); the name of the profile is the one the server
+// recorded for the task, no part of the client's request. It never falls back
+// to the host.
 func (s *Session) forwardSocketsFor(taskIDHex, agentProfile string, host bool) (sockets forwardSockets, refusal string) {
 	if s.worktreeDirFor(taskIDHex) == "" {
 		return nil, "unknown task"
@@ -71,7 +72,7 @@ func (s *Session) forwardSocketsFor(taskIDHex, agentProfile string, host bool) (
 	if host {
 		return hostSockets{}, ""
 	}
-	entry, refusal := s.Profiles.ForwardPlace(agentProfile)
+	entry, refusal := s.profilesFor(taskIDHex, agentProfile).ForwardPlace(agentProfile)
 	switch {
 	case refusal != "":
 		return nil, refusal

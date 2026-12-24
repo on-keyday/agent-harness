@@ -889,7 +889,7 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     load: "8/8", full: true,
     agents: ["claude", "codex"], roots: ["/a", "/b"],
     id: "01234567", cid: "ws:h:1-2", key: "gmk", maint: "none", lastMaint: [], link: "dial:3fa9c012",
-    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", relay: "", machine: null,
+    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", agentsFileError: "", relay: "", machine: null,
   });
 });
 
@@ -936,6 +936,9 @@ test("a runner row carries its roots-file error, empty without one", () => {
   eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1, rootsFileError: "roots file: unexpected EOF" }).rootsFileError,
     "roots file: unexpected EOF");
   eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1 }).rootsFileError, "");
+  eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1, agentsFileError: "agents file: unexpected EOF" }).agentsFileError,
+    "agents file: unexpected EOF");
+  eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1 }).agentsFileError, "");
 });
 
 test("a runner row falls back where a runner reported nothing", () => {

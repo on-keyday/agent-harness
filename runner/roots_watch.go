@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/on-keyday/agent-harness/appwire"
@@ -17,38 +16,19 @@ import (
 // spec R2).
 const RootsWatchInterval = 2 * time.Second
 
-// maxRootsErrorLen bounds the reason of a failed reread on the wire.
-const maxRootsErrorLen = 256
-
-// fileStamp is what a poll compares: a change is the stamp moving.
-type fileStamp struct {
-	ok   bool
-	mod  time.Time
-	size int64
-	err  string
-}
-
 // RootsWatcher rereads a roots file while the runner runs (roots-reload spec
 // §5.2): a changed file is read once its stamp held still for two polls; a
 // good one replaces State and is reported, a bad one changes nothing and its
 // reason is reported once.
 type RootsWatcher struct {
-	Path  string
+	watchedFile
 	State *RootsState
-	Stat  func(string) (os.FileInfo, error)
-	Read  func(string) ([]byte, error)
 	// Send reports a configuration to the server on the current connection.
 	Send func(protocol.RunnerConfig) error
 	// SendTargets, when set, reports the roots file's update targets beside
 	// every configuration (runner update); nil sends none.
 	SendTargets func([]UpdateEntry) error
 	Logger      *slog.Logger
-
-	mu      sync.Mutex
-	applied fileStamp // the stamp the state was last read at (or failed at)
-	last    fileStamp // the stamp the previous poll saw
-	lastErr string    // the reason in force; "" when the file read well
-	sentErr string    // the reason the server was last told
 }
 
 // NewRootsWatcher watches path for state; send reports to the server.
@@ -56,7 +36,7 @@ func NewRootsWatcher(path string, state *RootsState, send func(protocol.RunnerCo
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &RootsWatcher{Path: path, State: state, Stat: os.Stat, Read: os.ReadFile, Send: send, Logger: logger}
+	return &RootsWatcher{watchedFile: watchedFile{Path: path, Stat: os.Stat, Read: os.ReadFile}, State: state, Send: send, Logger: logger}
 }
 
 // Prime takes the file as it is now as already read: the state was built
@@ -64,53 +44,24 @@ func NewRootsWatcher(path string, state *RootsState, send func(protocol.RunnerCo
 func (w *RootsWatcher) Prime() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.applied = w.stamp()
-	w.last = w.applied
-}
-
-func (w *RootsWatcher) stamp() fileStamp {
-	fi, err := w.Stat(w.Path)
-	if err != nil {
-		return fileStamp{err: err.Error()}
-	}
-	return fileStamp{ok: true, mod: fi.ModTime(), size: fi.Size()}
+	w.prime()
 }
 
 // Run polls until ctx ends.
 func (w *RootsWatcher) Run(ctx context.Context, interval time.Duration) {
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			w.Poll()
-		}
-	}
+	pollUntil(ctx, interval, w.Poll)
 }
 
 // Poll is one look at the file.
 func (w *RootsWatcher) Poll() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	s := w.stamp()
-	if s == w.applied {
-		w.last = s
+	data, due, err := w.next("roots file")
+	if !due {
 		return
 	}
-	if s != w.last {
-		w.last = s // moving: wait for it to hold still
-		return
-	}
-	w.applied = s
-	if !s.ok {
-		w.fail(fmt.Sprintf("roots file %s: %s", w.Path, s.err))
-		return
-	}
-	data, err := w.Read(w.Path)
 	if err != nil {
-		w.fail(fmt.Sprintf("roots file %s: %v", w.Path, err))
+		w.fail(err.Error())
 		return
 	}
 	c, err := ParseRootsConfig(data)
@@ -150,12 +101,9 @@ func (w *RootsWatcher) apply(c RootsConfig) {
 }
 
 func (w *RootsWatcher) fail(reason string) {
-	if len(reason) > maxRootsErrorLen {
-		reason = reason[:maxRootsErrorLen]
-	}
+	reason, told := w.failed(reason)
 	w.Logger.Warn("roots file not reread; keeping the roots in use", "reason", reason)
-	w.lastErr = reason
-	if reason == w.sentErr {
+	if told {
 		return
 	}
 	w.report()
@@ -166,7 +114,7 @@ func (w *RootsWatcher) fail(reason string) {
 func (w *RootsWatcher) report() {
 	if err := w.Send(RunnerConfigOf(w.State.Load(), w.lastErr)); err != nil {
 		w.Logger.Info("roots file: configuration not sent", "err", err)
-		w.sentErr = "\x00unsent" // differs from every reason, so the next one goes out
+		w.sentErr = unsentReason
 		return
 	}
 	w.sentErr = w.lastErr
@@ -224,10 +172,7 @@ func (r *TaskRegistry) SendRunnerConfig(c protocol.RunnerConfig) error {
 	if err != nil {
 		return err
 	}
-	r.mu.Lock()
-	sender := r.sender
-	ready := sender != nil && sender == r.answered
-	r.mu.Unlock()
+	sender, ready := r.answeredSender()
 	if !ready {
 		return ErrNoConnection // OnConnected sends it once the hello is answered
 	}
@@ -254,6 +199,14 @@ func (r *TaskRegistry) SendRunnerConfig(c protocol.RunnerConfig) error {
 		sm.SetRunnerConfig(s)
 		return sm.Append([]byte{byte(appwire.AppKind_RunnerControl)})
 	})
+}
+
+// answeredSender is the current connection's sender, and whether the server
+// answered its hello: before that the runner may volunteer nothing on it.
+func (r *TaskRegistry) answeredSender() (TaskSender, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sender, r.sender != nil && r.sender == r.answered
 }
 
 // markHelloSeen records that s's connection had its hello answered. An answer

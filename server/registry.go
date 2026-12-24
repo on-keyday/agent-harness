@@ -84,6 +84,9 @@ type RunnerEntry struct {
 	// file failed ("" = it read well, or was never reread); its roots above
 	// are then the ones still in use (roots-reload spec R4).
 	RootsFileError string
+	// AgentsFileError is RootsFileError for the runner's agents file
+	// (RunnerAgents.error).
+	AgentsFileError string
 	// Transcripts: the runner answers transcript requests (RunnerHello's
 	// transcripts bit, pillar B). One without it is never sent one: an unknown
 	// request type makes it drop the connection.
@@ -728,6 +731,24 @@ func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes 
 	e.RemoteEdit = remoteEdit
 	e.MaxTasks = maxTasks
 	e.RootsFileError = rootsErr
+	return e.snapshot(), true
+}
+
+// UpdateAgents puts the agents a runner reread from its agents file in place
+// of what its hello registered (agents-reload spec §5.4): the profiles, the
+// default's binary, the isolated-state bit, and the reread's error. Nothing
+// else changes. Reports the entry after, and whether id is known.
+func (r *Registry) UpdateAgents(id objproto.ConnectionID, bin string, profiles []string, isolatedState bool, agentsErr string) (RunnerEntry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.runners[id]
+	if !ok {
+		return RunnerEntry{}, false
+	}
+	e.AgentBin = bin
+	e.AgentProfiles = append([]string(nil), profiles...)
+	e.IsolatedState = isolatedState
+	e.AgentsFileError = agentsErr
 	return e.snapshot(), true
 }
 

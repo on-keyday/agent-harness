@@ -245,7 +245,8 @@ func RunStr(t *protocol.TaskInfo) string {
 // WaitStr is why a queued background task waits, in the wait reason's schema
 // name (placing when a runner can take it and Tick is about to); lacks_root
 // adds the runner it names, by the task's own selector — lacks_root:cloud-vm
-// — which is left off on a row that carries none (the parent hop). Shared by
+// — which is left off on a row that carries none (the parent hop), and
+// lacks_agent the agent nobody offers: lacks_agent:codex. Shared by
 // RunStr and the TUI's Run cell.
 func WaitStr(t *protocol.TaskInfo) string {
 	switch t.WaitReason {
@@ -255,6 +256,12 @@ func WaitStr(t *protocol.TaskInfo) string {
 		w := EnumWireName(t.WaitReason.String())
 		if r := waitRunner(t); r != "" {
 			w += ":" + r
+		}
+		return w
+	case protocol.WaitReason_LacksAgent:
+		w := EnumWireName(t.WaitReason.String())
+		if len(t.AgentProfile) > 0 {
+			w += ":" + string(t.AgentProfile)
 		}
 		return w
 	}

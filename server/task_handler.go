@@ -2194,7 +2194,8 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// A background open is queued, never placed here (A-D4); Tick places it.
 	if h.resolveRunMode(req, resumeTarget) == protocol.RunMode_Background {
 		return h.openBackground(backgroundOpen{
-			req: req, kind: kind, origin: origin, creator: creator, grant: grant,
+			view: p.RunnerView(),
+			req:  req, kind: kind, origin: origin, creator: creator, grant: grant,
 			resumeHex: existingTaskIDHex, target: resumeTarget, exactRec: exactRec, repo: repo, args: args, prompt: prompt,
 			record: record, noPTY: noPTY, layout: layout, resume: resume, rec: rec,
 		}), nil
@@ -2309,7 +2310,9 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// SubmitStatus.profile_unavailable) rather than a generic "no runner" —
 		// never silently fall back to a runner's own default.
 		slog.Info("handleOpenInteractive: profile unavailable", "repo", repo, "profile", profile)
-		return errResp(protocol.OpenInteractiveStatus_ProfileUnavailable)
+		resp, body := errResp(protocol.OpenInteractiveStatus_ProfileUnavailable)
+		resp.SetErrorMsg([]byte(profileUnavailableText(p.RunnerView(), profile, repo, cands)))
+		return resp, body
 	case len(combos) > 1 && slices.ContainsFunc(combos, func(c interactiveCombo) bool { return !rv.Shows(c.Entry.Key) }):
 		// The candidates name a runner this caller may not be shown
 		// (runner-view spec §5.3): it is told what it can fix and nothing more.
@@ -2999,6 +3002,10 @@ func toRunnerInfoAt(r RunnerEntry, now time.Time) protocol.RunnerInfo {
 	if r.RootsFileError != "" {
 		info.SetRootsFileErrorPresent(true)
 		info.SetRootsFileError([]byte(r.RootsFileError))
+	}
+	if r.AgentsFileError != "" {
+		info.SetAgentsFileErrorPresent(true)
+		info.SetAgentsFileError([]byte(r.AgentsFileError))
 	}
 	if r.Build != nil {
 		info.SetBuildReported(true)

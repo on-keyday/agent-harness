@@ -61,6 +61,14 @@ func rootsOf(cfg Config) []Root {
 	return RootsFromFlags(cfg.AllowedRoots, cfg.NoWorktree, cfg.ForceInjectHarnessSettings)
 }
 
+// profilesOf is the agent profiles cfg serves now.
+func profilesOf(cfg Config) ProfileSet {
+	if cfg.AgentsState != nil {
+		return cfg.AgentsState.Load()
+	}
+	return cfg.Profiles
+}
+
 // Config holds the configuration for the runner connection.
 type Config struct {
 	// ServerCandidates are the server addresses this runner dials, tried in
@@ -106,6 +114,12 @@ type Config struct {
 	// extra profiles (advertised as RunnerHello.agent_profiles). See
 	// runner/agent_profile.go and buildRunnerHello.
 	Profiles ProfileSet
+	// AgentsState, when set, is the current profiles, which a reread of the
+	// agents file replaces; it wins over Profiles.
+	AgentsState *AgentsState
+	// AgentsWatcher, when set, rereads the agents file; told of each
+	// connection as RootsWatcher is.
+	AgentsWatcher *AgentsWatcher
 
 	// TranscriptHelper is --transcript-helper (Session.TranscriptHelper).
 	TranscriptHelper string
@@ -518,6 +532,7 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		rootsWatcher:     cfg.RootsWatcher,
 		AllowedRoots:     cfg.AllowedRoots,
 		Profiles:         cfg.Profiles,
+		agentsState:      cfg.AgentsState,
 		TranscriptHelper: cfg.TranscriptHelper,
 		ServerCID:        serverCID,
 		Hostname:         cfg.Hostname,
@@ -646,6 +661,9 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		if cfg.RootsWatcher != nil {
 			cfg.RootsWatcher.OnConnected()
 		}
+		if cfg.AgentsWatcher != nil {
+			cfg.AgentsWatcher.OnConnected()
+		}
 		if cfg.HostStats != nil {
 			cfg.HostStats.OnConnected()
 		}
@@ -720,26 +738,17 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	// server writes a task's recorded mode only to a runner that did.
 	hh.SetRootModesPresent(true)
 	hh.SetRootModes(modes)
-	// agent_bin advertises the default profile's basename (empty ProfileSet →
-	// Resolve("") errors and the zero-value AgentProfile{} yields "", the same
-	// as an unset --agent-bin previously did).
-	defaultProfile, _ := cfg.Profiles.Resolve("")
-	hh.SetAgentBin([]byte(agentBinBase(defaultProfile.Bin)))
-	names := cfg.Profiles.Names()
-	profileNames := make([]protocol.AgentProfileName, 0, len(names))
-	for _, n := range names {
-		var pn protocol.AgentProfileName
-		pn.SetName([]byte(n))
-		profileNames = append(profileNames, pn)
-	}
-	hh.SetAgentProfiles(profileNames)
+	// The agents as runner_agents carries them after a reread (agents_watch.go).
+	agents := RunnerAgentsOf(profilesOf(cfg), "")
+	hh.SetAgentBin(agents.AgentBin)
+	hh.SetAgentProfiles(agents.AgentProfiles)
 	hh.SetSkillsInjected(skillsInjected(served))
 	// This build answers RunnerRequestType.transcript (pillar B); the server
 	// asks no runner that does not say so.
 	hh.SetTranscripts(true)
 	hh.SetOneshotSessions(true)
 	hh.SetHostLogs(true)
-	hh.SetIsolatedState(cfg.Profiles.IsolatedState())
+	hh.SetIsolatedState(agents.IsolatedState())
 	return hh
 }
 

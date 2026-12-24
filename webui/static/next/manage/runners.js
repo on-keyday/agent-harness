@@ -199,6 +199,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
     ]}>
     <${MachineGauges} machine=${m.machine} />
     <div class="manage-chips-static">${m.agents.map((a) => html`<${Badge} key=${a} tone="info">${a}<//>`)}</div>
+    ${m.agentsFileError ? html`<p class="manage-warn">agents file: not reread — ${m.agentsFileError}</p>` : null}
     <div class="manage-mono">${m.roots.map((x) => html`<div key=${x}>${x}</div>`)}</div>
     ${m.rootsFileError ? html`<p class="manage-warn">roots file: not reread — ${m.rootsFileError}</p>` : null}
     ${roots ? html`<${RootsDialog} r=${r} tasks=${tasks} onClose=${() => setRoots(false)} />` : null}

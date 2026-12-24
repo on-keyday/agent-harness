@@ -295,6 +295,15 @@ def _strip_flag(args: list[str], name: str) -> list[str]:
     return out
 
 
+def running_pid(slot: str, bin_name: str) -> int:
+    """The pid of *slot*'s running daemon, 0 when it is not up."""
+    try:
+        pid = int(pid_file(slot).read_text().strip())
+    except (OSError, ValueError):
+        return 0
+    return pid if pid > 0 and verify_owner(pid, bin_name) else 0
+
+
 def daemon_up(slot: str, bin_name: str, *args: str) -> int:
     """Start *bin_name* detached, recording state under *slot*.
 
@@ -306,14 +315,10 @@ def daemon_up(slot: str, bin_name: str, *args: str) -> int:
     pf = pid_file(slot)
     lf = log_file(slot)
 
+    if prev := running_pid(slot, bin_name):
+        print(f"[{slot}] already running (pid={prev}, log={lf})")
+        return prev
     if pf.exists():
-        try:
-            prev = int(pf.read_text().strip())
-        except ValueError:
-            prev = 0
-        if prev > 0 and verify_owner(prev, bin_name):
-            print(f"[{slot}] already running (pid={prev}, log={lf})")
-            return prev
         try:
             pf.unlink()
         except FileNotFoundError:

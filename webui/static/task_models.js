@@ -385,6 +385,8 @@ function runnerRowModel(r) {
     // Why the runner's last reread of its roots file failed; "" when it read
     // well (roots-reload spec R4). Its roots above are then the ones in use.
     rootsFileError: r.rootsFileError || "",
+    // The same for its agents file: `agents` is then the list in use.
+    agentsFileError: r.agentsFileError || "",
     // The runner's machine as the bridge rendered it (cli.HostReading: the
     // gauges, the ls fields, the detail lines, stale); null when it has
     // reported none, which the next page's runners screen shows as
@@ -491,6 +493,7 @@ function renderRunnerRows(container, runners, via) {
     const agents = document.createElement("div");
     agents.className = "runner-agents";
     for (const a of m.agents) agents.appendChild(span("runner-agent-chip", a));
+    if (m.agentsFileError) agents.appendChild(span("task-err", `agents file: not reread — ${m.agentsFileError}`));
 
     const roots = document.createElement("div");
     roots.className = "runner-roots";

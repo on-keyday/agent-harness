@@ -252,7 +252,10 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 		dir, shared = repo, true
 	}
 
-	stores := s.Profiles.TranscriptStores()
+	// The profiles in use now, so a store added to one is read for the tasks
+	// already recorded, and the task's own, so removing one hides nothing
+	// (agents-reload spec A12).
+	stores := s.profilesNowAndOf(hex.EncodeToString(req.TaskId.Id[:])).TranscriptStores()
 	if len(stores) == 0 {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, noTranscriptStoreMsg), nil
 	}

@@ -246,6 +246,8 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		}),
 		// The runner's own configuration (roots-reload spec §5.4).
 		protocol.RunnerMessageType_RunnerConfig: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RunnerConfig() != nil) }),
+		// The runner's own agents (agents-reload spec §5.4).
+		protocol.RunnerMessageType_RunnerAgents: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RunnerAgents() != nil) }),
 		// A reading of the runner's own machine.
 		protocol.RunnerMessageType_HostStats:     route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
 		protocol.RunnerMessageType_UpdateTargets: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateTargets() != nil) }),
@@ -726,6 +728,22 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 			h.OnRunnerUpdated(entry)
 		}
 
+	case protocol.RunnerMessageType_RunnerAgents:
+		ra := msg.RunnerAgents()
+		var errText string
+		if e := ra.Error(); ra.ErrorPresent() && e != nil {
+			errText = string(*e)
+		}
+		names := agentProfileNames(ra.AgentProfiles)
+		entry, ok := h.Registry.UpdateAgents(runnerID, string(ra.AgentBin), names, ra.IsolatedState(), errText)
+		if !ok {
+			return
+		}
+		slog.Info("RunnerHandler: runner's agents", "runnerID", runnerID, "agents", names, "error", errText)
+		if h.OnRunnerUpdated != nil {
+			h.OnRunnerUpdated(entry)
+		}
+
 	case protocol.RunnerMessageType_HostStats:
 		// Kept for the listing only: it changes nothing schedulable, so no
 		// OnChange, and no event -- the TUI refreshes its runners view on its
@@ -804,6 +822,14 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 	}
 }
 
+func agentProfileNames(ps []protocol.AgentProfileName) []string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = string(p.Name)
+	}
+	return out
+}
+
 // runnerEntryFromHello is the registry entry a runner's hello describes. Its
 // own function so a test can see every hello field reach the entry: a field
 // dropped here is a runner the server misjudges for as long as it stays up
@@ -815,10 +841,6 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		// Windows-running server doesn't convert '/' to '\' and break
 		// protocol.RootMatches.
 		roots[i] = path.Clean(string(ar.Path))
-	}
-	profiles := make([]string, len(hello.AgentProfiles))
-	for i, p := range hello.AgentProfiles {
-		profiles[i] = string(p.Name)
 	}
 	var build *protocol.RunnerBuild
 	if b := hello.Build(); b != nil {
@@ -845,7 +867,7 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 		AllowedRoots:   roots,
 		MaxTasks:       maxTasks,
 		AgentBin:       string(hello.AgentBin),
-		AgentProfiles:  profiles,
+		AgentProfiles:  agentProfileNames(hello.AgentProfiles),
 		SkillsInjected: hello.SkillsInjected(),
 		Transcripts:    hello.Transcripts(),
 		TranscriptMessages: func() bool {

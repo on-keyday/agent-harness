@@ -34,6 +34,13 @@ type TaskRegistry struct {
 	mu    sync.Mutex
 	tasks map[string]*taskEntry
 
+	// launched is the profile each task's last run in this process started
+	// under, resolved, by task id hex. Kept after the run ends: an ended task's
+	// transcripts are still read, from this profile's store too (agents-reload
+	// spec A10, A12). Never pruned: a few hundred bytes per task, for the life
+	// of the process.
+	launched map[string]AgentProfile
+
 	// sender is the CURRENT connection's sender, installed by each Session as
 	// it is built. A held task's messages have to reach whatever connection
 	// exists when they are sent, not the one that existed when the task
@@ -275,6 +282,29 @@ func (r *TaskRegistry) get(taskIDHex string) (*taskEntry, bool) {
 	defer r.mu.Unlock()
 	e, ok := r.tasks[taskIDHex]
 	return e, ok
+}
+
+func (r *TaskRegistry) setLaunched(taskIDHex string, p AgentProfile) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.launched == nil {
+		r.launched = make(map[string]AgentProfile)
+	}
+	r.launched[taskIDHex] = p
+}
+
+// launchedAs is the profile this process last started the task under.
+func (r *TaskRegistry) launchedAs(taskIDHex string) (AgentProfile, bool) {
+	if r == nil {
+		return AgentProfile{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.launched[taskIDHex]
+	return p, ok
 }
 
 func (r *TaskRegistry) put(taskIDHex string, e *taskEntry) {

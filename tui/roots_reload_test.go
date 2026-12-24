@@ -52,3 +52,19 @@ func TestRunnerRootsFileErrorShown(t *testing.T) {
 		t.Fatalf("a runner without an error is marked: %q", c)
 	}
 }
+
+// Agents-reload spec §5.5: the agents file's reason, and the same mark.
+func TestRunnerAgentsFileErrorShown(t *testing.T) {
+	r := modedRunner(t)
+	r.SetAgentsFileErrorPresent(true)
+	r.SetAgentsFileError([]byte("agents file: unexpected EOF"))
+	if d := formatRunnerDetail(r); !strings.Contains(d, "agents file:   not reread — agents file: unexpected EOF") || strings.Contains(d, "roots file:") {
+		t.Fatalf("detail:\n%s", d)
+	}
+	if c := runnerRootsCell(r); !strings.HasPrefix(c, "! ") {
+		t.Fatalf("roots cell %q, want the mark", c)
+	}
+	if d := formatRunnerDetail(modedRunner(t)); strings.Contains(d, "agents file:") {
+		t.Fatalf("a runner without an error shows one:\n%s", d)
+	}
+}

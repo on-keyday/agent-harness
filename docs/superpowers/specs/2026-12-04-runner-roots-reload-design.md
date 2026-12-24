@@ -33,7 +33,8 @@ Goals:
 
 Non-goals:
 
-- Rereading any other runner setting (agent profiles, hostname, `--listen`).
+- Rereading any other runner setting (agent profiles, hostname, `--listen`). **Reversed
+  2026-12-24 for the agent profiles:** `2026-12-24-runner-agents-reload-design.md`.
 - Changing roots from the server or a client (roots stay the runner owner's
   declaration, roots-file spec Non-goals and G9). **Reversed 2026-12-24 for a
   runner whose file says `"remote_edit": true`:**

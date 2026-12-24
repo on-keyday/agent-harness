@@ -713,7 +713,7 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	// to that task counts (bound enrollment, C2); a pending create has no
 	// task yet, and "" matches no binding.
 	wc := sc.Run.Cond.Wire()
-	if st, msg := h.checkBackgroundRun(sc.runKind(), sc.Agent, &wc, sc.Prompt, sc.Repo, sc.Selector, d.bindTask); st != protocol.OpenInteractiveStatus_Ok {
+	if st, msg := h.checkBackgroundRun(sc.runKind(), sc.Agent, &wc, sc.Prompt, sc.Repo, sc.Selector, d.bindTask, who.Principal.RunnerView()); st != protocol.OpenInteractiveStatus_Ok {
 		return refuse(scheduleStatusFromOpen(st), "%s", msg)
 	}
 	// The whole schedule as it would be stored, whatever this edit changes: a

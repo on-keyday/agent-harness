@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -375,7 +376,11 @@ type Session struct {
 	// handleOpenExec resolves against this set via resolveExec to pick the
 	// bin + argv actually exec'd.
 	Profiles ProfileSet
-	Sender   Sender
+	// agentsState, when set, is the process's current profiles, which a
+	// reread of the agents file replaces; profiles() reads it instead of
+	// Profiles.
+	agentsState *AgentsState
+	Sender      Sender
 	// trsfConns is every connection this runner holds, so its congestion state
 	// can be reported. Nothing else in the runner keeps such a list.
 	trsfConns trsfRegistry
@@ -593,6 +598,45 @@ func (s *Session) roots() []Root {
 		return s.Roots
 	}
 	return RootsFromFlags(s.AllowedRoots, s.NoWorktree, s.ForceInjectHarnessSettings)
+}
+
+// profiles is the runner's agent profiles as they are now. One request reads
+// it once.
+func (s *Session) profiles() ProfileSet { return s.profileSource()() }
+
+// profileSource is what profiles reads, without this Session: for a reader
+// that outlives the connection.
+func (s *Session) profileSource() func() ProfileSet {
+	if s.agentsState != nil {
+		return s.agentsState.Load
+	}
+	fixed := s.Profiles
+	return func() ProfileSet { return fixed }
+}
+
+// profilesFor is the set that says where taskIDHex's agent runs, name being
+// the profile recorded for it: the one profile this process last started the
+// task under, whatever the agents file says by now, else the profiles in use
+// (agents-reload spec A10, A11). A record under another name is not the run
+// the request is about: the task ran elsewhere since.
+func (s *Session) profilesFor(taskIDHex, name string) ProfileSet {
+	if p, ok := s.reg.launchedAs(taskIDHex); ok && (name == "" || protocol.EqualAgentProfileName(p.Name, name)) {
+		return ProfileSet{profiles: []AgentProfile{p}}
+	}
+	return s.profiles()
+}
+
+// profilesNowAndOf is the profiles in use and, after them, the one this
+// process last started taskIDHex under.
+func (s *Session) profilesNowAndOf(taskIDHex string) ProfileSet {
+	return withLaunched(s.profiles(), s.reg, taskIDHex)
+}
+
+func withLaunched(ps ProfileSet, reg *TaskRegistry, taskIDHex string) ProfileSet {
+	if p, ok := reg.launchedAs(taskIDHex); ok {
+		return ProfileSet{profiles: append(slices.Clone(ps.profiles), p)}
+	}
+	return ps
 }
 
 // rootsConfigured is false for a Session built without roots (tests), which
@@ -849,6 +893,9 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		return
 	}
 
+	// One set for the whole open: a reread of the agents file between two of
+	// the readings below would mix two definitions of a profile.
+	profiles := s.profiles()
 	// Gate: resolve the requested agent profile + build the interactive argv
 	// up front (see resolveExec). An unknown profile fails the task clearly
 	// — no silent fallback to the default profile — and, same as the gate
@@ -875,13 +922,13 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// profile has none to offer a terminal. An unknown name is left to
 	// resolveExec, which says so.
 	if !oer.EventStream() {
-		if p, perr := s.Profiles.Resolve(string(oer.AgentProfile)); perr == nil && p.StreamOnly {
+		if p, perr := profiles.Resolve(string(oer.AgentProfile)); perr == nil && p.StreamOnly {
 			refuse("stream_only: agent_profile " + p.Name + " serves event-stream sessions only, not a terminal or --oneshot; " +
 				"open it with `session new --stream`")
 			return
 		}
 	}
-	agentBin, agentArgv, typedPrompt, err := resolveExec(s.Profiles, string(oer.AgentProfile), oneshot, oer.ResumeConversation(), oer.ExtraArgs.AsStrings(), argvPrompt)
+	agentBin, agentArgv, typedPrompt, err := resolveExec(profiles, string(oer.AgentProfile), oneshot, oer.ResumeConversation(), oer.ExtraArgs.AsStrings(), argvPrompt)
 	profileName := string(oer.AgentProfile)
 	if profileName == "" {
 		profileName = "(default)"
@@ -914,7 +961,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// than failing obscurely once a client is already reading it.
 	var streamProfile AgentProfile
 	if oer.EventStream() {
-		p, perr := s.Profiles.Resolve(string(oer.AgentProfile))
+		p, perr := profiles.Resolve(string(oer.AgentProfile))
 		if perr != nil {
 			refuse("agent_profile: " + perr.Error())
 			return
@@ -956,6 +1003,9 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		return
 	}
 	ran = true
+	if p, perr := profiles.Resolve(string(oer.AgentProfile)); perr == nil {
+		s.reg.setLaunched(taskIDHex, p)
+	}
 	s.startUsage(oer.TaskId, repoPath, mode.noWorktree)
 	defer func() {
 		cancel()
@@ -992,7 +1042,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// and a listing read on that event should already hold the place.
 	if s.reg.serverReadsTaskExecPlace() {
 		m := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_TaskExecPlace}
-		m.SetTaskExecPlace(protocol.TaskExecPlace{TaskId: oer.TaskId, Place: s.Profiles.ExecRunPlace(string(oer.AgentProfile))})
+		m.SetTaskExecPlace(protocol.TaskExecPlace{TaskId: oer.TaskId, Place: profiles.ExecRunPlace(string(oer.AgentProfile))})
 		_ = s.Sender.Send(m.MustAppend([]byte{byte(appwire.AppKind_RunnerControl)}))
 	}
 

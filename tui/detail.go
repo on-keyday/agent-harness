@@ -478,6 +478,10 @@ func formatRunnerDetailVs(r protocol.RunnerInfo, build cli.Build, vs cli.BuildRe
 	if e := r.RootsFileError(); r.RootsFileErrorPresent() && e != nil {
 		fmt.Fprintf(&sb, "roots file:    not reread — %s\n", string(*e))
 	}
+	// Likewise its agents file: the agents above are the ones in use.
+	if e := cli.RunnerAgentsFileError(r); e != "" {
+		fmt.Fprintf(&sb, "agents file:   not reread — %s\n", e)
+	}
 	if len(r.ActiveTasks) > 0 {
 		for i, at := range r.ActiveTasks {
 			fmt.Fprintf(&sb, "active[%d]:     %s  %s\n", i,

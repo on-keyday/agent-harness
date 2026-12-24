@@ -84,11 +84,23 @@ func runnerRootsFileError(r protocol.RunnerInfo) string {
 	return ""
 }
 
-// runnerRootsFileErrorSuffix is the runner row's roots_file_error="…", shown
-// only when there is one.
-func runnerRootsFileErrorSuffix(r protocol.RunnerInfo) string {
-	if e := runnerRootsFileError(r); e != "" {
-		return "  roots_file_error=" + strconv.Quote(e)
+// RunnerAgentsFileError is runnerRootsFileError for its agents file.
+func RunnerAgentsFileError(r protocol.RunnerInfo) string {
+	if e := r.AgentsFileError(); r.AgentsFileErrorPresent() && e != nil {
+		return string(*e)
 	}
 	return ""
+}
+
+// runnerFileErrorSuffix is the runner row's roots_file_error="…" and
+// agents_file_error="…", each shown only when there is one.
+func runnerFileErrorSuffix(r protocol.RunnerInfo) string {
+	var s string
+	if e := runnerRootsFileError(r); e != "" {
+		s += "  roots_file_error=" + strconv.Quote(e)
+	}
+	if e := RunnerAgentsFileError(r); e != "" {
+		s += "  agents_file_error=" + strconv.Quote(e)
+	}
+	return s
 }

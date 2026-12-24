@@ -4,6 +4,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
@@ -27,6 +29,7 @@ func (h *TaskHandler) resolveRunMode(req *protocol.OpenInteractiveRequest, resum
 // backgroundOpen is what openBackground needs from handleOpenInteractive once
 // the grant, the resume target and the repo are settled.
 type backgroundOpen struct {
+	view      gate.RunnerView // the opener's, for what a refusal may name
 	req       *protocol.OpenInteractiveRequest
 	kind      protocol.TaskKind // resolved kind (exact resume may adopt recorded Oneshot)
 	origin    protocol.ClientKind
@@ -105,7 +108,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 	if !req.ConditionsPresent() {
 		wc = nil
 	}
-	if st, msg := h.checkBackgroundRun(kind, profile, wc, b.prompt, b.repo, req.Selector, b.resumeHex); st != protocol.OpenInteractiveStatus_Ok {
+	if st, msg := h.checkBackgroundRun(kind, profile, wc, b.prompt, b.repo, req.Selector, b.resumeHex, b.view); st != protocol.OpenInteractiveStatus_Ok {
 		return refuse(st, msg)
 	}
 
@@ -166,8 +169,9 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 // exist now" is its caller's check.
 //
 // taskID is the task being run when it exists already (a resume), else "":
-// Candidates' binding rule (bound enrollment, C2).
-func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string, wc *protocol.BackgroundConditions, prompt, repo string, sel protocol.RunnerSelector, taskID string) (protocol.OpenInteractiveStatus, string) {
+// Candidates' binding rule (bound enrollment, C2). rv is the caller's: it
+// decides what a refused agent's message may list.
+func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string, wc *protocol.BackgroundConditions, prompt, repo string, sel protocol.RunnerSelector, taskID string, rv gate.RunnerView) (protocol.OpenInteractiveStatus, string) {
 	if profile == "" {
 		return protocol.OpenInteractiveStatus_ProfileRequired, "a background open must name its agent"
 	}
@@ -183,8 +187,8 @@ func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string,
 	case condBadTurnEnd:
 		return protocol.OpenInteractiveStatus_TurnEndUnsupported, msg
 	}
-	if !h.profileOffered(repo, sel, taskID, profile) {
-		return protocol.OpenInteractiveStatus_ProfileUnavailable, ""
+	if ok, cands := h.profileOffered(repo, sel, taskID, profile); !ok {
+		return protocol.OpenInteractiveStatus_ProfileUnavailable, profileUnavailableText(rv, profile, repo, cands)
 	}
 	return protocol.OpenInteractiveStatus_Ok, ""
 }
@@ -192,22 +196,50 @@ func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string,
 // profileOffered is false when runners serving repo under sel are connected
 // and none advertises profile. With none connected it is true: the run queues
 // and waits for one (no_candidate), as any background run does. A background
-// open, a schedule and an issue decision check the same way.
-func (h *TaskHandler) profileOffered(repo string, sel protocol.RunnerSelector, taskID, profile string) bool {
+// open, a schedule and an issue decision check the same way. Also returned: the
+// runners it looked at.
+func (h *TaskHandler) profileOffered(repo string, sel protocol.RunnerSelector, taskID, profile string) (bool, []RunnerEntry) {
 	if h.Registry == nil {
-		return true
+		return true, nil
 	}
 	cands := h.Registry.Candidates(repo, sel, taskID)
-	if len(cands) == 0 {
-		return true
+	return len(cands) == 0 || advertised(cands, profile), cands
+}
+
+func advertised(cands []RunnerEntry, profile string) bool {
+	return slices.ContainsFunc(cands, func(c RunnerEntry) bool { return c.HasProfile(profile) })
+}
+
+// profileUnavailableText is why a start naming profile is refused when cands,
+// the runners this start could go to (serving repo, and picked by its host or
+// runner if it names one), are connected and none advertises it: the agent,
+// the repo, and the agents they do offer when rv shows every one of them (the
+// agents of some would read as all of them). An agent removed from a runner's
+// agents file is refused with this.
+func profileUnavailableText(rv gate.RunnerView, profile, repo string, cands []RunnerEntry) string {
+	msg := fmt.Sprintf("agent profile %q is advertised by no runner this start can use in repo %q", profile, repo)
+	if len(cands) == 0 || !showsEach(rv, cands) {
+		return msg
 	}
+	var offered []string
 	for _, c := range cands {
-		if c.HasProfile(profile) {
-			return true
+		for _, n := range c.AgentProfiles {
+			if !slices.Contains(offered, n) {
+				offered = append(offered, n)
+			}
 		}
 	}
-	return false
+	list := strings.Join(offered, ", ")
+	if len(list) > maxOfferedText { // the answer is one datagram
+		list = strings.ToValidUTF8(list[:maxOfferedText], "") + "…"
+	}
+	if list == "" {
+		return msg
+	}
+	return msg + " (they offer: " + list + ")"
 }
+
+const maxOfferedText = 400
 
 // readOpenPrompt reads an open's prompt from the client's payload stream
 // (A-D17), capped at protocol.PromptMax. On failure it returns the status and
@@ -233,13 +265,15 @@ func readOpenPrompt(conn ConnHandle, id uint64) (string, protocol.OpenInteractiv
 // waitReasonFor is why a queued background task waits (A-D14), computed when
 // a listing is built from the same Candidates call Tick uses: the runners the
 // selector names are connected and none has the repo as a root (lacks_root),
-// no connected runner has the repo as a root and matches the selector and the
-// profile (no_candidate), or such runners exist and none has a free slot
+// runners that have it are connected and none offers the task's agent
+// (lacks_agent), no connected runner has the repo as a root and matches the
+// selector (no_candidate), or such runners exist and none has a free slot
 // (all_busy). None for anything else — and for a queued task a runner could
 // take now, which Tick is about to place — and for a caller whose runner view
 // does not show every runner the reason rests on, which is told nothing about
 // it (runner-view spec D6, runner-view condition spec V8). no_candidate rests
-// on none and is told to any holder: it is what an open answers everyone.
+// on none and is told to any holder: it is what an open answers everyone, and
+// what a caller not shown the runners is told in place of lacks_agent.
 func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.WaitReason {
 	if rv.None() || t.Status != protocol.TaskStatus_Queued || t.RunMode != protocol.RunMode_Background || h.Registry == nil {
 		return protocol.WaitReason_None
@@ -267,6 +301,11 @@ func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.Wa
 		}
 	}
 	if len(matching) == 0 {
+		// Which of the two it was: the agent is offered by none of them, or
+		// the ones that offer it cannot run the kind.
+		if len(cands) > 0 && t.AgentProfile != "" && !advertised(cands, t.AgentProfile) && showsEach(rv, cands) {
+			return protocol.WaitReason_LacksAgent
+		}
 		return protocol.WaitReason_NoCandidate
 	}
 	if !showsEach(rv, matching) {

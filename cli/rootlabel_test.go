@@ -90,6 +90,34 @@ func TestRootLabelHasNoListSeparator(t *testing.T) {
 	}
 }
 
+// Agents-reload spec §5.5: the same for its agents file, and both at once.
+func TestLsAgentsFileError(t *testing.T) {
+	r := runnerWithModes(t, []string{"/a"}, nil)
+	r.SetAgentsFileErrorPresent(true)
+	r.SetAgentsFileError([]byte(`agents file: unknown field "x"`))
+	show := func(r protocol.RunnerInfo) string {
+		lr := &protocol.ListResultBody{Runners: []protocol.RunnerInfo{r}, RunnersLen: 1}
+		var out strings.Builder
+		renderList(lr, listWanted{}, &out)
+		renderListTree(lr, listWanted{}, &out)
+		renderListJSON(lr, listWanted{}, &out)
+		return out.String()
+	}
+	got := show(r)
+	if strings.Count(got, `agents_file_error="agents file: unknown field \"x\""`) != 2 ||
+		!strings.Contains(got, `"agents_file_error":"agents file: unknown field \"x\""`) || strings.Contains(got, "roots_file_error") {
+		t.Fatalf("got:\n%s", got)
+	}
+	r.SetRootsFileErrorPresent(true)
+	r.SetRootsFileError([]byte("roots file: bad"))
+	if got := show(r); !strings.Contains(got, "roots_file_error") || !strings.Contains(got, "agents_file_error") {
+		t.Fatalf("both:\n%s", got)
+	}
+	if got := show(runnerWithModes(t, []string{"/a"}, nil)); strings.Contains(got, "agents_file_error") {
+		t.Fatalf("shown for a runner without one:\n%s", got)
+	}
+}
+
 // Roots-reload spec R4: a runner's failed reread shows on its row and in
 // --json, and nothing shows without one.
 func TestLsRootsFileError(t *testing.T) {

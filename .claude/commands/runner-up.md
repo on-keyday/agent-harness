@@ -149,10 +149,14 @@ Arguments: $ARGUMENTS
    misfire on a non-Claude CLI). Every preset above therefore carries both.
 
    **Multi-profile shortcut**: `scripts/runner.py up --agents claude,codex`
-   expands the first name into the default `--agent-bin`/`--agent-*-argv`
-   flags and the rest into a generated `--agent-profiles` JSON flag. The
-   per-agent bin+argv shapes are defined once in `scripts/agent_presets.py`
+   writes the presets, expanded, to `~/.config/harness/agents/<slot>.json` (the
+   first is the default profile) and starts the runner with `--agents-file`.
+   The per-agent bin+argv shapes are defined once in `scripts/agent_presets.py`
    (`KNOWN_AGENT_PRESETS`) — the single source of truth this doc references.
+   The runner rereads the file, so on a slot that is up, do not restart it to
+   change its agents: `scripts/runner.sh refresh-agents --as <tag> --agents
+   claude,codex,pi`, or `refresh-agents` alone after the preset table changed
+   (`docs/operations.md`, "Runner agents").
 
    **`--agents all`** is the default for an agent slot: every preset this host
    can launch, in table order, so the default profile is claude wherever it is
@@ -187,12 +191,12 @@ Arguments: $ARGUMENTS
    not the other six.
 
    **Event-stream tasks** (`session new --stream`, TaskKind `stream`) need the
-   profile to name an adapter, and the presets supply it: `--agents` emits
-   `--agent-stream-adapter` pointing at `bin/harness-stream-adapter` beside the
+   profile to name an adapter, and the presets supply it: `--agents` writes
+   `streamAdapter` pointing at `bin/harness-stream-adapter` beside the
    `agent-runner` it just launched, for `claude` / `sandbox-claude` / `sandbox`
    and at `bin/harness-agent`, an adapter that is the agent itself, for
-   `harness-agent` (with `--agent-stream-only true`, so a terminal open on it is
-   refused). The other agents get an empty value, which makes the
+   `harness-agent` (with `streamOnly`, so a terminal open on it is
+   refused). The other agents get none, which makes the
    profile REFUSE an event-stream task rather than serve it a PTY — the adapter
    speaks claude's protocol specifically, so it is not a gap to fill by pointing
    the flag at codex. Two consequences worth knowing before spawning:
@@ -452,8 +456,7 @@ Arguments: $ARGUMENTS
      `--transcript-helper` is the binary that reads those stores, one per
      runner (not per profile); the runner starts it per request. `--agents`
      emits it pointing at `bin/harness-transcript` beside the `agent-runner`
-     it launches whenever a preset names a store, and conflicts with an
-     explicit one. Without the flag the runner runs the `harness-transcript`
+     it launches, and conflicts with an explicit one. Without the flag the runner runs the `harness-transcript`
      beside itself, so a slot replayed from an older argv still reads its
      transcripts once `make build` has written the helper.
 

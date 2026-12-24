@@ -5755,3 +5755,18 @@ done:    1 (`help`'s words are a TUI-only positional, with its SurfaceReason), 4
 omitted: 6, 7: the WebUI's `help` still prints its whole list as text; it has no filter to fill.
 n/a:     the rest (no task or runner field, request, capability or session default; no spec).
 missed:  none known.
+
+## 2026-12-24 — `--agents-file`: agent profiles reread while the runner runs; `agents_file_error`; `wait=lacks_agent`
+
+done:    11, 12, 18, 18a (the table's `!`, shared with the roots file), 23 (`agents_file_error`), 17, 20
+         (`lacks_agent:<agent>` through the one WaitReason text), 24 (a removed agent on open,
+         background open, schedule new, issue decide, a firing, and a task already queued: spec A17), 31
+         (gated on there being an error), 35 (operations.md, cli-workflows.md, capabilities.md), 36, 37,
+         39 (each row of the spec's §5.5 seen on a dummy harness, both WebUI pages included), S1 (the
+         file is checked against the flags for every preset), S6 (sandbox-agents.md: what a changed
+         default does to its name).
+omitted: 1–10 for changing the file: on the machine only, by the spec (A4).
+n/a:     13–16, 19, 21, 22, 25–30, 32–34a, 38, S2–S5 (no task field, request option, form, capability,
+         or change to a preset or the wrapper).
+missed:  24 and S6, found by the diff-only review: the doc said that a schedule naming the former default is
+         refused; its firing queues a task that waits.

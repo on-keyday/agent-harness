@@ -811,7 +811,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// resume succeed, so consume the one armed retry here. Armed only by a
 		// failure, never standing: a workspace re-applied on EVERY runner event
 		// would reopen the grid overlay under the operator.
-		// runner_updated is a runner rereading its roots file, not a runner
+		// runner_updated is a runner rereading its roots or agents file, not one
 		// appearing: it refreshes the rows and leaves the retry armed.
 		if a.workspaceRetryOnRunner && a.workspace != nil && msg.Event.Kind != protocol.StatusEventKind_RunnerUpdated {
 			a.workspaceRetryOnRunner = false
