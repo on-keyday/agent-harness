@@ -19,11 +19,13 @@ import (
 )
 
 const (
-	gridPerPage  = 6  // panes shown per page (3x2)
-	gridMaxPanes = 24 // total cap across all pages (bounds concurrent view streams)
-	// gridStagger spaces successive panes' first attach (by pane index) so
-	// opening the grid doesn't fire all attaches simultaneously — see the storm
-	// note in GridModel.Open / PaneStreamer.startDelay.
+	gridPerPage = 6 // panes shown per page (3x2)
+	// gridMaxAttached bounds the panes attached at once, not the panes: the
+	// grid lists every live session and attaches those around the page on
+	// screen (attachWindow).
+	gridMaxAttached = 24
+	// gridStagger spaces the attaches of panes started together; see
+	// PaneStreamer.Start.
 	gridStagger = 60 * time.Millisecond
 )
 
@@ -93,6 +95,10 @@ type GridModel struct {
 	// about is each pane's About text (gridPaneAbouts), by task id, refreshed
 	// with life.
 	about map[string]string
+	// ctx is what panes are started under; attached is the panes started and
+	// not suspended since (syncAttached).
+	ctx      context.Context
+	attached map[gridPane]bool
 }
 
 // SetLifecycle replaces the panes' lifecycle badges (gridLifecycleBadges).
@@ -196,49 +202,36 @@ func (m GridModel) pageEnd() int {
 // pageCols is the column count of the current page's tiling.
 func (m GridModel) pageCols() int { return gridCols(m.pageEnd() - m.pageStart()) }
 
-// Open builds panes for the live (Running/Detached) sessions in tasks, capped at gridMaxPanes and ordered most-recently-active first, and
-// starts each pane streaming read-only over the shared client c. It never
+// Open builds panes for the live (Running/Detached) sessions in tasks,
+// ordered most-recently-active first, and starts those around the first page
+// streaming over the shared client c. It never
 // dials a fresh connection and never sends a PTY size — the grid has no size
 // authority (Global Constraint); each PaneStreamer sizes its own emulator to
 // whatever the server replays.
 //
 // scope is cli.GridSet's label for how tasks was chosen. Both the set and its
-// label come from that one call rather than being re-derived here: the pane cap
-// has to apply to the already-narrowed set, and the WebUI has to be able to
-// print the same words for the same choice.
+// label come from that one call rather than being re-derived here: the WebUI has
+// to be able to print the same words for the same choice.
 //
 // lowBandwidth is the App's setting when the grid opened: every pane asks for
 // the screen without history, and so does leaving the grid into a session.
 // The panes keep it for their life; toggling changes the next grid.
 func (m *GridModel) Open(ctx context.Context, c *cli.Client, tasks []protocol.TaskInfo, scope string, lowBandwidth bool) {
 	live := gridLiveTasks(tasks)
-	if len(live) > gridMaxPanes {
-		live = live[:gridMaxPanes]
-	}
 	m.panes = m.panes[:0]
 	m.repos = make(map[string]string, len(live))
 	for _, t := range live {
 		m.repos[FormatTaskID(t.Id)] = string(t.RepoPath)
 	}
-	for i, t := range live {
-		// Stagger first attaches: firing all N at once storms the shared client and
-		// starves some panes' attach responses (they hang at rx=0 = permanent
-		// black). Space them so the connection isn't saturated by simultaneous
-		// replay bursts; the reattach loop + per-attach timeout still recover any
-		// that slip through.
-		delay := time.Duration(i) * gridStagger
+	for _, t := range live {
 		if protocol.IsPTYKind(t.Kind) {
 			p := NewPaneStreamer(FormatTaskID(t.Id), 24, 80)
 			p.replay = cli.ReplayFor(lowBandwidth, cli.GridPaneReplayLimit)
-			p.startDelay = delay
-			p.Start(ctx, c)
 			m.panes = append(m.panes, p)
 			continue
 		}
 		p := NewStreamPane(FormatTaskID(t.Id))
 		p.replay = cli.ReplayFor(lowBandwidth, cli.GridPaneReplayLimit)
-		p.startDelay = delay
-		p.Start(ctx, c)
 		m.panes = append(m.panes, p)
 	}
 	m.open = true
@@ -247,6 +240,49 @@ func (m *GridModel) Open(ctx context.Context, c *cli.Client, tasks []protocol.Ta
 	m.client = c
 	m.scope = scope
 	m.lowBandwidth = lowBandwidth
+	m.ctx = ctx
+	m.attached = make(map[gridPane]bool)
+	m.syncAttached()
+}
+
+// attachWindow is the range of panes kept attached: every pane when they fit in
+// gridMaxAttached, else that many from one page before the current one, so the
+// next pages are already drawn when they are flipped to.
+func (m GridModel) attachWindow() (start, end int) {
+	n := len(m.panes)
+	if n <= gridMaxAttached {
+		return 0, n
+	}
+	start = max(0, min(m.pageStart()-gridPerPage, n-gridMaxAttached))
+	return start, start + gridMaxAttached
+}
+
+// syncAttached attaches the panes in attachWindow and suspends the others, the
+// page on screen first. Called after anything that moves the page or the panes.
+func (m *GridModel) syncAttached() {
+	if m.client == nil || m.attached == nil {
+		return
+	}
+	start, end := m.attachWindow()
+	for i, p := range m.panes {
+		if (i < start || i >= end) && m.attached[p] {
+			p.Suspend()
+			delete(m.attached, p)
+		}
+	}
+	var delay time.Duration
+	attach := func(from, to int) {
+		for _, p := range m.panes[from:to] {
+			if m.attached[p] {
+				continue
+			}
+			p.Start(m.ctx, m.client, delay)
+			m.attached[p] = true
+			delay += gridStagger
+		}
+	}
+	attach(m.pageStart(), m.pageEnd())
+	attach(start, end)
 }
 
 // Close stops every pane (idempotent — safe even if some panes already
@@ -256,6 +292,7 @@ func (m *GridModel) Close() {
 		p.Stop()
 	}
 	m.panes = nil
+	m.attached = nil
 	m.open = false
 	m.focus = 0
 	m.page = 0
@@ -510,6 +547,7 @@ func (m *GridModel) moveFocusLinear(delta int) {
 	}
 	m.focus = j
 	m.page = m.focus / gridPerPage
+	m.syncAttached()
 }
 
 // movePane swaps the focused pane with the one delta positions away in the
@@ -524,6 +562,7 @@ func (m *GridModel) movePane(delta int) {
 	m.panes[m.focus], m.panes[j] = m.panes[j], m.panes[m.focus]
 	m.focus = j
 	m.page = m.focus / gridPerPage
+	m.syncAttached()
 }
 
 func (m *GridModel) setPage(p int) {
@@ -532,6 +571,7 @@ func (m *GridModel) setPage(p int) {
 	}
 	m.page = p
 	m.focus = p * gridPerPage // land focus on the page's first pane
+	m.syncAttached()
 }
 
 func (m *GridModel) dismissFocused() {
@@ -539,6 +579,7 @@ func (m *GridModel) dismissFocused() {
 		return
 	}
 	m.panes[m.focus].Stop()
+	delete(m.attached, m.panes[m.focus])
 	m.panes = append(m.panes[:m.focus], m.panes[m.focus+1:]...)
 	if m.focus >= len(m.panes) {
 		m.focus = len(m.panes) - 1
@@ -556,6 +597,7 @@ func (m *GridModel) dismissFocused() {
 	if len(m.panes) > 0 && (m.focus < m.pageStart() || m.focus >= m.pageEnd()) {
 		m.page = m.focus / gridPerPage
 	}
+	m.syncAttached()
 }
 
 // scopeLabel is what the bar prints for the set on screen. It falls back to

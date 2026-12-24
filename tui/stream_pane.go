@@ -23,6 +23,10 @@ type gridPane interface {
 	// Render returns at most height rows, none wider than width.
 	Render(width, height int) string
 	Err() error
+	// Start attaches the pane after delay; Suspend detaches it, keeping its
+	// state for a later Start. Stop is final.
+	Start(ctx context.Context, c *cli.Client, delay time.Duration)
+	Suspend()
 	Stop()
 	ScrollBy(delta int)
 	ScrollHBy(delta int)
@@ -66,9 +70,6 @@ type StreamPane struct {
 	replay cli.Replay
 	taskID string
 
-	// startDelay staggers the first attach; see PaneStreamer.startDelay.
-	startDelay time.Duration
-
 	mu      sync.Mutex
 	d       streamDriver
 	err     error
@@ -100,12 +101,12 @@ func (p *StreamPane) setErr(err error) {
 	p.mu.Unlock()
 }
 
-func (p *StreamPane) Start(ctx context.Context, c *cli.Client) {
+func (p *StreamPane) Start(ctx context.Context, c *cli.Client, delay time.Duration) {
 	cctx, cancel := context.WithCancel(ctx)
 	p.mu.Lock()
 	p.cancel = cancel
 	p.mu.Unlock()
-	go p.pump(cctx, c)
+	go p.pump(cctx, c, delay)
 }
 
 // pump attaches and folds lines into the driver, reattaching with backoff when
@@ -113,8 +114,8 @@ func (p *StreamPane) Start(ctx context.Context, c *cli.Client) {
 // transcript is rebuilt from it; the pending request is NOT cleared, because
 // the replay re-delivers it and an answer half-built for it should survive
 // (streamDriver.applyLine keeps it for the same request id).
-func (p *StreamPane) pump(ctx context.Context, c *cli.Client) {
-	if p.startDelay > 0 && !sleepCtx(ctx, p.startDelay) {
+func (p *StreamPane) pump(ctx context.Context, c *cli.Client, delay time.Duration) {
+	if delay > 0 && !sleepCtx(ctx, delay) {
 		return
 	}
 	backoff := paneReattachBase
@@ -140,7 +141,7 @@ func (p *StreamPane) pump(ctx context.Context, c *cli.Client) {
 			continue
 		}
 		p.mu.Lock()
-		if p.stopped {
+		if p.stopped || ctx.Err() != nil {
 			p.mu.Unlock()
 			_ = sess.Close()
 			return
@@ -158,7 +159,9 @@ func (p *StreamPane) pump(ctx context.Context, c *cli.Client) {
 		_ = sess.Close()
 
 		p.mu.Lock()
-		p.d.sess = nil
+		if p.d.sess == sess { // not a later Start's session
+			p.d.sess = nil
+		}
 		stopped := p.stopped
 		p.mu.Unlock()
 		if stopped || ctx.Err() != nil {
@@ -181,7 +184,9 @@ func (p *StreamPane) readLines(sess *cli.StreamSession) error {
 		if line.Raw != nil || line.Decoded {
 			p.mu.Lock()
 			p.rxLines++
-			p.d.applyLine(line)
+			if p.d.sess == sess {
+				p.d.applyLine(line)
+			}
 			p.mu.Unlock()
 		}
 		if err != nil {
@@ -197,12 +202,30 @@ func (p *StreamPane) readStderr(sess *cli.StreamSession) {
 		line, err := sess.ReadStderrLine()
 		if line.Raw != nil {
 			p.mu.Lock()
-			p.d.applyLine(line)
+			if p.d.sess == sess {
+				p.d.applyLine(line)
+			}
 			p.mu.Unlock()
 		}
 		if err != nil {
 			return
 		}
+	}
+}
+
+// Suspend detaches the pane; see PaneStreamer.Suspend. A half-typed answer
+// survives, as it does across a reattach.
+func (p *StreamPane) Suspend() {
+	p.mu.Lock()
+	sess := p.d.sess
+	p.d.sess = nil
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	p.mu.Unlock()
+	if sess != nil {
+		_ = sess.Close()
 	}
 }
 

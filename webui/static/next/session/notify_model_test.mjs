@@ -2,7 +2,7 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFeed, entryOf, feedActions, watchMenu, watchResultLine, FEED_CAP } from "./notify_model.js";
-import { gridIds, gridSetLine, gridCellLabel, fitFontSize, initialCrop, GRID_CAP } from "./pane_model.js";
+import { gridIds, gridPage, gridSetLine, gridCellLabel, fitFontSize, initialCrop } from "./pane_model.js";
 
 const ev = (seq, o = {}) => JSON.stringify({ server_epoch: "1", seq, level: "info", title: "t", text: `x${seq}`, ...o });
 
@@ -57,15 +57,25 @@ test("the watch menu focuses the last pick and carries each bridge call", () => 
   assert.equal(watchResultLine("awaitIdle", t.id, "quiet", { status: "armed", watcherId: 7 }), "await-idle aaaaaaaaaaaa (quiet): armed (watcher 7)");
 });
 
-test("grid: live sessions in the set, minus the excluded, deduplicated and capped at 9", () => {
+test("grid: live sessions in the set, minus the excluded, deduplicated", () => {
   const ts = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}` }));
-  const r = gridIds([...ts, ts[0]], null, ["t1"]);
-  assert.equal(r.ids.length, GRID_CAP);
-  assert.equal(r.ids.includes("t1"), false);
-  assert.equal(r.capped, true);
-  assert.equal(gridIds(ts, new Set(["t2", "t3"]), []).ids.join(), "t2,t3");
+  const ids = gridIds([...ts, ts[0]], null, ["t1"]);
+  assert.equal(ids.length, 11);
+  assert.equal(ids.includes("t1"), false);
+  assert.equal(gridIds(ts, new Set(["t2", "t3"]), []).join(), "t2,t3");
   assert.equal(gridSetLine("all", 0, 4), "grid all: no live session in this set (4 task(s) in it)");
-  assert.equal(gridSetLine("all", 11, 11), "grid all: 9 pane(s) (capped at 9)");
+  assert.equal(gridSetLine("all", 9, 9), "grid all: 9 session(s)");
+  assert.equal(gridSetLine("all", 11, 11), "grid all: 11 session(s), 9 per page");
+});
+
+test("grid pages: every session is on one page, and the label counts them all", () => {
+  const ids = Array.from({ length: 20 }, (_, i) => `t${i}`);
+  const ps = [0, 1, 2].map((n) => gridPage(ids, n));
+  assert.deepEqual(ps.flatMap((p) => p.ids), ids);
+  assert.deepEqual(ps.map((p) => p.label), ["1–9 / 20 session", "10–18 / 20 session", "19–20 / 20 session"]);
+  assert.equal(gridPage(ids.slice(0, 18), 2).page, 1); // the last page emptied
+  assert.deepEqual(gridPage(ids.slice(0, 9), 0), { ids: ids.slice(0, 9), page: 0, pages: 1, label: "9 session" });
+  assert.deepEqual(gridPage([], 0), { ids: [], page: 0, pages: 1, label: "0 session" });
 });
 
 test("grid cell label and pane font fit", () => {

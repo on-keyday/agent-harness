@@ -9,8 +9,9 @@ import { isLive, isPtyKind, isStreamKind } from "./terminal_model.js";
 export const PREVIEW_KEY = "preview";
 export const gridKey = (id) => `grid:${id}`;
 
-// The grid's pane cap (v1, old main.js:8280).
-export const GRID_CAP = 9;
+// The grid's cells per page. Only the page on screen is attached: a cell
+// starts its pane on mount and closes it on unmount.
+export const GRID_PER_PAGE = 9;
 
 // Pane terminals open at PANE_FONT_BASE and shrink by font size, not by a CSS
 // transform: xterm maps the pointer through the cell size it measured at
@@ -50,7 +51,7 @@ export function liveSessions(tasks) {
 // gridIds picks the ids to tile from a candidate set: the live sessions in it,
 // minus the excluded ones, in the order given (the snapshot's activity order
 // from orderTasks — the JS copy of the activity time was dropped, IA D-1),
-// deduplicated, capped. Answers {ids, capped}.
+// deduplicated.
 export function gridIds(ordered, inSet, excluded) {
   const ex = new Set(excluded || []);
   const seen = new Set();
@@ -61,14 +62,26 @@ export function gridIds(ordered, inSet, excluded) {
     seen.add(t.id);
     ids.push(t.id);
   }
-  return { ids: ids.slice(0, GRID_CAP), capped: ids.length > GRID_CAP, total: ids.length };
+  return ids;
+}
+
+// gridPage: one page of the ids. A page past the end (cells were dismissed or
+// excluded) is the last one. label counts every session, so nothing the page
+// leaves out goes unsaid.
+export function gridPage(ids, page) {
+  const pages = Math.max(1, Math.ceil(ids.length / GRID_PER_PAGE));
+  const at = Math.min(Math.max(0, page), pages - 1);
+  const from = at * GRID_PER_PAGE;
+  const shown = ids.slice(from, from + GRID_PER_PAGE);
+  const label = pages > 1 ? `${from + 1}–${from + shown.length} / ${ids.length} session` : `${ids.length} session`;
+  return { ids: shown, page: at, pages, label };
 }
 
 // gridSetLine: what an opening reports (old main.js:8394-8412). An empty set
 // opens nothing and says why, with both counts.
 export function gridSetLine(label, total, setSize) {
   if (total === 0) return `grid ${label}: no live session in this set (${setSize} task(s) in it)`;
-  return `grid ${label}: ${Math.min(total, GRID_CAP)} pane(s)` + (total > GRID_CAP ? " (capped at 9)" : "");
+  return `grid ${label}: ${total} session(s)` + (total > GRID_PER_PAGE ? `, ${GRID_PER_PAGE} per page` : "");
 }
 
 // pauseLabel: the ⏸ / ▶ toggle.

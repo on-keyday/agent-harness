@@ -34,7 +34,7 @@ import {
 import { harness } from "./bridge.js";
 import {
   PREVIEW_KEY, gridKey, PANE_FONT_BASE, fitFontSize, gridCellLabel, initialCrop, liveSessions,
-  gridIds, gridSetLine, pauseLabel, cropLabel,
+  gridIds, gridPage, gridSetLine, pauseLabel, cropLabel,
 } from "./pane_model.js";
 import { isStreamKind } from "./terminal_model.js";
 import { observable, useObservable } from "./state.js";
@@ -379,9 +379,9 @@ export async function openGridSet(req) {
   const inSet = new Set(res.ids || []);
   const label = res.label || "all";
   const ordered = orderedLive();
-  const r = gridIds(ordered, inSet, gridExcluded.get());
-  const line = gridSetLine(label, r.total, inSet.size);
-  if (r.total === 0) return line;
+  const total = gridIds(ordered, inSet, gridExcluded.get()).length;
+  const line = gridSetLine(label, total, inSet.size);
+  if (total === 0) return line;
   grid.set({ label, candidates: ordered.filter((t) => inSet.has(t.id)).map((t) => t.id), n: Date.now() });
   return line;
 }
@@ -411,9 +411,19 @@ function GridBody({ label, candidates }) {
   const [dismissed, setDismissed] = useState(() => new Set());
   const [crop, setCropState] = useState(() => initialCrop(narrow, gridCropChoice));
   const [choosing, setChoosing] = useState(false);
+  const [wanted, setWanted] = useState(0);
+  const top = useRef(null);
   const tasks = useStore((s) => (s.snap && s.snap.tasks) || []);
   const byId = new Map(tasks.map((t) => [t.id, t]));
-  const ids = gridIds(candidates.map((id) => ({ id })), null, [...excluded, ...dismissed]).ids;
+  const pg = gridPage(gridIds(candidates.map((id) => ({ id })), null, [...excluded, ...dismissed]), wanted);
+  const ids = pg.ids;
+  // The new page is read from its first cell, also when turned from the bottom.
+  const turn = (d) => { setWanted(pg.page + d); if (top.current) top.current.scrollIntoView({ block: "start" }); };
+  const pager = html`<span class="session-grid-pager">
+    ${pg.pages > 1 ? html`<${Button} title="前のページ" disabled=${pg.page === 0} onClick=${() => turn(-1)}>‹ 前<//>` : null}
+    <span class="session-grid-count">${pg.label}</span>
+    ${pg.pages > 1 ? html`<${Button} title="次のページ" disabled=${pg.page === pg.pages - 1} onClick=${() => turn(1)}>次 ›<//>` : null}
+  </span>`;
   const toggle = (id) => gridExcluded.set(excluded.includes(id) ? excluded.filter((x) => x !== id) : [...excluded, id]);
   const close = () => grid.set(null);
   const cl = cropLabel(crop);
@@ -425,9 +435,10 @@ function GridBody({ label, candidates }) {
     close();
   };
   return html`<${Dialog} open size="full" title=${`セッショングリッド (scope: ${label || "all"})`} onClose=${onClose}>
-    <div class="session-pane-bar">
+    <div class="session-pane-bar" ref=${top}>
       <${Button} pressed=${choosing} onClick=${() => setChoosing(!choosing)}>含める session ▾<//>
       <${Button} title=${cl.title} pressed=${crop} onClick=${() => { gridCropChoice = !crop; setCropState(!crop); }}>${cl.text}<//>
+      ${pager}
     </div>
     ${choosing ? html`<div class="session-grid-choose">
       <div class="session-pane-bar">
@@ -444,6 +455,7 @@ function GridBody({ label, candidates }) {
       ${ids.map((id) => html`<${GridCell} key=${id} id=${id} task=${byId.get(id)} crop=${crop} onClose=${close}
           onDismiss=${() => setDismissed(new Set([...dismissed, id]))} />`)}
     </div>
+    ${pg.pages > 1 ? html`<div class="session-pane-bar session-grid-foot">${pager}</div>` : null}
   <//>`;
 }
 

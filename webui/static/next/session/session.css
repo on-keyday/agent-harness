@@ -85,6 +85,9 @@
    its head, the bar and two rows of keys. */
 .session-preview { display: flex; flex-direction: column; gap: 0.4rem; }
 .session-preview .session-pane-body { height: calc(100dvh - 24rem); max-height: none; min-height: 8rem; }
+.session-grid-pager { display: inline-flex; align-items: center; gap: 0.4rem; }
+.session-grid-count { font-size: 0.85em; color: var(--muted); white-space: nowrap; }
+.session-grid-foot { margin: 0.5rem 0 0; justify-content: center; }
 .session-grid-choose { border: 1px solid var(--border-soft); border-radius: 4px; padding: 0.4rem; margin-bottom: 0.5rem; }
 .session-grid-choice { display: flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; }
 

@@ -2547,7 +2547,7 @@ var Verbs = []VerbSpec{
 		// the parse itself still delegates to that function.
 		Path: []string{"grid"}, CmdlineSurfaces: TUI | WebUI,
 		WebUIDispatch: WebUIDispatch{Fn: "gridSet"},
-		SurfaceNotes:  map[Surface][]string{WebUI: {"live monitor grid of sessions (default: all live interactive, cap 9)"}, TUI: {"live session viewer over exactly these tasks (also: g for all, z/Z for the selected task's subtree); --under <id> takes that task's working set \u2014 its subtree PLUS the tasks its own scope names (ids:) \u2014 and --descendants leaves the task itself out"}},
+		SurfaceNotes:  map[Surface][]string{WebUI: {"live monitor grid of sessions (default: all live, 9 per page)"}, TUI: {"live session viewer over exactly these tasks (also: g for all, z/Z for the selected task's subtree); --under <id> takes that task's working set \u2014 its subtree PLUS the tasks its own scope names (ids:) \u2014 and --descendants leaves the task itself out"}},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/grid.go:GridModel"},
 			{Surface: WebUI, At: "webui/index.html#session-grid-modal"},

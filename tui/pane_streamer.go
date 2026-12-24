@@ -51,12 +51,6 @@ type PaneStreamer struct {
 	// viewOff: Render clamps it against the emulator width. Guarded by mu.
 	colOff int
 
-	// startDelay staggers this pane's FIRST attach (set by GridModel.Open per
-	// pane index). Opening N panes fires N attaches over the one shared client at
-	// once; their replay bursts starve the later attaches' control responses so
-	// some hang at rx=0 forever. Spacing the first attach out avoids the storm.
-	startDelay time.Duration
-
 	// Diagnostics (HARNESS_GRID_DIAG): count bytes/reads/attaches/panics so a
 	// black pane can render its own state — is this "no bytes arrived" or "bytes
 	// arrived but the emulator is blank"? Guarded by mu.
@@ -227,7 +221,11 @@ func (p *PaneStreamer) Err() error {
 	return p.err
 }
 
-func (p *PaneStreamer) Start(ctx context.Context, c *cli.Client) {
+// Start attaches after delay and keeps the pane streaming until Suspend or Stop.
+// The delay staggers panes started together: N attaches at once over the one
+// shared client starve the later ones' control responses behind the replay
+// bursts, and some hang at rx=0.
+func (p *PaneStreamer) Start(ctx context.Context, c *cli.Client, delay time.Duration) {
 	cctx, cancel := context.WithCancel(ctx)
 	p.mu.Lock()
 	p.cancel = cancel
@@ -237,7 +235,7 @@ func (p *PaneStreamer) Start(ctx context.Context, c *cli.Client) {
 	// never writes anything back and there is nothing that could block a Write.
 	// x/vt did answer DA1/DA2/DSR on its own output side, which is why this
 	// used to run an io.Copy(io.Discard) beside every pane.
-	go p.pump(cctx, c)
+	go p.pump(cctx, c, delay)
 }
 
 // paneReattachBase / paneReattachMax bound the backoff between reattach
@@ -270,9 +268,9 @@ const paneAttachTimeout = 8 * time.Second
 // Cowrite (not View) so a focused pane can forward input (SendInput) while
 // staying small; idle panes send nothing, so cowrite is output-equivalent to
 // view until the user types.
-func (p *PaneStreamer) pump(ctx context.Context, c *cli.Client) {
+func (p *PaneStreamer) pump(ctx context.Context, c *cli.Client, delay time.Duration) {
 	// Stagger the first attach so N panes don't storm the shared client at once.
-	if p.startDelay > 0 && !sleepCtx(ctx, p.startDelay) {
+	if delay > 0 && !sleepCtx(ctx, delay) {
 		return
 	}
 	backoff := paneReattachBase
@@ -312,8 +310,8 @@ func (p *PaneStreamer) pump(ctx context.Context, c *cli.Client) {
 			continue
 		}
 		p.mu.Lock()
-		if p.stopped {
-			// Stop() ran while AttachSession was in flight: it captured a nil stream
+		if p.stopped || ctx.Err() != nil {
+			// Stop() or Suspend() ran while AttachSession was in flight: it captured a nil stream
 			// (this one didn't exist yet), so if we kept it, the stream would leak —
 			// a server-side observer that never detaches. Close it and exit.
 			p.mu.Unlock()
@@ -330,7 +328,9 @@ func (p *PaneStreamer) pump(ctx context.Context, c *cli.Client) {
 		_ = stream.Close()
 
 		p.mu.Lock()
-		p.stream = nil
+		if p.stream == stream { // not a later Start's stream
+			p.stream = nil
+		}
 		stopped := p.stopped
 		p.mu.Unlock()
 		if stopped || ctx.Err() != nil {
@@ -363,8 +363,12 @@ func (p *PaneStreamer) readStream(stream *agentexec.CommandExecutionStream) erro
 		n, rerr := out.Read(buf)
 		if n > 0 {
 			p.mu.Lock()
+			current := p.stream == stream
 			p.reads++
 			p.mu.Unlock()
+			if !current {
+				return nil // suspended: a later Start may be feeding the model
+			}
 			rows, cols, ok := stream.LastWindowSize()
 			resize := ok && (int(rows) != lastRows || int(cols) != lastCols) && rows > 0 && cols > 0
 			if !p.feed(buf[:n], int(rows), int(cols), resize) {
@@ -488,6 +492,23 @@ func (p *PaneStreamer) SendInput(data []byte) {
 		return
 	}
 	_, _ = s.Stdin().Write(data)
+}
+
+// Suspend detaches the pane and keeps its screen and scroll offsets, so Start
+// can attach it again. The cancel happens under mu: a pump whose attach is in
+// flight checks its ctx under the same lock before adopting the stream.
+func (p *PaneStreamer) Suspend() {
+	p.mu.Lock()
+	stream := p.stream
+	p.stream = nil
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	p.mu.Unlock()
+	if stream != nil {
+		_ = stream.Close()
+	}
 }
 
 // Stop is idempotent: a second call captures all-nil fields and does nothing.
