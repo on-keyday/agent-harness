@@ -9,7 +9,8 @@ import { registerLayer } from "../kernel/layers.js";
 import { provide } from "../kernel/intents.js";
 import { contribute } from "../kernel/command.js";
 import { tokenize } from "../kernel/classic.js";
-import { compose, spawnDefaults, loadCapDefs, capDefs, scopeSpec, applyCapsSetDefaults } from "./state.js";
+import { compose, spawnDefaults, loadCapDefs, capDefs, scopeSpec, applyCapsSetDefaults, report } from "./state.js";
+import { harness } from "./bridge.js";
 import { capsLabelOf, scopeText } from "./caps_model.js";
 import { setParentLine } from "./regrant_model.js";
 import { sessionReq, openSession, routeAmbiguous } from "./session_open.js";
@@ -49,6 +50,7 @@ async function openSessionIntent(spec) {
 
 export function register() {
   loadCapDefs();
+  harness.onOpenWarning((id, warning) => report(`resume ${id.slice(0, 8)}: ${warning}`, "warn"));
 
   registerView("manage", "compose", ComposeView);
   registerView("manage", "schedules", SchedulesView);

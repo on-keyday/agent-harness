@@ -1778,6 +1778,13 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 		return GrantUpdate{}, err
 	}
 	u.To.Scope = scope
+	if u.Scope && base.found {
+		before := authority.Grant{Caps: base.caps, Scope: base.scope}
+		if err := g.RefuseWidenedConditions(before, u.To); err != nil {
+			return GrantUpdate{}, err
+		}
+		u.Unrestorable = g.Unrestorable(before, u.To)
+	}
 	dcaps, dscope, err := g.ChildBound(r.DelegateCaps, r.DelegateScope, idHex)
 	if err != nil && u.DelegateScope {
 		return GrantUpdate{}, err
@@ -2447,6 +2454,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		resp.SetAttached(true)
 		resp.SetStreamId(uint64(tuiStream.ID()))
 	}
+	resp.SetErrorMsg([]byte(authority.UnrestorableWarning(grant.Unrestorable)))
 	return resp, nil
 }
 

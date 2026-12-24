@@ -4557,6 +4557,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     }
   };
 
+  // The warning an open answered with, whichever button or command made it.
+  window.harness.onOpenWarning((id, warning) => appendCmdOutput(`resume ${id.slice(0, 8)}: ${warning}`, true));
+
   // showResultToast is appendCmdOutput's toast: the result's first line in
   // the notification toast's frame; a tap goes to the full output.
   function showResultToast(text) {

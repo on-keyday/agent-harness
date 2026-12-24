@@ -412,6 +412,9 @@ func runSessionNewWith(ctx context.Context, cid objproto.ConnectionID, a verb.Sp
 			return exitOnAmbiguous(err)
 		}
 		fmt.Fprintln(out, taskIDHex)
+		if w := c.TakeOpenWarning(taskIDHex); w != "" {
+			fmt.Fprintln(errOut, "harness-cli: "+w)
+		}
 		return nil
 	}
 
@@ -435,6 +438,9 @@ func runSessionNewWith(ctx context.Context, cid objproto.ConnectionID, a verb.Sp
 			return exitOnAmbiguous(err)
 		}
 		fmt.Fprintf(errOut, "harness-cli: stream session %s started\n", taskIDHex)
+		if w := c.TakeOpenWarning(taskIDHex); w != "" {
+			fmt.Fprintln(errOut, "harness-cli: "+w)
+		}
 		return c.SessionStreamAttach(ctx, taskIDHex, cli.FullReplay, out, errOut)
 	}
 

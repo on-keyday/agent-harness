@@ -216,6 +216,7 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 		return "", fmt.Errorf("server-side error opening interactive (status=%d)", oiResp.Status)
 	}
 
+	c.KeepOpenWarning(oiResp)
 	taskIDHex := hex.EncodeToString(oiResp.TaskId.Id[:])
 	if opts.Detached {
 		return taskIDHex, nil

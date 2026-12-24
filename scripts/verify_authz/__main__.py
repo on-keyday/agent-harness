@@ -374,7 +374,7 @@ finally:
                 op("session", "mode", target, "foreground")
             from types import SimpleNamespace
             from cases import verify
-            verify(SimpleNamespace(args=args, cli=cli, op=op, request=request,
+            verify(SimpleNamespace(args=args, cli=cli, run=run, op=op, request=request,
                                    check=check, grant=grant, new=new, wait_done=wait_done,
                                    state=state, ids=ids, actor=actor, target=target,
                                    terminal=terminal, attached=attached, inner=inner,

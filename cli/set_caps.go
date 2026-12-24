@@ -72,6 +72,10 @@ type SetCapsResult struct {
 	Status      protocol.SetCapsStatus
 	Affected    []string // task-id hex: the target plus every descendant changed
 	ConnsClosed uint32
+	// Warning is the server's own on a re-grant it applied: the conditions a
+	// task narrowed and cannot put back, "" for none and for the operator.
+	// SetCapsWarning prints it.
+	Warning string
 }
 
 // SetCapsWith rewrites a live task's authority over an already-connected
@@ -145,6 +149,9 @@ func SetCapsWith(ctx context.Context, c taskControlClient, opts SetCapsOpts) (Se
 	for _, id := range sc.Affected {
 		out.Affected = append(out.Affected, hex.EncodeToString(id.Id[:]))
 	}
+	if sc.Status == protocol.SetCapsStatus_Ok {
+		out.Warning = string(sc.Message)
+	}
 	return out, setCapsStatusError(sc.Status, string(sc.Message))
 }
 
@@ -159,12 +166,30 @@ func SetCaps(ctx context.Context, serverCID objproto.ConnectionID, opts SetCapsO
 	return SetCapsWith(ctx, c, opts)
 }
 
-// SetCapsWarning is the warning ls shows on the target of a re-grant just
-// written (AgentsUnboundLabel), "" for none. It reads the task back: the half
+// SetCapsWarning is what to warn about a re-grant just written, "" for
+// nothing: the server's own warning (SetCapsResult.Warning) and the one ls shows
+// on the target (AgentsUnboundLabel). For the second it reads the task back: the half
 // opts does not write is the task's own, and a condition opts leaves out may be
 // one the server took from the granter. The re-grant has been applied, so a
 // read that fails is said in the text, never returned as the command's failure.
 func SetCapsWarning(ctx context.Context, c interface {
+	SnapshotTask(context.Context, protocol.TaskID) (protocol.TaskInfo, bool, error)
+}, opts SetCapsOpts, res SetCapsResult) string {
+	return joinWarnings(res.Warning, agentsUnboundAfter(ctx, c, opts))
+}
+
+// joinWarnings is the non-empty ones on one line.
+func joinWarnings(ws ...string) string {
+	var out []string
+	for _, w := range ws {
+		if w != "" {
+			out = append(out, w)
+		}
+	}
+	return strings.Join(out, "  ")
+}
+
+func agentsUnboundAfter(ctx context.Context, c interface {
 	SnapshotTask(context.Context, protocol.TaskID) (protocol.TaskInfo, bool, error)
 }, opts SetCapsOpts) string {
 	if opts.Caps == nil && opts.Scope == nil {
@@ -235,7 +260,8 @@ func SetCapsMessage(opts SetCapsOpts, res SetCapsResult) string {
 }
 
 // setCapsStatusError renders the answer. msg is the server's own refusal text
-// for a task's re-grant outside its bound (R4); empty otherwise.
+// for a task's re-grant outside its bound (R4); on ok it is a warning
+// (SetCapsResult.Warning), not read here.
 func setCapsStatusError(s protocol.SetCapsStatus, msg string) error {
 	switch s {
 	case protocol.SetCapsStatus_Ok:

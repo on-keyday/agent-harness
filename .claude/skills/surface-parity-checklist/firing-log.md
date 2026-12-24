@@ -5770,3 +5770,16 @@ n/a:     13–16, 19, 21, 22, 25–30, 32–34a, 38, S2–S5 (no task field, req
          or change to a preset or the wrapper).
 missed:  24 and S6, found by the diff-only review: the doc said that a schedule naming the former default is
          refused; its firing queues a task that waits.
+
+## 2026-12-24 — a re-grant against the condition the task holds: refusal and warning
+
+done:    1–3 (no new option), 8, 23 (the two bridges' `warning`, and `onOpenWarning` for an open), 24 (fresh
+         open: nothing recorded; resume foreground, background and detached; caps set with and without
+         a scope; cascade; schedule edit and issue decide: a bit the granter may not grant is refused), 27, 28a (every open, not
+         every request build: one store in the client), 29, 30, 31 (`unrestorable_conditions: []`), 32
+         (Go's text on every surface), 35 (capabilities.md), 36, 37.
+omitted: 24 for `credential rekey`, a task's `caps approve`, `schedule new --task` / `edit` and `issue decide`
+         onto a task: refused as before, not warned (the spec's "Not covered").
+n/a:     the rest (no task or runner field, key, form, capability or agent launch change).
+missed:  24, found by the diff-only review: an open that fails after the ok answer lost its warning on the CLI and
+         the WebUI, and a cascade repeated one change per task.

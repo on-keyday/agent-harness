@@ -250,6 +250,7 @@ func main() {
 		"agentsUnbound":         js.FuncOf(harnessAgentsUnbound),
 		"condNameText":          js.FuncOf(harnessCondNameText),
 		"storeKinds":            js.FuncOf(harnessStoreKinds),
+		"onOpenWarning":         js.FuncOf(harnessOnOpenWarning),
 		"setCaps":               js.FuncOf(harnessSetCaps),
 		"setParent":             js.FuncOf(harnessSetParent),
 		"boardTopics":           js.FuncOf(harnessBoardTopics),
@@ -649,6 +650,35 @@ func harnessOnConnectionChange(this js.Value, args []js.Value) any {
 		connStateHandlerM.Unlock()
 	}
 	return nil
+}
+
+// openWarningHandler is the page's callback for a warning an open answered
+// with. One callback rather than a second result of startInteractive: the pages
+// open from many places, and each would have to remember to show it.
+var (
+	openWarningHandlerM sync.Mutex
+	openWarningHandler  js.Value
+)
+
+// harnessOnOpenWarning registers the callback.
+//
+//	harness.onOpenWarning((taskId, warning) => { ... })
+func harnessOnOpenWarning(this js.Value, args []js.Value) any {
+	if len(args) >= 1 && args[0].Type() == js.TypeFunction {
+		openWarningHandlerM.Lock()
+		openWarningHandler = args[0]
+		openWarningHandlerM.Unlock()
+	}
+	return nil
+}
+
+func openWarning(taskID, warning string) {
+	openWarningHandlerM.Lock()
+	h := openWarningHandler
+	openWarningHandlerM.Unlock()
+	if warning != "" && h.Type() == js.TypeFunction {
+		h.Invoke(taskID, warning)
+	}
 }
 
 // scopeFromOpts reads the optional `scope` string off a JS options object and
@@ -1075,7 +1105,7 @@ func harnessSetCaps(this js.Value, args []js.Value) any {
 				"affected":    affected,
 				"connsClosed": float64(res.ConnsClosed),
 				"message":     cli.SetCapsMessage(sc, res),
-				"warning":     cli.SetCapsWarning(rootCtx, c, sc),
+				"warning":     cli.SetCapsWarning(rootCtx, c, sc, res),
 			}))
 		}()
 		return nil
@@ -4566,6 +4596,7 @@ func harnessStartInteractive(this js.Value, args []js.Value) any {
 			// no PTY, and splicing NDJSON into a terminal is what that guard
 			// exists to prevent. JS attaches the chat afterwards.
 			taskID, err := c.Interactive(rootCtx, repo, sopts)
+			openWarning(taskID, c.TakeOpenWarning(taskID))
 			if err != nil {
 				if rejectAmbiguous(reject, err) {
 					return

@@ -92,6 +92,9 @@ type TaskDiff struct {
 	Before, After Grant
 	Added         map[protocol.Capability][]string
 	Removed       map[protocol.Capability][]string
+	// Unrestorable is the conditions the actor of a Regrant narrows here and
+	// could not put back (Granter.Unrestorable); none for the operator.
+	Unrestorable []ConditionChange
 }
 
 func short(id string) string {
@@ -109,7 +112,16 @@ func WhatIf(tasks []Task, c Change) ([]TaskDiff, error) {
 	if err != nil {
 		return nil, err
 	}
-	return diff(before, after), nil
+	out := diff(before, after)
+	if r, ok := c.(Regrant); ok && r.Actor != "" {
+		v := newView(before)
+		actor := v.byID[r.Actor]
+		g := NewGranter(actor.ID, actor.grant(), v.children)
+		for i := range out {
+			out[i].Unrestorable = g.Unrestorable(out[i].Before, out[i].After)
+		}
+	}
+	return out, nil
 }
 
 func apply(before []Task, c Change) ([]Task, error) {
@@ -236,6 +248,7 @@ func taskRegrant(v view, c Regrant, t Task) (Task, error) {
 	if !desc[c.Target] || !exercised || !(all || set[c.Target]) {
 		return Task{}, notFound
 	}
+	before := t.grant()
 	g := NewGranter(actor.ID, actor.grant(), v.children)
 	if err := g.RefuseGrant(c.Caps, c.DelegateCaps, c.Scope, c.DelegateScope); err != nil {
 		return Task{}, err
@@ -255,6 +268,9 @@ func taskRegrant(v view, c Regrant, t Task) (Task, error) {
 			return Task{}, err
 		}
 		t.Scope = scope
+		if err := g.RefuseWidenedConditions(before, t.grant()); err != nil {
+			return Task{}, err
+		}
 	}
 	if c.DelegateCaps != nil || c.DelegateScope != nil {
 		dcaps, dscope := t.DelegateCaps, t.DelegateScope

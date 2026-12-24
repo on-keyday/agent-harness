@@ -984,7 +984,7 @@ func (h cliVerbs) CapsSet(a verb.SetCapsAction) error {
 		}
 		fmt.Fprintf(h.stderr(), "changed %d task(s); closed %d connection(s)\n",
 			len(res.Affected), res.ConnsClosed)
-		if w := cli.SetCapsWarning(h.ctx, c, opts); w != "" {
+		if w := cli.SetCapsWarning(h.ctx, c, opts, res); w != "" {
 			fmt.Fprintln(h.stderr(), w)
 		}
 		return nil

@@ -75,8 +75,14 @@ function declarations() {
 }
 const DECL = declarations();
 
-test("B1: the registration map in main.go has the 193 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage, +4 runner roots, +3 agents condition: agentsUnbound, condNameText, storeKinds)", () => {
-  assert.equal(EXPORTS.size, 193);
+test("B1: the registration map in main.go has the 194 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage, +4 runner roots, +3 agents condition: agentsUnbound, condNameText, storeKinds, +1 onOpenWarning)", () => {
+  assert.equal(EXPORTS.size, 194);
+});
+
+test("an open's warning is shown by both pages", () => {
+  // It arrives by callback, so a page that does not register shows nothing.
+  assert.match(code.get("manage/index.js"), /harness\.onOpenWarning\(\(id, warning\) => report\(/);
+  assert.match(fs.readFileSync(new URL("../../main.js", import.meta.url), "utf8"), /window\.harness\.onOpenWarning\(\(id, warning\) => appendCmdOutput\(/);
 });
 
 test("B1: every declared bridge name is a wasm export", () => {

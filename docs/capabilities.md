@@ -340,7 +340,19 @@ granter's (a subset of the actions, ranges inside the ranges), a child that
 names none inherits the granter's (a task adding a bit it holds conditioned,
 with `caps set --caps` and no `--scope`, is refused unless the recorded scope
 already carries the condition), and narrowing a parent with `caps set
---cascade` clamps its descendants. A runner in a `runner_maint` condition may be
+--cascade` clamps its descendants.
+
+A scope is written whole, so a `--scope` with no `--grant-condition` drops the
+conditions the task had. A task that re-grants another (`caps set`, or a resume
+with `--scope`) is refused when that drops or widens the condition on a
+capability it could not grant itself (one it does not hold, or holds but may not
+delegate): write the condition again as `ls` shows it, or leave `--scope` out.
+Narrowing such a condition is applied with a warning that names it, since the
+task cannot put the wider one back (the same when the capability is grantable but
+the earlier condition was wider than the granter's own); `caps what-if` run by a task refuses and
+warns the same way. The operator is refused and warned of neither.
+
+A runner in a `runner_maint` condition may be
 handed down only by a holder that reaches it by itself: one whose own condition
 names it, or whose `runner_maint` is global (and, when it delegates, whose
 `--delegate-scope` is global or whose own condition names it). A conditioned bit reaches nothing except

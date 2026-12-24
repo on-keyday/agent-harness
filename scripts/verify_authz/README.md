@@ -200,18 +200,18 @@ partial/failed run do not mean that the whole suite passed.
   (2026-12-24; the run stops at its first failure): with `Scope.RefuseCreate`
   admitting everything, `spawn-other-refused` fails, the task having started.
 - A condition the re-granting task does not hold (`kept-condition`, current
-  revision only, in the default groups): **an open defect, shown as `KNOWN GAP`
-  lines.** The actor holds `resume` and not the child's bit; the operator gave
-  the child `forward_local=ports:22`, then `spawn=agents:bash`. `caps set` and
-  `session new --resume` that write a scope without that condition, or with a
-  wider one, are accepted and widen the child, and `caps what-if` previews the
-  drop as allowed. The group passes while that is so and fails once the server
-  refuses; the fix then sets `fixed = True` in the group, which requires each
-  refusal. The controls hold either way: no scope written, or the same condition
-  written out, keeps it, and the operator may drop it. `schedule edit` is
-  refused already, by the bit the editor does not hold. With `fixed = True` on
-  the unfixed server the first case, `forward_local/caps-set-unwritten-refused`,
-  fails (2026-12-24).
+  revision only, in the default groups). The actor holds `resume` and not the
+  child's bit; the operator gave the child `forward_local=ports:22`, then
+  `spawn=agents:bash`. `caps set` and `session new --resume` that write a scope
+  without that condition, or with a wider one, are refused, naming the bit and
+  the condition, and `caps what-if` refuses the drop the same way. A narrower
+  condition is applied (and previewed) with a warning that the actor cannot undo
+  it. The controls: no scope written, or the same condition written out, keeps
+  it without a warning, and the operator may drop it and narrow it, unwarned.
+  `schedule edit` is refused by the bit the editor does not hold. Negative
+  control (2026-12-24; the run stops at its first failure): with
+  `Granter.RefuseWidenedConditions` returning nil,
+  `forward_local/caps-set-unwritten-refused` fails.
 - The notifications a task is sent (`notify-view`, current revision only, in
   the default groups): the actor, a child of it, a stranger and the operator
   each send one, and the operator's `await-progress --notify` fires for the

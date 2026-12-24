@@ -130,6 +130,7 @@ func (c *Client) roundTripOpen(ctx context.Context, repoPath string, opts Sessio
 	if err := openInteractiveStatusError(repoPath, opts.AgentProfile, oir.Status, oir.ErrorMsg); err != nil {
 		return nil, err
 	}
+	c.KeepOpenWarning(oir)
 	return oir, nil
 }
 
@@ -201,6 +202,9 @@ func openInteractiveStatusError(repo, agentProfile string, status protocol.OpenI
 // render: RemoteShell's, drawing the session through a local terminal model.
 func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts, render bool) (string, error) {
 	stream, taskIDHex, err := c.OpenInteractive(ctx, repo, opts)
+	if w := c.TakeOpenWarning(taskIDHex); w != "" {
+		fmt.Fprintln(os.Stderr, "harness-cli: "+w)
+	}
 	if err != nil {
 		return taskIDHex, err
 	}

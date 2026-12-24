@@ -215,6 +215,9 @@ func rawSafeStderr(prefix string) func(string) {
 // agentProfile is forwarded to OpenInteractiveX11 unchanged.
 func (c *Client) RunInteractiveX11(ctx context.Context, repo string, opts SessionOpts, displayN int, render bool) (string, error) {
 	stream, taskIDHex, sp, warn, err := c.OpenInteractiveX11(ctx, repo, opts, displayN)
+	if w := c.TakeOpenWarning(taskIDHex); w != "" {
+		fmt.Fprintln(os.Stderr, "harness-cli: "+w)
+	}
 	if err != nil {
 		return taskIDHex, err
 	}

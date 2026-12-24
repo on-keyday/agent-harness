@@ -1713,22 +1713,12 @@ finally:
         # writes a wider condition replaces it. The actor holds
         # `resume` alone: it has no condition of its own to compare with, on a
         # bit it does not hold. Two kinds, a target condition and an agent set.
-        #
-        # OPEN DEFECT (2026-12-24): every widens() below is accepted. Until they
-        # are refused this group asserts the widening, so that it passes, says
-        # so, and FAILS once the server refuses: then set fixed to True, which
-        # requires the refusal, naming the bit, with nothing changed.
-        fixed = False
+        # Every widens() below is refused, naming the bit, with nothing changed;
+        # a narrowing is applied, with a warning that the actor cannot undo it.
+        def widens(label, argv, cap, cond):
+            check("kept-condition/" + label + "-refused", argv, contains=cap + " " + cond + " →")
 
-        def widens(label, argv, cap, cond, preview=False):
-            if fixed:
-                check("kept-condition/" + label + "-refused", argv, contains=cap)
-                return
-            r = check("kept-condition/" + label + "-KNOWN-GAP", argv, True, "(none)" if preview else None,
-                      unchanged=preview)
-            c.wait_done(child)
-            assert preview or conditions() != {cap: cond}, (label, "the condition was kept: set fixed = True", r)
-            print("KNOWN GAP: kept-condition/" + label + ": " + cap + " no longer bounded by " + cond, flush=True)
+        undo = "you cannot undo this condition change yourself"
 
         def conditions():
             row = c.state()[child]
@@ -1745,7 +1735,7 @@ finally:
         resume = ["session", "new", "-d", "--resume", child, "--agent", "bash", "--oneshot", "--prompt", "true"]
 
         for cap, rank, cond, wider in (("forward_local", "subtree", "ports:22", "ports:1-65535"),
-                                       ("spawn", "none", "agents:bash", "agents:bash,authz-sealed")):
+                                       ("spawn", "none", "agents:bash", "agents:authz-sealed,bash")):
             def scope(condition):
                 return ["--scope", "subtree", "--scope-for", cap + "=" + rank, "--grant-condition", cap + "=" + condition]
 
@@ -1755,9 +1745,18 @@ finally:
 
             def kept(label, argv):
                 restore()
-                check("kept-condition/" + cap + "/" + label + "-allowed", argv, True, unchanged=False)
+                r = check("kept-condition/" + cap + "/" + label + "-allowed", argv, True, unchanged=False)
                 c.wait_done(child)
                 assert conditions() == {cap: cond}, (label, c.state()[child])
+                assert undo not in r["out"] + r["err"], (label, r)
+
+            def narrows(label, argv, preview=False):
+                op("caps", "set", child, "--caps", cap, *scope(wider))
+                r = check("kept-condition/" + cap + "/" + label + "-warned", argv, True, undo, unchanged=preview)
+                assert cap + " " + wider + " → " + cond in r["out"] + r["err"], (label, r)
+                if not preview:
+                    c.wait_done(child)
+                    assert conditions() == {cap: cond}, (label, c.state()[child])
 
             for verb, argv in (("caps-set", regrant), ("resume", resume)):
                 # Controls: no scope written keeps the recorded one, and the
@@ -1767,13 +1766,17 @@ finally:
                 for how, written in (("unwritten", ["--scope", "subtree"]), ("wider", scope(wider))):
                     restore()
                     widens(cap + "/" + verb + "-" + how, argv + written, cap, cond)
+                narrows(verb + "-narrower", argv + scope(cond))
+            narrows("what-if-narrower", ["caps", "what-if", child, *scope(cond)], preview=True)
             restore()
-            widens(cap + "/what-if-unwritten", ["caps", "what-if", child, "--scope", "subtree"], cap, cond, preview=True)
+            widens(cap + "/what-if-unwritten", ["caps", "what-if", child, "--scope", "subtree"], cap, cond)
 
-            # The operator may drop it.
+            # The operator may drop it, and narrow it without the warning.
             restore()
             op("caps", "set", child, "--scope", "subtree")
             assert conditions() == {}, c.state()[child]
+            r = c.run([*c.cli, "caps", "set", child, *scope(cond)])
+            assert r["code"] == 0 and undo not in r["out"] + r["err"], r
             print("PASS", "kept-condition/" + cap + "/operator-drop-allowed", flush=True)
 
         # An edit of a schedule recomputes its whole grant with the editor as

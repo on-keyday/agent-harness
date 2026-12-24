@@ -456,6 +456,10 @@ type GrantUpdate struct {
 	// and the schedule's stored limit still bounds it.
 	TightenLimits bool
 	To            authority.Grant
+	// Unrestorable is what the granter is warned about, not a half to write:
+	// the conditions this update narrows that it could not put back
+	// (authority.Granter.Unrestorable).
+	Unrestorable []authority.ConditionChange
 }
 
 // Any reports whether the update writes anything.

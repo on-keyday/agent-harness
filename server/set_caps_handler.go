@@ -135,6 +135,7 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 
 	by := AuthorityWrite{Source: protocol.AuthoritySource_OperatorCapsSet}
 	var u GrantUpdate
+	var granter *authority.Granter // nil for the operator
 	if operator {
 		var refused bool
 		if u, refused = h.operatorCapsUpdate(cid, p, req, conds, respondMsg); refused {
@@ -147,7 +148,8 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 			respondMsg(protocol.SetCapsStatus_BadGrantConditions, nil, 0, err.Error())
 			return 0
 		}
-		u, err = h.grantFor(p.Granter(p.Held()), greq, grantOnto(h, permit, targetHex))
+		granter = p.Granter(p.Held())
+		u, err = h.grantFor(granter, greq, grantOnto(h, permit, targetHex))
 		if err != nil {
 			slog.Warn("set_caps denied: re-grant outside the caller's bound", "cid", cid, "task", targetHex, "err", err)
 			respondMsg(protocol.SetCapsStatus_InvalidScope, nil, 0, err.Error())
@@ -175,7 +177,7 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 		respond(protocol.SetCapsStatus_NotFound, nil, 0)
 		return 0
 	}
-	h.finishSetCaps(permit, conn, req, before, written, u, respond)
+	h.finishSetCaps(permit, conn, req, before, written, u, granter, respondMsg)
 	return written.Capabilities
 }
 
@@ -388,14 +390,29 @@ func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantCondi
 	return r, nil
 }
 
+// setCapsWarning is the warning of an ok answer. The answer is one datagram and
+// lists every affected task (16 bytes each), so on a wide cascade the warning
+// gives way to a count rather than cost the caller the answer.
+func setCapsWarning(changes []authority.ConditionChange, affected int) string {
+	const room = 1000
+	w := authority.UnrestorableWarning(changes)
+	if len(w)+affected*len(protocol.TaskID{}.Id) > room && len(changes) > 0 {
+		return fmt.Sprintf("warning: you cannot undo %d condition change(s) yourself; ls shows the conditions now", len(changes))
+	}
+	return w
+}
+
 // finishSetCaps runs everything after the target's write, for either caller:
 // the cascade, the narrowing teardown and the answer. p is the permit the
 // target was written under; each cascade write derives its own from it
-// (gate.CascadeFrom: a strict descendant of the target, read live).
+// (gate.CascadeFrom: a strict descendant of the target, read live). An ok
+// answer to a task carries the warning about the conditions granter narrowed,
+// on the target or through the cascade, and could not put back.
 func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle, req *protocol.SetCapsRequest, before, after TaskEntry, u GrantUpdate,
-	respond func(protocol.SetCapsStatus, []string, uint32)) {
+	granter *authority.Granter, respondMsg setCapsSink) {
 	targetHex := after.ID
 	affected := []string{targetHex}
+	unrestorable := u.Unrestorable
 	// However the bit got there, a pending request for it is answered.
 	if h.CapsRequests != nil {
 		h.CapsRequests.Held(targetHex, after.Capabilities)
@@ -446,6 +463,7 @@ func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle
 				continue
 			}
 			affected = append(affected, childHex)
+			unrestorable = append(unrestorable, granter.Unrestorable(cBefore.Grant(), cAfter.Grant())...)
 			narrowed = narrowed || authority.IsNarrowing(cBefore.Capabilities, cBefore.Scope, cAfter.Capabilities, cAfter.Scope)
 		}
 	}
@@ -476,7 +494,7 @@ func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle
 	slog.Info("set_caps applied", "task", targetHex, "caps", after.Capabilities.String(),
 		"scope", after.Scope.String(), "cascade", req.Cascade(),
 		"affected", len(affected), "conns_closed", connsClosed, "narrowed", narrowed)
-	respond(protocol.SetCapsStatus_Ok, affected, connsClosed)
+	respondMsg(protocol.SetCapsStatus_Ok, affected, connsClosed, setCapsWarning(unrestorable, len(affected)))
 
 	if h.OnChange != nil {
 		h.OnChange()

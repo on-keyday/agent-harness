@@ -655,3 +655,42 @@ The refusal text of a forward names the host and which side is compared.
   `forward-host/local-wrong-host` goes red.
 - The forward list (`gate.ForwardListed`) and a dial candidate
   (`dialCandidateObject`) against pairs.
+
+## Amendment: a written scope against the condition the task holds (2026-12-24)
+
+C5 compares a child's condition with its granter's for the same bit. A re-grant
+(`caps set`, a resume with `--scope`) keeps bits the granter does not hold, and
+for those there was nothing to compare with: a scope written without the
+recorded condition dropped it, and the task's authority widened.
+
+- **Refused** (operator, 2026-12-24): on a bit the task keeps and the granter
+  could not grant, a condition not contained in the recorded one
+  (`Granter.RefuseWidenedConditions`). The message names the bit and both
+  conditions.
+- **Warned** (operator, 2026-12-24): a condition the write narrows and the
+  granter could not put back (`Granter.Unrestorable`) is applied, and named in
+  `SetCapsResponse.message` or `OpenInteractiveResponse.error_msg` on an ok
+  answer. A cascade's narrowings are included.
+- "Could not grant" is not holding the bit OR not being allowed to delegate it
+  (this spec): a delegation bound that refuses the bit itself must not let its
+  condition be widened. A bit the granter may grant stays with C5, since the
+  granter could write that bit without the recorded condition anyway.
+- `caps what-if` made by a task asks the same two functions. The operator (a nil
+  granter) is refused and warned of nothing.
+- Rejected: carrying the recorded condition over without a word. What is stored
+  would differ from what was asked.
+
+Not covered:
+
+- The RANGE of such a bit. A written scope can still widen the tasks a bit the
+  granter does not hold reaches (`forward_local=none` to `subtree`, or an id
+  added), up to the granter's own base scope and `--delegate-scope`.
+- A condition on a bit the task does not hold now (an inert override) may be
+  dropped; a later grant of that bit alone then finds no condition.
+- The warning on the re-grants that write both halves: `credential rekey`,
+  `caps approve` made by a task, `schedule new --task`, `schedule edit`, and
+  `issue decide` onto a task. They grant only bits the granter may grant, so
+  nothing is refused there beyond the bit itself, but a condition the task
+  inherits from the granter's own is not announced.
+- The comparison is with the condition read just before the write, not under one
+  lock with it: a condition the operator adds in between is overwritten.

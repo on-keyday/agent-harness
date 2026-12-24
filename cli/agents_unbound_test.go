@@ -118,12 +118,20 @@ func TestSetCapsWarning(t *testing.T) {
 		{"the read fails", both, rowFake{err: errors.New("gone")}, "could not read the task back to check its grant: gone"},
 		{"no row comes back", both, rowFake{}, "could not read the task back to check its grant: it is not listed to you"},
 	} {
-		if got := SetCapsWarning(context.Background(), &c.fake, c.opts); got != c.want {
+		if got := SetCapsWarning(context.Background(), &c.fake, c.opts, SetCapsResult{}); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
+	// The server's own warning comes first, and alone when the row warns of nothing.
+	served := SetCapsResult{Warning: "warning: w"}
+	if got := SetCapsWarning(context.Background(), &rowFake{row: stored, listed: true}, both, served); got != "warning: w  "+unboundWarn {
+		t.Errorf("both warnings: %q", got)
+	}
+	if got := SetCapsWarning(context.Background(), &rowFake{row: bound, listed: true}, both, served); got != "warning: w" {
+		t.Errorf("the server's alone: %q", got)
+	}
 	f := rowFake{row: stored, listed: true}
-	if got := SetCapsWarning(context.Background(), &f, SetCapsOpts{TaskID: id}); got != "" || f.asked != 0 {
+	if got := SetCapsWarning(context.Background(), &f, SetCapsOpts{TaskID: id}, SetCapsResult{}); got != "" || f.asked != 0 {
 		t.Errorf("neither half written: %q after %d reads", got, f.asked)
 	}
 }

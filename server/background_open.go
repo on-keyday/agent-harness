@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 )
@@ -156,6 +157,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 	raw, _ := hex.DecodeString(taskIDHex)
 	copy(resp.TaskId.Id[:], raw)
 	resp.SetQueued(true)
+	resp.SetErrorMsg([]byte(authority.UnrestorableWarning(b.grant.Unrestorable)))
 	return resp
 }
 

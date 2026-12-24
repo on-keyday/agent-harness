@@ -206,7 +206,7 @@ func DoSetCaps(c *cli.Client, opts cli.SetCapsOpts) tea.Cmd {
 		if err != nil {
 			return SetCapsResultMsg{Opts: opts, Err: err}
 		}
-		return SetCapsResultMsg{Opts: opts, Res: res, Warn: cli.SetCapsWarning(ctx, c, opts)}
+		return SetCapsResultMsg{Opts: opts, Res: res, Warn: cli.SetCapsWarning(ctx, c, opts, res)}
 	}
 }
 

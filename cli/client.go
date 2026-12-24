@@ -55,6 +55,8 @@ type Client struct {
 	// a request registered after that is refused at once instead of waiting
 	// on an answer no connection can carry.
 	lost error
+	// openWarnings is, under mu, what TakeOpenWarning hands out, by task id.
+	openWarnings map[string]string
 }
 
 // taskControlResult is what dispatchControl delivers to a waiting

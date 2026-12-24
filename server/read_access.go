@@ -396,7 +396,7 @@ type grantBase struct {
 	id                         string
 	found                      bool
 	caps                       protocol.Capability
-	scope                      authority.Scope // read only to bound caps added over it
+	scope                      authority.Scope // read only to bound caps added over it and the conditions a written scope changes
 	spawnDepth, maxDescendants protocol.SpawnLimit
 }
 

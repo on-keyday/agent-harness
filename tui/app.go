@@ -1931,6 +1931,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The open is over, whatever its outcome: a number it was handed is
 		// either on its ForwardX11 entry now (Started is sent first) or free.
 		delete(a.x11Reserved, msg.X11Display)
+		a.appendOpenWarning(msg.TaskID)
 		// Only the opens that offer a picker (`S` and the r/R/u/U resumes)
 		// stamp a Retry on their result; every other path keeps an ambiguous
 		// answer a flat error.
@@ -1972,6 +1973,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.bgform.Pending() {
 			a.bgform.Answered(msg.Err)
 		}
+		a.appendOpenWarning(msg.TaskID)
 		if msg.Err != nil {
 			// Only the starts that offer a picker (the `s` popup and `session
 			// new -d`) stamp a Retry, as for InteractiveReadyMsg.
@@ -3371,6 +3373,14 @@ func (a *App) pickX11Display(preferred int) (int, bool) {
 func (a *App) allocForwardID() int {
 	a.nextForwardID++
 	return a.nextForwardID
+}
+
+// appendOpenWarning shows the server's warning on an open that just answered,
+// if it gave one (cli.Client.TakeOpenWarning).
+func (a *App) appendOpenWarning(taskID string) {
+	if w := a.client.TakeOpenWarning(taskID); w != "" {
+		a.cmdresult.Append(WarnStyle.Render("resume " + taskID[:8] + ": " + w))
+	}
 }
 
 // interactiveExecFor is the splice a Ready message asks for.
