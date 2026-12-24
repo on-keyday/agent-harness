@@ -1411,6 +1411,14 @@ def host_binaries(args) -> list[Path]:
     return found
 
 
+def host_git_config(key: str) -> str:
+    """The git setting `key` of the machine this runs on, "" when it is unset or
+    there is no git: a VM host under --on needs none."""
+    if not shutil.which("git"):
+        return ""
+    return run(["git", "config", "--get", key], capture=True, check=False).stdout.strip()
+
+
 def seed_lab_script(lab: str, email: str, who: str, name: str = "kvm") -> str:
     """Guest shell that makes `lab` a git repo with one commit, for `git worktree add` to
     branch from. The commit carries an identity of its own when the machine the script
@@ -1479,8 +1487,8 @@ def cmd_provision(args) -> int:
 
     mount_shares(args)
 
-    email = run(["git", "config", "--get", "user.email"], capture=True, check=False).stdout.strip()
-    who = run(["git", "config", "--get", "user.name"], capture=True, check=False).stdout.strip()
+    email = host_git_config("user.email")
+    who = host_git_config("user.name")
     lab = args.roots or f"{GUEST_HOME}/workspace/ebpf-lab"
     versions = "\n".join(
         f"{GUEST_BIN + '/' + n if n in BRIDGED_AGENTS else n} --version 2>&1 | head -1"

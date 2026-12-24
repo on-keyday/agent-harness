@@ -1279,6 +1279,14 @@ class ProvisionSeedTest(unittest.TestCase):
         self.assertTrue(self.head())
         self.assertTrue((self.lab / "README.md").exists())
 
+    def test_a_host_without_git_has_no_identity_and_does_not_raise(self):
+        with mock.patch.dict(kvm.os.environ, {"PATH": str(self.tmp)}):
+            self.assertEqual(kvm.host_git_config("user.email"), "")
+        cfg = self.tmp / "gitconfig"
+        cfg.write_text("[user]\n\temail = me@example.invalid\n")
+        with mock.patch.dict(kvm.os.environ, {"GIT_CONFIG_GLOBAL": str(cfg)}):
+            self.assertEqual(kvm.host_git_config("user.email"), "me@example.invalid")
+
     def test_the_machines_identity_is_used_when_there_is_one(self):
         import subprocess
         self.assertEqual(self.seed("me@example.invalid", "Me").returncode, 0)
