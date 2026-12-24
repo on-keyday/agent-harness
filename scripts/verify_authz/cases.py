@@ -1792,8 +1792,72 @@ finally:
         assert op("schedule", "show", "--json", sid) == before, "a refused schedule edit changed the schedule"
         op("schedule", "rm", sid)
 
+    def kept_range():
+        # The same rewrite, on the RANGE: which tasks a bit the actor does not
+        # hold reaches. The operator gave the child forward_local over itself
+        # alone (none); the actor holds `resume` and not that bit.
+        #
+        # OPEN DEFECT (2026-12-25): every widens() below is accepted. Until they
+        # are refused this asserts the widening, so that it passes, says so, and
+        # FAILS once the server refuses: then set fixed to True, which requires
+        # the refusal, naming the bit, with nothing changed.
+        fixed = False
+        cap = "forward_local"
+
+        def reach():
+            row = c.state()[child]
+            return row["scope_by_cap"].get(cap) if row["caps"] == cap else "caps changed: " + str(row["caps"])
+
+        def restore():
+            op("caps", "set", child, "--caps", cap, "--scope", "subtree", "--scope-for", cap + "=none")
+            assert reach() == "none", c.state()[child]
+
+        def widens(label, argv, now, preview=False):
+            restore()
+            if fixed:
+                check("kept-condition/range/" + label + "-refused", argv, contains=cap)
+                return
+            check("kept-condition/range/" + label + "-KNOWN-GAP", argv, True, unchanged=preview)
+            c.wait_done(child)
+            assert preview or reach() == now, (label, "not widened: set fixed = True", c.state()[child])
+            print("KNOWN GAP: kept-condition/range/" + label + ": " + cap + " none → " + now, flush=True)
+
+        def kept(label, argv):
+            restore()
+            check("kept-condition/range/" + label + "-allowed", argv, True, unchanged=False)
+            c.wait_done(child)
+            assert reach() == "none", (label, c.state()[child])
+
+        grant("spawn", "subtree")
+        child = request("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
+                        "--oneshot", "--prompt", "true")["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", child), child
+        c.ids["kept-range-child"] = child
+        c.wait_done(child)
+        grant("resume", "subtree", "--delegate-caps", "none", "--delegate-scope", "subtree")
+        written = ["--scope", "subtree", "--scope-for", cap + "=none"]
+        named = ["--scope", "subtree", "--scope-for", cap + "=ids:" + actor]
+        for verb, argv in (("caps-set", ["caps", "set", child]),
+                           ("resume", ["session", "new", "-d", "--resume", child, "--agent", "bash",
+                                       "--oneshot", "--prompt", "true"])):
+            # Controls: no scope written keeps the recorded range, and the same
+            # range written out is no change.
+            kept(verb + "-no-scope", argv + (["--max-descendants", "3"] if verb == "caps-set" else []))
+            kept(verb + "-range-written", argv + written)
+            widens(verb + "-unwritten", argv + ["--scope", "subtree"], "subtree")
+            # The actor's own id: the child's bit then reaches the actor.
+            widens(verb + "-id-added", argv + named, "ids:" + actor)
+        widens("what-if-unwritten", ["caps", "what-if", child, "--scope", "subtree"], "subtree", preview=True)
+
+        # The operator may widen it.
+        restore()
+        op("caps", "set", child, "--scope", "subtree")
+        assert reach() == "subtree", c.state()[child]
+        print("PASS", "kept-condition/range/operator-widen-allowed", flush=True)
+
     if selected("kept-condition"):
         kept_condition()
+        kept_range()
 
     if c.args.record_default and selected("default-record"):
         # This section uses its own dummy server started with --record. The

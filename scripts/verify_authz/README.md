@@ -212,6 +212,13 @@ partial/failed run do not mean that the whole suite passed.
   control (2026-12-24; the run stops at its first failure): with
   `Granter.RefuseWidenedConditions` returning nil,
   `forward_local/caps-set-unwritten-refused` fails.
+  The `kept-condition/range/*` cases record an open defect (2026-12-25): the
+  tasks such a bit reaches are not compared. With the child's `forward_local`
+  over itself alone (`none`), the same `caps set` and resume widen it to
+  `subtree`, or to the actor's own id, and `caps what-if` previews it. They
+  pass, print `KNOWN GAP`, and fail once the server refuses: then set `fixed`
+  in `kept_range` (`cases.py`) to True, which requires each refusal. The
+  controls hold now: no scope written, or the same range written out, keeps it.
 - The notifications a task is sent (`notify-view`, current revision only, in
   the default groups): the actor, a child of it, a stranger and the operator
   each send one, and the operator's `await-progress --notify` fires for the
