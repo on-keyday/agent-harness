@@ -1707,6 +1707,91 @@ finally:
     if selected("agents"):
         agents()
 
+    def kept_condition():
+        # A scope is written whole, conditions included, so a re-grant that
+        # writes one without the recorded condition drops it, and one that
+        # writes a wider condition replaces it. The actor holds
+        # `resume` alone: it has no condition of its own to compare with, on a
+        # bit it does not hold. Two kinds, a target condition and an agent set.
+        #
+        # OPEN DEFECT (2026-12-24): every widens() below is accepted. Until they
+        # are refused this group asserts the widening, so that it passes, says
+        # so, and FAILS once the server refuses: then set fixed to True, which
+        # requires the refusal, naming the bit, with nothing changed.
+        fixed = False
+
+        def widens(label, argv, cap, cond, preview=False):
+            if fixed:
+                check("kept-condition/" + label + "-refused", argv, contains=cap)
+                return
+            r = check("kept-condition/" + label + "-KNOWN-GAP", argv, True, "(none)" if preview else None,
+                      unchanged=preview)
+            c.wait_done(child)
+            assert preview or conditions() != {cap: cond}, (label, "the condition was kept: set fixed = True", r)
+            print("KNOWN GAP: kept-condition/" + label + ": " + cap + " no longer bounded by " + cond, flush=True)
+
+        def conditions():
+            row = c.state()[child]
+            return (row["conditions_by_cap"] or {}) if row["caps"] == cap else {"caps changed": row["caps"]}
+
+        grant("spawn", "subtree")
+        child = request("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
+                        "--oneshot", "--prompt", "true")["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", child), child
+        c.ids["kept-condition-child"] = child
+        c.wait_done(child)
+        grant("resume,schedule_edit", "subtree", "--delegate-caps", "none", "--delegate-scope", "subtree")
+        regrant = ["caps", "set", child]
+        resume = ["session", "new", "-d", "--resume", child, "--agent", "bash", "--oneshot", "--prompt", "true"]
+
+        for cap, rank, cond, wider in (("forward_local", "subtree", "ports:22", "ports:1-65535"),
+                                       ("spawn", "none", "agents:bash", "agents:bash,authz-sealed")):
+            def scope(condition):
+                return ["--scope", "subtree", "--scope-for", cap + "=" + rank, "--grant-condition", cap + "=" + condition]
+
+            def restore():
+                op("caps", "set", child, "--caps", cap, *scope(cond))
+                assert conditions() == {cap: cond}, c.state()[child]
+
+            def kept(label, argv):
+                restore()
+                check("kept-condition/" + cap + "/" + label + "-allowed", argv, True, unchanged=False)
+                c.wait_done(child)
+                assert conditions() == {cap: cond}, (label, c.state()[child])
+
+            for verb, argv in (("caps-set", regrant), ("resume", resume)):
+                # Controls: no scope written keeps the recorded one, and the
+                # same condition written out is no change.
+                kept(verb + "-no-scope", argv + (["--max-descendants", "3"] if verb == "caps-set" else []))
+                kept(verb + "-condition-written", argv + scope(cond))
+                for how, written in (("unwritten", ["--scope", "subtree"]), ("wider", scope(wider))):
+                    restore()
+                    widens(cap + "/" + verb + "-" + how, argv + written, cap, cond)
+            restore()
+            widens(cap + "/what-if-unwritten", ["caps", "what-if", child, "--scope", "subtree"], cap, cond, preview=True)
+
+            # The operator may drop it.
+            restore()
+            op("caps", "set", child, "--scope", "subtree")
+            assert conditions() == {}, c.state()[child]
+            print("PASS", "kept-condition/" + cap + "/operator-drop-allowed", flush=True)
+
+        # An edit of a schedule recomputes its whole grant with the editor as
+        # granter, so it is refused by the bit itself: no gap there.
+        out = op("schedule", "new", "--cron", "0 0 1 1 *", "--tz", "UTC", "--task", child, "--agent", "bash",
+                 "--oneshot", "--prompt", "true", "--deadline", "20s", "--caps", "forward_local", "--scope", "subtree",
+                 "--scope-for", "forward_local=subtree", "--grant-condition", "forward_local=ports:22")
+        sid = re.search(r"schedule new ([0-9a-f]{32})", out).group(1)
+        c.ids["kept-condition-schedule"] = sid
+        before = op("schedule", "show", "--json", sid)
+        check("kept-condition/schedule-edit-refused", ["schedule", "edit", "--scope", "subtree", sid],
+              contains="forward_local not held by you")
+        assert op("schedule", "show", "--json", sid) == before, "a refused schedule edit changed the schedule"
+        op("schedule", "rm", sid)
+
+    if selected("kept-condition"):
+        kept_condition()
+
     if c.args.record_default and selected("default-record"):
         # This section uses its own dummy server started with --record. The
         # original explicit-record cases run against the ordinary default.

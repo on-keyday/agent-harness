@@ -199,6 +199,19 @@ partial/failed run do not mean that the whole suite passed.
   opens and `--resume-exact` are in the server's unit tests. Negative control
   (2026-12-24; the run stops at its first failure): with `Scope.RefuseCreate`
   admitting everything, `spawn-other-refused` fails, the task having started.
+- A condition the re-granting task does not hold (`kept-condition`, current
+  revision only, in the default groups): **an open defect, shown as `KNOWN GAP`
+  lines.** The actor holds `resume` and not the child's bit; the operator gave
+  the child `forward_local=ports:22`, then `spawn=agents:bash`. `caps set` and
+  `session new --resume` that write a scope without that condition, or with a
+  wider one, are accepted and widen the child, and `caps what-if` previews the
+  drop as allowed. The group passes while that is so and fails once the server
+  refuses; the fix then sets `fixed = True` in the group, which requires each
+  refusal. The controls hold either way: no scope written, or the same condition
+  written out, keeps it, and the operator may drop it. `schedule edit` is
+  refused already, by the bit the editor does not hold. With `fixed = True` on
+  the unfixed server the first case, `forward_local/caps-set-unwritten-refused`,
+  fails (2026-12-24).
 - The notifications a task is sent (`notify-view`, current revision only, in
   the default groups): the actor, a child of it, a stranger and the operator
   each send one, and the operator's `await-progress --notify` fires for the
@@ -322,7 +335,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `agents,bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,restore-list,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
+(default `agents,bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,kept-condition,notify-view,restore-list,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:
