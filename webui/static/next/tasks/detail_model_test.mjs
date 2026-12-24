@@ -125,3 +125,9 @@ test("a state change is told between two states, not from or to a task that is n
   assert.equal(stateChange("", detached), "", "the first snapshot after a reload");
   assert.equal(stateChange(detached, ""), "");
 });
+
+test("情報 warns of a start bit left open beside a conditioned one, and has no row without", () => {
+  const of = (o) => Object.fromEntries(infoRows(T(o), "").map((r) => [r.label, r.value]));
+  assert.equal(of({ agentsUnbound: "warn=agents_unbound:resume" })["agents unbound"], "warn=agents_unbound:resume");
+  assert.ok(!("agents unbound" in of({ agentsUnbound: "" })));
+});

@@ -277,3 +277,63 @@ func TestParseGrantConditionShownRunners(t *testing.T) {
 		t.Errorf("eight runners: %v", err)
 	}
 }
+
+func TestParseGrantConditionAgents(t *testing.T) {
+	for in, want := range map[string]string{
+		"spawn=agents:sandbox-claude,bash.exe,bash":   "agents:bash,sandbox-claude",
+		"resume,resume_exact=agents:a+args:--m:x,-v":  "agents:a+args:--m:x,-v",
+		"resume=agents:my%20agent+args:--k%3av":       "agents:my%20agent+args:--k%3Av",
+		"transcript_read=agents:codex,claude":         "agents:claude,codex",
+		"transcript_read:agents:harness-agent,claude": "agents:claude,harness-agent",
+	} {
+		p, err := ParseGrantCondition(in)
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if got := specOf(t, p); got != want {
+			t.Errorf("%q = %q, want %q", in, got, want)
+		}
+		wantKind := protocol.ConditionKind_AgentSet
+		if p.Caps == protocol.Capability_TranscriptRead {
+			wantKind = protocol.ConditionKind_StoreSet
+		}
+		if p.Kind != wantKind {
+			t.Errorf("%q: kind %v, want %v", in, p.Kind, wantKind)
+		}
+	}
+	for _, bad := range []string{
+		"cancel=agents:bash",                  // not a bit that starts an agent
+		"spawn,transcript_read=agents:claude", // two meanings of the word
+		"transcript_read=agents:claude+args:x",
+		"spawn=agents:", "spawn=agents:*", "spawn=agents:a+args:", "spawn=agents:a+b",
+		"spawn=ports:22",
+	} {
+		if _, err := ParseGrantCondition(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// spawn's override exists only for its condition: alone, base none, with one.
+func TestSpawnOverrideNeedsItsCondition(t *testing.T) {
+	const base = "session new --repo /r "
+	for _, ok := range []string{
+		"--scope-for spawn=none --grant-condition spawn=agents:bash",
+		"--scope-for spawn=none --scope-for resume=subtree --grant-condition spawn=agents:bash --grant-condition resume=agents:bash",
+	} {
+		if _, _, err := ParseCLICommand(strings.Fields(base+ok), nil); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"--scope-for spawn=none",
+		"--scope-for spawn=none --scope-for resume=subtree --grant-condition resume=agents:bash",
+		"--scope-for spawn=subtree --grant-condition spawn=agents:bash",
+		"--scope-for spawn,resume=none --grant-condition spawn,resume=agents:bash",
+	} {
+		if _, _, err := ParseCLICommand(strings.Fields(base+bad), nil); err == nil || !strings.Contains(err.Error(), "resume / resume_exact") {
+			t.Errorf("%q: %v, want a refusal that says what to write", bad, err)
+		}
+	}
+}

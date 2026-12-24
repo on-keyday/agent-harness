@@ -17,13 +17,14 @@ import { isKey } from "../kit/keys.js";
 import { Button } from "../kit/button.js";
 import { TaskPick } from "../kit/task_pick.js";
 import { useStore } from "../kernel/use_store.js";
-import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, toConditionModel, conditionFromTo, toItemsToAdd, runnerConditionModel, toggleRunnerItem, shownRunnersModel, toggleShownRunner } from "../kernel/classic.js";
+import { capHas, conditionChecklistModel, conditionFromChecklist, conditionInputHint, toConditionModel, conditionFromTo, toItemsToAdd, runnerConditionModel, toggleRunnerItem, shownRunnersModel, toggleShownRunner, agentConditionModel, agentCondition, toggleAgentItem } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
-import { runnersInOrder } from "./runners_model.js";
+import { runnersInOrder, agentOptions } from "./runners_model.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
   PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, allMaskOf, withoutNames, groupCaps,
   scopeText, newOverride, conditionKindOf, claimedByOthers, overrideSpecs,
+  isSpawnRow, normalOverride, notWithSpawn, authorityFlags,
 } from "./caps_model.js";
 
 const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
@@ -33,8 +34,9 @@ const snapRunners = (s) => (s.snap && s.snap.runners) || NO_RUNNERS;
 // CapsChips: [all] [none] and one chip per capability, a line per group with
 // how many of it are on. exclude: names the
 // holder can never have (a credential's masked bits): no chip, and [all]
-// leaves them out. claimed: bits another override row holds (disabled).
-export function CapsChips({ mask, onChange, exclude = [], claimed = 0 }) {
+// leaves them out. claimed: bits another override row holds (disabled); alone:
+// bits that cannot join this row because spawn stands alone (disabled).
+export function CapsChips({ mask, onChange, exclude = [], claimed = 0, alone = 0 }) {
   const defs = capDefs().filter((c) => !exclude.includes(c.name));
   const all = allMaskOf(defs);
   return html`<div class="manage-chips">
@@ -44,9 +46,10 @@ export function CapsChips({ mask, onChange, exclude = [], claimed = 0 }) {
       <span class="manage-capgroup-name">${g.group} <span class="manage-note">${g.items.filter((c) => capHas(mask, c.bit)).length}/${g.items.length}</span></span>
       <div class="manage-capgroup-chips">
         ${g.items.map((c) => {
-          const blocked = capHas(claimed, c.bit);
+          const taken = capHas(claimed, c.bit);
+          const blocked = taken || capHas(alone, c.bit);
           return html`<${Button} key=${c.name} size="sm" pressed=${capHas(mask, c.bit)} disabled=${blocked}
-            title=${blocked ? "別の絞り込みが既にこの capability を持っています" : c.name}
+            title=${taken ? "別の絞り込みが既にこの capability を持っています" : blocked ? "spawn の絞り込みは spawn だけで作ります" : c.name}
             onClick=${() => onChange(toggleBit(mask, c.bit))}>${c.name}<//>`;
         })}
       </div>
@@ -231,38 +234,82 @@ export function ShownRunnersCondition({ cond, onChange }) {
   </div>`;
 }
 
+// AgentsCondition: a spawn / resume / resume_exact override's condition, the
+// agent profiles the connected runners offer as a checklist and the args
+// allowed as text. Nothing checked = no condition, which spawn does not take.
+export function AgentsCondition({ cond, onChange, spawn = false }) {
+  const offered = agentOptions(useStore(snapRunners)).filter((o) => o.value).map((o) => ({ item: harness.condNameText(o.value), label: o.label }));
+  const m = agentConditionModel(offered, cond);
+  const hint = conditionInputHint("agents");
+  return html`<div class="manage-checklist">
+    <span class="manage-label" title=${hint.title}>条件: 起動できる agent(${spawn ? "1 つ以上" : "任意"}、最大 8)</span>
+    <p class="manage-note">${spawn ? "選んだ agent だけを起動できる。" : "選んだ agent だけを起動できる。何も選ばなければ条件なし(どの agent も)。"}</p>
+    ${m.other ? html`<p class="manage-note">今の条件: <code>${m.other}</code>(選ぶと置き換わる)</p>` : null}
+    ${m.rows.map((r) => html`<${Check} key=${r.item} checked=${r.checked}
+      onChange=${() => onChange(agentCondition(toggleAgentItem(m.checked, r.item), m.args))}>${r.label}<//>`)}
+    <div class="manage-row-inline">
+      <input type="text" value=${m.args} placeholder="許す --agent-arg: --model:opus,--verbose / 空 = どの引数も拒否"
+        title=${hint.title} aria-label="許す agent の引数"
+        onInput=${(e) => onChange(agentCondition(m.checked, e.currentTarget.value))} />
+    </div>
+    ${!m.checked.length && (spawn || m.args) ? html`<p class="manage-warn">agent を 1 つ以上選ぶ</p>` : null}
+  </div>`;
+}
+
+// StoresCondition: a transcript_read override's condition, as a checklist of
+// transcript stores. Nothing checked = no condition: every store is read.
+export function StoresCondition({ cond, onChange }) {
+  const m = agentConditionModel(harness.storeKinds().map((k) => ({ item: harness.condNameText(k), label: k })), cond);
+  return html`<div class="manage-checklist">
+    <span class="manage-label" title=${conditionInputHint("stores").title}>条件: 読める transcript の種類(任意、最大 8)</span>
+    <p class="manage-note">選んだ種類だけを読める。何も選ばなければ条件なし(どの種類も)。</p>
+    ${m.other ? html`<p class="manage-note">今の条件: <code>${m.other}</code>(選ぶと置き換わる)</p>` : null}
+    ${m.rows.map((r) => html`<${Check} key=${r.item} checked=${r.checked}
+      onChange=${() => onChange(agentCondition(toggleAgentItem(m.checked, r.item), ""))}>${r.label}<//>`)}
+  </div>`;
+}
+
+// agentsUnboundText: the warning ls would show on this authority
+// (cli.AgentsUnboundLabel), "" for none.
+export function agentsUnboundText(a) {
+  const f = authorityFlags(capDefs(), a, scopeSpec);
+  return harness.agentsUnbound({ caps: f.capsMask, scope: f.scope, scopeFor: f.scopeFor, grantConditions: f.grantConditions });
+}
+
 // OverrideRows: --scope-for. Each row is a mask plus a scope; the chips another
 // row holds are disabled (the server refuses an overlap). A condition appears
 // only where one kind applies to every bit of the row (to: for forward bits
-// and runner_admin, runners for runner_maint, shown for runner_view, actions for
+// and runner_admin, runners for runner_maint, shown for runner_view, agents for
+// spawn / resume / resume_exact, stores for transcript_read, actions for
 // exec_run / exec_host), and is dropped when it no longer does.
 export function OverrideRows({ rows, onChange, taskList }) {
   const defs = capDefs();
   const id = useId();
   const setRow = (i, patch) => onChange(rows.map((r, j) => {
     if (j !== i) return r;
-    const next = { ...r, ...patch };
-    if (!conditionKindOf(defs, next)) next.cond = "";
-    return next;
+    return normalOverride(defs, { ...r, ...patch });
   }));
   return html`<div class="manage-overrides">
     ${rows.map((r, i) => {
       const kind = conditionKindOf(defs, r);
+      const spawn = isSpawnRow(defs, r);
       return html`<div key=${i} class="manage-override">
         <div class="manage-row-inline">
           <span class="manage-label">絞り込み ${i + 1}</span>
           <${Button} size="sm" variant="danger" onClick=${() => onChange(rows.filter((_, j) => j !== i))}>✕ 削除<//>
         </div>
-        <${CapsChips} mask=${r.caps} claimed=${claimedByOthers(rows, i)} onChange=${(caps) => setRow(i, { caps })} />
-        <div class="manage-radios" role="radiogroup" aria-label="base">
+        <${CapsChips} mask=${r.caps} claimed=${claimedByOthers(rows, i)} alone=${notWithSpawn(defs, r)} onChange=${(caps) => setRow(i, { caps })} />
+        ${spawn ? null : html`<div class="manage-radios" role="radiogroup" aria-label="base">
           ${["subtree", "none", "global"].map((b) => html`<${Radio} key=${b} name=${`${id}-${i}`} value=${b} current=${r.base} onPick=${(v) => setRow(i, { base: v })}>${b}<//>`)}
           <${Check} checked=${r.excludeSelf} onChange=${(on) => setRow(i, { excludeSelf: on })}>自分自身を除く<//>
-        </div>
+        </div>`}
+        ${kind === "agents" ? html`<${AgentsCondition} cond=${r.cond} spawn=${spawn} onChange=${(cond) => setRow(i, { cond })} />` : null}
+        ${kind === "stores" ? html`<${StoresCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "to" ? html`<${ToCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "runners" ? html`<${RunnerCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "shown" ? html`<${ShownRunnersCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
         ${kind === "actions" ? html`<${ActionCondition} cond=${r.cond} onChange=${(cond) => setRow(i, { cond })} />` : null}
-        ${r.base === "global" ? null : html`<details class="manage-fold">
+        ${r.base === "global" || spawn ? null : html`<details class="manage-fold">
           <summary>対象タスクを追加 (${r.ids.length})</summary>
           <${TaskChecklist} ids=${r.ids} taskList=${taskList} compact onChange=${(ids) => setRow(i, { ids })} />
         </details>`}
@@ -284,6 +331,7 @@ export function AuthorityBlock({ value, onChange, excludeId = "", excludeCaps = 
   const set = (patch) => onChange({ ...a, ...patch });
   const scopeLine = scopeText(a.scope, scopeSpec, sessionMode) || "subtree (default)";
   const sf = parts.overrides ? overrideSpecs(capDefs(), a.overrides) : [];
+  const unbound = parts.overrides ? agentsUnboundText(a) : "";
   return html`<div class="manage-authority">
     <${CapsPicker} mask=${a.caps} exclude=${excludeCaps} onChange=${(caps) => set({ caps })} />
     <${ScopeControls} scope=${a.scope} excludeId=${excludeId} labels=${scopeLabels} taskList=${taskList} onChange=${(scope) => set({ scope })} />
@@ -292,6 +340,7 @@ export function AuthorityBlock({ value, onChange, excludeId = "", excludeCaps = 
       <${OverrideRows} rows=${a.overrides} taskList=${taskList} onChange=${(overrides) => set({ overrides })} />
     </details>` : null}
     <p class="manage-echo"><code>scope: ${scopeLine}${sf.length ? "  +" + sf.join(" ") : ""}</code></p>
+    ${unbound ? html`<p class="manage-warn" role="status">${unbound}: agent の条件がない側の capability からは、どの agent も起動できる</p>` : null}
     ${parts.deleg ? html`<details class="manage-fold">
       <summary>委譲の上限(--delegate-caps / --delegate-scope): ${capsLabelOf(capDefs(), a.deleg.caps)}</summary>
       <${CapsChips} mask=${a.deleg.caps} onChange=${(caps) => set({ deleg: { ...a.deleg, caps } })} />

@@ -3060,7 +3060,7 @@ var Verbs = []VerbSpec{
 	// --- caps set / set-parent ---
 	{
 		Path: []string{"caps", "set"}, CmdlineSurfaces: CLI | TUI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_SetCaps},
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_SetCaps, protocol.TaskControlKind_List},
 		WebUIDispatch: WebUIDispatch{Fn: "setCaps"},
 		SurfaceNotes: map[Surface][]string{
 			TUI:   {"OPERATOR: re-grant a LIVE task's authority; effective on its next request, no restart. --cascade also clamps its descendants"},
@@ -3355,11 +3355,14 @@ var Verbs = []VerbSpec{
 			{Flags: []string{"parent", "parent-none", "caps"}, Reason: "a reparent writes no authority"},
 			{Flags: []string{"parent", "parent-none", "scope"}, Reason: "a reparent writes no authority"},
 			{Flags: []string{"parent", "parent-none", "scope-for"}, Reason: "a reparent writes no authority"},
+			{Flags: []string{"parent", "parent-none", "grant-condition"}, Reason: "a reparent writes no authority"},
 			{Flags: []string{"parent", "parent-none", "delegate-caps"}, Reason: "a reparent writes no authority"},
 			{Flags: []string{"parent", "parent-none", "delegate-scope"}, Reason: "a reparent writes no authority"},
 		},
 		AtLeastOne: []Rule{{Flags: []string{"caps", "scope", "delegate-caps", "delegate-scope", "spawn", "parent", "parent-none"},
 			Reason: "there is nothing to change otherwise"}},
+		Requires: []Requirement{{Flags: []string{"grant-condition"}, Needs: "scope-for",
+			Reason: "a condition attaches to one --scope-for override"}},
 		// A re-grant's --scope-for needs --scope, as on caps set. A spawn's
 		// does not: its base is the spawn's own scope, subtree when omitted,
 		// as on session new.
@@ -3385,6 +3388,12 @@ var Verbs = []VerbSpec{
 			{Name: "scope-for", Type: FlagString, Custom: scopeForValue, Field: "Overrides",
 				FieldType: "[]protocol.ScopeOverride", Convert: "parseScopeForList",
 				Help: "narrow ONE capability below --scope, as on caps set and session new"},
+			// Predicted as part of the grant (containment, inheritance, the
+			// agents_unbound warning) and printed in the diff's head. The bit
+			// lines name targets, which a condition does not change.
+			{Name: "grant-condition", Type: FlagString, Custom: grantConditionValue, Field: "GrantConditions",
+				FieldType: "[]protocol.GrantCondition", Convert: "parseGrantConditionList",
+				Help: "the condition on one --scope-for, as on caps set and session new; the targets listed are reached only for the objects it admits"},
 			{Name: "delegate-caps", Type: FlagString, Default: "", Field: "DelegateCaps",
 				FieldType: "*protocol.Capability", Convert: "parseCapsFlag",
 				Help: "the delegation bound's caps; omitted = keep it (a spawn: none)"},

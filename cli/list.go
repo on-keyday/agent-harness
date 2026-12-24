@@ -583,6 +583,9 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 	if w := ActionOverlapLabel(t.ActionOverlap); w != "" {
 		caps += "  " + w
 	}
+	if w := AgentsUnboundLabel(AgentsUnbound(t.Capabilities, t.Scope, t.Overrides)); w != "" {
+		caps += "  " + w
+	}
 	// The delegation bound: what this task may write onto the tasks it
 	// grants to. Always printed, the default (none / subtree) included — a
 	// supervisor that may hand down nothing is exactly what an operator scans
@@ -953,6 +956,8 @@ type taskJSON struct {
 	ConditionsByCap map[string]string `json:"conditions_by_cap"`
 	// ActionOverlap is the server's action_overlap as bit names, [] when none.
 	ActionOverlap []string `json:"action_overlap"`
+	// AgentsUnbound is AgentsUnbound's bits, [] when none.
+	AgentsUnbound []string `json:"agents_unbound"`
 	// The delegation bound, in the forms caps and scope use.
 	DelegateCaps  string `json:"delegate_caps"`
 	DelegateScope string `json:"delegate_scope"`
@@ -1212,6 +1217,7 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 		ScopeByCap:           ResolvedScopeByCap(t.Capabilities, t.Scope, t.Overrides),
 		ConditionsByCap:      ConditionsByCap(t.Capabilities, t.Overrides, t.GrantConditions),
 		ActionOverlap:        ActionOverlapNames(t.ActionOverlap),
+		AgentsUnbound:        AgentsUnboundNames(AgentsUnbound(t.Capabilities, t.Scope, t.Overrides)),
 		DelegateCaps:         CapsLabel(t.DelegateCaps),
 		DelegateScope:        ScopeLabel(t.DelegateScope),
 		SpawnDepth:           LimitJSON(t.SpawnDepth),

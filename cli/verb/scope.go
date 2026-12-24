@@ -358,15 +358,18 @@ func ParseScopeFor(str string) (protocol.Capability, protocol.ScopeOverride, err
 		return 0, protocol.ScopeOverride{}, fmt.Errorf(
 			"--scope-for %q: names no capability; an override matching nothing is dead weight", str)
 	}
-	// The server refuses it too (authority.Validate); refusing here costs a parse
-	// error rather than a round trip, and says what to write instead.
-	if caps&protocol.Capability_Spawn != 0 {
-		return 0, protocol.ScopeOverride{}, fmt.Errorf(
-			"--scope-for %q: spawn names no task, so a scope cannot bound it; narrow resume / resume_exact instead", str)
-	}
 	sc, err := ParseScope(strings.TrimSpace(scopeText))
 	if err != nil {
 		return 0, protocol.ScopeOverride{}, fmt.Errorf("--scope-for %q: %w", str, err)
+	}
+	// The server refuses it too (authority.Validate); refusing here costs a parse
+	// error rather than a round trip, and says what to write instead. spawn=none
+	// is the one form, for the condition that must come with it.
+	if caps&protocol.Capability_Spawn != 0 &&
+		(caps != protocol.Capability_Spawn || sc.Base != protocol.ScopeBase_None || sc.ExcludeSelf() || len(sc.Ids) > 0) {
+		return 0, protocol.ScopeOverride{}, fmt.Errorf(
+			"--scope-for %q: spawn names no task, so a scope cannot bound it; narrow resume / resume_exact instead, "+
+				"or, to bound which agents it starts, write --scope-for spawn=none with --grant-condition spawn=agents:NAME,…", str)
 	}
 	if sc.VisBasePresent() || len(sc.VisIds) > 0 {
 		return 0, protocol.ScopeOverride{}, fmt.Errorf(

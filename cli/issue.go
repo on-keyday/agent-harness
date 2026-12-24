@@ -309,6 +309,7 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_Changed:            "the issue was edited after you read it: read it again, then decide",
 	protocol.IssueStatus_TaskRunning:        "the --task named is queued, running or detached: only an ended task is resumed",
 	protocol.IssueStatus_NoSuchTask:         "no such task, or it is outside your resume scope",
+	protocol.IssueStatus_AgentNotPermitted:  "the agent, one of its args or the prompt is outside your agents: condition (`whoami` shows it)",
 	protocol.IssueStatus_ProfileUnavailable: "no runner serving the repo advertises that agent profile (`ls` lists each runner's agents)",
 }
 

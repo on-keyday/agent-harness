@@ -10,6 +10,7 @@ import (
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 )
 
 // Per-capability overrides in the authority picker: each one a section of
@@ -19,8 +20,10 @@ import (
 // (exec_run alone: a checklist of actions by name; forward bits and
 // runner_admin: one typed row of HOST:PORT items, the list after "to:";
 // runner_maint: a checklist of operations per connected runner; runner_view:
-// a checklist of the connected runners it shows). The
-// WebUI's override rows have the same controls.
+// a checklist of the connected runners it shows; spawn, resume and
+// resume_exact: a checklist of the agent profiles the connected runners offer
+// and a typed row of the args allowed; transcript_read: a checklist of the
+// transcript stores). The WebUI's override rows have the same controls.
 //
 // What the picker must keep: an override the operator did not touch goes
 // back exactly as it came, with its condition body — overrides travel with
@@ -41,6 +44,8 @@ type pickerOverride struct {
 	selected    map[string]bool
 	actions     []string // exec_run / exec_host: the checked action ids, in order
 	to          string   // forward bits and runner_admin: the items after "to:" (HOST:PORT,…); "" = no condition
+	agents      []string // spawn / resume / resume_exact: the checked agent profiles; transcript_read: the checked stores
+	args        string   // spawn / resume / resume_exact: what follows "+args:" (ARG:ARG,…); "" = no arg allowed
 	runnerOps   []string // runner_maint: the checked RUNNER:OP items, RUNNER a whole key or *; runner_view: the checked runners' whole keys
 	// unknown: marked conditioned with no body in hand. It reaches nothing
 	// (C7), so it is not editable here — an edit would drop the marker and
@@ -52,7 +57,8 @@ type pickerOverride struct {
 // for the exec place bits only (exec_run, exec_host), "to" (a host_port_set) for the four
 // forward place bits and runner_admin in any combination, "runners" (a
 // runner_op_set) for runner_maint, "shown" (a runner_set) for runner_view,
-// "" otherwise.
+// "agents" (an agent_set) for the bits that start an agent, "stores" (a
+// store_set) for transcript_read, "" otherwise.
 func condKind(caps protocol.Capability) string {
 	switch {
 	case caps != 0 && caps&^authority.ExecPlaceCaps == 0:
@@ -63,6 +69,10 @@ func condKind(caps protocol.Capability) string {
 		return "runners"
 	case caps == authority.RunnerViewCap:
 		return "shown"
+	case caps != 0 && caps&^authority.AgentStartCaps == 0:
+		return "agents"
+	case caps == protocol.Capability_TranscriptRead:
+		return "stores"
 	}
 	return ""
 }
@@ -96,6 +106,13 @@ func newPickerOverride(o protocol.ScopeOverride, conds []protocol.GrantCondition
 		} else if err == nil && w.Kind == protocol.ConditionKind_RunnerSet {
 			p.unknown = len(w.RunnerSet) == 0
 			p.runnerOps = append([]string(nil), w.RunnerSet...)
+		} else if err == nil && w.Kind == protocol.ConditionKind_AgentSet {
+			p.unknown = len(w.Agents) == 0
+			p.agents = append([]string(nil), w.Agents...)
+			_, p.args, _ = strings.Cut(w.Spec(), "+args:")
+		} else if err == nil && w.Kind == protocol.ConditionKind_StoreSet {
+			p.unknown = len(w.Stores) == 0
+			p.agents = append([]string(nil), w.Stores...)
 		}
 	}
 	// A body this client cannot read is as good as none: it reaches nothing
@@ -157,6 +174,30 @@ func (p *pickerOverride) condition() (*protocol.GrantCondition, error) {
 			return nil, nil
 		}
 		g, err := verb.ParseGrantCondition(cli.CapsLabel(p.caps) + "=runners:" + strings.Join(p.runnerOps, ","))
+		if err != nil {
+			return nil, err
+		}
+		return &g, nil
+	case "agents", "stores":
+		args := strings.TrimSpace(p.args)
+		if len(p.agents) == 0 {
+			switch {
+			case p.caps == protocol.Capability_Spawn:
+				return nil, fmt.Errorf("spawn: check at least one agent, or remove the override (x) to allow every one")
+			case args != "":
+				return nil, fmt.Errorf("args are allowed for the checked agents: check at least one")
+			}
+			return nil, nil
+		}
+		names := make([]string, len(p.agents))
+		for i, n := range p.agents {
+			names[i] = authority.EscapeAgentText(n)
+		}
+		spec := cli.CapsLabel(p.caps) + "=agents:" + strings.Join(names, ",")
+		if args != "" {
+			spec += "+args:" + args
+		}
+		g, err := verb.ParseGrantCondition(spec)
 		if err != nil {
 			return nil, err
 		}
@@ -302,6 +343,54 @@ func pickerRunnerName(r protocol.RunnerInfo, key string) string {
 	return name + " (" + key[:8] + ")"
 }
 
+// agentRows is a condition checklist by name: offered, then the checked names
+// nothing offers now.
+func agentRows(ov int, offered, checked []string) []pickerRow {
+	var rows []pickerRow
+	listed := map[string]bool{}
+	for _, n := range offered {
+		if !listed[n] {
+			listed[n] = true
+			rows = append(rows, pickerRow{kind: rowOvAgent, ov: ov, idHex: n, label: n})
+		}
+	}
+	for _, n := range checked {
+		if !listed[n] {
+			listed[n] = true
+			rows = append(rows, pickerRow{kind: rowOvAgent, ov: ov, idHex: n, label: n + " (not offered by a connected runner)"})
+		}
+	}
+	return rows
+}
+
+// agentsWarning is what ls would warn of on the grant as edited, "" for none.
+func (m *AuthorityPickerModel) agentsWarning() string {
+	ovs := m.Overrides()
+	marked, err := verb.MarkGrantConditions(ovs, m.GrantConditions())
+	if err != nil {
+		return ""
+	}
+	w := cli.AgentsUnboundLabel(cli.AgentsUnbound(m.caps, m.scope(), marked))
+	if w == "" {
+		return ""
+	}
+	return "! " + w + " — held without an agents condition, so any agent can still be started through it"
+}
+
+// capSelectable is whether override ov may take bit: no other override holds
+// it, and spawn stands alone — its override names no task and only carries its
+// condition (agents-condition spec A7).
+func (m *AuthorityPickerModel) capSelectable(ov int, bit protocol.Capability) bool {
+	if m.claimedElsewhere(ov)&bit != 0 {
+		return false
+	}
+	if ov < 0 || ov >= len(m.ovs) {
+		return true
+	}
+	others := m.ovs[ov].caps &^ bit
+	return others == 0 || (bit != protocol.Capability_Spawn && others&protocol.Capability_Spawn == 0)
+}
+
 // claimedElsewhere is every bit the other overrides hold, and in approve mode
 // the bits the task's own overrides already narrow (the server refuses an
 // approval's override meeting one).
@@ -372,7 +461,7 @@ func (m *AuthorityPickerModel) Problem() string {
 
 func isOverrideRow(k pickerRowKind) bool {
 	switch k {
-	case rowOvHead, rowOvCap, rowOvBase, rowOvExcludeSelf, rowOvTask, rowOvAction, rowOvTo, rowOvRunner:
+	case rowOvHead, rowOvCap, rowOvBase, rowOvExcludeSelf, rowOvTask, rowOvAction, rowOvTo, rowOvRunner, rowOvAgent, rowOvArgs:
 		return true
 	}
 	return false
@@ -396,9 +485,13 @@ func (m *AuthorityPickerModel) appendOverrides() {
 			}
 			m.rows = append(m.rows, pickerRow{kind: rowOvCap, ov: i, label: c.Name, bit: protocol.Capability(c.Bit)})
 		}
-		m.rows = append(m.rows, pickerRow{kind: rowOvBase, ov: i}, pickerRow{kind: rowOvExcludeSelf, ov: i,
-			label: "exclude self (subtree→descendants; none→the empty set)"})
-		if o.base != protocol.ScopeBase_Global {
+		// spawn names no task: its override has a condition and nothing else.
+		spawn := o.caps == protocol.Capability_Spawn
+		if !spawn {
+			m.rows = append(m.rows, pickerRow{kind: rowOvBase, ov: i}, pickerRow{kind: rowOvExcludeSelf, ov: i,
+				label: "exclude self (subtree→descendants; none→the empty set)"})
+		}
+		if !spawn && o.base != protocol.ScopeBase_Global {
 			for _, t := range m.tasks {
 				idHex := FormatTaskID(t.Id)
 				if idHex == m.targetHex {
@@ -445,6 +538,18 @@ func (m *AuthorityPickerModel) appendOverrides() {
 			m.rows = append(m.rows, pickerRow{kind: rowSection, ov: -1,
 				label: "  runners it shows: only the checked ones; none checked = no condition, every runner"})
 			m.rows = append(m.rows, m.shownRunnerRows(i, o.runnerOps)...)
+		case "agents":
+			label := "  agents it may start: only the checked ones; none checked = no condition, every agent"
+			if spawn {
+				label = "  agents it may start: only the checked ones (at least one)"
+			}
+			m.rows = append(m.rows, pickerRow{kind: rowSection, ov: -1, label: label})
+			m.rows = append(m.rows, agentRows(i, uniqueAgentProfiles(m.runners), o.agents)...)
+			m.rows = append(m.rows, pickerRow{kind: rowOvArgs, ov: i})
+		case "stores":
+			m.rows = append(m.rows, pickerRow{kind: rowSection, ov: -1,
+				label: "  transcript stores it reads: only the checked ones; none checked = no condition, every store"})
+			m.rows = append(m.rows, agentRows(i, transcriptproto.StoreKinds, o.agents)...)
 		}
 	}
 	// A hint, not a toggle: adding grows the list, and space on every row in
@@ -493,13 +598,19 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 	}
 	switch r.kind {
 	case rowOvCap:
-		if m.claimedElsewhere(r.ov)&r.bit != 0 {
+		if !m.capSelectable(r.ov, r.bit) {
 			return
 		}
 		before := condKind(o.caps)
 		o.caps ^= r.bit
 		if condKind(o.caps) != before {
-			o.actions, o.to, o.runnerOps = nil, "", nil
+			o.actions, o.to, o.runnerOps, o.agents, o.args = nil, "", nil, nil, ""
+		}
+		if r.bit == protocol.Capability_Spawn {
+			o.base, o.excludeSelf, o.selected = protocol.ScopeBase_None, false, map[string]bool{}
+			if o.caps == 0 {
+				o.base = protocol.ScopeBase_Subtree
+			}
 		}
 	case rowOvBase:
 		switch o.base {
@@ -528,6 +639,12 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 		}
 	case rowOvRunner:
 		o.toggleRunnerOp(r.idHex)
+	case rowOvAgent:
+		if i := slices.Index(o.agents, r.idHex); i >= 0 {
+			o.agents = slices.Delete(o.agents, i, i+1)
+		} else {
+			o.agents = append(o.agents, r.idHex)
+		}
 	default:
 		return
 	}
@@ -542,7 +659,8 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 // runes here first; off that row nothing is taken.
 func (m *AuthorityPickerModel) TypeText(ch rune) bool { return m.typeOnTo(ch, false) }
 
-// typeOnTo edits the to: row: name and address characters ('.', '-', ':' and
+// typeOnTo edits the args: row (any printable ASCII but space; the parser says
+// what does not fit) and the to: row: name and address characters ('.', '-', ':' and
 // '[' ']' for IPv6, '/' for a range, '*' for every host or port), digits, and
 // the ',' between items. Any other rune is swallowed, not a key.
 func (m *AuthorityPickerModel) typeOnTo(ch rune, back bool) bool {
@@ -550,10 +668,26 @@ func (m *AuthorityPickerModel) typeOnTo(ch rune, back bool) bool {
 		return false
 	}
 	r := m.rows[m.cursor]
-	if r.kind != rowOvTo || r.ov < 0 || r.ov >= len(m.ovs) {
+	if (r.kind != rowOvTo && r.kind != rowOvArgs) || r.ov < 0 || r.ov >= len(m.ovs) {
 		return false
 	}
 	o := &m.ovs[r.ov]
+	if r.kind == rowOvArgs {
+		switch {
+		case o.unknown:
+			return true
+		case back:
+			if o.args != "" {
+				o.args = o.args[:len(o.args)-1]
+			}
+		case ch > ' ' && ch <= '~':
+			o.args += string(ch)
+		default:
+			return true
+		}
+		o.dirty = true
+		return true
+	}
 	switch {
 	case o.unknown:
 		return true
@@ -617,6 +751,10 @@ func (m *AuthorityPickerModel) overrideLine(r pickerRow) string {
 		return "  " + box(on) + "action " + r.label
 	case rowOvRunner:
 		return "  " + box(slices.Contains(o.runnerOps, r.idHex)) + r.label
+	case rowOvAgent:
+		return "  " + box(slices.Contains(o.agents, r.idHex)) + r.label
+	case rowOvArgs:
+		return "      args: " + o.args + "▏ (the --agent-arg allowed, comma-separated; one sequence is ARG:ARG, so --model opus is --model:opus ; %XX for , : + % and space ; empty = none; ↑↓ to leave)"
 	case rowOvTo:
 		return "      to: " + o.to + "▏ (HOST:PORT, comma-separated; HOST = name, .domain, IP, [IPv6], ADDR/LEN or * ; PORT = P, P-Q or * ; empty = no condition; ↑↓ to leave)"
 	}

@@ -681,6 +681,7 @@ func buildRunnerHello(cfg Config) protocol.RunnerHello {
 	features.SetRunnerUpdate(true)
 	features.SetRunnerMaintenance(true)
 	features.SetEditRoots(true)
+	features.SetTranscriptStores(true)
 	hh.SetFeatures(features)
 	// What this process is still holding from a previous server's shutdown.
 	// Empty for every ordinary reconnect. It rides the hello so the server can

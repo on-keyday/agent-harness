@@ -188,12 +188,14 @@ func TestWhatIfChangeFromAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sp, ok := WhatIfChange(a).(authority.Spawn); !ok || sp.Creator != p || sp.Caps != protocol.Capability_Cancel {
-		t.Errorf("spawn change = %+v", WhatIfChange(a))
+	ch, err := WhatIfChange(a)
+	if sp, ok := ch.(authority.Spawn); err != nil || !ok || sp.Creator != p || sp.Caps != protocol.Capability_Cancel {
+		t.Errorf("spawn change = %+v, %v", ch, err)
 	}
 	a, _ = verb.ParseCmdCapsWhatIf(verb.CLI, []string{p, "--parent", c}, nil)
-	if rp, ok := WhatIfChange(a).(authority.Reparent); !ok || rp.Target != p || rp.NewParent != c {
-		t.Errorf("reparent change = %+v", WhatIfChange(a))
+	ch, err = WhatIfChange(a)
+	if rp, ok := ch.(authority.Reparent); err != nil || !ok || rp.Target != p || rp.NewParent != c {
+		t.Errorf("reparent change = %+v, %v", ch, err)
 	}
 }
 

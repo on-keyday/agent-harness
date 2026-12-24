@@ -71,9 +71,7 @@ func spawnFlags(k spawnKind) []Flag {
 		},
 		// A condition attaches to one --scope-for override (grant conditions
 		// C4); the request builders mark that override and stream the body.
-		// Deliberately absent from `caps what-if` (authority.WhatIf predicts
-		// targets, not objects, so it would draw a conditioned grant as an
-		// unconditioned one) and from `caps set-defaults` (a session default
+		// Deliberately absent from `caps set-defaults` (a session default
 		// carries no conditions: one belongs to the override named on the
 		// same command line).
 		{

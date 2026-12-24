@@ -5725,3 +5725,24 @@ omitted: 18a (no column in the TUI runner table: it is over-subscribed, and the 
 n/a:     3, 9, 10, 13, 14, 16, 17, 19–22, 26–28a, 34, 38, S1–S6 (no task field, session default, spawn
          option or agent launch change; the old WebUI page gets no dialog, by the spec).
 missed:  none known.
+
+## 2026-12-24 — `agents:` grant condition on spawn / resume / transcript_read; `warn=agents_unbound`
+
+done:    1, 2 (`--scope-for spawn=none` without its condition is refused by the shared validator, not by
+         a surface), 5 (picker rows: agents, args, stores), 6 (both pages' forms), 7, 8 (`agentsUnbound`,
+         `condNameText`, `storeKinds`), 11, 12, 13 (`agents_unbound`, text and JSON), 15, 17, 20, 23, 24
+         (fresh, resume, exact resume, schedule new / edit / run, firing, issue decide: spec §4), 28
+         (WAL and schedule records; what an older server reads is in the spec's §5), 29, 31 (JSON prints
+         `[]`), 32 (names escaped by Go over the bridge), 33, 34a (checklists; an override of spawn
+         cannot be joined by another bit), 35 (capabilities.md), 36, 37, 39 (each row of the spec's §6
+         driven on a dummy harness).
+omitted: 34a on the old page: the typed field its other conditions use (frozen page).
+         16, 19: no table column or picker row says it, as none says action_overlap.
+n/a:     3, 4, 9, 10, 14, 18, 18a, 21, 22, 25–28a, 30, 34, 38, S1–S6 (no key, session default, runner
+         field, request build or agent launch change: the condition rides the existing
+         grant-conditions list, whose absence already means "none written").
+missed:  1, 7 and 30, found after the walk with every unit test green. `caps set` reads the task back for
+         the warning, and the verb's declaration (`VerbSpec.Sends`) did not list that request, so the
+         client refused to send it (dummy harness). The new page put the warning on the second line of
+         a result whose notice shows only the first (dummy harness). The WebUI command line printed
+         the result's message and dropped its warning (reading every caller of the bridge function).

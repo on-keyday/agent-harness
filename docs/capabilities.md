@@ -270,10 +270,60 @@ granter itself sees; `*` is refused, since the bit without a condition is that.
 It only narrows: it changes nothing about which runners a task may open on, and
 no scope decides it. See [Seeing runners](#seeing-runners).
 
+`agents:NAME[,NAME…][+args:ARG[:ARG…][,…]]` applies to `spawn`, `resume` and
+`resume_exact`, alone or (`resume` with `resume_exact`) together, and says
+which agent profiles they start:
+
+```bash
+bin/harness-cli caps set --caps spawn,resume --scope subtree \
+    --scope-for spawn=none --grant-condition spawn=agents:sandbox-claude,sandbox-bash \
+    --scope-for resume=subtree --grant-condition resume=agents:sandbox-claude,sandbox-bash <task-id>
+```
+
+- `spawn` names no task, so its override is written `--scope-for spawn=none`,
+  for `spawn` alone, and only with a condition.
+- NAME is a profile name as `ls` lists it for a runner. The agent is judged
+  after it is resolved, whichever way it was chosen: the request, the resumed
+  task's record, an issue, a schedule. Anything outside answers
+  `agent_not_permitted`.
+- **An `--agent-arg` is refused** unless the condition writes it.
+  `+args:--model:opus,--verbose` allows `--model opus` and `--verbose`: `:`
+  joins the args of one sequence, `,` separates sequences, and a run may pass
+  any sequences in any order, whole and compared exactly. Args stored in an
+  issue or a schedule are judged too. A byte outside `A-Z a-z 0-9 . _ - / = @`
+  in a name or an arg is written `%XX`.
+- A prompt beginning with `-` is refused: a wrapper that reads its flags from
+  any position would take it as one.
+- **Condition every start bit the task holds.** Each condition bounds its own
+  bit, so a holder kept to `sandbox-claude` by `spawn` starts any agent through
+  an unconditioned `resume` or `resume_exact`, and the reverse. Such a grant
+  is not refused; it shows `warn=agents_unbound:<the unconditioned bits>` in
+  `ls`, `whoami`, `schedule show`, `caps what-if`, the output of `caps set` and
+  both UIs' forms (`agents_unbound` in the JSON forms).
+- A schedule is judged when it is created, edited or run by hand. A timer
+  firing starts the agent and args stored then, whatever its creator holds now.
+- The name is all the server knows. Whether a profile called `sandbox-…` is a
+  sandbox is the runner's configuration, and `exec_host` runs programs on the
+  host whatever `spawn` is bounded to.
+
+`agents:STORE[,STORE…]` on `transcript_read` says which transcript stores it
+reads (`claude`, `codex`, `pi`, `agy`, `opencode`, `kiro`, `harness-agent`): a
+store, not a profile, so `sandbox-claude`'s transcripts are `claude`'s. It holds
+for `transcript ls`, `get`, `time` and `usage`, the newest session picked when
+none is named included. A runner older than the condition answers
+`runner_unsupported` rather than reading every store.
+
+A server older than these two reads a stored `spawn` condition as the bare
+bit, so take `spawn` from such tasks before downgrading the server. Design:
+`docs/superpowers/specs/2026-12-24-agents-condition-design.md`.
+
 Any other pairing is refused, as are more than 8
 conditions, 32 action ids, 8 hosts in one condition, 8 port ranges on one
-host, 8 runners in one condition or 8 operations on one runner. `session new`, `schedule new` / `edit`, `credential new` / `rekey`,
-`caps set` and `caps approve` take it; `caps what-if` does not.
+host, 8 runners in one condition, 8 operations on one runner, 8 agents or
+stores in one condition, 8 arg sequences or 8 args in one. `session new`, `schedule new` / `edit`, `credential new` / `rekey`,
+`caps set`, `caps approve` and `caps what-if` take it. `caps what-if` prints the
+condition in the grant it predicts; the targets it lists are reached only for
+the objects the condition admits.
 
 ```bash
 bin/harness-cli caps set --caps forward_local --scope subtree \
@@ -291,7 +341,7 @@ handed down only by a holder that reaches it by itself: one whose own condition
 names it, or whose `runner_maint` is global (and, when it delegates, whose
 `--delegate-scope` is global or whose own condition names it). A conditioned bit reaches nothing except
 through a gate that checks the object (the port, the action, the dial-record
-candidate, the runner and operation), and a condition
+candidate, the runner and operation, the agent started, the transcript store), and a condition
 whose body is unknown shows as `(condition unknown)` and reaches nothing. Rows
 in `ls` and `whoami` show `conditions=CAPS:COND`; `--json` carries
 `conditions_by_cap`.

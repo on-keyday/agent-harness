@@ -44,6 +44,39 @@ func (e *SpawnLimitError) Error() string {
 		whose, e.Count, e.Max)
 }
 
+// AgentRefusedError is a start the condition on the bit it is made with does
+// not admit (agents-condition spec); every front answers it as
+// agent_not_permitted with this text.
+type AgentRefusedError struct{ why error }
+
+// createRefusalStatus is the status a refused creation answers an open with;
+// its text goes beside it.
+func createRefusalStatus(err error) protocol.OpenInteractiveStatus {
+	if errors.As(err, new(*AgentRefusedError)) {
+		return protocol.OpenInteractiveStatus_AgentNotPermitted
+	}
+	return protocol.OpenInteractiveStatus_SpawnLimit
+}
+
+func (e *AgentRefusedError) Error() string { return e.why.Error() }
+
+// refuseCreateStartLocked judges a creation by creator's spawn condition as it
+// stands under this lock, like the spawn limits. The operator (all-zero) has
+// none; a creator the store does not hold holds nothing, so it starts nothing.
+func (s *TaskStore) refuseCreateStartLocked(creator protocol.TaskID, st authority.AgentStart) error {
+	if creator.Id == ([16]byte{}) {
+		return nil
+	}
+	c, ok := s.tasks[hex.EncodeToString(creator.Id[:])]
+	if !ok {
+		return &AgentRefusedError{errors.New("the creating task is gone")}
+	}
+	if err := c.Scope.RefuseCreate(st); err != nil {
+		return &AgentRefusedError{err}
+	}
+	return nil
+}
+
 // CreateWithinLimits is Create behind the spawn-limit check, both under one
 // hold of s.mu so two creations cannot take the same last place. It is the
 // only creation production code uses (TestOnlyCreateWithinLimitsInProduction);
@@ -57,7 +90,7 @@ func (s *TaskStore) CreateWithinLimits(rec gate.RecordAuth, repo, prompt string,
 		return "", ErrRecordUnauthorized
 	}
 	id := newTaskID()
-	if err := s.createWithinLimits(id, repo, prompt, kind, origin, creatorTaskID, boundRunnerID, selector, extraArgs, g, agentProfile, run, nil); err != nil {
+	if err := s.createWithinLimits(id, repo, prompt, kind, origin, creatorTaskID, boundRunnerID, selector, extraArgs, g, agentProfile, run, nil, false); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -98,10 +131,10 @@ func (s *TaskStore) CreateWithinLimitsID(fire gate.TaskCreatePermit, id, repo, p
 	if run.Record && !fire.CoversRecord(id) {
 		return ErrRecordUnauthorized
 	}
-	return s.createWithinLimits(id, repo, prompt, kind, origin, creator, "", selector, extraArgs, fire.Grant(), agentProfile, run, nil)
+	return s.createWithinLimits(id, repo, prompt, kind, origin, creator, "", selector, extraArgs, fire.Grant(), agentProfile, run, nil, fire.StartAdmitted())
 }
 
-func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields) error {
+func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields, startAdmitted bool) error {
 	s.mu.Lock()
 	if _, taken := s.tasks[id]; taken {
 		s.mu.Unlock()
@@ -110,6 +143,13 @@ func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.Ta
 	if err := s.checkSpawnLimitsLocked(creatorTaskID); err != nil {
 		s.mu.Unlock()
 		return err
+	}
+	// A credential starts no agent.
+	if cred == nil && !startAdmitted {
+		if err := s.refuseCreateStartLocked(creatorTaskID, authority.AgentStart{Agent: agentProfile, Args: extraArgs, Prompt: prompt}); err != nil {
+			s.mu.Unlock()
+			return err
+		}
 	}
 	// The child's depth against the creator's as it stands now: the caller
 	// computed g from a read taken before this lock, and a caps set in

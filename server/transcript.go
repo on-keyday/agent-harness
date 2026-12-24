@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 )
@@ -79,7 +80,10 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 	case len(file) > protocol.TranscriptFileMax:
 		out.Status = protocol.TranscriptStatus_NoSuchFile
 	default:
-		out = h.transcriptQuery(conn, target, taskID, op, session, file, params, who.RunnerView())
+		stores, v := who.RequireTranscriptStores(target, req.Header.Kind)
+		if v.Kind == gate.Allowed {
+			out = h.transcriptQuery(conn, target, taskID, op, session, file, params, stores, who.RunnerView())
+		}
 	}
 	h.withholdAsked(who.RunnerView(), &out.AnsweredBy)
 	switch req.Header.Kind {
@@ -103,7 +107,7 @@ func (h *TaskHandler) handleTranscript(who caller, conn ConnHandle, target gate.
 //
 // rv decides, per row, whether a merged row may carry its runner's identity
 // (withholdAsked does the same for the response).
-func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, rv gate.RunnerView) protocol.TranscriptResponse {
+func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, stores gate.TranscriptStores, rv gate.RunnerView) protocol.TranscriptResponse {
 	fail := func(s protocol.TranscriptStatus) protocol.TranscriptResponse {
 		return protocol.TranscriptResponse{Status: s}
 	}
@@ -130,9 +134,13 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	// with a header a client cannot tell from a cut stream: it is asked only
 	// by one that says it answers it, and runner_unsupported names the skew
 	// otherwise.
+	//
+	// One from before stores_present would ignore the bit and read every store,
+	// so a restricted request goes only to a runner that says it honours it.
+	_, limited := stores.Limited()
 	var asked []RunnerEntry
 	for _, r := range runners {
-		if r.Transcripts && runnerAnswersTranscriptOp(r, op) {
+		if r.Transcripts && runnerAnswersTranscriptOp(r, op) && (!limited || r.TranscriptStores) {
 			asked = append(asked, r)
 		}
 	}
@@ -149,7 +157,7 @@ func (h *TaskHandler) transcriptQuery(conn ConnHandle, target gate.TaskPermit, t
 	}
 	request := func(streamID uint64) *protocol.RunnerRequest {
 		rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_Transcript}
-		rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, params, task.RepoPath, streamID, task.recordedMode()))
+		rreq.SetTranscript(runnerTranscriptRequest(taskID, op, session, file, params, stores, task.RepoPath, streamID, task.recordedMode()))
 		return &rreq
 	}
 	okResp := protocol.TranscriptResponse{Status: protocol.TranscriptStatus_Ok, StreamId: uint64(clientStream.ID()), AnsweredBy: answeredBy(answer, asked...)}
@@ -196,7 +204,7 @@ type transcriptParams struct {
 
 // runnerTranscriptRequest builds the runner's request: one relay site for a
 // struct that may grow, so a test asserts every field reaches it.
-func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, repoPath string, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
+func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, session, file []byte, params transcriptParams, stores gate.TranscriptStores, repoPath string, streamID uint64, mode *WorkMode) protocol.RunnerTranscriptRequest {
 	r := protocol.RunnerTranscriptRequest{TaskId: taskID, StreamId: streamID, Op: op}
 	present, noWorktree, _ := modeBits(mode)
 	r.SetModePresent(present)
@@ -209,6 +217,10 @@ func runnerTranscriptRequest(taskID protocol.TaskID, op protocol.TranscriptOp, s
 	}
 	if params.timing != nil {
 		r.SetTiming(*params.timing)
+	}
+	if kinds, limited := stores.Limited(); limited {
+		r.SetStoresPresent(true)
+		r.SetStores(authority.StoreSetToWire(kinds))
 	}
 	return r
 }

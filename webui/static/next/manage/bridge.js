@@ -6,13 +6,13 @@
 import { bridgeFor } from "../kernel/bridge.js";
 
 export const harness = bridgeFor("manage", [
-  "actionFormCheck", "actionPutForm", "actionRemove", "actionTokenValid", "actionViews", "capList",
-  "capsAudit", "capsRequestDecide", "capsRequestForget", "capsRequestList", "credentialList", "credentialNew", "credentialRekey", "credentialRevoke",
+  "actionFormCheck", "actionPutForm", "actionRemove", "actionTokenValid", "actionViews", "agentsUnbound", "capList",
+  "capsAudit", "capsRequestDecide", "capsRequestForget", "capsRequestList", "condNameText", "credentialList", "credentialNew", "credentialRekey", "credentialRevoke",
   "issueArchive", "issueDecide", "issueEdit", "issueList", "issueNew", "issuePropose", "issueReopen", "issueRm", "issueUnarchive",
   "issueShow", "issueStatsCompute", "issueStatsRows", "parseAuthority", "parseCommand", "runnerDialAdd", "runnerDialRemove",
   "runnerDialViews", "runnerEnroll", "runnerKeyViews", "runnerKickOffer", "runnerLog",
   "runnerUnenrollOffer", "runnerMaintOffer", "serverMaintOffer", "runnerRootsAdd", "runnerRootsSet", "runnerRootsRemove", "runnerMaxTasks", "scheduleCreate", "scheduleDelete", "scheduleEdit", "scheduleEditArgs",
   "scheduleForm", "scheduleList", "scheduleRun", "scheduleShow", "scopeSpec", "serverDialRunner",
-  "serverLog", "setCaps", "setParent", "startInteractive", "taskRename", "whatIf", "workspaceBlank", "workspaceCopies", "workspaceFormCheck",
+  "serverLog", "setCaps", "setParent", "startInteractive", "storeKinds", "taskRename", "whatIf", "workspaceBlank", "workspaceCopies", "workspaceFormCheck",
   "workspaceOpen", "workspacePush", "workspaceRename", "workspaceRm",
 ]);

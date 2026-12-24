@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/actiondef"
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -407,6 +408,34 @@ func (c *Client) RunActionRemove(ctx context.Context, ref string) (string, bool,
 		return fmt.Sprintf("action rm %s: %s", rec.Definition.Name, st), false, nil
 	}
 	return fmt.Sprintf("action rm %s: removed %s (a grant naming it now runs nothing)", rec.Definition.Name, ActionIDHex(rec.Id)), true, nil
+}
+
+// AgentsUnbound is the start bits (spawn, resume, resume_exact) a grant holds
+// without a condition beside one that has one (authority.UnboundStartCaps): the
+// conditioned bit then bounds nothing, since the other starts any agent. It
+// reads the grant alone, so every surface that has the grant can say it.
+func AgentsUnbound(caps protocol.Capability, scope protocol.TaskScope, overrides []protocol.ScopeOverride) protocol.Capability {
+	return authority.UnboundStartCaps(caps, authority.ScopeFromWire(scope, overrides))
+}
+
+// AgentsUnboundNames is AgentsUnbound as bit names, [] (never nil) for none.
+func AgentsUnboundNames(bits protocol.Capability) []string {
+	out := []string{}
+	for _, b := range []protocol.Capability{protocol.Capability_Spawn, protocol.Capability_Resume, protocol.Capability_ResumeExact} {
+		if bits&b != 0 {
+			out = append(out, b.String())
+		}
+	}
+	return out
+}
+
+// AgentsUnboundLabel is the warning a row and a grant's result carry, "" for
+// none.
+func AgentsUnboundLabel(bits protocol.Capability) string {
+	if bits == 0 {
+		return ""
+	}
+	return "warn=agents_unbound:" + strings.Join(AgentsUnboundNames(bits), ",")
 }
 
 // ActionOverlapNames is the server's action_overlap as bit names, in a fixed

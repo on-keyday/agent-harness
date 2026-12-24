@@ -2349,6 +2349,11 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// threaded `resolved` to OpenExec but never wrote it back through
 		// Tasks.Resume.
 		if _, err := h.Tasks.Resume(resume, rec, existingTaskIDHex, prompt, args, req.Selector, runner.ID.String(), origin, grant, kind, resolved, creator, req.ResumeConversation(), RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY, Layout: layout}); err != nil {
+			if errors.As(err, new(*AgentRefusedError)) {
+				resp, body := errResp(protocol.OpenInteractiveStatus_AgentNotPermitted)
+				resp.SetErrorMsg([]byte(err.Error()))
+				return resp, body
+			}
 			switch err {
 			case ResumeErrNotFound:
 				return errResp(protocol.OpenInteractiveStatus_ResumeNotFound)
@@ -2378,7 +2383,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		// advertises no profile, i.e. a legacy runner → its AgentBin default).
 		created, err := h.Tasks.CreateWithinLimits(rec, repo, prompt, kind, origin, creator, runner.ID.String(), req.Selector, req.ExtraArgs.AsStrings(), grant.To, resolved, RunSpec{Mode: protocol.RunMode_Foreground, Record: record, NoPTY: noPTY, Layout: layout})
 		if err != nil {
-			resp, body := errResp(protocol.OpenInteractiveStatus_SpawnLimit)
+			resp, body := errResp(createRefusalStatus(err))
 			resp.SetErrorMsg([]byte(err.Error()))
 			return resp, body
 		}

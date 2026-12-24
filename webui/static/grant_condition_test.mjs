@@ -112,3 +112,37 @@ test("composeAuthoritySummary names the conditions beside the overrides", () => 
     "権限  caps: forward_local · scope: subtree  +scope-for forward_local=global  +grant-condition forward_local=ports:22");
   eq(page.composeAuthoritySummary("all", "", []), "権限  caps: all · scope: subtree");
 });
+
+test("a start bit takes agents, transcript_read takes stores, and they do not mix", () => {
+  eq(page.conditionKindForCaps(["spawn"]), "agents");
+  eq(page.conditionKindForCaps(["resume", "resume_exact"]), "agents");
+  eq(page.conditionKindForCaps(["transcript_read"]), "stores");
+  eq(page.conditionKindForCaps(["spawn", "transcript_read"]), "");
+  eq(page.conditionKindForCaps(["resume", "cancel"]), "");
+  assert.ok(page.conditionInputHint("agents").placeholder.includes("+args:"));
+  assert.ok(page.conditionInputHint("stores").label);
+});
+
+test("agentConditionModel: what is offered, the checked names nothing offers, and the args", () => {
+  const offered = [{ item: "bash", label: "bash" }, { item: "sandbox-claude", label: "sandbox-claude" }];
+  const m = page.agentConditionModel(offered, "agents:bash,gone+args:--model:opus,-v");
+  eq(m.rows.map((r) => [r.item, r.checked]), [["bash", true], ["sandbox-claude", false], ["gone", true]]);
+  eq([m.checked, m.args, m.other], [["bash", "gone"], "--model:opus,-v", ""]);
+  eq(page.agentConditionModel(offered, "").checked, []);
+  eq(page.agentConditionModel([], "(condition unknown)").other, "(condition unknown)");
+  eq(page.agentCondition(page.toggleAgentItem(m.checked, "gone"), m.args), "agents:bash+args:--model:opus,-v");
+  eq(page.agentCondition([], ""), "", "nothing checked is no condition");
+  eq(page.agentCondition([], "-v"), "agents:+args:-v", "args with no agent reach the parser, which refuses them");
+});
+
+// The same function ls uses, over the bridge: the grant forms' warning.
+test("agentsUnbound warns of a start bit left open beside a conditioned one", () => {
+  const h = page.bridge;
+  const spawn = { scopeFor: ["spawn=none"], grantConditions: ["spawn=agents:bash"] };
+  eq(h.agentsUnbound({ caps: "spawn,resume", scope: "subtree", ...spawn }), "warn=agents_unbound:resume");
+  eq(h.agentsUnbound({ caps: "spawn", scope: "subtree", ...spawn }), "");
+  eq(h.agentsUnbound({ caps: "spawn,resume", scope: "subtree", scopeFor: [...spawn.scopeFor, "resume=subtree"],
+    grantConditions: [...spawn.grantConditions, "resume=agents:bash"] }), "");
+  eq(h.condNameText("my agent"), "my%20agent");
+  assert.ok(plain(h.storeKinds()).includes("claude"));
+});

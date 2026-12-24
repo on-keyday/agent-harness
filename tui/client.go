@@ -190,6 +190,8 @@ func shortTaskID(id string) string {
 type SetCapsResultMsg struct {
 	Opts cli.SetCapsOpts
 	Res  cli.SetCapsResult
+	// Warn is cli.SetCapsWarning over the grant as stored, "" for none.
+	Warn string
 	Err  error
 }
 
@@ -201,7 +203,10 @@ func DoSetCaps(c *cli.Client, opts cli.SetCapsOpts) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		res, err := cli.SetCapsWith(ctx, c, opts)
-		return SetCapsResultMsg{Opts: opts, Res: res, Err: err}
+		if err != nil {
+			return SetCapsResultMsg{Opts: opts, Err: err}
+		}
+		return SetCapsResultMsg{Opts: opts, Res: res, Warn: cli.SetCapsWarning(ctx, c, opts)}
 	}
 }
 

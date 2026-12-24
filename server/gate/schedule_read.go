@@ -117,9 +117,11 @@ func (p Principal) RequireScheduleEditTarget(taskHex string) (Permit[ScheduleEdi
 }
 
 // scheduleTaskReached is the reach a schedule's bound or binding task needs:
-// the bit a bound schedule's one power clause names (RequireSchedulePower).
+// the bit a bound schedule's one power clause names (RequireSchedulePower). A
+// condition on which agent it starts is judged apart, on the schedule as it
+// would be stored (RefuseScheduleStart).
 func (p Principal) scheduleTaskReached(taskHex string) bool {
-	return p.InScope(authority.SchedulePower(false, true, false)[0].AnyOf, taskHex)
+	return p.InScopeIgnoringCondition(authority.SchedulePower(false, true, false)[0].AnyOf, taskHex)
 }
 
 // RequireScheduleBound admits reading the task a schedule is bound to, for
@@ -129,4 +131,19 @@ func (p Principal) RequireScheduleBound(boundTask string) (Permit[ScheduleBoundR
 		return Permit[ScheduleBoundRead]{}, false
 	}
 	return permitFor[ScheduleBoundRead](boundTask, 0), true
+}
+
+// RefuseScheduleStart is why the caller may not have a schedule in state st,
+// bound to boundTask, run start; nil when it may (agents-condition spec A11).
+// An unbound schedule starts nothing. run is a firing by hand, which either
+// resume bit allows; storing the schedule takes resume, as
+// RequireSchedulePower does.
+func (p Principal) RefuseScheduleStart(state protocol.ScheduleTaskState, boundTask string, run bool, start authority.AgentStart) error {
+	switch state {
+	case protocol.ScheduleTaskState_Unbound:
+		return nil
+	case protocol.ScheduleTaskState_Bound:
+		return p.RefuseResumeStart(run, boundTask, start)
+	}
+	return p.RefuseCreateStart(start)
 }

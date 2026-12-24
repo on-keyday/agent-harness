@@ -87,6 +87,11 @@ func conditionToWAL(c *authority.Condition) *WALCondition {
 		w.Runners = append(w.Runners, WALRunnerOps{Runner: r.Runner, Ops: append([]string(nil), r.Ops...)})
 	}
 	w.RunnerSet = append([]string(nil), c.RunnerSet...)
+	w.Agents = append([]string(nil), c.Agents...)
+	for _, s := range c.ArgSequences {
+		w.AgentArgs = append(w.AgentArgs, append([]string(nil), s...))
+	}
+	w.Stores = append([]string(nil), c.Stores...)
 	return w
 }
 
@@ -138,6 +143,10 @@ func conditionFromWAL(w *WALCondition) *authority.Condition {
 		if c, err = authority.NewRunnerSetCondition(w.RunnerSet); err == nil && !c.RunnersResolved() {
 			return &authority.Condition{}
 		}
+	} else if protocol.ConditionKind(w.Kind) == protocol.ConditionKind_AgentSet {
+		c, err = authority.NewAgentSetCondition(w.Agents, w.AgentArgs)
+	} else if protocol.ConditionKind(w.Kind) == protocol.ConditionKind_StoreSet {
+		c, err = authority.NewStoreSetCondition(w.Stores)
 	} else {
 		c, err = authority.NewCondition(protocol.ConditionKind(w.Kind), acts, spans, w.Hosts)
 	}

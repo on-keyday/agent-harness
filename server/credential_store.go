@@ -119,7 +119,7 @@ func (s *TaskStore) CreateCredential(creator protocol.TaskID, origin protocol.Cl
 	g.DelegateCaps &^= CredentialMaskedCaps
 	id := newTaskID()
 	cred := &credentialFields{pub: pub, expiresAt: expiresAt, name: name}
-	if err := s.createWithinLimits(id, "", "", protocol.TaskKind_Credential, origin, creator, "", protocol.RunnerSelector{}, nil, g, "", RunSpec{}, cred); err != nil {
+	if err := s.createWithinLimits(id, "", "", protocol.TaskKind_Credential, origin, creator, "", protocol.RunnerSelector{}, nil, g, "", RunSpec{}, cred, false); err != nil {
 		return "", err
 	}
 	s.deadlineSet(true)

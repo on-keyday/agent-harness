@@ -225,16 +225,21 @@ func CascadeFrom(f Facts, p Permit[Regrant], childHex string) (Permit[Regrant], 
 
 // ResumeAuth may resume the tasks it covers: a request's resume target permit
 // (ResumeBy), a schedule firing (ScheduleFire) or a decision that names an
-// ended task (IssueStart from FromResumeDecision).
+// ended task (IssueStart from FromResumeDecision). RefuseStart is why it may
+// not resume a task running st, nil when it may; the task store asks both.
 type ResumeAuth interface {
 	CoversResume(taskHex string) bool
+	RefuseStart(st authority.AgentStart) error
 	sealed()
 }
 
 type resumeBy struct{ p Permit[ResumeTarget] }
 
 func (r resumeBy) CoversResume(taskHex string) bool { return r.p.Covers(taskHex, 0) }
-func (resumeBy) sealed()                            {}
+func (r resumeBy) RefuseStart(st authority.AgentStart) error {
+	return r.p.refuseStart(st)
+}
+func (resumeBy) sealed() {}
 
 // ResumeBy is a resume target permit as what resumes the task.
 func ResumeBy(p Permit[ResumeTarget]) ResumeAuth { return resumeBy{p} }
@@ -286,6 +291,9 @@ type TaskCreatePermit interface {
 	Valid() bool
 	CoversRecord(taskHex string) bool
 	Grant() authority.Grant
+	// StartAdmitted: what it starts was judged before it was minted. False =
+	// the store judges it by the creator's spawn condition.
+	StartAdmitted() bool
 	sealed()
 }
 
@@ -308,6 +316,17 @@ func (s ScheduleFire) CoversResume(taskHex string) bool {
 }
 func (s ScheduleFire) CoversRecord(string) bool { return s.ok && s.stored.Record }
 func (ScheduleFire) sealed()                    {}
+
+// A firing starts what the schedule stores, which was judged when it was
+// created or edited, and by a run by hand (agents-condition spec A11). The
+// creator's present condition does not bind it, as its present grant does not.
+func (s ScheduleFire) StartAdmitted() bool { return s.ok }
+func (s ScheduleFire) RefuseStart(authority.AgentStart) error {
+	if !s.ok {
+		return errNoStart
+	}
+	return nil
+}
 
 // Grant is the stored grant a firing creates or resumes with.
 func (s ScheduleFire) Grant() authority.Grant { return s.stored.Grant }
@@ -335,7 +354,8 @@ func FromSchedule(f Facts, id string) (ScheduleFire, bool) {
 type IssueStart struct {
 	grant  authority.Grant
 	record bool
-	resume string // the task it may resume, "" = none
+	starts func(authority.AgentStart) error // what a resume may run; nil on a creation
+	resume string                           // the task it may resume, "" = none
 	ok     bool
 }
 
@@ -374,5 +394,16 @@ func FromResumeDecision(target Permit[ResumeTarget], g authority.Grant, record b
 	if !ok {
 		return IssueStart{}, false
 	}
-	return IssueStart{grant: g, record: record, resume: id, ok: true}, true
+	return IssueStart{grant: g, record: record, resume: id, starts: target.refuseStart, ok: true}, true
+}
+
+// StartAdmitted is false: the store judges a decision's new task by the
+// decider's spawn condition, the decider being its creator.
+func (IssueStart) StartAdmitted() bool { return false }
+
+func (s IssueStart) RefuseStart(st authority.AgentStart) error {
+	if !s.ok || s.starts == nil {
+		return errNoStart
+	}
+	return s.starts(st)
 }

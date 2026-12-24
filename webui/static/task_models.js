@@ -140,7 +140,9 @@ function sessionScopeFields({ resumeTaskId, scope, scopeFor, grantConditions }, 
 // by its capability names: actions for exec_run / exec_host; to (host and port) for
 // the four port-forward bits and runner_admin in any combination; runners
 // (a runner and an operation) for runner_maint; shown (the runners it shows)
-// for runner_view; "" otherwise -- so a row cannot build a condition the server would refuse as
+// for runner_view; agents (the agent profiles it may start, and the args) for
+// spawn, resume and resume_exact; stores (the transcript stores it reads) for
+// transcript_read; "" otherwise -- so a row cannot build a condition the server would refuse as
 // inapplicable (grant conditions C9, C14 as amended 2026-12-22).
 function conditionKindForCaps(names) {
   if (!names || names.length === 0) return "";
@@ -148,6 +150,8 @@ function conditionKindForCaps(names) {
   if (names.every((n) => /^forward_(local|remote)(_host)?$/.test(n) || n === "runner_admin")) return "to";
   if (names.every((n) => n === "runner_maint")) return "runners";
   if (names.every((n) => n === "runner_view")) return "shown";
+  if (names.every((n) => n === "spawn" || n === "resume" || n === "resume_exact")) return "agents";
+  if (names.every((n) => n === "transcript_read")) return "stores";
   return "";
 }
 
@@ -157,7 +161,7 @@ const TO_CONDITION_TITLE = "この絞り込みが使える接続先の host と 
   + "host は 名前、.ドメイン (その下すべて)、IP アドレス、CIDR (10.0.0.0/24 など)、* (どの host も)。名前は解決しないので、名前の条件は IP に、IP の条件は名前に一致しない。port は P、P-Q、* (どの port も)";
 
 // conditionInputHint is the typed condition field's placeholder and title for
-// a kind that is typed (to, runners and shown, on the old page's one field; the new
+// a kind that is typed (to, runners, shown, agents and stores, on the old page's one field; the new
 // page uses item chips and a checklist); null for one that is not. label is
 // the old page's text before the field.
 function conditionInputHint(kind) {
@@ -183,6 +187,21 @@ function conditionInputHint(kind) {
       placeholder: "gate-1,gate-2",
       title: "runner_view が見せる runner。RUNNER をカンマ区切り (最大 8)。RUNNER は鍵のラベル、または鍵の先頭 8 桁以上の hex。"
         + "ほかの runner は一覧・接続・ログなど runner についてのどの答えにも出ない。空 = 条件なし (どの runner も見せる)",
+    };
+  }
+  if (kind === "agents") {
+    return {
+      label: "条件: 起動できる agent (spawn は必須) ",
+      placeholder: "sandbox-claude,sandbox-bash+args:--model:opus",
+      title: "起動・再開できる agent の profile 名。カンマ区切り (最大 8)。--agent-arg は既定で拒否され、許すものだけを +args: の後に書く"
+        + " (1 組の引数は : で、組どうしは , で区切る。--model opus は --model:opus。, : + % と空白は %XX)。空 = 条件なし (どの agent も)。spawn の絞り込みは条件なしでは受け付けられない",
+    };
+  }
+  if (kind === "stores") {
+    return {
+      label: "条件: 読める transcript の種類 (任意) ",
+      placeholder: "claude,codex",
+      title: "transcript_read が読める transcript store の種類。カンマ区切り (最大 8)。ls / get / time / usage のどれも、ほかの種類の記録を返さない。空 = 条件なし (どの種類も)",
     };
   }
   return null;

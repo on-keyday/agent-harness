@@ -476,6 +476,8 @@ func issueStartRefusal(err error) protocol.IssueStatus {
 	switch {
 	case errors.As(err, &prof):
 		return protocol.IssueStatus_ProfileUnavailable
+	case errors.As(err, new(*AgentRefusedError)):
+		return protocol.IssueStatus_AgentNotPermitted
 	case errors.As(err, &lim):
 		return protocol.IssueStatus_SpawnLimit
 	case errors.As(err, &re) && re == ResumeErrNotTerminal:

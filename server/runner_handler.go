@@ -860,6 +860,10 @@ func runnerEntryFromHello(runnerID objproto.ConnectionID, hello protocol.RunnerH
 			f := hello.Features()
 			return f != nil && f.TranscriptUsage()
 		}(),
+		TranscriptStores: func() bool {
+			f := hello.Features()
+			return f != nil && f.TranscriptStores()
+		}(),
 		UsageSamples: func() bool {
 			f := hello.Features()
 			return f != nil && f.UsageSamples()

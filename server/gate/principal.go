@@ -2,6 +2,7 @@ package gate
 
 import (
 	"encoding/hex"
+	"errors"
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -238,14 +239,56 @@ var anyResume = protocol.TaskID{Id: [16]byte{1}}
 // that permits this resume has the target in that bit's OWN scope. Each
 // resume bit is a grant the operator writes separately, so narrowing a task
 // that holds both takes narrowing both scopes.
+//
+// It says which tasks, not which agent: a bit's agent_set condition is left
+// unapplied, and whoever starts the agent asks RefuseResumeStart (the task
+// store does, through the permit). A re-grant or a rename starts none.
 func (p Principal) ResumeTargetAllowed(exact bool, targetHex string) bool {
+	return len(p.resumeBitsOver(exact, targetHex)) > 0
+}
+
+// resumeBitsOver is the held bits that permit this resume and whose own scope
+// has the target, conditions left unapplied.
+func (p Principal) resumeBitsOver(exact bool, targetHex string) []protocol.Capability {
+	var out []protocol.Capability
 	bits := authority.ResumeCap(anyResume, exact)
 	for b := protocol.Capability(1); b != 0 && b <= bits; b <<= 1 {
-		if bits&b != 0 && p.Has(b) && p.InScope(b, targetHex) {
-			return true
+		if bits&b != 0 && p.Has(b) && p.InScopeIgnoringCondition(b, targetHex) {
+			out = append(out, b)
 		}
 	}
-	return false
+	return out
+}
+
+var errNoStart = errors.New("nothing you hold starts an agent there")
+
+// RefuseResumeStart is why the caller may not resume targetHex running st, nil
+// when it may: one bit that permits the resume, reaching the target, must
+// admit st by its own condition. With several, the first refusal is told.
+func (p Principal) RefuseResumeStart(exact bool, targetHex string, st authority.AgentStart) error {
+	refusal := errNoStart
+	for i, b := range p.resumeBitsOver(exact, targetHex) {
+		_, _, cond := p.ConditionedActionSet(b, p.f.Children())
+		err := cond.RefuseStart(st)
+		if err == nil {
+			return nil
+		}
+		if i == 0 {
+			refusal = err
+		}
+	}
+	return refusal
+}
+
+// RefuseCreateStart is why the caller may not create a task running st, nil
+// when it may. The task store asks the same of the creator's record when it
+// creates; this is for a caller that stores a start for later (a schedule).
+func (p Principal) RefuseCreateStart(st authority.AgentStart) error {
+	if !p.Has(protocol.Capability_Spawn) {
+		return errNoStart
+	}
+	_, _, cond := p.ConditionedActionSet(protocol.Capability_Spawn, nil)
+	return cond.RefuseStart(st)
 }
 
 // ControlSeatAllowed is the scope half of an attached open: the opener takes

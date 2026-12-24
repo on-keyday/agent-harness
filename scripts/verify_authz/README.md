@@ -184,6 +184,21 @@ partial/failed run do not mean that the whole suite passed.
   control (2026-12-23; the run stops at its first failure): with
   `gate.RunnerView.Shows` true for every holder of the bit, the listing under
   the condition holds both runners and the run fails there.
+- The agents a task may start and the transcripts it may read (`agents`, current
+  revision only, in the default groups): the runner serves `bash` and
+  `authz-sealed`, the actor's `agents:` condition names `bash`. The other name is
+  refused `agent_not_permitted` for a background and a one-shot `session new`, a
+  resume, a `schedule new` (none written) and an `issue decide` (nothing starts,
+  the issue stays undecided), each beside the same command with `bash`. An
+  `--agent-arg` is refused until `+args:` writes it, and then only that one. A
+  child is refused a wider condition, and one that names none inherits it: its
+  own `session new` is refused the other name. `resume` left open beside a
+  conditioned `spawn` is warned of by `caps set` and `ls`. With
+  `transcript_read=agents:pi` the fixture session is listed and read; with
+  `agents:claude` `ls`, `ls SESSION`, `get` and `time` are refused. Foreground
+  opens and `--resume-exact` are in the server's unit tests. Negative control
+  (2026-12-24; the run stops at its first failure): with `Scope.RefuseCreate`
+  admitting everything, `spawn-other-refused` fails, the task having started.
 - The notifications a task is sent (`notify-view`, current revision only, in
   the default groups): the actor, a child of it, a stranger and the operator
   each send one, and the operator's `await-progress --notify` fires for the
@@ -307,7 +322,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,restore-list,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
+(default `agents,bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,notify-view,restore-list,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

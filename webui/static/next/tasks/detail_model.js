@@ -184,6 +184,7 @@ export function infoRows(t, held, level) {
   if (t.scopeFor) add("scope-for", `+${t.scopeFor}`);
   if (t.grantConditions) add("conditions", t.grantConditions);
   if (t.actionOverlap) add("action overlap", t.actionOverlap, "warn");
+  if (t.agentsUnbound) add("agents unbound", t.agentsUnbound, "warn");
   if (t.delegateCaps !== undefined) { add("delegate", t.delegateCaps); add("delegate-scope", t.delegateScope); }
   if (t.spawnDepth !== undefined) {
     add("spawn-depth", t.spawnDepth.label);

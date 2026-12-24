@@ -984,6 +984,12 @@ test("caps set sends the halves typed, and prints the bridge's line", async () =
   assert.equal(r.out, "caps set aaaaaaaa: caps=spawn,file_read");
 });
 
+test("caps set prints the warning on the grant as stored, under the line", async () => {
+  const r = await run(`caps set ${ID} --caps spawn,resume`,
+    { setCaps: { message: "caps set aaaaaaaa: caps=spawn,resume", warning: "warn=agents_unbound:resume" } });
+  assert.equal(r.out, "caps set aaaaaaaa: caps=spawn,resume\nwarn=agents_unbound:resume");
+});
+
 test("caps set carries every declared flag", async () => {
   const r = await run(`caps set ${ID} --caps none --scope subtree --scope-for forward_local=none ` +
     `--grant-condition forward_local=ports:8080 --delegate-caps file_read --delegate-scope none ` +

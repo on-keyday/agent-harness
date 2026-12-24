@@ -195,9 +195,34 @@ export function parseOverride(defs, spec, grantSpecs) {
   return { caps, base, excludeSelf, ids, cond: conditionForOverride(spec.slice(0, eq), grantSpecs) };
 }
 
-// conditionKindOf: "to" | "runners" | "shown" | "actions" | "" — which condition the row may take.
+// conditionKindOf: "to" | "runners" | "shown" | "actions" | "agents" | "stores" | "" — which condition the row may take.
 export function conditionKindOf(defs, row) {
   return conditionKindForCaps(overrideCapNames(defs, row));
+}
+
+// isSpawnRow: an override of spawn alone. It names no task: it only carries its
+// condition, so it is written spawn=none and its base and ids are not edited.
+export function isSpawnRow(defs, row) {
+  const n = overrideCapNames(defs, row);
+  return n.length === 1 && n[0] === "spawn";
+}
+
+// normalOverride: a row as edited, with what its bits do not take dropped: a
+// condition of no kind they share, and a spawn row's base and ids.
+export function normalOverride(defs, row) {
+  const next = { ...row };
+  if (!conditionKindOf(defs, next)) next.cond = "";
+  if (isSpawnRow(defs, next)) Object.assign(next, { base: "none", excludeSelf: false, ids: [] });
+  return next;
+}
+
+// notWithSpawn: the mask row index cannot take because spawn stands alone in
+// its override: spawn beside another bit, any other bit beside spawn.
+export function notWithSpawn(defs, row) {
+  const spawn = maskOfNames(defs, ["spawn"]);
+  if (!spawn || !row.caps) return 0;
+  if (!capHas(row.caps, spawn)) return spawn;
+  return isSpawnRow(defs, row) ? capXor(allMaskOf(defs), spawn) : 0;
 }
 
 // claimedByOthers: the mask every OTHER row holds; a chip claimed elsewhere is

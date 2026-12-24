@@ -87,6 +87,12 @@ func (v VerbSpec) checkDeclared(b Bound) error {
 		}
 	}
 
+	if b.Set["scope-for"] && b.Custom["scope-for"] != nil {
+		if err := spawnOverrideNeedsCondition(stringsOf(b.Custom["scope-for"]), stringsOf(b.Custom["grant-condition"])); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+
 	if t := v.Trailing; t != nil && t.Required && b.Trail == "" && (t.UnlessFlag == "" || !b.Set[t.UnlessFlag]) {
 		return fmt.Errorf("%s: %s is required\n%s", name, v.Trailing.Name, v.Usage())
 	}

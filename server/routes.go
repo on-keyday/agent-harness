@@ -280,7 +280,7 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			Deferred: []authority.ClauseID{authority.ClauseRecordSwitch},
 			Handle:   h.serveRecord},
 		protocol.TaskControlKind_TranscriptList: {
-			Target: gate.TaskTarget(taskOfTranscriptList),
+			Target: gate.ConditionedTarget(taskOfTranscriptList),
 			OutOfReach: func(*protocol.TaskControlRequest) protocol.TaskControlResponse {
 				resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_TranscriptList}
 				resp.SetTranscriptList(protocol.TranscriptResponse{Status: protocol.TranscriptStatus_NoSuchTask})
@@ -289,7 +289,7 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			Handle: h.serveTranscript,
 		},
 		protocol.TaskControlKind_TranscriptGet: {
-			Target: gate.TaskTarget(taskOfTranscriptGet),
+			Target: gate.ConditionedTarget(taskOfTranscriptGet),
 			OutOfReach: func(*protocol.TaskControlRequest) protocol.TaskControlResponse {
 				resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_TranscriptGet}
 				resp.SetTranscriptGet(protocol.TranscriptResponse{Status: protocol.TranscriptStatus_NoSuchTask})
@@ -298,7 +298,7 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			Handle: h.serveTranscript,
 		},
 		protocol.TaskControlKind_TranscriptMessages: {
-			Target: gate.TaskTarget(taskOfTranscriptMessages),
+			Target: gate.ConditionedTarget(taskOfTranscriptMessages),
 			OutOfReach: func(*protocol.TaskControlRequest) protocol.TaskControlResponse {
 				resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_TranscriptMessages}
 				resp.SetTranscriptMessages(protocol.TranscriptResponse{Status: protocol.TranscriptStatus_NoSuchTask})
@@ -307,7 +307,7 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			Handle: h.serveTranscript,
 		},
 		protocol.TaskControlKind_TranscriptTiming: {
-			Target: gate.TaskTarget(taskOfTranscriptTiming),
+			Target: gate.ConditionedTarget(taskOfTranscriptTiming),
 			OutOfReach: func(*protocol.TaskControlRequest) protocol.TaskControlResponse {
 				resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_TranscriptTiming}
 				resp.SetTranscriptTiming(protocol.TranscriptResponse{Status: protocol.TranscriptStatus_NoSuchTask})
@@ -316,7 +316,7 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			Handle: h.serveTranscript,
 		},
 		protocol.TaskControlKind_TranscriptUsage: {
-			Target: gate.TaskTarget(taskOfTranscriptUsage),
+			Target: gate.ConditionedTarget(taskOfTranscriptUsage),
 			OutOfReach: func(*protocol.TaskControlRequest) protocol.TaskControlResponse {
 				resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_TranscriptUsage}
 				resp.SetTranscriptUsage(protocol.TranscriptResponse{Status: protocol.TranscriptStatus_NoSuchTask})

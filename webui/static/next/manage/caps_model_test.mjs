@@ -7,6 +7,7 @@ import {
   PRESETS, capsLabelOf, maskOfNames, presetHeld, togglePreset, toggleBit, withoutNames,
   scopeArgs, overrideSpecs, grantConditionSpecs, parseOverride, claimedByOthers,
   newAuthority, authorityFlags, applyParsedDefaults, newOverride, conditionKindOf, groupCaps,
+  isSpawnRow, normalOverride, notWithSpawn,
 } from "./caps_model.js";
 
 // The real catalog's shape: 37 capabilities, bit i = 2^i. issue_edit is 2^35
@@ -135,4 +136,19 @@ test("groupCaps: groups in catalog order, items in the order given, nothing drop
   const rows = [{ cap: "c" }, { cap: "zz" }, { cap: "a" }];
   assert.deepEqual(groupCaps(d, rows, (r) => r.cap).map((g) => [g.group, g.items.map((x) => x.cap)]), [["G1", ["c", "a"]], ["その他", ["zz"]]]);
   assert.deepEqual(groupCaps(d, null), []);
+});
+
+test("an override of spawn stands alone, on base none with no ids", () => {
+  const spawn = maskOfNames(defs, ["spawn"]), resume = maskOfNames(defs, ["resume"]);
+  assert.ok(isSpawnRow(defs, { caps: spawn }) && !isSpawnRow(defs, { caps: spawn + resume }) && !isSpawnRow(defs, { caps: resume }));
+  const row = { caps: spawn, base: "global", excludeSelf: true, ids: ["a"], cond: "agents:bash" };
+  const n = normalOverride(defs, row);
+  assert.deepEqual([n.base, n.excludeSelf, n.ids, n.cond], ["none", false, [], "agents:bash"]);
+  // The control: another bit keeps its scope, and loses a condition it does not take.
+  const c = normalOverride(defs, { ...row, caps: maskOfNames(defs, ["cancel"]) });
+  assert.deepEqual([c.base, c.excludeSelf, c.ids, c.cond], ["global", true, ["a"], ""]);
+  assert.equal(notWithSpawn(defs, { caps: resume }), spawn, "spawn cannot join another bit");
+  assert.equal(notWithSpawn(defs, { caps: 0 }), 0, "an empty row takes any bit");
+  assert.equal(capsLabelOf(defs, notWithSpawn(defs, { caps: spawn })).split(",").includes("spawn"), false);
+  assert.equal(notWithSpawn(defs, { caps: spawn }), defs.reduce((m, d) => m + d.bit, 0) - spawn, "nothing joins spawn");
 });

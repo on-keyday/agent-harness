@@ -107,9 +107,12 @@ func (s Scope) VisRank() protocol.ScopeBase {
 // A mask may name bits the task does not hold. Those stay inert but retained,
 // so a grant template survives reuse and a bit granted later by caps set picks
 // its override up. Safe by construction: an override only ever narrows.
+//
+// A spawn override carries only its condition (Validate), so spawn resolves to
+// the base scope: adding or removing that condition moves no target set.
 func (s Scope) ForCap(c protocol.Capability) (base protocol.ScopeBase, excludeSelf bool, ids []string) {
 	for _, o := range s.Overrides {
-		if o.Caps&c != 0 {
+		if o.Caps&c != 0 && o.Caps != protocol.Capability_Spawn {
 			return o.Base, o.ExcludeSelf, o.IDs
 		}
 	}
@@ -177,10 +180,13 @@ func Validate(s Scope) error {
 		if o.Caps == protocol.Capability_None {
 			return fmt.Errorf("scope override with an empty capability mask")
 		}
-		// spawn creates tasks and names none, so an override for it would be
-		// accepted and bound nothing.
-		if o.Caps&protocol.Capability_Spawn != 0 {
-			return fmt.Errorf("scope override names spawn: spawn names no task; narrow resume / resume_exact instead")
+		// spawn creates tasks and names none, so a scope for it would be
+		// accepted and bound nothing. Its override exists only to carry a
+		// condition on which agent is started (agents-condition spec A7), in
+		// one form.
+		if o.Caps&protocol.Capability_Spawn != 0 &&
+			(o.Caps != protocol.Capability_Spawn || o.Base != protocol.ScopeBase_None || o.ExcludeSelf || len(o.IDs) != 0 || o.Cond == nil) {
+			return fmt.Errorf("scope override names spawn: spawn names no task, so its override is spawn=none, for spawn alone, with a grant condition (spawn=agents:…); to narrow which tasks are restarted, narrow resume / resume_exact")
 		}
 		if overlap := seen & o.Caps; overlap != 0 {
 			return fmt.Errorf("scope override masks intersect at %s", CapsLabel(overlap))

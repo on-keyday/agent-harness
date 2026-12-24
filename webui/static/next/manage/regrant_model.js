@@ -86,7 +86,9 @@ export function regrantRequest(defs, task, opened, edited, flags, scopeSpec) {
 // the target and the change (main.js:6792-6804).
 export function regrantResultLine(defs, r, res) {
   const { req } = r;
-  let msg = `caps set ${req.taskId.slice(0, 8)}: caps=${capsLabelOf(defs, req.caps)}  scope=${req.scope}`;
+  // The warning comes first: a notice shows one line, cut at 200 characters.
+  const warn = res && res.warning ? `${res.warning}  ` : "";
+  let msg = `caps set ${req.taskId.slice(0, 8)}: ${warn}caps=${capsLabelOf(defs, req.caps)}  scope=${req.scope}`;
   if (r.delegChanged) msg += `  delegate=${capsLabelOf(defs, req.delegateCaps)} delegate-scope=${req.delegateScope}`;
   if (r.limitMsgs.length) msg += "  " + r.limitMsgs.join(" ");
   if (req.alsoSchedule) msg += "  (+ the schedule's grant)";
@@ -107,6 +109,7 @@ export function whatIfRequest(defs, task, opened, edited, { spawn, cascade }, sc
     caps: capsLabelOf(defs, edited.caps),
     scope: scopeText(edited.scope, scopeSpec, false),
     "scope-for": overrideSpecs(defs, edited.overrides),
+    "grant-condition": grantConditionSpecs(defs, edited.overrides),
   };
   const delegate = () => {
     req["delegate-caps"] = capsLabelOf(defs, edited.deleg.caps);

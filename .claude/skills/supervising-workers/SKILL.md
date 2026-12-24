@@ -694,6 +694,23 @@ and the scope forms (`--json` for the machine-readable form).
   what the worker is shown, not where it may spawn. If your own `runner_view`
   is bounded, what you hand down must lie inside it, and a worker you name no
   condition for gets yours.
+- **Bounding which agents a worker starts, and which transcripts it reads.**
+  `--caps spawn,resume --scope-for spawn=none --grant-condition
+  spawn=agents:sandbox-claude,sandbox-bash --scope-for resume=subtree
+  --grant-condition resume=agents:sandbox-claude,sandbox-bash` lets it start
+  those profiles only (`spawn`'s override is always `spawn=none`). Condition
+  every start bit you give (`spawn`, `resume`, `resume_exact`): one left bare
+  still starts any agent, and `ls` flags that `warn=agents_unbound:<bits>`. No
+  `--agent-arg` passes unless the condition writes it:
+  `spawn=agents:claude+args:--model:opus,--verbose` allows `--model opus` and
+  `--verbose`, whole and as written. `--scope-for transcript_read=subtree
+  --grant-condition transcript_read=agents:claude` names transcript stores, not
+  profiles (`sandbox-claude` records in `claude`). If your own bit is bounded,
+  what you hand down must lie inside it, and a worker you name no condition for
+  gets yours. `agent_not_permitted` on your own spawn, resume, `schedule` or
+  `issue decide` means the agent, an arg (one stored in the issue or schedule
+  included) or a prompt beginning with `-` is outside your condition, which the
+  message quotes: start one it names or ask whoever granted you, do not retry.
 - **Running an action — `exec --action`.** An `exec_run` conditioned
   `actions:` runs only the server-defined actions it names:
   `harness-cli exec --action deploy --value env=prod <task-id>` (flags before

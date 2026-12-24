@@ -176,6 +176,8 @@ const (
 	rowOvAction
 	rowOvTo
 	rowOvRunner
+	rowOvAgent // an agent profile, or for transcript_read a store
+	rowOvArgs
 	// rowScheduleWrite: re-grant of a task bound to a schedule only; space
 	// cycles the choice (AuthorityPickerModel.schedWrite).
 	rowScheduleWrite
@@ -185,7 +187,7 @@ type pickerRow struct {
 	kind  pickerRowKind
 	label string
 	bit   protocol.Capability // rowCap
-	idHex string              // rowTask, rowOvTask, rowOvAction (the action id), rowOvRunner (RUNNER:OP)
+	idHex string              // rowTask, rowOvTask, rowOvAction (the action id), rowOvRunner (RUNNER:OP), rowOvAgent (the name)
 	// ov is the override an override row edits.
 	ov int
 	// deleg marks a row of the delegation section: it edits the bound, not
@@ -416,6 +418,9 @@ func (m *AuthorityPickerModel) buildRows(tasks []protocol.TaskInfo) {
 	}
 	m.appendSection(tasks, false)
 	m.appendOverrides()
+	if w := m.agentsWarning(); w != "" {
+		m.rows = append(m.rows, pickerRow{kind: rowSection, ov: -1, label: w})
+	}
 	// The bound is edited with the same controls, so it reads the same way:
 	// a cap set, a base, exclude-self, a visibility rank, and the two id sets.
 	m.rows = append(m.rows, pickerRow{kind: rowSection,
@@ -517,7 +522,7 @@ func (m *AuthorityPickerModel) rowDisabled(r pickerRow) bool {
 		return true
 	}
 	if r.kind == rowOvCap {
-		return m.claimedElsewhere(r.ov)&r.bit != 0
+		return !m.capSelectable(r.ov, r.bit)
 	}
 	if isOverrideRow(r.kind) {
 		return false
@@ -579,6 +584,7 @@ func (m *AuthorityPickerModel) Toggle() {
 	switch r.kind {
 	case rowCap:
 		s.caps ^= r.bit
+		defer m.rebuildKeepCursor() // the agents_unbound row follows the caps
 	case rowBase:
 		switch s.base {
 		case protocol.ScopeBase_Subtree:

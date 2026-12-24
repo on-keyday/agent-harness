@@ -46,7 +46,8 @@ type HostPorts struct {
 // body, or a stored record whose kind this build does not know. It allows
 // nothing and contains nothing (C7), so it can never read as unconditioned.
 //
-// Kind is action_set, host_port_set, runner_op_set, runner_set or 0. port_range and host_set are wire
+// Kind is action_set, host_port_set, runner_op_set, runner_set, agent_set,
+// store_set or 0. port_range and host_set are wire
 // and stored spellings only: NewCondition builds the host_port_set that admits
 // the same objects (C14's amendment of 2026-12-22).
 type Condition struct {
@@ -56,6 +57,13 @@ type Condition struct {
 	Runners []RunnerOps // runner_op_set: sorted by Runner, one pair per runner; none admits nothing
 	// RunnerSet is a runner_set's runners: sorted, unique; none shows nothing.
 	RunnerSet []string
+	// Agents and ArgSequences are an agent_set's (agent_set.go): the profile
+	// names, and the arg sequences a start's args are made of. Both sorted and
+	// unique; no agents admits no start.
+	Agents       []string
+	ArgSequences [][]string
+	// Stores is a store_set's store kinds: sorted, unique; none reads nothing.
+	Stores []string
 }
 
 // Object is what an object-aware gate asks a condition about.
@@ -95,6 +103,10 @@ func ApplicableBits(k protocol.ConditionKind) protocol.Capability {
 		return protocol.Capability_RunnerMaint
 	case protocol.ConditionKind_RunnerSet:
 		return protocol.Capability_RunnerView
+	case protocol.ConditionKind_AgentSet:
+		return AgentStartCaps
+	case protocol.ConditionKind_StoreSet:
+		return protocol.Capability_TranscriptRead
 	}
 	return protocol.Capability_None
 }
@@ -235,6 +247,11 @@ func (c *Condition) check() error {
 		return checkRunnerOps(c.Runners)
 	case protocol.ConditionKind_RunnerSet:
 		return checkRunnerSet(c.RunnerSet)
+	case protocol.ConditionKind_AgentSet:
+		return checkAgentSet(c.Agents, c.ArgSequences)
+	case protocol.ConditionKind_StoreSet:
+		_, err := checkAgentNames("store_set", c.Stores)
+		return err
 	default:
 		return fmt.Errorf("unknown condition kind %d", c.Kind)
 	}
@@ -338,7 +355,8 @@ func spansOverlap(c, d []PortSpan) []PortSpan {
 // Allows reports whether the condition admits o. A nil condition is
 // unconditioned and admits everything; kind 0 admits nothing. A runner_op_set
 // is not asked here: what it admits depends on the scope beside it
-// (gate.MaintReach). A runner_set is asked through AdmitsRunner.
+// (gate.MaintReach). A runner_set is asked through AdmitsRunner, an agent_set
+// through RefuseStart and a store_set through ReadableStores.
 func (c *Condition) Allows(o Object) bool {
 	if c == nil {
 		return true
@@ -409,6 +427,10 @@ func (c *Condition) Contains(d *Condition) bool {
 			}
 		}
 		return true
+	case protocol.ConditionKind_AgentSet:
+		return c.containsAgents(d)
+	case protocol.ConditionKind_StoreSet:
+		return len(meetNames(d.Stores, c.Stores)) == len(d.Stores)
 	}
 	return false
 }
@@ -430,6 +452,10 @@ func (c *Condition) Intersect(d *Condition) *Condition {
 	switch c.Kind {
 	case protocol.ConditionKind_RunnerOpSet:
 		return meetRunnerOps(c, true, d, true)
+	case protocol.ConditionKind_AgentSet:
+		return meetAgents(c, d)
+	case protocol.ConditionKind_StoreSet:
+		out.Stores = meetNames(c.Stores, d.Stores)
 	case protocol.ConditionKind_RunnerSet:
 		for _, n := range c.RunnerSet {
 			if d.AdmitsRunner(n) {
@@ -470,7 +496,11 @@ func (c *Condition) Clone() *Condition {
 	if c == nil {
 		return nil
 	}
-	out := &Condition{Kind: c.Kind, Actions: append([][16]byte(nil), c.Actions...), RunnerSet: append([]string(nil), c.RunnerSet...)}
+	out := &Condition{Kind: c.Kind, Actions: append([][16]byte(nil), c.Actions...), RunnerSet: append([]string(nil), c.RunnerSet...),
+		Agents: append([]string(nil), c.Agents...), Stores: append([]string(nil), c.Stores...)}
+	for _, s := range c.ArgSequences {
+		out.ArgSequences = append(out.ArgSequences, append([]string(nil), s...))
+	}
 	for _, p := range c.Pairs {
 		out.Pairs = append(out.Pairs, HostPorts{Host: p.Host, Spans: append([]PortSpan(nil), p.Spans...)})
 	}
@@ -506,6 +536,13 @@ func (c *Condition) key() string {
 	}
 	for _, n := range c.RunnerSet {
 		b.WriteString(";" + n)
+	}
+	// Escaped, so no separator occurs inside a name or an arg.
+	switch c.Kind {
+	case protocol.ConditionKind_AgentSet:
+		b.WriteString(";" + agentSetText(c.Agents, c.ArgSequences))
+	case protocol.ConditionKind_StoreSet:
+		b.WriteString(";" + agentNamesText(c.Stores))
 	}
 	return b.String()
 }
@@ -574,7 +611,8 @@ func (c *Condition) shorthand() (string, bool) {
 // for a host_port_set "to:HOST:SPAN,…", one item per host and span, an
 // address or range holding ':' in brackets, every port as "*"; for a
 // runner_op_set "runners:KEY:OP,…" and a runner_set "runners:KEY,…", with
-// whole keys. Other kinds as Label.
+// whole keys. Other kinds as Label ("agents:…" for an agent_set and a
+// store_set).
 func (c *Condition) Spec() string {
 	if c == nil {
 		return ""
@@ -602,6 +640,10 @@ func (c *Condition) Spec() string {
 		return runnerOpsText(c.Runners, false)
 	case protocol.ConditionKind_RunnerSet:
 		return runnerSetText(c.RunnerSet, false)
+	case protocol.ConditionKind_AgentSet:
+		return agentSetText(c.Agents, c.ArgSequences)
+	case protocol.ConditionKind_StoreSet:
+		return agentNamesText(c.Stores)
 	}
 	return "(condition unknown)"
 }
@@ -739,6 +781,16 @@ func applyConds(s Scope, exercised protocol.Capability, final func(bit protocol.
 		}
 	}
 	gs := regroup(exercised&^overridden&^protocol.Capability_Spawn, nil, false)
+	if exercised&^overridden&protocol.Capability_Spawn != 0 && refused == 0 {
+		// A spawn override carries only its condition, in the one form
+		// Validate accepts.
+		c, ok := final(protocol.Capability_Spawn, nil)
+		if !ok {
+			refused = protocol.Capability_Spawn
+		} else if c != nil {
+			out.Overrides = append(out.Overrides, ScopeOverride{Caps: protocol.Capability_Spawn, Base: protocol.ScopeBase_None, Cond: c})
+		}
+	}
 	if refused != 0 {
 		return Scope{}, refused, false
 	}
@@ -830,6 +882,10 @@ func ConditionFromWire(w protocol.GrantCondition) (*Condition, error) {
 			names = append(names, string(n.Bytes))
 		}
 		c, err = NewRunnerSetCondition(names)
+	} else if as := w.AgentSet(); as != nil {
+		c, err = agentSetFromWire(as)
+	} else if ss := w.StoreSet(); ss != nil {
+		c, err = NewStoreSetCondition(agentNamesFromWire(ss.Stores))
 	} else {
 		var acts [][16]byte
 		var spans []PortSpan
@@ -924,6 +980,10 @@ func (c *Condition) ToWire(caps protocol.Capability) protocol.GrantCondition {
 		}
 		r.SetRunners(names)
 		w.SetRunnerSet(r)
+	case protocol.ConditionKind_AgentSet:
+		w.SetAgentSet(agentSetToWire(c))
+	case protocol.ConditionKind_StoreSet:
+		w.SetStoreSet(StoreSetToWire(c.Stores))
 	}
 	return w
 }

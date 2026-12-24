@@ -668,6 +668,9 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	if w := cli.ActionOverlapLabel(t.ActionOverlap); w != "" {
 		fmt.Fprintf(&sb, "warning:       %s\n", w)
 	}
+	if w := cli.AgentsUnboundLabel(cli.AgentsUnbound(t.Capabilities, t.Scope, t.Overrides)); w != "" {
+		fmt.Fprintf(&sb, "warning:       %s\n", w)
+	}
 	fmt.Fprintf(&sb, "delegate:      %s\n", cli.CapsLabel(t.DelegateCaps))
 	fmt.Fprintf(&sb, "delegate-scope: %s\n", cli.ScopeLabel(t.DelegateScope))
 	fmt.Fprintf(&sb, "spawn limits:  depth=%s max-descendants=%s descendants=%d\n",

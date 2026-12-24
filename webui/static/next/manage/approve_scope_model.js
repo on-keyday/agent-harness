@@ -11,7 +11,7 @@
 // refuses one meeting those, so a bit they already narrow is left out of it
 // and approved on the task's scope (as the TUI's approve picker does).
 import { capHas, capOr } from "../kernel/classic.js";
-import { capsLabelOf, overrideSpecs, parseOverride, conditionKindOf } from "./caps_model.js";
+import { capsLabelOf, overrideSpecs, parseOverride, conditionKindOf, overrideCapNames, isSpawnRow } from "./caps_model.js";
 
 export const APPROVE_RANGES = [
   { key: "task", label: "task 全体(今の scope のまま)" },
@@ -27,7 +27,13 @@ export function claimedByTask(defs, task) {
     .reduce((m, r) => capOr(m, r.caps), 0);
 }
 
-// approveConditionKind: "to" | "runners" | "shown" | "actions" | "" — the condition the
+// approvesSpawn: the range's override is spawn alone. It names no task: only its
+// condition can narrow it.
+export function approvesSpawn(defs, ranged) {
+  return isSpawnRow(defs, { caps: ranged });
+}
+
+// approveConditionKind: "to" | "runners" | "shown" | "actions" | "agents" | "stores" | "" — the condition the
 // approved bits may take (only with an override).
 export function approveConditionKind(defs, mask) {
   return conditionKindOf(defs, { caps: mask });
@@ -55,6 +61,14 @@ export function approveScopeProblem(defs, mask, claimed, choice) {
   if (!rangeMask(defs, mask, claimed)) {
     return "task 自身の絞り込みがこの bit にある: 範囲は caps set で書き換える(task 全体なら承認できる)";
   }
+  const ranged = rangeMask(defs, mask, claimed);
+  if (approvesSpawn(defs, ranged)) {
+    if (choice.range !== "ids") return "spawn はタスクを対象にしない: 「ids:」で agent の条件を付けるか、task 全体で承認する";
+    return String(choice.cond || "").trim() ? "" : "起動できる agent を 1 つ以上選ぶ";
+  }
+  if (overrideCapNames(defs, { caps: ranged }).includes("spawn")) {
+    return "spawn はほかの bit と一緒に範囲を指定できない: task 全体で承認するか、spawn だけを分けて承認する";
+  }
   if (choice.range === "ids" && !(choice.ids || []).length && !namesRunner(choice.cond)) return "対象のタスクを 1 つ以上選ぶ";
   return "";
 }
@@ -66,7 +80,9 @@ export function approveScopeTokens(defs, task, mask, choice, claimed = 0) {
   const out = [task, "--caps", capsLabelOf(defs, mask)];
   const ranged = rangeMask(defs, mask, claimed);
   if (choice.range === "task" || !ranged) return out;
-  const row = choice.range === "ids"
+  const row = approvesSpawn(defs, ranged)
+    ? { caps: ranged, base: "none", excludeSelf: false, ids: [] }
+    : choice.range === "ids"
     ? { caps: ranged, base: "none", excludeSelf: false, ids: choice.ids || [] }
     : { caps: ranged, base: "subtree", excludeSelf: true, ids: [] };
   out.push("--scope-for", overrideSpecs(defs, [row])[0]);

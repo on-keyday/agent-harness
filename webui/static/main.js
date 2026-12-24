@@ -6009,9 +6009,25 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     return out;
   }
 
+  // agentsUnboundText is the warning ls would show on the form's authority,
+  // from Go (cli.AgentsUnboundLabel), "" for none.
+  function agentsUnboundText(which, caps, scope) {
+    if (!window.harness || typeof window.harness.agentsUnbound !== "function") return "";
+    return window.harness.agentsUnbound({
+      caps, scope, scopeFor: overrideSpecsFrom(which), grantConditions: grantConditionSpecsFrom(which),
+    });
+  }
+
   // rowCapNames is a row's capability names, for conditionKindForCaps.
   function rowCapNames(row) {
     return capDefs.filter((c) => c.name !== "all" && c.name !== "none" && capHas(row.caps, c.bit)).map((c) => c.name);
+  }
+
+  // rowIsSpawn: an override of spawn alone. It names no task, so its base and
+  // ids are not shown.
+  function rowIsSpawn(row) {
+    const n = rowCapNames(row);
+    return n.length === 1 && n[0] === "spawn";
   }
 
   // parseOverrideSpec turns a stored "CAPS=SCOPE" string back into a row, so
@@ -6086,13 +6102,18 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         const btn = document.createElement("button");
         btn.type = "button";
         const on = capHas(row.caps, c.bit);
-        const blocked = capHas(taken, c.bit);
+        // spawn stands alone in its override: it names no task and only
+        // carries its condition.
+        const names = rowCapNames(row).filter((n) => n !== c.name);
+        const alone = names.length > 0 && (c.name === "spawn" || names.includes("spawn"));
+        const blocked = capHas(taken, c.bit) || alone;
         btn.className = "cap-chip" + (on ? " on" : "") + (blocked ? " disabled" : "");
         btn.textContent = c.name;
         btn.disabled = blocked;
-        if (blocked) btn.title = "別の絞り込みが既にこの capability を持っています";
+        if (blocked) btn.title = alone ? "spawn の絞り込みは spawn だけで作ります" : "別の絞り込みが既にこの capability を持っています";
         btn.addEventListener("click", () => {
           row.caps = capXor(row.caps, c.bit);
+          if (rowIsSpawn(row)) { row.base = "none"; row.excludeSelf = false; row.ids.clear(); }
           buildOverrideRows(which, containerId, onChange);
           onChange();
         });
@@ -6140,10 +6161,10 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       selfLabel.title = "subtree なら descendants、none なら空集合（ビットは持つが何にも向かない）";
       baseRow.appendChild(selfLabel);
 
-      box.appendChild(baseRow);
+      if (!rowIsSpawn(row)) box.appendChild(baseRow);
 
       // The grant condition, only where one kind applies to every bit of the
-      // row (forward bits and runner_admin: to; runner_maint: runners; runner_view: shown; exec_run / exec_host: actions), so a
+      // row (forward bits and runner_admin: to; runner_maint: runners; runner_view: shown; spawn / resume / resume_exact: agents; transcript_read: stores; exec_run / exec_host: actions), so a
       // condition the server would refuse as inapplicable cannot be built
       // (item 34a). A host and port list has no existing control to build it
       // from, so its items are typed; so is a runner and operation list here. A row whose bits no longer take one
@@ -6218,7 +6239,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
 
       // Ids, only where they mean something. Under `global` the base already
       // covers every task, so the list is hidden rather than shown-and-ignored.
-      if (row.base !== "global") {
+      if (row.base !== "global" && !rowIsSpawn(row)) {
         const det = document.createElement("details");
         const sum = document.createElement("summary");
         sum.textContent = "対象タスクを追加 (" + row.ids.size + ")";
@@ -6352,6 +6373,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       let line = "scope: " + (spawnScope || "subtree (default)");
       const sf = overrideSpecsFrom("spawn");
       if (sf.length > 0) line += "  +" + sf.join(" ");
+      const unbound = agentsUnboundText("spawn", spawnCaps, spawnScope);
+      if (unbound) line += "  " + unbound;
       echo.textContent = line;
     }
     renderComposeAuthoritySummary();
@@ -6607,6 +6630,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
           regrantVisBase, regrantVisIds);
       const sf = overrideSpecsFrom("regrant");
       if (sf.length > 0) line += "  +" + sf.join(" ");
+      const unbound = agentsUnboundText("regrant", regrantBits,
+        scopeSpec(regrantBase, regrantExcludeSelf, regrantIds, false, regrantVisBase, regrantVisIds));
+      if (unbound) line += "  " + unbound;
       echo.textContent = line;
     }
   }
@@ -6750,6 +6776,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         scope: scopeSpec(regrantBase, regrantExcludeSelf, regrantIds, false,
           regrantVisBase, regrantVisIds),
         "scope-for": overrideSpecsFrom("regrant"),
+        "grant-condition": grantConditionSpecsFrom("regrant"),
       };
       const delegate = () => {
         req["delegate-caps"] = capsLabelFor(regrantDeleg.caps);
@@ -6825,6 +6852,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         const extra = res.affected.length - 1;
         if (extra > 0) msg += `  (+${extra} descendant(s) clamped)`;
         if (res.connsClosed > 0) msg += ", " + res.connsClosed + " connection(s) closed";
+        if (res.warning) msg += "\n" + res.warning;
         appendCmdOutput(msg);
         await refreshSnapshot();
       } catch (e) {
@@ -8647,6 +8675,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // An action is only as narrow as the files it reads: the server says
       // when this grant can change them (warn=action_overlap:<bits>).
       if (t.actionOverlap) metaText += `  ${t.actionOverlap}`;
+      if (t.agentsUnbound) metaText += `  ${t.agentsUnbound}`;
       // The bound, always — the default too, as ls prints it.
       if (t.delegateCaps !== undefined) metaText += `  delegate=${t.delegateCaps} delegate-scope=${t.delegateScope}`;
       // The spawn limits and the subtree's record count, unbounded included.

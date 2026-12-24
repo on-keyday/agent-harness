@@ -13,8 +13,8 @@ import { getState } from "../kernel/store.js";
 import { harness } from "./bridge.js";
 import { capDefs } from "./state.js";
 import { capsLabelOf } from "./caps_model.js";
-import { TaskChecklist, ActionCondition, ToCondition, RunnerCondition, ShownRunnersCondition } from "./authority.js";
-import { APPROVE_RANGES, claimedByTask, approveScopeProblem, approveScopeTokens, approveConditionKind, rangeMask } from "./approve_scope_model.js";
+import { TaskChecklist, ActionCondition, ToCondition, RunnerCondition, ShownRunnersCondition, AgentsCondition, StoresCondition } from "./authority.js";
+import { APPROVE_RANGES, claimedByTask, approveScopeProblem, approveScopeTokens, approveConditionKind, rangeMask, approvesSpawn } from "./approve_scope_model.js";
 
 const listedTasks = () => ((getState().snap && getState().snap.tasks) || []);
 
@@ -29,6 +29,7 @@ export function ApproveScope({ task, mask, onDone, onClose }) {
   const set = (patch) => setChoice({ ...choice, ...patch });
   const problem = approveScopeProblem(defs, mask, claimed, choice);
   const kind = approveConditionKind(defs, rangeMask(defs, mask, claimed));
+  const spawn = approvesSpawn(defs, rangeMask(defs, mask, claimed));
   const bits = capsLabelOf(defs, mask);
   const apply = async () => {
     if (problem) return;
@@ -54,10 +55,12 @@ export function ApproveScope({ task, mask, onDone, onClose }) {
       ${APPROVE_RANGES.map((r) => html`<label key=${r.key} class="manage-choice">
         <input type="radio" name="manage-approve-range" checked=${choice.range === r.key} onChange=${() => set({ range: r.key })} /><span>${r.label}</span></label>`)}
     </div>
-    ${choice.range === "ids" ? html`<${TaskChecklist} ids=${choice.ids} excludeId=${task} taskList=${frozen} onChange=${(ids) => set({ ids })} />` : null}
+    ${choice.range === "ids" && !spawn ? html`<${TaskChecklist} ids=${choice.ids} excludeId=${task} taskList=${frozen} onChange=${(ids) => set({ ids })} />` : null}
     ${choice.range !== "task" && kind === "to" ? html`<${ToCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
     ${choice.range !== "task" && kind === "runners" ? html`<${RunnerCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
     ${choice.range !== "task" && kind === "shown" ? html`<${ShownRunnersCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
+    ${choice.range !== "task" && kind === "agents" ? html`<${AgentsCondition} cond=${choice.cond} spawn=${spawn} onChange=${(cond) => set({ cond })} />` : null}
+    ${choice.range !== "task" && kind === "stores" ? html`<${StoresCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
     ${choice.range !== "task" && kind === "actions" ? html`<${ActionCondition} cond=${choice.cond} onChange=${(cond) => set({ cond })} />` : null}
     <p class="manage-echo"><code>caps approve ${approveScopeTokens(defs, task, mask, choice, claimed).join(" ")}</code></p>
     ${problem ? html`<p class="manage-warn" role="alert">${problem}</p>` : null}

@@ -120,6 +120,8 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 		if _, err := h.Tasks.Resume(b.resume, b.rec, b.resumeHex, b.prompt, b.args, req.Selector, "", b.origin, b.grant, kind, profile,
 			b.creator, req.ResumeConversation(), run); err != nil {
 			switch {
+			case errors.As(err, new(*AgentRefusedError)):
+				return refuse(protocol.OpenInteractiveStatus_AgentNotPermitted, err.Error())
 			case errors.Is(err, ResumeErrNotFound):
 				return refuse(protocol.OpenInteractiveStatus_ResumeNotFound, "")
 			case errors.Is(err, ResumeErrCredential):
@@ -137,7 +139,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 		created, err := h.Tasks.CreateWithinLimits(b.rec, b.repo, b.prompt, kind, b.origin, b.creator, "", req.Selector,
 			req.ExtraArgs.AsStrings(), b.grant.To, profile, run)
 		if err != nil {
-			return refuse(protocol.OpenInteractiveStatus_SpawnLimit, err.Error())
+			return refuse(createRefusalStatus(err), err.Error())
 		}
 		taskIDHex = created
 		h.Tasks.SetResumeConversation(taskIDHex, req.ResumeConversation())

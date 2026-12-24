@@ -242,6 +242,9 @@ func (h *TaskHandler) scheduleRewritable(who caller, sc Schedule) bool {
 	if _, _, c, refusal := h.schedulePower(who, &sc, ""); c != 0 || refusal != nil {
 		return false
 	}
+	if scheduleStartRefused(who, sc, false) != nil {
+		return false
+	}
 	if _, _, cond := who.ConditionedActionSet(authority.ExecPlaceCap(false), h.childIndex()); cond != nil {
 		return false
 	}

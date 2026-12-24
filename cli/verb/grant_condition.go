@@ -23,6 +23,10 @@ import (
 //	                                                        runner_admin (dial-record candidates)
 //	--grant-condition CAPS=runners:<runner>:<op>[,…]          runner_maint (a runner's machine and the operation on it)
 //	--grant-condition runner_view=runners:<runner>[,…]        runner_view (the runners it shows; no operation)
+//	--grant-condition CAPS=agents:<name>[,…][+args:<arg>[:<arg>…][,…]]
+//	                                                        spawn (on --scope-for spawn=none), resume, resume_exact:
+//	                                                        the agent profiles it starts, and the arg sequences it may pass
+//	--grant-condition transcript_read=agents:<store>[,…]    transcript_read (the transcript stores it reads)
 //
 // <host> is a name, .domain, an address, a range ADDR/LEN (one holding ':' in
 // brackets) or * for every host. Two shorter spellings write the same kind:
@@ -50,6 +54,11 @@ const GrantConditionHelp = "bound which object a --scope-for override's capabili
 	"runner_admin: the dial-record candidates it may write). HOST is a name, .DOMAIN, an address, ADDR/LEN (in [ ] when it holds ':') or * for every host; " +
 	"a name is never resolved, so a name entry admits names only and an address or range addresses only; the port may be * . " +
 	"Short forms: CAPS=ports:P[-Q],… (= to:*:P…) and CAPS=hosts:HOST,…[+ports:P[-Q],…]. Quote a value holding * or [ . " +
+	"CAPS=agents:NAME,…[+args:ARG:ARG,…] (spawn, resume, resume_exact: the agent profiles it may start. An --agent-arg is refused unless +args: writes it: " +
+	"each item is one whole sequence, --model:opus for --model opus. A prompt beginning with '-' is refused. spawn's goes on --scope-for spawn=none; " +
+	"condition resume and resume_exact too where they are held, or a resume starts any agent), " +
+	"transcript_read=agents:STORE,… (the transcript stores it reads: claude, codex, …). " +
+	"In a name or an arg write any byte outside A-Z a-z 0-9 . _ - / = @ as %XX. " +
 	"CAPS must equal one --scope-for's list. Repeatable"
 
 // grantConditionValue backs --grant-condition: the raw spellings in order,
@@ -76,7 +85,7 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 		capsText, body, ok = strings.Cut(str, ":")
 	}
 	if !ok {
-		return fail("want CAPS=to:HOST:P[-Q],…, CAPS=ports:P[-Q],…, CAPS=hosts:HOST,…[+ports:P[-Q],…], CAPS=actions:ID,…, runner_maint=runners:RUNNER:OP,… or runner_view=runners:RUNNER,…")
+		return fail("want CAPS=to:HOST:P[-Q],…, CAPS=ports:P[-Q],…, CAPS=hosts:HOST,…[+ports:P[-Q],…], CAPS=actions:ID,…, runner_maint=runners:RUNNER:OP,…, runner_view=runners:RUNNER,… or CAPS=agents:NAME,…[+args:ARG,…]")
 	}
 	caps, err := ParseCaps(strings.TrimSpace(capsText))
 	if err != nil {
@@ -98,13 +107,14 @@ func ParseGrantCondition(str string) (protocol.GrantCondition, error) {
 }
 
 // ParseConditionBody parses what follows CAPS= : to:…, ports:…, hosts:…,
-// actions:… or runners:… . The three host and port spellings give one kind,
+// actions:…, runners:… or agents:… . The three host and port spellings give one kind,
 // host_port_set; runners: gives runner_set for runner_view (items RUNNER) and
-// runner_op_set for any other caps (items RUNNER:OP).
+// runner_op_set for any other caps (items RUNNER:OP); agents: gives store_set
+// for transcript_read and agent_set for any other caps.
 func ParseConditionBody(caps protocol.Capability, body string) (*authority.Condition, error) {
 	kindWord, list, ok := strings.Cut(strings.TrimSpace(body), ":")
 	if !ok || strings.TrimSpace(list) == "" {
-		return nil, fmt.Errorf("want to:HOST:P[-Q],…, ports:P[-Q],…, hosts:HOST,…, actions:ID,…, runners:RUNNER:OP,… or, for runner_view, runners:RUNNER,… after the capabilities")
+		return nil, fmt.Errorf("want to:HOST:P[-Q],…, ports:P[-Q],…, hosts:HOST,…, actions:ID,…, runners:RUNNER:OP,… (for runner_view, runners:RUNNER,…) or agents:NAME,…[+args:ARG,…] after the capabilities")
 	}
 	switch kindWord {
 	case "to":
@@ -177,8 +187,16 @@ func ParseConditionBody(caps protocol.Capability, body string) (*authority.Condi
 			pairs = append(pairs, authority.RunnerOps{Runner: item[:i], Ops: []string{strings.TrimSpace(item[i+1:])}})
 		}
 		return authority.NewRunnerOpCondition(pairs)
+	case "agents":
+		if caps == protocol.Capability_TranscriptRead {
+			return authority.ParseStoreSet(list)
+		}
+		if caps&protocol.Capability_TranscriptRead != 0 {
+			return nil, fmt.Errorf("agents: means transcript stores for transcript_read and agent profiles for spawn, resume and resume_exact; give each its own --scope-for and --grant-condition")
+		}
+		return authority.ParseAgentSet(list)
 	}
-	return nil, fmt.Errorf("unknown condition kind %q (to, ports, hosts, actions or runners)", kindWord)
+	return nil, fmt.Errorf("unknown condition kind %q (to, ports, hosts, actions, runners or agents)", kindWord)
 }
 
 // parseToItem is one to: item, HOST:SPAN. The host ends at the last ':', so
@@ -276,6 +294,27 @@ func parseGrantConditionList(specs []string) ([]protocol.GrantCondition, error) 
 		return nil, fmt.Errorf("--grant-condition: %d given; at most %d", len(out), authority.MaxGrantConditions)
 	}
 	return out, nil
+}
+
+// spawnOverrideNeedsCondition refuses --scope-for spawn=none with no condition
+// on spawn beside it: the override bounds nothing alone, and the server refuses
+// it (authority.Validate). A value that does not parse is left to its parser.
+func spawnOverrideNeedsCondition(scopeFor, conds []string) error {
+	bare := false
+	for _, one := range scopeFor {
+		caps, _, err := ParseScopeFor(one)
+		bare = bare || (err == nil && caps == protocol.Capability_Spawn)
+	}
+	for _, one := range conds {
+		c, err := ParseGrantCondition(one)
+		if err != nil || c.Caps == protocol.Capability_Spawn {
+			bare = false
+		}
+	}
+	if bare {
+		return fmt.Errorf("--scope-for spawn=none bounds nothing by itself: spawn names no task. Write --grant-condition spawn=agents:NAME,… beside it to bound which agents it starts, or narrow resume / resume_exact")
+	}
+	return nil
 }
 
 // MarkGrantConditions returns a copy of overrides with the override each

@@ -27,14 +27,28 @@ type WhatIfReport struct {
 // WhatIfChange is the change a parsed `caps what-if` line describes, as the
 // operator would make it. The positional is the target of a re-grant or
 // reparent and the creator of a spawn.
-func WhatIfChange(a verb.CapsWhatIfAction) authority.Change { return WhatIfChangeAs(a, "") }
+func WhatIfChange(a verb.CapsWhatIfAction) (authority.Change, error) { return WhatIfChangeAs(a, "") }
+
+// whatIfScope is a requested scope with its conditions attached, as the server
+// reads one. A runner label stays as written: only the server resolves it.
+func whatIfScope(scope protocol.TaskScope, overrides []protocol.ScopeOverride, conds []protocol.GrantCondition) (authority.Scope, error) {
+	marked, err := verb.MarkGrantConditions(overrides, conds)
+	if err != nil {
+		return authority.Scope{}, err
+	}
+	s := authority.ScopeFromWire(scope, marked)
+	if err := authority.ConditionsFromWire(protocol.GrantConditions{Conditions: conds}, &s, nil); err != nil {
+		return authority.Scope{}, err
+	}
+	return s, nil
+}
 
 // WhatIfChangeAs is WhatIfChange made by actor (task-id hex, "" = the
 // operator): a re-grant by a task is predicted under the task-caller rule
 // (delegated-regrant spec R9), as the server would apply it.
-func WhatIfChangeAs(a verb.CapsWhatIfAction, actor string) authority.Change {
+func WhatIfChangeAs(a verb.CapsWhatIfAction, actor string) (authority.Change, error) {
 	if a.ParentID != "" || a.ParentNone {
-		return authority.Reparent{Target: a.TaskID, NewParent: a.ParentID}
+		return authority.Reparent{Target: a.TaskID, NewParent: a.ParentID}, nil
 	}
 	if a.Spawn {
 		s := authority.Spawn{Creator: a.TaskID}
@@ -57,20 +71,26 @@ func WhatIfChangeAs(a verb.CapsWhatIfAction, actor string) authority.Change {
 		if a.MaxDescendants != nil {
 			s.MaxDescendants = *a.MaxDescendants
 		}
-		s.Scope = authority.ScopeFromWire(scope, a.Overrides)
+		var err error
+		if s.Scope, err = whatIfScope(scope, a.Overrides, a.GrantConditions); err != nil {
+			return nil, err
+		}
 		s.DelegateScope = authority.ScopeFromWire(bound, nil)
-		return s
+		return s, nil
 	}
 	r := authority.Regrant{Actor: actor, Target: a.TaskID, Caps: a.Caps, DelegateCaps: a.DelegateCaps, Cascade: a.Cascade}
 	if a.Scope != nil {
-		s := authority.ScopeFromWire(*a.Scope, a.Overrides)
+		s, err := whatIfScope(*a.Scope, a.Overrides, a.GrantConditions)
+		if err != nil {
+			return nil, err
+		}
 		r.Scope = &s
 	}
 	if a.DelegateScope != nil {
 		s := authority.ScopeFromWire(*a.DelegateScope, nil)
 		r.DelegateScope = &s
 	}
-	return r
+	return r, nil
 }
 
 // BuildWhatIf applies c to the caller's listing. A refusal is the server's
@@ -102,16 +122,34 @@ func scopeWithOverrides(s authority.Scope) string {
 	return l
 }
 
+// scopeConditions is a scope's grant conditions as ls prints them, "" for none.
+func scopeConditions(s authority.Scope) string {
+	return ConditionsLabel(s.OverridesToWire(), s.ConditionsToWire())
+}
+
 // grantParts are a grant's halves under the keys ls prints them with.
-func grantParts(g authority.Grant) [6][2]string {
-	return [6][2]string{
+func grantParts(g authority.Grant) [7][2]string {
+	return [7][2]string{
 		{"caps", CapsLabel(g.Caps)},
 		{"scope", scopeWithOverrides(g.Scope)},
+		{"conditions", scopeConditions(g.Scope)},
 		{"delegate", CapsLabel(g.DelegateCaps)},
 		{"delegate-scope", ScopeLabel(g.DelegateScope.ToWire())},
 		{"spawn-depth", authority.LimitLabel(g.SpawnDepth)},
 		{"max-descendants", authority.LimitLabel(g.MaxDescendants)},
 	}
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "(none)"
+	}
+	return s
+}
+
+// whatIfWarning is the warning ls would show on the task after the change.
+func whatIfWarning(d authority.TaskDiff) string {
+	return AgentsUnboundLabel(authority.UnboundStartCaps(d.After.Caps, d.After.Scope))
 }
 
 // diffHead is the changed halves, `key=before → after`; a new task's are all
@@ -121,6 +159,9 @@ func diffHead(d authority.TaskDiff) []string {
 	var out []string
 	if d.New {
 		for _, p := range after {
+			if p[0] == "conditions" && p[1] == "" {
+				continue // absent, as on a row of ls
+			}
 			out = append(out, p[0]+"="+p[1])
 		}
 		return out
@@ -128,7 +169,11 @@ func diffHead(d authority.TaskDiff) []string {
 	before := grantParts(d.Before)
 	for i := range after {
 		if before[i][1] != after[i][1] {
-			out = append(out, after[i][0]+"="+before[i][1]+" → "+after[i][1])
+			was, now := before[i][1], after[i][1]
+			if after[i][0] == "conditions" {
+				was, now = orNone(was), orNone(now)
+			}
+			out = append(out, after[i][0]+"="+was+" → "+now)
 		}
 	}
 	return out
@@ -165,6 +210,11 @@ func WhatIfCommand(c authority.Change) string {
 		out := []string{"--scope", ScopeLabel(s.ToWire())}
 		for _, o := range s.OverridesToWire() {
 			out = append(out, "--scope-for", OverridesLabel([]protocol.ScopeOverride{o}))
+		}
+		for _, o := range s.OverridesToWire() {
+			if o.Conditioned() {
+				out = append(out, "--grant-condition", shellWord(ConditionsLabel([]protocol.ScopeOverride{o}, s.ConditionsToWire())))
+			}
 		}
 		return out
 	}
@@ -222,7 +272,11 @@ func WhatIfHead(d authority.TaskDiff) string {
 	if d.New {
 		id = d.ID
 	}
-	return strings.Join(append([]string{id}, diffHead(d)...), "  ")
+	parts := append([]string{id}, diffHead(d)...)
+	if w := whatIfWarning(d); w != "" {
+		parts = append(parts, w)
+	}
+	return strings.Join(parts, "  ")
 }
 
 // Line is the bit's line: its name, then +N and -M with the ids (short).
@@ -266,7 +320,8 @@ func WriteWhatIf(w io.Writer, r WhatIfReport, asJSON bool) error {
 				}
 				bits = append(bits, j)
 			}
-			m := map[string]any{"task": d.ID, "new": d.New, "after": grant(d.After), "bits": bits}
+			m := map[string]any{"task": d.ID, "new": d.New, "after": grant(d.After), "bits": bits,
+				"agents_unbound": AgentsUnboundNames(authority.UnboundStartCaps(d.After.Caps, d.After.Scope))}
 			if !d.New {
 				m["before"] = grant(d.Before)
 			}

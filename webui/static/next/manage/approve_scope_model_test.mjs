@@ -10,6 +10,7 @@ const DEFS = [
   { name: "forward_local", bit: 0x10000 },
   { name: "exec_run", bit: 0x20 },
   { name: "runner_maint", bit: 0x100000000000 },
+  { name: "spawn", bit: 0x1 },
 ];
 const T = "a".repeat(32), B = "b".repeat(32), C = "c".repeat(32);
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -79,4 +80,16 @@ test("a runner_view condition names the runners shown: sent with no task named",
   assert.deepEqual(plain(approveScopeTokens(defs, T, bit, choice)),
     [T, "--caps", "runner_view", "--scope-for", "runner_view=none", "--grant-condition", `runner_view=${choice.cond}`]);
   assert.notEqual(approveScopeProblem(defs, bit, 0, { ...choice, cond: "" }), "");
+});
+
+test("spawn is approved within a range only by its agents condition, alone", () => {
+  assert.equal(approveConditionKind(DEFS, 0x1), "agents");
+  assert.notEqual(approveScopeProblem(DEFS, 0x1, 0, { range: "descendants" }), "");
+  assert.notEqual(approveScopeProblem(DEFS, 0x1, 0, { range: "ids", ids: [] }), "", "no agent chosen");
+  assert.notEqual(approveScopeProblem(DEFS, 0x1001, 0, { range: "ids", ids: [B], cond: "agents:bash" }), "", "beside another bit");
+  assert.equal(approveScopeProblem(DEFS, 0x1, 0, { range: "task" }), "");
+  const choice = { range: "ids", ids: [], cond: "agents:bash" };
+  assert.equal(approveScopeProblem(DEFS, 0x1, 0, choice), "");
+  assert.deepEqual(plain(approveScopeTokens(DEFS, T, 0x1, choice)),
+    [T, "--caps", "spawn", "--scope-for", "spawn=none", "--grant-condition", "spawn=agents:bash"]);
 });

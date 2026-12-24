@@ -269,7 +269,9 @@ format RunnerFeatures:
     # RunnerRequestType.edit_roots. Says this runner answers one, not that it
     # agrees to be edited: that is RunnerConfig.remote_edit.
     edit_roots :u1
-    reserved :u1
+    # RunnerTranscriptRequest.stores: this runner reads only the stores a
+    # request names. The last bit of this byte.
+    transcript_stores :u1
 
 # RunnerBuild is which commit a runner PROCESS was built from, as
 # buildinfo.Read() reports it (the same reader as WhoAmIResponse's
@@ -3497,6 +3499,10 @@ enum OpenInteractiveStatus:
     # names no runner. A caller that sees them all, or the operator, chooses
     # with a selector. Appended.
     runner_choice_hidden = "runner_choice_hidden"
+    # The agent, one of its args or the prompt is outside the grant condition on
+    # the bit the caller starts it with (agents-condition spec). error_msg names
+    # it and the condition. Nothing is created or resumed. Appended.
+    agent_not_permitted = "agent_not_permitted"
 
 # One RUNNER offered when a spawn is ambiguous: more than one (runner, agent
 # profile) choice matched. profiles lists the agents the caller may pick on
@@ -6566,6 +6572,11 @@ enum ConditionKind:
     runner_op_set = 5, "runner_op_set"
     # runner_view: which runners it shows (runner-view-condition spec).
     runner_set = 6, "runner_set"
+    # spawn / resume / resume_exact: which agent profiles may be started, and
+    # with which args (agents-condition spec).
+    agent_set = 7, "agent_set"
+    # transcript_read: which transcript stores are read (the same spec).
+    store_set = 8, "store_set"
 
 # One inclusive port range, lo <= hi.
 format PortSpan:
@@ -6650,6 +6661,37 @@ format RunnerSetCondition:
     runners_len :u8
     runners     :[runners_len]RunnerEntryName
 
+# One agent profile name of an agent_set, or one transcript store kind of a
+# store_set ("claude", "codex", ...).
+format AgentEntryName:
+    len   :u8
+    bytes :[len]u8
+
+# One arg of an allowed sequence, as argv would hold it.
+format AgentEntryArg:
+    len  :u16
+    data :[len]u8
+
+format AgentArgSequence:
+    args_len :u8
+    args     :[args_len]AgentEntryArg
+
+# At most 8 names, 8 sequences of at most 8 args, and 1024 bytes of names and
+# args together; the server refuses more. A start is admitted when its profile
+# is one of the names (compared without a Windows executable extension) and its
+# args are a concatenation of whole sequences, each used any number of times;
+# with no sequences, only a start with no args. No names admits nothing.
+format AgentSetCondition:
+    agents_len    :u8
+    agents        :[agents_len]AgentEntryName
+    sequences_len :u8
+    sequences     :[sequences_len]AgentArgSequence
+
+# At most 8 kinds; the server refuses more. No kinds reads no store.
+format StoreSetCondition:
+    stores_len :u8
+    stores     :[stores_len]AgentEntryName
+
 # One condition: the body of the override whose mask is exactly caps.
 format GrantCondition:
     caps :Capability
@@ -6661,6 +6703,8 @@ format GrantCondition:
         ConditionKind.host_port_set => host_port_set :HostPortSetCondition
         ConditionKind.runner_op_set => runner_op_set :RunnerOpSetCondition
         ConditionKind.runner_set => runner_set :RunnerSetCondition
+        ConditionKind.agent_set => agent_set :AgentSetCondition
+        ConditionKind.store_set => store_set :StoreSetCondition
         .. => error("Unexpected condition kind")
 
 # What a grant-writing request's grant_conditions_stream_id carries: at most 8
@@ -7588,7 +7632,12 @@ format RunnerTranscriptRequest:
     # server from before it, and the runner takes the root's own mode.
     mode_present :u1
     no_worktree :u1
-    reserved :u5
+    # 1 = the caller's transcript_read is conditioned and stores says which
+    # store kinds may be read. Sent only to a runner whose hello says it honours
+    # it (RunnerFeatures.transcript_stores): one from before would ignore the
+    # bit and read them all.
+    stores_present :u1
+    reserved :u4
     repo_path_len :u16
     repo_path :[repo_path_len]u8
     session_len :u16
@@ -7602,6 +7651,8 @@ format RunnerTranscriptRequest:
     # The same for op timing.
     if op == TranscriptOp.timing:
         timing :TranscriptTimingParams
+    if stores_present == 1:
+        stores :StoreSetCondition
 
 # One session: the agent whose store holds it, the agent's id for it, when it
 # was created and last written (unix ns), the bytes of all its files, and
@@ -8371,6 +8422,8 @@ enum ScheduleStatus:
     bad_grant_conditions
     # appended (roots-file spec D11): as OpenInteractiveStatus.worktree_mode_not_permitted.
     worktree_mode_not_permitted
+    # appended (agents-condition spec): as OpenInteractiveStatus.agent_not_permitted.
+    agent_not_permitted
 
 # message: why, for the statuses that have more to say. stream_id is non-zero
 # for list and show (a ScheduleRow list / a ScheduleDetail on that stream).
@@ -8571,6 +8624,7 @@ enum IssueStatus:
     task_running            # decide --task naming a task that is queued, running or detached
     no_such_task            # decide --task naming a task that does not exist or is out of the decider's resume reach
     profile_unavailable     # decide whose agent no candidate runner for the repo and selector offers (as OpenInteractiveStatus.profile_unavailable)
+    agent_not_permitted     # as OpenInteractiveStatus.agent_not_permitted
 
 # One short text: a proposal on a new issue's body.
 format IssueText:

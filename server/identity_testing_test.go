@@ -75,3 +75,15 @@ func admittedPermit(id protocol.TaskID) gate.TaskPermit {
 func conditionPermit(id protocol.TaskID) gate.Permit[gate.Condition] {
 	return gate.TestPermit[gate.Condition](hex.EncodeToString(id.Id[:]), 0)
 }
+
+// allStores is what an unconditioned transcript_read may read.
+func allStores(t *testing.T) gate.TranscriptStores {
+	t.Helper()
+	h := newTestHandler(t)
+	kind := protocol.TaskControlKind_TranscriptGet
+	s, v := pOf(h, objproto.ConnectionID{}).RequireTranscriptStores(gate.TestPermit[gate.Admitted]("aa", uint64(kind)), kind)
+	if _, limited := s.Limited(); v.Kind != gate.Allowed || limited {
+		t.Fatalf("the operator's stores: %+v limited=%v", v, limited)
+	}
+	return s
+}

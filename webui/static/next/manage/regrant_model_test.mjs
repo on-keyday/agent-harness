@@ -99,3 +99,12 @@ test("limitsNowLine: current descendants and level, absent without a level", () 
   assert.equal(limitsNowLine({ descendants: 3 }, null), "", "no level: no line, never level 0");
   assert.equal(limitsNowLine({}, lv), "", "no descendants count: no line");
 });
+
+test("a re-grant's line carries the warning, and what-if carries the conditions", () => {
+  const r = regrantRequest(defs, task, regrantSeed(defs, task), regrantSeed(defs, task), {}, scopeSpec);
+  const res = { affected: [task.id], connsClosed: 0 };
+  assert.ok(!regrantResultLine(defs, r, res).includes("warn="));
+  assert.match(regrantResultLine(defs, r, { ...res, warning: "warn=agents_unbound:resume" }), /^caps set \w{8}: warn=agents_unbound:resume  caps=/);
+  const set = whatIfRequest(defs, task, regrantSeed(defs, task), regrantSeed(defs, task), { spawn: false, cascade: false }, scopeSpec);
+  assert.deepEqual(set["grant-condition"], ["exec_run=actions:a1", "forward_local=ports:22"]);
+});

@@ -20,6 +20,10 @@ type Permit[L any] struct {
 	anyObject bool
 	anyTopic  bool
 	ok        bool
+	// starts judges what a resume under this permit will run (ResumeTarget
+	// only); nil admits nothing unless anyStart, a TestPermit's.
+	starts   func(authority.AgentStart) error
+	anyStart bool
 }
 
 // Covers reports whether the permit was checked against target and object.
@@ -43,6 +47,17 @@ func (p Permit[L]) CoversTopic(topic string) bool {
 	return p.ok && (p.anyTopic || p.topic == topic)
 }
 
+// refuseStart is why a resume under the permit may not run st.
+func (p Permit[L]) refuseStart(st authority.AgentStart) error {
+	switch {
+	case p.ok && p.starts != nil:
+		return p.starts(st)
+	case p.ok && p.anyStart:
+		return nil
+	}
+	return errNoStart
+}
+
 func permitFor[L any](target string, object uint64) Permit[L] {
 	return Permit[L]{target: target, object: object, ok: true}
 }
@@ -51,7 +66,7 @@ func permitFor[L any](target string, object uint64) Permit[L] {
 // target and 0 every object. The server's guard test (G4) refuses a call to
 // it from any non-test server file.
 func TestPermit[L any](target string, object uint64) Permit[L] {
-	return Permit[L]{target: target, object: object, anyTarget: target == "", anyObject: object == 0, ok: true}
+	return Permit[L]{target: target, object: object, anyTarget: target == "", anyObject: object == 0, ok: true, anyStart: true}
 }
 
 // TestTopicPermit is TestPermit for a board permit: "" covers every actor and

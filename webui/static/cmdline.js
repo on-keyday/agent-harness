@@ -495,7 +495,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         // Only the halves typed cross, so an omitted one keeps the task's
         // value as on the CLI; the spellings go as typed and the bridge parses
         // them with the CLI's grammar. The line printed is cli.SetCapsMessage,
-        // the TUI's.
+        // the TUI's, and under it the warning on the grant as stored.
         const b = parseOrHelp(ctx, tokens, {});
         const set = b.set || {};
         const req = { taskId: b.args[0], cascade: !!b.flags.cascade, keepConns: !!b.flags["keep-conns"],
@@ -508,7 +508,8 @@ async function runVerbCommandDispatch(tokens, ctx) {
         for (const [flag, key] of [["scope-for", "scopeFor"], ["grant-condition", "grantConditions"]]) {
           if (set[flag]) req[key] = (b.custom && b.custom[flag]) || [];
         }
-        out = (await ctx.harness.setCaps(req)).message;
+        const res = await ctx.harness.setCaps(req);
+        out = res.warning ? `${res.message}\n${res.warning}` : res.message;
         break;
       }
       if (sub === "requests") {

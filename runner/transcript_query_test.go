@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/claudedir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -492,5 +493,78 @@ func TestNoStoreNamesTheRestart(t *testing.T) {
 	res, _ := f.answer(t, f.req(protocol.TranscriptOp_Sessions, "", ""))
 	if res.Status != protocol.TranscriptStatus_StoreError || !strings.Contains(string(res.Message), "--agent-transcript-store") {
 		t.Fatalf("status %v %q, want store_error naming --agent-transcript-store", res.Status, res.Message)
+	}
+}
+
+// A request that names stores is answered from those alone, whatever it asks,
+// the newest session picked when none is named included; the session of
+// another store is no such session.
+func TestTranscriptReadsOnlyTheNamedStores(t *testing.T) {
+	f := newTranscriptFixture(t)
+	f.claudeSession(t, f.worktree(), "s1", "")
+	f.codexSession(t, f.worktree(), "c1")
+	limit := func(r *protocol.RunnerTranscriptRequest, kinds ...string) *protocol.RunnerTranscriptRequest {
+		names := make([]protocol.AgentEntryName, len(kinds))
+		for i, k := range kinds {
+			names[i].SetBytes([]byte(k))
+		}
+		var s protocol.StoreSetCondition
+		s.SetStores(names)
+		r.SetStoresPresent(true)
+		r.SetStores(s)
+		return r
+	}
+	list := func(kinds ...string) (protocol.TranscriptResult, string) {
+		res, _ := f.answer(t, limit(f.req(protocol.TranscriptOp_Sessions, "", ""), kinds...))
+		return res, strings.Join(sessionIDs(res), ",")
+	}
+	if res, got := list("claude"); res.Status != protocol.TranscriptStatus_Ok || got != "claude:s1" {
+		t.Errorf("claude: %v %s", res.Status, got)
+	}
+	if res, got := list("claude", "codex"); res.Status != protocol.TranscriptStatus_Ok || got != "claude:s1,codex:c1" {
+		t.Errorf("both: %v %s", res.Status, got)
+	}
+	for _, kinds := range [][]string{{"kiro"}, nil} {
+		if res, got := list(kinds...); res.Status != protocol.TranscriptStatus_StoreError || got != "" || string(res.Message) != noPermittedStoreMsg {
+			t.Errorf("%q: %v %q %s", kinds, res.Status, res.Message, got)
+		}
+	}
+	for _, op := range []protocol.TranscriptOp{protocol.TranscriptOp_Files, protocol.TranscriptOp_Get} {
+		if res, _ := f.answer(t, f.req(op, "c1", "")); res.Status != protocol.TranscriptStatus_Ok {
+			t.Errorf("control, %v of codex's session: %v %q", op, res.Status, res.Message)
+		}
+		if res, _ := f.answer(t, limit(f.req(op, "c1", ""), "claude")); res.Status != protocol.TranscriptStatus_NoSuchSession {
+			t.Errorf("%v of codex's session under claude: %v %q", op, res.Status, res.Message)
+		}
+	}
+	// The newest over all stores is codex's; under claude it is claude's.
+	old := time.Now().Add(-time.Hour)
+	err := filepath.Walk(f.claude, func(p string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(p, old, old)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest := func(r *protocol.RunnerTranscriptRequest) string {
+		var p protocol.TranscriptMessagesParams
+		p.Last = 1
+		p.Roles.SetUser(true)
+		p.Roles.SetAssistant(true)
+		r.SetMessages(p)
+		res, _ := f.answer(t, r)
+		m := res.Messages()
+		if m == nil {
+			return res.Status.String() + " " + string(res.Message)
+		}
+		return string(m.Session)
+	}
+	if got := newest(f.req(protocol.TranscriptOp_Messages, "", "")); got != "c1" {
+		t.Errorf("control: the newest is %q, want c1", got)
+	}
+	if got := newest(limit(f.req(protocol.TranscriptOp_Messages, "", ""), "claude")); got != "s1" {
+		t.Errorf("the newest under claude is %q, want s1", got)
 	}
 }

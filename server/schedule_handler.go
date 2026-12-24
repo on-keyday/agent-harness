@@ -716,6 +716,11 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	if st, msg := h.checkBackgroundRun(sc.runKind(), sc.Agent, &wc, sc.Prompt, sc.Repo, sc.Selector, d.bindTask); st != protocol.OpenInteractiveStatus_Ok {
 		return refuse(scheduleStatusFromOpen(st), "%s", msg)
 	}
+	// The whole schedule as it would be stored, whatever this edit changes: a
+	// timer firing starts it with no further check (agents-condition spec A11).
+	if err := scheduleStartRefused(who, *sc, false); err != nil {
+		return refuse(protocol.ScheduleStatus_AgentNotPermitted, "%s", err.Error())
+	}
 	if create && len(h.Registry.Candidates(sc.Repo, sc.Selector, d.bindTask)) == 0 {
 		if msg, ok := h.lacksRootRefusal(who.Principal, sc.Selector, sc.Repo, d.bindTask); ok {
 			return refuse(protocol.ScheduleStatus_NoCandidate, "%s", msg)
@@ -723,6 +728,13 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 		return refuse(protocol.ScheduleStatus_NoCandidate, "no connected runner serves %s", sc.Repo)
 	}
 	return d, nil
+}
+
+// scheduleStartRefused is why who may not have sc start its agent, nil when it
+// may. run is a firing by hand, else sc is being stored.
+func scheduleStartRefused(who caller, sc Schedule, run bool) error {
+	return who.RefuseScheduleStart(sc.State, sc.TaskID, run,
+		authority.AgentStart{Agent: sc.Agent, Args: sc.ExtraArgs, Prompt: sc.Prompt})
 }
 
 // scheduleSpecTask is the task a spec binds, "" when it names none.
@@ -1141,7 +1153,8 @@ func (h *TaskHandler) scheduleRun(who caller, id protocol.ScheduleID) (protocol.
 
 // scheduleRunCheck is `schedule run`'s FireCheck: reach (no_such_schedule),
 // the schedule's own task (S-D20), then what S-D17a needs for a run
-// (scheduleRunPower), in that order.
+// (scheduleRunPower) and whether the caller may start what the schedule
+// stores (scheduleStartRefused), in that order.
 func (h *TaskHandler) scheduleRunCheck(who caller) FireCheck {
 	return func(sc Schedule) (gate.Permit[gate.ScheduleState], *FireVeto) {
 		var none gate.Permit[gate.ScheduleState]
@@ -1156,6 +1169,10 @@ func (h *TaskHandler) scheduleRunCheck(who caller) FireCheck {
 		permit, c, refusal := h.scheduleRunPower(who, &sc)
 		if c != 0 || refusal != nil {
 			return none, &FireVeto{Refusal: refusal, Deny: c}
+		}
+		if err := scheduleStartRefused(who, sc, true); err != nil {
+			r := scheduleRefusal(protocol.ScheduleStatus_AgentNotPermitted, "%s", err.Error())
+			return none, &FireVeto{Refusal: &r}
 		}
 		return permit, nil
 	}

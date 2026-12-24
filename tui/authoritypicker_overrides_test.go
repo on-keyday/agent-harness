@@ -11,6 +11,7 @@ import (
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 )
 
 var (
@@ -517,6 +518,158 @@ func TestLimitedRunnerListIsMarked(t *testing.T) {
 		}
 		if found != limited {
 			t.Errorf("overview, limited=%v: %v", limited, found)
+		}
+	}
+}
+
+// spawn's row: agents as a checklist of what the connected runners offer, the
+// args typed, no base or ids; and the warning while resume is left open.
+func TestAgentsConditionInThePicker(t *testing.T) {
+	var r protocol.RunnerInfo
+	profiles := []string{"sandbox-claude", "bash"}
+	ps := make([]protocol.AgentProfileName, len(profiles))
+	for i, p := range profiles {
+		ps[i].SetName([]byte(p))
+	}
+	r.AgentProfiles = ps
+	var m AuthorityPickerModel
+	m.SetRunners([]protocol.RunnerInfo{r})
+	m.OpenSession(Authority{Caps: protocol.Capability_Spawn | protocol.Capability_Resume, Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}}, nil)
+	m.AddOverride()
+	setCap := func(ov int, bit protocol.Capability) {
+		rowOf(t, &m, rowOvCap, ov, func(r pickerRow) bool { return r.bit == bit })
+		m.Toggle()
+	}
+	setCap(0, protocol.Capability_Spawn)
+	has := func(k pickerRowKind) bool {
+		for _, r := range m.rows {
+			if r.kind == k && r.ov == 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if has(rowOvBase) || has(rowOvTask) || !has(rowOvAgent) || !has(rowOvArgs) {
+		t.Fatalf("spawn's rows: base=%v task=%v agent=%v args=%v", has(rowOvBase), has(rowOvTask), has(rowOvAgent), has(rowOvArgs))
+	}
+	if m.Problem() == "" {
+		t.Error("a spawn override with no agent checked must say so: the server refuses it")
+	}
+	setCap(0, protocol.Capability_Cancel) // spawn stands alone
+	if got := m.Overrides(); len(got) != 1 || got[0].Caps != protocol.Capability_Spawn {
+		t.Fatalf("cancel joined spawn's override: %+v", got)
+	}
+	rowOf(t, &m, rowOvAgent, 0, func(r pickerRow) bool { return r.idHex == "bash" })
+	m.Toggle()
+	rowOf(t, &m, rowOvArgs, 0, nil)
+	for _, ch := range "--model:opus,-v" {
+		if !m.TypeText(ch) {
+			t.Fatalf("the args row refused %q", ch)
+		}
+	}
+	if p := m.Problem(); p != "" {
+		t.Fatalf("a complete condition: %s", p)
+	}
+	spec := func(i int) string {
+		conds := m.GrantConditions()
+		if len(conds) <= i {
+			return ""
+		}
+		c, err := authority.ConditionFromWire(conds[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conds[i].Caps.String() + "=" + c.Spec()
+	}
+	if got := spec(0); got != "spawn=agents:bash+args:--model:opus,-v" {
+		t.Fatalf("condition %q", got)
+	}
+	warned := func() bool {
+		for _, r := range m.rows {
+			if strings.Contains(r.label, "warn=agents_unbound:resume") {
+				return true
+			}
+		}
+		return false
+	}
+	if !warned() {
+		t.Error("resume is open beside a conditioned spawn and the picker does not say so")
+	}
+	m.AddOverride()
+	setCap(1, protocol.Capability_Resume)
+	rowOf(t, &m, rowOvAgent, 1, func(r pickerRow) bool { return r.idHex == "bash" })
+	m.Toggle()
+	if got := spec(1); got != "resume=agents:bash" {
+		t.Errorf("resume's condition %q", got)
+	}
+	if warned() {
+		t.Error("both conditioned, and the picker still warns")
+	}
+
+	// Opened on a recorded grant: the names nothing offers now stay checked.
+	g, err := verb.ParseGrantCondition("spawn=agents:gone+args:-v")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov := protocol.ScopeOverride{Caps: protocol.Capability_Spawn, Base: protocol.ScopeBase_None}
+	ov.SetConditioned(true)
+	m.OpenRegrant(protocol.TaskInfo{Id: protocol.TaskID{Id: [16]byte{1}}, Capabilities: protocol.Capability_Spawn,
+		Overrides: []protocol.ScopeOverride{ov}, GrantConditions: []protocol.GrantCondition{g}}, nil)
+	rowOf(t, &m, rowOvAgent, 0, func(r pickerRow) bool { return r.idHex == "bash" })
+	m.Toggle()
+	if got := spec(0); got != "spawn=agents:bash,gone+args:-v" {
+		t.Errorf("reopened and one added: %q", got)
+	}
+}
+
+func TestStoresConditionInThePicker(t *testing.T) {
+	var m AuthorityPickerModel
+	m.OpenSession(Authority{Caps: protocol.Capability_TranscriptRead, Scope: protocol.TaskScope{Base: protocol.ScopeBase_Subtree}}, nil)
+	m.AddOverride()
+	rowOf(t, &m, rowOvCap, 0, func(r pickerRow) bool { return r.bit == protocol.Capability_TranscriptRead })
+	m.Toggle()
+	var offered []string
+	for _, r := range m.rows {
+		if r.kind == rowOvAgent {
+			offered = append(offered, r.idHex)
+		}
+		if r.kind == rowOvArgs {
+			t.Error("a store takes no args")
+		}
+	}
+	if !reflect.DeepEqual(offered, transcriptproto.StoreKinds) {
+		t.Errorf("offered %q", offered)
+	}
+	rowOf(t, &m, rowOvAgent, 0, func(r pickerRow) bool { return r.idHex == "codex" })
+	m.Toggle()
+	conds := m.GrantConditions()
+	if len(conds) != 1 || conds[0].StoreSet() == nil || m.Problem() != "" {
+		t.Fatalf("conditions %+v, problem %q", conds, m.Problem())
+	}
+}
+
+func TestFormatTaskDetailAgentsUnbound(t *testing.T) {
+	ov := protocol.ScopeOverride{Caps: protocol.Capability_Spawn, Base: protocol.ScopeBase_None}
+	ov.SetConditioned(true)
+	task := protocol.TaskInfo{Capabilities: protocol.Capability_Spawn | protocol.Capability_Resume, Overrides: []protocol.ScopeOverride{ov}}
+	if got := formatTaskDetail(task, nil, nil); !strings.Contains(got, "warn=agents_unbound:resume") {
+		t.Errorf("detail lacks the warning:\n%s", got)
+	}
+	task.Capabilities = protocol.Capability_Spawn
+	if got := formatTaskDetail(task, nil, nil); strings.Contains(got, "agents_unbound") {
+		t.Errorf("only spawn held, yet a warning:\n%s", got)
+	}
+}
+
+// A re-grant's result says the warning its read-back found, and nothing else.
+func TestSetCapsResultShowsTheWarning(t *testing.T) {
+	for _, warn := range []string{"warn=agents_unbound:resume", ""} {
+		a := New(Config{})
+		caps := protocol.Capability_Spawn
+		m, _ := a.Update(SetCapsResultMsg{Opts: cli.SetCapsOpts{TaskID: strings.Repeat("ab", 16), Caps: &caps}, Warn: warn})
+		got := m.(*App).cmdresult.View()
+		if !strings.Contains(got, "caps set abababab: caps=spawn") || strings.Contains(got, "agents_unbound:resume") != (warn != "") {
+			t.Errorf("warn %q:\n%s", warn, got)
 		}
 	}
 }

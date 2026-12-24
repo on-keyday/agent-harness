@@ -2848,6 +2848,12 @@
           "default": "",
           "type": "string"
         },
+        "grant-condition": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "json": {
           "default": false,
           "type": "boolean"

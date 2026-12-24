@@ -382,7 +382,9 @@ func (p Principal) RequireResumeTarget(exact bool, idHex string) (Permit[ResumeT
 	if idHex == "" || !p.ResumeTargetAllowed(exact, idHex) {
 		return Permit[ResumeTarget]{}, false
 	}
-	return permitFor[ResumeTarget](idHex, 0), true
+	permit := permitFor[ResumeTarget](idHex, 0)
+	permit.starts = func(st authority.AgentStart) error { return p.RefuseResumeStart(exact, idHex, st) }
+	return permit, true
 }
 
 // RequireControlSeat is an attached open's seat: the seat bit in held (the

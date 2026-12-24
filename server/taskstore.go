@@ -875,6 +875,9 @@ func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt s
 	if run.Record && (rec == nil || !rec.CoversRecord(id)) {
 		return TaskEntry{}, ResumeErrRecordUnauthorized
 	}
+	if err := by.RefuseStart(authority.AgentStart{Agent: agentProfile, Args: extraArgs, Prompt: prompt}); err != nil {
+		return TaskEntry{}, &AgentRefusedError{err}
+	}
 	s.mu.Lock()
 	e, ok := s.tasks[id]
 	if !ok {

@@ -167,6 +167,27 @@ func transcriptMessagesBody(resp transcriptproto.Response) (protocol.TranscriptM
 // noTranscriptStoreMsg: no profile names a store the helper knows.
 const noTranscriptStoreMsg = "no profile on this runner names a transcript store (--agent-transcript-store; preset key transcriptStore) — a slot restarted with an argv from before transcripts needs a restart through its unit"
 
+// noPermittedStoreMsg: the runner has stores, none the caller may read. It
+// does not name them.
+const noPermittedStoreMsg = "no transcript store on this runner is one your transcript_read condition names (harness-cli whoami shows it)"
+
+// permittedStores is the stores whose kind want names; nil want names none.
+func permittedStores(stores []transcriptproto.Store, want *protocol.StoreSetCondition) []transcriptproto.Store {
+	var out []transcriptproto.Store
+	if want == nil {
+		return nil
+	}
+	for _, s := range stores {
+		for _, w := range want.Stores {
+			if s.Kind == string(w.Bytes) {
+				out = append(out, s)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // helperOps is the wire op each helper op answers.
 var helperOps = map[protocol.TranscriptOp]transcriptproto.Op{
 	protocol.TranscriptOp_Sessions: transcriptproto.OpSessions,
@@ -234,6 +255,13 @@ func (s *Session) transcriptAnswer(ctx context.Context, req *protocol.RunnerTran
 	stores := s.Profiles.TranscriptStores()
 	if len(stores) == 0 {
 		return transcriptFail(op, protocol.TranscriptStatus_StoreError, noTranscriptStoreMsg), nil
+	}
+	// The helper reads the stores it is given and no other, the choice of the
+	// newest session included, so this is the whole restriction.
+	if req.StoresPresent() {
+		if stores = permittedStores(stores, req.Stores()); len(stores) == 0 {
+			return transcriptFail(op, protocol.TranscriptStatus_StoreError, noPermittedStoreMsg), nil
+		}
 	}
 	// A messages or timing request without a session reads the newest one; a
 	// usage request, every one that is the task's.

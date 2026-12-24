@@ -1631,6 +1631,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		a.cmdresult.Append(OKStyle.Render(cli.SetCapsMessage(msg.Opts, msg.Res)))
+		if msg.Warn != "" {
+			a.cmdresult.Append(WarnStyle.Render("caps set " + msg.Opts.TaskID[:8] + ": " + msg.Warn))
+		}
 		return a, a.refreshSnapshot()
 
 	case SetParentResultMsg:

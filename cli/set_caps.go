@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 )
@@ -155,6 +157,31 @@ func SetCaps(ctx context.Context, serverCID objproto.ConnectionID, opts SetCapsO
 	}
 	defer c.Close()
 	return SetCapsWith(ctx, c, opts)
+}
+
+// SetCapsWarning is the warning ls shows on the target of a re-grant just
+// written (AgentsUnboundLabel), "" for none. It reads the task back: the half
+// opts does not write is the task's own, and a condition opts leaves out may be
+// one the server took from the granter. The re-grant has been applied, so a
+// read that fails is said in the text, never returned as the command's failure.
+func SetCapsWarning(ctx context.Context, c interface {
+	SnapshotTask(context.Context, protocol.TaskID) (protocol.TaskInfo, bool, error)
+}, opts SetCapsOpts) string {
+	if opts.Caps == nil && opts.Scope == nil {
+		return ""
+	}
+	ids, err := verb.ParseTaskIDList(opts.TaskID)
+	if err == nil {
+		var row protocol.TaskInfo
+		var listed bool
+		if row, listed, err = c.SnapshotTask(ctx, ids[0]); err == nil && listed {
+			return AgentsUnboundLabel(AgentsUnbound(row.Capabilities, row.Scope, row.Overrides))
+		}
+		if err == nil {
+			err = errors.New("it is not listed to you")
+		}
+	}
+	return fmt.Sprintf("could not read the task back to check its grant: %v", err)
 }
 
 // SetCapsMessage renders the operator-facing result line of a re-grant: the

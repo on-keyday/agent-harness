@@ -412,6 +412,7 @@ var scheduleStatusGloss = map[protocol.ScheduleStatus]string{
 	protocol.ScheduleStatus_KindUnsupported:          "a schedule runs its task as interactive or stream",
 	protocol.ScheduleStatus_OneshotStream:            "--oneshot runs in a PTY; an event-stream (--stream) schedule has none",
 	protocol.ScheduleStatus_PtyStream:                "--pty: an event-stream (--stream) schedule has no PTY",
+	protocol.ScheduleStatus_AgentNotPermitted:        "the agent, one of its args or the prompt is outside your agents: condition (`whoami` shows it)",
 	protocol.ScheduleStatus_BadGrantConditions:       "the server refused the --grant-condition body",
 	protocol.ScheduleStatus_WorktreeModeNotPermitted: "choosing a task's worktree mode or skill injection (--worktree / --no-worktree / --inject / --no-inject) needs worktree_mode",
 }
@@ -1209,6 +1210,9 @@ func ScheduleDetailParts(d protocol.ScheduleDetail, now time.Time) ScheduleDetai
 	if w := ActionOverlapLabel(d.ActionOverlap); w != "" {
 		auth += " " + w
 	}
+	if w := AgentsUnboundLabel(AgentsUnbound(d.Caps, d.Scope, d.Overrides)); w != "" {
+		auth += " " + w
+	}
 	line("authority: %s delegate=%s delegate-scope=%s spawn-depth=%s max-descendants=%s",
 		auth, CapsLabel(d.DelegateCaps), ScopeLabel(d.DelegateScope),
 		authority.LimitLabel(d.SpawnDepth), authority.LimitLabel(d.MaxDescendants))
@@ -1375,6 +1379,7 @@ type scheduleDetailJSON struct {
 	ConditionsByCap    map[string]string `json:"conditions_by_cap"`
 	// ActionOverlap is the server's action_overlap as bit names, [] when none.
 	ActionOverlap  []string              `json:"action_overlap"`
+	AgentsUnbound  []string              `json:"agents_unbound"`
 	DelegateCaps   string                `json:"delegate_caps"`
 	DelegateScope  string                `json:"delegate_scope"`
 	SpawnDepth     *uint32               `json:"spawn_depth"`
@@ -1406,6 +1411,7 @@ func writeScheduleDetailJSON(w io.Writer, d protocol.ScheduleDetail, now time.Ti
 		ScopeByCap:      ResolvedScopeByCap(d.Caps, d.Scope, d.Overrides),
 		ConditionsByCap: ConditionsByCap(d.Caps, d.Overrides, d.GrantConditions),
 		ActionOverlap:   ActionOverlapNames(d.ActionOverlap),
+		AgentsUnbound:   AgentsUnboundNames(AgentsUnbound(d.Caps, d.Scope, d.Overrides)),
 		DelegateCaps:    CapsLabel(d.DelegateCaps), DelegateScope: ScopeLabel(d.DelegateScope),
 		SpawnDepth: LimitJSON(d.SpawnDepth), MaxDescendants: LimitJSON(d.MaxDescendants),
 		Creator:   taskIDHexOrEmpty(d.Creator.Id[:]),

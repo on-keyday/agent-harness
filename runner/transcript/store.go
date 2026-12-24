@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/agentrecord"
+	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 )
 
 // Session is one agent session recorded in a directory.
@@ -66,8 +67,9 @@ type Store interface {
 }
 
 // Kinds are the store kinds New knows, as a profile names them
-// (transcriptStore).
-var Kinds = []string{"claude", "codex", "pi", "agy", "opencode", "kiro", agentrecord.Agent}
+// (transcriptStore). The list is transcriptproto's, which a client that offers
+// the kinds for a grant condition imports without the stores themselves.
+var Kinds = transcriptproto.StoreKinds
 
 // New returns the store for kind, rooted where that agent keeps it as seen
 // through getenv, the agent's environment (B-D5, B-F8). agentBin is, for a

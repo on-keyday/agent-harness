@@ -56,6 +56,12 @@ type WALCondition struct {
 	Runners []WALRunnerOps `json:"runners,omitempty"`
 	// RunnerSet is a runner_set (kind 6): runner keys as 64 hex.
 	RunnerSet []string `json:"runner_set,omitempty"`
+	// Agents and AgentArgs are an agent_set (kind 7): profile names, and the
+	// arg sequences allowed.
+	Agents    []string   `json:"agents,omitempty"`
+	AgentArgs [][]string `json:"agent_args,omitempty"`
+	// Stores is a store_set (kind 8): transcript store kinds.
+	Stores []string `json:"stores,omitempty"`
 }
 
 // WALRunnerOps is one runner_op_set pair: a runner's key as 64 hex, or "*",

@@ -266,6 +266,8 @@ type CapsWhatIfAction struct {
 	Scope *protocol.TaskScope
 	// narrow ONE capability below --scope, as on caps set and session new
 	Overrides []protocol.ScopeOverride
+	// the condition on one --scope-for, as on caps set and session new; the targets listed are reached onl…
+	GrantConditions []protocol.GrantCondition
 	// the delegation bound's caps; omitted = keep it (a spawn: none)
 	DelegateCaps *protocol.Capability
 	// the delegation bound's scope; omitted = keep it (a spawn: subtree)
@@ -4757,6 +4759,13 @@ func init() {
 				}
 				a.Overrides = v
 			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps what-if: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
 			if b.Set["delegate-caps"] {
 				v, err := parseCapsFlag(b.Str("delegate-caps"))
 				if err != nil {
@@ -4818,6 +4827,13 @@ func init() {
 				}
 				a.Overrides = v
 			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps what-if: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
 			if b.Set["delegate-caps"] {
 				v, err := parseCapsFlag(b.Str("delegate-caps"))
 				if err != nil {
@@ -4877,6 +4893,13 @@ func init() {
 					return nil, fmt.Errorf("caps what-if: --scope-for: %w", err)
 				}
 				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("caps what-if: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
 			}
 			if b.Set["delegate-caps"] {
 				v, err := parseCapsFlag(b.Str("delegate-caps"))

@@ -35,11 +35,13 @@ func TestTaskRenameStatusErrors(t *testing.T) {
 // R9: a task's what-if predicts with the task as actor; the operator's has none.
 func TestWhatIfChangeAsSetsActor(t *testing.T) {
 	a := verb.CapsWhatIfAction{TaskID: strings.Repeat("a", 32), Caps: CapsPtr(protocol.Capability_FileRead)}
-	r, ok := WhatIfChangeAs(a, strings.Repeat("b", 32)).(authority.Regrant)
-	if !ok || r.Actor != strings.Repeat("b", 32) {
-		t.Fatalf("change = %+v", WhatIfChangeAs(a, strings.Repeat("b", 32)))
+	ch, err := WhatIfChangeAs(a, strings.Repeat("b", 32))
+	r, ok := ch.(authority.Regrant)
+	if err != nil || !ok || r.Actor != strings.Repeat("b", 32) {
+		t.Fatalf("change = %+v, %v", ch, err)
 	}
-	if r, _ := WhatIfChange(a).(authority.Regrant); r.Actor != "" {
+	ch, _ = WhatIfChange(a)
+	if r, _ := ch.(authority.Regrant); r.Actor != "" {
 		t.Fatalf("operator change has actor %q", r.Actor)
 	}
 }

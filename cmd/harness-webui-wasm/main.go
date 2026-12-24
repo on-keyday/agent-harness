@@ -39,6 +39,7 @@ import (
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/runner/streamagent"
+	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -246,6 +247,9 @@ func main() {
 		"parseAuthority":        js.FuncOf(harnessParseAuthority),
 		"scopeForms":            js.FuncOf(harnessScopeForms),
 		"scopeSpec":             js.FuncOf(harnessScopeSpec),
+		"agentsUnbound":         js.FuncOf(harnessAgentsUnbound),
+		"condNameText":          js.FuncOf(harnessCondNameText),
+		"storeKinds":            js.FuncOf(harnessStoreKinds),
 		"setCaps":               js.FuncOf(harnessSetCaps),
 		"setParent":             js.FuncOf(harnessSetParent),
 		"boardTopics":           js.FuncOf(harnessBoardTopics),
@@ -1071,12 +1075,69 @@ func harnessSetCaps(this js.Value, args []js.Value) any {
 				"affected":    affected,
 				"connsClosed": float64(res.ConnsClosed),
 				"message":     cli.SetCapsMessage(sc, res),
+				"warning":     cli.SetCapsWarning(rootCtx, c, sc),
 			}))
 		}()
 		return nil
 	})
 	defer executor.Release()
 	return js.Global().Get("Promise").New(executor)
+}
+
+// harnessAgentsUnbound is the warning ls would show on an authority as a form
+// holds it, "" for none — and for a form that does not parse yet, whose own
+// error is said when it is sent.
+//
+//	harness.agentsUnbound({caps, scope, scopeFor, grantConditions}) -> string
+func harnessAgentsUnbound(this js.Value, args []js.Value) any {
+	if len(args) == 0 || args[0].Type() != js.TypeObject {
+		return ""
+	}
+	caps, err := optionalCapsFromOpts(args[0], "caps")
+	if err != nil || caps == nil {
+		return ""
+	}
+	var scope protocol.TaskScope
+	if sv := args[0].Get("scope"); sv.Type() == js.TypeString && sv.String() != "" {
+		if scope, err = cli.ParseScope(sv.String()); err != nil {
+			return ""
+		}
+	}
+	overrides, err := overridesFromOpts(args[0])
+	if err != nil {
+		return ""
+	}
+	conds, err := grantConditionsFromOpts(args[0])
+	if err != nil {
+		return ""
+	}
+	marked, err := verb.MarkGrantConditions(overrides, conds)
+	if err != nil {
+		return ""
+	}
+	return cli.AgentsUnboundLabel(cli.AgentsUnbound(*caps, scope, marked))
+}
+
+// harnessCondNameText is a name as an agents: grant condition writes it.
+//
+//	harness.condNameText(name) -> string
+func harnessCondNameText(this js.Value, args []js.Value) any {
+	if len(args) == 0 || args[0].Type() != js.TypeString {
+		return ""
+	}
+	return authority.EscapeAgentText(args[0].String())
+}
+
+// harnessStoreKinds lists the transcript stores a transcript_read condition
+// may name.
+//
+//	harness.storeKinds() -> string[]
+func harnessStoreKinds(this js.Value, args []js.Value) any {
+	out := make([]any, 0, len(transcriptproto.StoreKinds))
+	for _, k := range transcriptproto.StoreKinds {
+		out = append(out, k)
+	}
+	return js.ValueOf(out)
 }
 
 // harnessSetParent re-points a live task's parent link, or swaps the task
@@ -1457,7 +1518,11 @@ func harnessCapsWhatIfText(this js.Value, args []js.Value) any {
 			return js.Undefined(), err
 		}
 		// The WebUI is an operator surface: its listing is everything.
-		r, err := cli.BuildWhatIf(tasks, cli.WhatIfChange(a))
+		change, err := cli.WhatIfChange(a)
+		if err != nil {
+			return js.Undefined(), err
+		}
+		r, err := cli.BuildWhatIf(tasks, change)
 		if err != nil {
 			return js.Undefined(), err
 		}
@@ -1487,7 +1552,10 @@ func harnessWhatIf(this js.Value, args []js.Value) any {
 	if err != nil {
 		return fail(err)
 	}
-	change := cli.WhatIfChange(a)
+	change, err := cli.WhatIfChange(a)
+	if err != nil {
+		return fail(err)
+	}
 	r, err := cli.BuildWhatIf(lastListing, change)
 	if err != nil {
 		return fail(err)
@@ -2100,6 +2168,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// The overlap warning (grant conditions spec, § Surfaces),
 					// rendered by the CLI's function: "" when there is none.
 					"actionOverlap":        cli.ActionOverlapLabel(t.ActionOverlap),
+					"agentsUnbound":        cli.AgentsUnboundLabel(cli.AgentsUnbound(t.Capabilities, t.Scope, t.Overrides)),
 					"grantConditionsByCap": stringMapJS(cli.ConditionsByCap(t.Capabilities, t.Overrides, t.GrantConditions)),
 					"grantConditionSpecs":  grantConditionSpecs(t.Overrides, t.GrantConditions),
 					// The delegation bound: labels for the row and sheet, raw

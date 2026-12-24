@@ -251,6 +251,40 @@ function toggleShownRunner(checked, item) {
   return left.length ? "runners:" + left.join(",") : "";
 }
 
+// agentConditionModel is an agents (spawn, resume, resume_exact) or a stores
+// (transcript_read) condition as a checklist by name: a row per offered
+// {item, label}, then the checked items nothing offers now, and args, what
+// follows "+args:". An item is a name as the text form writes it
+// (harness.condNameText). cond is the one full spelling, "agents:NAME,…" for
+// both; `other` as in runnerConditionModel.
+function agentConditionModel(offered, cond) {
+  const c = (cond || "").trim();
+  const [names, ...rest] = c.startsWith("agents:") ? c.slice("agents:".length).split("+args:") : [""];
+  const checked = names.split(",").map((s) => s.trim()).filter(Boolean);
+  const rows = [];
+  const add = (item, label) => {
+    if (!rows.some((r) => r.item === item)) rows.push({ item, label, checked: checked.includes(item) });
+  };
+  for (const o of offered || []) add(o.item, o.label);
+  for (const item of checked) add(item, `${item} (接続中の runner にない)`);
+  const args = rest.join("+args:");
+  return { rows, checked, args, other: c && !checked.length && !args ? c : "" };
+}
+
+// agentCondition is the condition of the checked items and the args text, ""
+// (no condition) when both are empty. Args with nothing checked are kept as
+// typed; the parser refuses them, so they are never dropped unseen.
+function agentCondition(checked, args) {
+  const a = (args || "").trim();
+  if (!checked.length && !a) return "";
+  return "agents:" + checked.join(",") + (a ? "+args:" + a : "");
+}
+
+// toggleAgentItem is the checked items after item is checked or unchecked.
+function toggleAgentItem(checked, item) {
+  return checked.includes(item) ? checked.filter((x) => x !== item) : [...checked, item];
+}
+
 // toItemsToAdd is the items one host field and one port field add: an item
 // per port or range, "*" for an empty field (every host / every port), an
 // address holding ':' put in brackets. [] when both are empty, or a field is
@@ -270,9 +304,12 @@ function toItemsToAdd(host, ports) {
 // conditionFieldValue / conditionFromField are a one-field editor's value for
 // a typed condition kind: what follows the kind word ("*:8000-8100,db:5432"
 // for to), the word added back when sent; an empty field is no condition.
-// The kind shown is written with the word runners, as runner_maint's is.
+// The kind shown is written with the word runners, as runner_maint's is, and
+// stores with the word agents.
 function conditionWord(kind) {
-  return (kind === "shown" ? "runners" : kind) + ":";
+  if (kind === "shown") return "runners:";
+  if (kind === "stores") return "agents:";
+  return kind + ":";
 }
 
 function conditionFieldValue(kind, cond) {

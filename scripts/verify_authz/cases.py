@@ -1583,6 +1583,130 @@ finally:
         r = check("transcript-shared/ls-with-transcript-read-alone", ["transcript", "ls", target], True)
         c.observe("transcript-shared/transcript-read-alone", "listed" if sid in r["out"] else "hidden")
 
+    # A function of its own: the sections share one scope, and its loop names
+    # are other sections' variables.
+    def agents():
+        # The agents: condition on spawn, resume and transcript_read (agents
+        # condition spec). The runner serves "bash" and "authz-sealed", one
+        # program under two profile names; the actor's grant names "bash", so
+        # each refusal is the other name (or an arg) and its control the same
+        # command inside the condition.
+        refused = "agent_not_permitted"
+        other = "authz-sealed"
+
+        def started(argv_label, argv, allowed, contains=None):
+            before = set(c.state())
+            r = check("agents/" + argv_label, argv, allowed, contains, unchanged=not allowed)
+            made = set(c.state()) - before
+            assert len(made) == (1 if allowed else 0), (argv_label, made)
+            for t in made:
+                c.ids["agents/" + argv_label] = t
+                op("cancel", t)
+                c.wait_done(t)
+            return next(iter(made), None)
+
+        def bound(cond, caps="spawn", scope="global", *extra):
+            grant(caps, scope, "--scope-for", "spawn=none", "--grant-condition", "spawn=agents:" + cond, *extra)
+
+        def new_with(agent, *flags):
+            return ["session", "new", "-d", "--repo", c.args.repo, "--agent", agent, *flags]
+
+        grant("spawn", "global")
+        started("unconditioned-allowed", new_with(other, "--agent-arg=--norc"), True)
+        bound("bash")
+        started("spawn-named-allowed", new_with("bash"), True)
+        started("spawn-other-refused", new_with(other), False, refused)
+        started("spawn-arg-refused", new_with("bash", "--agent-arg=--norc"), False, refused)
+        started("spawn-oneshot-refused", new_with(other, "--oneshot", "--prompt", "true"), False, refused)
+        bound("bash+args:--norc")
+        started("spawn-arg-allowed", new_with("bash", "--agent-arg=--norc"), True)
+        started("spawn-other-arg-refused", new_with("bash", "--agent-arg=--noprofile"), False, refused)
+
+        # Resuming: judged by the resume condition, on an ended task in reach.
+        ended = c.new("agents-ended", "--oneshot", "--prompt", "true")
+        c.wait_done(ended)
+        resume = ["session", "new", "-d", "--resume", ended, "--oneshot", "--prompt", "true", "--agent"]
+        grant("resume", "ids:" + ended, "--scope-for", "resume=ids:" + ended,
+              "--grant-condition", "resume=agents:bash")
+        check("agents/resume-other-refused", resume + [other], contains=refused)
+        check("agents/resume-named-allowed", resume + ["bash"], True, unchanged=False)
+        c.wait_done(ended)
+
+        # A schedule is judged where it is saved.
+        def sched(agent):
+            return ["schedule", "new", "--cron", "0 0 1 1 *", "--tz", "UTC", "--repo", c.args.repo,
+                    "--agent", agent, "--oneshot", "--prompt", "true", "--deadline", "20s"]
+        bound("bash", "spawn,schedule_edit")
+        listing = op("schedule", "ls", "--json")
+        check("agents/schedule-other-refused", sched(other), contains=refused)
+        assert op("schedule", "ls", "--json") == listing, "a refused schedule new wrote a schedule"
+        made = check("agents/schedule-named-allowed", sched("bash"), True, unchanged=False)
+        sid = re.search(r"schedule new ([0-9a-f]{32})", made["out"]).group(1)
+        c.ids["agents-schedule"] = sid
+        op("schedule", "rm", sid)
+
+        # Deciding an issue starts its proposal's agent; a refusal leaves it open.
+        bound("bash", "issue_edit,issue_decide,spawn")
+        for agent in (other, "bash"):
+            filed = check("agents/issue-filed-" + agent,
+                          ["issue", "new", "--title", "authz agents " + agent, "--repo", c.args.repo,
+                           "--agent", agent, "--proposal", "noop"], True, unchanged=False)
+            issue = re.search(r"[0-9a-f]{32}", filed["out"] + filed["err"]).group(0)
+            c.ids["agents-issue-" + agent] = issue
+            ok = agent == "bash"
+            check("agents/decide-" + ("named-allowed" if ok else "other-refused"),
+                  ["issue", "decide", "--proposal", "0", issue], ok, None if ok else refused, unchanged=not ok)
+            by = [t["id"] for t in json.loads(op("ls", "--json"))["tasks"] if t.get("issue_id") == issue]
+            assert len(by) == (1 if ok else 0), (agent, by)
+            if ok:
+                c.wait_done(by[0])
+            else:
+                assert not json.loads(op("issue", "show", "--json", issue)).get("decision"), "a refused decision was kept"
+
+        # A child is inside its granter's condition, and inherits it unwritten.
+        bound("bash", "spawn", "global", "--delegate-caps", "spawn", "--delegate-scope", "global")
+        child_flags = ("--caps", "spawn", "--scope", "none")
+        started("child-wider-refused", new_with("bash", *child_flags, "--scope-for", "spawn=none",
+                                                "--grant-condition", "spawn=agents:bash," + other), False, "the condition on spawn is wider than yours")
+        r = check("agents/child-unwritten-allowed", new_with("bash", *child_flags), True, unchanged=False)
+        child = re.search(r"[0-9a-f]{32}", r["out"]).group(0)
+        c.ids["agents-child"] = child
+        for agent, code in ((other, False), ("bash", True)):
+            r = json.loads(op("exec", child, "python3", "-c", c.inner, c.cli[0], *new_with(agent)))
+            assert (r["code"] == 0) == code and (code or refused in r["out"] + r["err"]), (agent, r)
+            print("PASS", "agents/grandchild-" + agent, flush=True)
+
+        # resume left open beside a conditioned spawn is said, not refused.
+        said = subprocess.run([*c.cli, "caps", "set", actor, "--caps", "spawn,resume", "--scope", "subtree", "--keep-conns",
+                               "--scope-for", "spawn=none", "--grant-condition", "spawn=agents:bash"],
+                              capture_output=True, text=True, check=True)
+        assert "warn=agents_unbound:resume" in said.stdout + said.stderr, said
+        assert "warn=agents_unbound:resume" in op("ls"), "ls does not warn"
+        bound("bash", "spawn", "subtree")
+        assert "warn=agents_unbound" not in op("ls"), "ls warns of a bound grant"
+        print("PASS agents/unbound-warning", flush=True)
+
+        # transcript_read by store: a session in the pi store, artificial.
+        assert c.args.transcript_root, "set dummy PI_CODING_AGENT_SESSION_DIR and pass --transcript-root"
+        directory = Path(c.args.transcript_root) / ("agents-" + actor)
+        directory.mkdir(parents=True)
+        psid = "authz-agents-" + actor
+        (directory / (psid + ".jsonl")).write_text(
+            json.dumps({"type": "session", "id": psid, "cwd": c.args.repo, "timestamp": "2026-11-30T00:00:00Z"}) + "\n" +
+            json.dumps({"type": "message", "message": "agents-transcript-marker"}) + "\n")
+        reads = {"ls": [target], "files": [target, psid], "get": [target, psid, psid + ".jsonl"], "time": [target, psid]}
+        for stores, ok in (("pi", True), ("claude", False)):
+            grant("transcript_read", "ids:" + target, "--scope-for", "transcript_read=ids:" + target,
+                  "--grant-condition", "transcript_read=agents:" + stores)
+            for what, args in reads.items():
+                argv = ["transcript", "ls" if what == "files" else what, *args]
+                r = check("agents/transcript-" + what + ("-allowed" if ok else "-refused"), argv,
+                          ok, ("agents-transcript-marker" if what == "get" else psid) if ok else "store_error")
+                assert ok or "agents-transcript-marker" not in r["out"] + r["err"], (what, r)
+
+    if selected("agents"):
+        agents()
+
     if c.args.record_default and selected("default-record"):
         # This section uses its own dummy server started with --record. The
         # original explicit-record cases run against the ordinary default.

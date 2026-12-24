@@ -974,16 +974,21 @@ func (h cliVerbs) CapsSet(a verb.SetCapsAction) error {
 	opts.GrantConditions = a.GrantConditions
 	opts.DelegateCaps, opts.DelegateScope = a.DelegateCaps, a.DelegateScope
 	opts.SpawnDepth, opts.MaxDescendants = a.SpawnDepth, a.MaxDescendants
-	res, err := cli.SetCaps(h.ctx, h.cid(), opts)
-	if err != nil {
-		return err
-	}
-	for _, id := range res.Affected {
-		fmt.Fprintln(h.stdout(), id)
-	}
-	fmt.Fprintf(h.stderr(), "changed %d task(s); closed %d connection(s)\n",
-		len(res.Affected), res.ConnsClosed)
-	return nil
+	return h.withClient(func(c *cli.Client) error {
+		res, err := cli.SetCapsWith(h.ctx, c, opts)
+		if err != nil {
+			return err
+		}
+		for _, id := range res.Affected {
+			fmt.Fprintln(h.stdout(), id)
+		}
+		fmt.Fprintf(h.stderr(), "changed %d task(s); closed %d connection(s)\n",
+			len(res.Affected), res.ConnsClosed)
+		if w := cli.SetCapsWarning(h.ctx, c, opts); w != "" {
+			fmt.Fprintln(h.stderr(), w)
+		}
+		return nil
+	})
 }
 
 func (h cliVerbs) CapsAudit(a verb.CapsAuditAction) error {
@@ -1039,7 +1044,11 @@ func (h cliVerbs) CapsWhatIf(a verb.CapsWhatIfAction) error {
 		if err != nil {
 			return err
 		}
-		r, err := cli.BuildWhatIf(body.Tasks, cli.WhatIfChangeAs(a, cli.WhatIfActor()))
+		change, err := cli.WhatIfChangeAs(a, cli.WhatIfActor())
+		if err != nil {
+			return err
+		}
+		r, err := cli.BuildWhatIf(body.Tasks, change)
 		if err != nil {
 			return err
 		}
