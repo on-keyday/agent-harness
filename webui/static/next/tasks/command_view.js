@@ -10,7 +10,7 @@ import { Button } from "../kit/button.js";
 import { writeText } from "../kit/clipboard.js";
 import { pushNotice } from "../kit/notice.js";
 import { useSlice } from "../kernel/use_store.js";
-import { runCommand, commandOutput, commandHistory, echo } from "../kernel/command.js";
+import { runCommand, commandOutput, commandHistory, clearOutput, clearHistory, echo } from "../kernel/command.js";
 import { parsePaste, historyLabel, blocksOf, FOLD_LINES } from "./command_model.js";
 
 function Block({ b, last, again }) {
@@ -49,11 +49,10 @@ export function CommandView() {
   const runAll = async () => {
     if (!commands.length || blocked) return;
     for (const c of commands) {
-      const before = commandOutput.get().length;
-      await runCommand(c.line);
+      const ok = await runCommand(c.line);
       if (c.stripped) echo("(先頭の harness-cli を省いて実行した)");
       // Stop at the first failure (K3).
-      if (commandOutput.get().slice(Math.max(0, before - 1)).some((l) => l.startsWith("error: "))) break;
+      if (!ok) break;
     }
     setText("");
   };
@@ -68,8 +67,10 @@ export function CommandView() {
         : html`<p class="tasks-empty">help で全コマンドの一覧</p>`}
       <div ref=${end}></div>
     </div>
-    ${history.length ? html`<div class="tasks-cmd-history" aria-label="履歴">
+    ${history.length || lines.length ? html`<div class="tasks-cmd-history" aria-label="履歴">
       ${history.slice(0, 8).map((h) => html`<${Button} key=${h} size="sm" title=${h} onClick=${() => again(h)}>${historyLabel(h)}<//>`)}
+      ${history.length ? html`<${Button} variant="ghost" size="sm" title="入力欄の履歴をすべて消す (↑ キーで戻る行も消える)" onClick=${clearHistory}>履歴を消す<//>` : null}
+      ${lines.length ? html`<${Button} variant="ghost" size="sm" title="上に並ぶ実行結果をすべて消す" onClick=${clearOutput}>結果を消す<//>` : null}
     </div>` : null}
     <textarea ref=${input} class="tasks-cmd-input" rows="3" value=${text} aria-label="コマンド" spellcheck="false" autocapitalize="off"
       placeholder="例: harness-cli ls"

@@ -80,6 +80,8 @@ export function echo(text) {
   output.set(next.length > MAX_OUTPUT_LINES ? next.slice(next.length - MAX_OUTPUT_LINES) : next);
 }
 
+export function clearOutput() { output.set([]); }
+
 // The run history, newest first. It lives for the page's lifetime only (K5): a
 // line may carry a secret, so it is not written to storage.
 const history = defineSlice("kernel", "commandHistory", []);
@@ -97,6 +99,8 @@ export function echoCommand(line) {
   history.set(pushHistory(history.get(), line));
   echo(`> ${line}`);
 }
+
+export function clearHistory() { history.set([]); }
 
 const contributed = new Map();
 
@@ -140,16 +144,20 @@ const ctx = buildCtx();
 
 // runCommand runs one typed line the way the old page's runCmd did
 // (main.js:4900-4915): echo it, run it, print what it returned (a case that
-// reported through ctx.echo returns undefined), refresh the snapshot.
+// reported through ctx.echo returns undefined), refresh the snapshot. Resolves
+// to whether it ran without an error; the output cannot tell a caller that, as
+// it may be cleared or cut to MAX_OUTPUT_LINES while the command runs.
 export async function runCommand(line) {
   const text = String(line).trim();
-  if (!text) return;
+  if (!text) return true;
   echoCommand(text);
   try {
     const out = await runVerbCommand(tokenize(text), ctx);
     if (out !== undefined) echo(out);
     invoke("refreshSnapshot").catch(() => {});
+    return true;
   } catch (e) {
     echo(`error: ${e.message}`);
+    return false;
   }
 }

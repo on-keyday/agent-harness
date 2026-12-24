@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execLine, quoteArg } from "./exec_line.js";
 import { tokenize } from "./classic.js";
-import { commandHistory, commandOutput, echoCommand, pushHistory } from "./command.js";
+import { clearHistory, clearOutput, commandHistory, commandOutput, echoCommand, pushHistory, runCommand } from "./command.js";
 import { parsePaste } from "../tasks/command_model.js";
 
 const ID = "0123456789abcdef0123456789abcdef";
@@ -39,4 +39,24 @@ test("echoCommand puts the line in the output and in the history", () => {
   echoCommand("exec two");
   assert.deepEqual(commandHistory.get().slice(0, 2), ["exec two", "exec one"]);
   assert.equal(commandOutput.get().at(-1), "> exec two");
+});
+
+test("the history and the output are cleared separately, and fill again", () => {
+  echoCommand("exec one");
+  clearHistory();
+  assert.deepEqual(commandHistory.get(), []);
+  assert.equal(commandOutput.get().at(-1), "> exec one");
+  echoCommand("exec two");
+  clearOutput();
+  assert.deepEqual(commandOutput.get(), []);
+  assert.deepEqual(commandHistory.get(), ["exec two"]);
+  echoCommand("exec three");
+  assert.deepEqual(commandHistory.get(), ["exec three", "exec two"]);
+  assert.deepEqual(commandOutput.get(), ["> exec three"]);
+});
+
+test("runCommand reports a failure even when the output is cleared while it runs", async () => {
+  const run = runCommand("issue ls");
+  clearOutput();
+  assert.equal(await run, false);
 });
