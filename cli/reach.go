@@ -69,6 +69,7 @@ type ReachReport struct {
 	// Focus is the --cap name, "" without one; FocusNote says why it produced
 	// no line: "not held", or that the bit names no task.
 	Focus, FocusNote string
+	focus            protocol.Capability
 	// listing is the listing the report was read off; --tree names and places
 	// the reached tasks from it.
 	listing []protocol.TaskInfo
@@ -102,6 +103,7 @@ func BuildReachReport(tasks []protocol.TaskInfo, id string, focus protocol.Capab
 		DelegateCaps:  info.Capabilities & info.DelegateCaps,
 		WiderComputed: complete,
 		listing:       tasks,
+		focus:         focus,
 	}
 	if complete {
 		r.Wider = WiderOf(view, id)
@@ -250,18 +252,24 @@ const (
 	// ReachTree is ReachText followed by the reached tasks in the creator
 	// tree (`caps reach --tree`).
 	ReachTree
+	// ReachAround is the task in the middle, what reaches it above and what
+	// it reaches below (`caps reach --around`).
+	ReachAround
 	// ReachJSON is one JSON object, ids full.
 	ReachJSON
 )
 
-// ReachFormatOf maps the verb's --json / --tree onto a format. The verb
-// declares the two exclusive, so json wins only over a caller that skipped it.
-func ReachFormatOf(asJSON, tree bool) ReachFormat {
+// ReachFormatOf maps the verb's --json / --tree / --around onto a format. The
+// verb declares them exclusive, so the order here only decides for a caller
+// that skipped it.
+func ReachFormatOf(asJSON, tree, around bool) ReachFormat {
 	switch {
 	case asJSON:
 		return ReachJSON
 	case tree:
 		return ReachTree
+	case around:
+		return ReachAround
 	}
 	return ReachText
 }
@@ -281,7 +289,18 @@ func WriteReachReport(w io.Writer, r ReachReport, f ReachFormat) error {
 			"wider":             map[string]any{"caps": CapsLabel(r.Wider.Bits), "sees": r.Wider.Sees, "computed": r.WiderComputed},
 			"no_per_task_reach": CapsLabel(r.Untargeted),
 			"focus_note":        r.FocusNote,
+			"acted_on_by":       actedOnByJSON(r.Influence().By),
+			"listing_complete":  r.WiderComputed,
 		})
+	}
+	if f == ReachAround {
+		var b strings.Builder
+		if r.Focus != "" {
+			fmt.Fprintf(&b, "(only %s)\n", r.Focus)
+		}
+		writeInfluence(&b, r.Influence())
+		_, err := io.WriteString(w, b.String())
+		return err
 	}
 	row := func(name, body string) string { return fmt.Sprintf("  %-14s %s\n", name, body) }
 	var b strings.Builder

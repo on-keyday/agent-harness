@@ -42,6 +42,7 @@ export const ACTIONS = {
   resumeDialog:      { src: "C23", label: "▶ Resume…" },
   tree:              { src: "C25", label: "🌳 ツリーで見る" },
   reach:             { src: "C26", label: "🎯 到達範囲を見る" },
+  around:            { src: "new", label: "⇅ 影響の上下を見る" },
   whatIf:            { src: "C27", label: "🔮 caps set / spawn をプレビュー" },
   regrant:           { src: "C28", label: "🔑 caps/scope 再付与…" },
   parent:            { src: "C29", label: "⇄ 親タスク変更…" },
@@ -64,13 +65,13 @@ export const CATEGORIES = [
   { title: "再開", ids: ["resumeAssigned", "resumeConvAssigned", "resumeAny", "resumeConvAny", "resumeDialog"] },
   { title: "記録", ids: ["records", "transcripts"] },
   { title: "worktree", ids: ["files", "git", "exec", "actionRun"] },
-  { title: "権限", ids: ["reach", "whatIf", "regrant"] },
+  { title: "権限", ids: ["around", "reach", "whatIf", "regrant"] },
   { title: "関係と名前", ids: ["tree", "parent", "rename"] },
   { title: "紐づき", ids: ["schedule", "issue", "credentials", "rekey"] },
   { title: "危険", ids: ["cancel", "revoke"] },
 ];
 
-const AUTHORITY = ["tree", "reach", "whatIf", "regrant", "parent", "rename"];
+const AUTHORITY = ["tree", "around", "reach", "whatIf", "regrant", "parent", "rename"];
 
 // offered: the set of actions the task gets at all (the old sheet's gates).
 export function offered(t) {

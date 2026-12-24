@@ -224,6 +224,8 @@ type CapsDecideAction struct {
 // CapsReachAction is built by: caps reach.
 type CapsReachAction struct {
 	ActionMarker
+	// the task in the middle instead: the tasks that act on it above, the tasks it acts on below, each wit…
+	Around bool
 	// show one capability's reach only
 	Cap string
 	// one JSON object, full task ids
@@ -4713,6 +4715,7 @@ func init() {
 		},
 		"caps reach\x00cli": func(b Bound) (Action, error) {
 			a := CapsReachAction{}
+			a.Around = b.Bool("around")
 			a.Cap = b.Str("cap")
 			a.JSON = b.Bool("json")
 			a.Tree = b.Bool("tree")
@@ -4723,6 +4726,7 @@ func init() {
 		},
 		"caps reach\x00tui": func(b Bound) (Action, error) {
 			a := CapsReachAction{}
+			a.Around = b.Bool("around")
 			a.Cap = b.Str("cap")
 			a.Tree = b.Bool("tree")
 			if len(b.Args) > 0 {
@@ -4732,6 +4736,7 @@ func init() {
 		},
 		"caps reach\x00webui": func(b Bound) (Action, error) {
 			a := CapsReachAction{}
+			a.Around = b.Bool("around")
 			a.Cap = b.Str("cap")
 			a.JSON = b.Bool("json")
 			a.Tree = b.Bool("tree")

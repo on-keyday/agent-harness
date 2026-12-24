@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
+	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -209,6 +210,30 @@ func (a *App) onCapsAudit(msg tea.KeyMsg) (tea.Cmd, bool) {
 	// The open audit widens the snapshot to the whole history
 	// (snapshotFinished); fetch it now rather than at the next event.
 	return tea.Batch(cmd, a.refreshSnapshot()), true
+}
+
+// `@` puts the selected task in the middle of the influence screen.
+func (a *App) onInfluence(msg tea.KeyMsg) (tea.Cmd, bool) {
+	t := a.tasks.SelectedTask()
+	if t == nil {
+		return nil, true
+	}
+	return a.openInfluence(FormatTaskID(t.Id), 0), true
+}
+
+// openInfluence opens the screen over the listing held now, and fetches the
+// whole history (snapshotFinished) for the finished tasks on either side.
+func (a *App) openInfluence(id string, focus protocol.Capability) tea.Cmd {
+	a.influence.SetSize(a.width, a.overlayHeight())
+	a.influence.Open(a.auditTasks(), id, focus, listingComplete())
+	return a.refreshSnapshot()
+}
+
+// listingComplete reports whether this TUI's listing is everything: an agent's
+// or a credential's holds only what it may see.
+func listingComplete() bool {
+	kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Tui)
+	return kind != protocol.ClientKind_Agent && kind != protocol.ClientKind_Credential
 }
 
 // onFinishedAll is H: every finished task in the list, or the newest

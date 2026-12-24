@@ -122,6 +122,19 @@
 .tasks-mark-holds { box-shadow: inset 4px 0 0 var(--status-detached); }
 .tasks-focus { outline: 2px solid var(--status-detached); outline-offset: -2px; }
 
+/* ---- influence: what acts on a task above it, what it acts on below ---- */
+.tasks-inf { min-width: 0; }
+.tasks-inf-side { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 0.4rem; }
+.tasks-inf-card { border: 1px solid var(--border-soft); border-radius: 4px; background: var(--surface); padding: 0.3rem 0.5rem; min-width: 0; }
+.tasks-inf-finished, .tasks-inf-see { color: var(--muted); }
+.tasks-inf-center { border: 2px solid var(--info); max-width: 32rem; margin: 0 auto; }
+.tasks-inf-arrow { text-align: center; color: var(--info); line-height: 1.6; }
+.tasks-inf-pick, .tasks-inf-fold { display: block; width: 100%; min-height: 2.75rem; padding: 0.2rem 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tasks-inf-task { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.4rem; min-width: 0; }
+.tasks-inf-title { flex: 1 1 8rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tasks-inf-id { font-family: ui-monospace, monospace; font-size: 0.8em; color: var(--muted); }
+.tasks-inf-link { font-family: ui-monospace, monospace; font-size: 0.8em; color: var(--info); overflow-wrap: anywhere; }
+
 /* ---- command (IA §8.5) ---- */
 .tasks-cmd { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .tasks-cmd-blocks { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }

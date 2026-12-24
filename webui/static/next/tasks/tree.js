@@ -18,6 +18,7 @@ import {
   outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, saveTreeScroll, restoreTreeScroll, treeUsesSvg, PHANTOM,
 } from "./tree_model.js";
 import { rowModel } from "../kit/task_row_model.js";
+import { InfluenceView } from "./influence.js";
 
 const STATUS_ROLE = {
   Running: "--status-running",
@@ -32,7 +33,7 @@ const statusColor = (status) => `var(${STATUS_ROLE[status] || "--status-other"})
 
 const openTask = (id) => { if (id !== PHANTOM) invoke("navigate", "task", id); };
 
-// Esc leaves reach mode / a what-if — unless a dialog is open or the key
+// Esc leaves reach mode / a what-if / the influence view — unless a dialog is open or the key
 // belongs to a field or a terminal (main.js:725-733).
 function useEscape(active) {
   useEffect(() => {
@@ -41,7 +42,7 @@ function useEscape(active) {
       if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
       const el = e.target;
       if (el && el.closest && el.closest("input, textarea, select, [contenteditable], .xterm")) return;
-      setUi({ reach: null, whatIf: null });
+      setUi({ reach: null, whatIf: null, around: null });
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -166,8 +167,9 @@ function OutlineTree({ snap, opts }) {
 export function TreePanel({ narrow }) {
   const snap = useStore((s) => s.snap);
   const ui = useSlice(uiSlice);
-  useEscape(!!(ui.reach || ui.whatIf));
+  useEscape(!!(ui.reach || ui.whatIf || ui.around));
   if (!snap) return html`<p class="tasks-empty">読み込み中…</p>`;
+  if (ui.around) return html`<div class="tasks-tree"><${InfluenceView} around=${ui.around} snap=${snap} /></div>`;
   let reach = null;
   if (ui.reach) {
     if (!(snap.tasks || []).some((t) => t.id === ui.reach.taskId)) {

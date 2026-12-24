@@ -2800,6 +2800,10 @@
     "description": "what a task reaches per capability, sees, and may hand down; whether it is wider than its parent",
     "inputSchema": {
       "properties": {
+        "around": {
+          "default": false,
+          "type": "boolean"
+        },
         "cap": {
           "default": "",
           "type": "string"

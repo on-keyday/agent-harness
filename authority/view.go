@@ -214,3 +214,105 @@ func WiderThanParent(tasks []Task, id string) Wider {
 	w.Sees = exceeds(cAll, cVis, pAll, pVis)
 	return w
 }
+
+// Via says which part of the holder's scope puts a target in a bit's reach.
+type Via string
+
+const (
+	ViaGlobal   Via = "global"   // the bit's scope base is global
+	ViaParent   Via = "parent"   // subtree base, and the holder created the target
+	ViaAncestor Via = "ancestor" // subtree base, and the holder is further up
+	ViaID       Via = "id"       // the scope names the target
+)
+
+// InfluenceBit is one capability the holder reaches the target through.
+type InfluenceBit struct {
+	Bit protocol.Capability
+	Via Via
+}
+
+// Influence is what one task reaches of ONE other task: per exercised bit,
+// lowest first, and whether it sees it. Other is the far end: the holder in
+// the first list InfluenceOf returns, the target in the second.
+type Influence struct {
+	Other string
+	Bits  []InfluenceBit
+	Sees  bool
+}
+
+// InfluenceOf is the listing seen from one task: by, the tasks that reach it,
+// and on, the tasks it reaches. Both resolve through ReachOf's rules, so
+// `b is in on(a)` and `a is in by(b)` are the same statement. The task itself
+// is in neither, and a pair with no bit and no visibility is left out. Both
+// are nil for an id not in the listing.
+func InfluenceOf(tasks []Task, id string) (by, on []Influence) {
+	v := newView(tasks)
+	self, ok := v.byID[id]
+	if !ok {
+		return nil, nil
+	}
+	others := make([]string, 0, len(v.ids))
+	for _, x := range v.ids {
+		if x == id {
+			continue
+		}
+		others = append(others, x)
+		for _, in := range v.influences(v.byID[x], []string{id}) {
+			in.Other = x
+			by = append(by, in)
+		}
+	}
+	return by, v.influences(self, others)
+}
+
+// influences is what holder reaches of each target, Other being the target.
+// The sets are resolved
+// once per holder, not per target.
+func (v view) influences(holder Task, targets []string) []Influence {
+	out := make([]Influence, len(targets))
+	visAll, vis := VisibleSet(holder.ID, holder.Scope, v.children)
+	for i, x := range targets {
+		out[i] = Influence{Other: x, Sees: visAll || vis[x]}
+	}
+	for bit := protocol.Capability(1); bit != 0 && bit <= protocol.Capability_All; bit <<= 1 {
+		all, set, ok := actionReach(holder, bit, v.children)
+		if !ok {
+			continue
+		}
+		for i, x := range targets {
+			if all || set[x] {
+				out[i].Bits = append(out[i].Bits, InfluenceBit{Bit: bit, Via: v.via(holder, bit, x)})
+			}
+		}
+	}
+	kept := out[:0]
+	for _, in := range out {
+		if len(in.Bits) > 0 || in.Sees {
+			kept = append(kept, in)
+		}
+	}
+	return kept
+}
+
+// via names the widest part of the bit's scope that holds target, which the
+// caller knows to be in the bit's reach. An id clause naming a descendant adds
+// nothing to a subtree base, so the tree is the answer there.
+func (v view) via(holder Task, bit protocol.Capability, target string) Via {
+	base, _, _ := holder.Scope.ForCap(bit)
+	switch base {
+	case protocol.ScopeBase_Global:
+		return ViaGlobal
+	case protocol.ScopeBase_Subtree:
+		seen := map[string]bool{}
+		for x := v.byID[target].Creator; x != "" && !seen[x]; x = v.byID[x].Creator {
+			if x == holder.ID {
+				if v.byID[target].Creator == holder.ID {
+					return ViaParent
+				}
+				return ViaAncestor
+			}
+			seen[x] = true
+		}
+	}
+	return ViaID
+}

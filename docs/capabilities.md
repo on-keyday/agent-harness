@@ -367,6 +367,15 @@ and the WebUI task rows; `ls --json` and `whoami --json` additionally
 carry `scope_by_cap`, the fully resolved capability→scope map, so a
 machine reader never redoes the override merge.
 
+`caps reach <id>` resolves it against the listed tasks: per capability, which
+tasks this one acts on and which it only sees. `caps reach --around <id>` puts
+the task in the middle instead, with the tasks that act on it above and the
+tasks it acts on below, each with the capabilities and why they reach (`parent`,
+`ancestor`, `id`, `global`). The TUI opens the same picture with `@`, the new
+WebUI from the task detail's ⇅ 影響の上下を見る. It covers what capabilities
+carry; a parent and its child can message each other without any. Run by a task,
+the upper side holds only the tasks that task can see, and says so.
+
 ## Seeing runners
 
 `runner_view` decides whether a caller is told anything that lists or

@@ -38,6 +38,7 @@ const ui = defineSlice("tasks", "ui", {
   treeDiagram: prefs.get("treeDiagram", "off") === "on",
   reach: null,     // {taskId, sel}
   whatIf: null,    // {result, reopen, what}
+  around: null,    // {taskId, trail}: the influence view, in the tree's place
   markBit: 0,      // 権限で強調: the capability whose holders are marked
   focusId: "",     // the node the caps audit pointed at, pulsed 2s
 });

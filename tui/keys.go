@@ -40,6 +40,7 @@ type mainKeyMap struct {
 	Execs           string
 	IdleWatchers    string
 	CapsAudit       string
+	Influence       string
 	Issues          string
 	CapsRequests    string
 	FinishedAll     string
@@ -107,6 +108,7 @@ var mainKeys = mainKeyMap{
 	Execs:           "e",
 	IdleWatchers:    "I",
 	CapsAudit:       "i",
+	Influence:       "@",
 	Issues:          "Y",
 	CapsRequests:    "J",
 	FinishedAll:     "H",
@@ -389,6 +391,8 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.ViewOnly}, Scope: scopeTasks, Do: (*App).onViewOnly, Short: "v view-only", Long: "attach read-only (no input forwarded)"},
 	{Keys: []string{mainKeys.Cancel}, Scope: scopeTasks, Do: (*App).onCancel, Short: "c cancel", Long: "cancel the selected task"},
 	{Keys: []string{mainKeys.ReGrant}, Scope: scopeTasks, Do: (*App).onReGrant, Short: "a re-grant", Long: "open the re-grant picker for the selected task's caps/scope (operator-only)"},
+	{Keys: []string{mainKeys.Influence}, Scope: scopeTasks, Do: (*App).onInfluence, OutsideHint: "who acts on a task: focus the tasks pane first", Short: "@ around",
+		Long: "the selected task in the middle: the tasks that act on it above, the tasks it acts on below, with the capabilities and why (caps reach --around); enter puts another task in the middle"},
 	{Keys: []string{mainKeys.SetParent}, Scope: scopeTasks, Do: (*App).onSetParent, Short: "A set parent", Long: "re-point the selected task's parent link (root / swap / another task; a task only inside its own subtree)"},
 	{Keys: []string{mainKeys.AwaitIdle, mainKeys.AwaitIdleNotify}, Scope: scopeTasks, Do: (*App).onAwaitIdle,
 		Short: "w/W watch", Long: "arm a one-shot watcher on the selected task, picking what to wake on: output quiet, the hooks' lifecycle, the program's status, any of them, or the next progress line (W notifies the operator)"},

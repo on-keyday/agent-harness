@@ -232,3 +232,78 @@ func TestReachOfResizeRidesAnAttach(t *testing.T) {
 		t.Errorf("resize without exec_view = %+v, want no reach", r)
 	}
 }
+
+// Both lists are ReachOf turned around: for every ordered pair and every bit,
+// `on` of the holder and `by` of the target say what ReachOf says.
+func TestInfluenceOfAgreesWithReachOf(t *testing.T) {
+	p, c := viewP0(), viewC0()
+	p.Caps |= protocol.Capability_ExecControl | protocol.Capability_ExecResize
+	p.Scope = Scope{Base: protocol.ScopeBase_Subtree, Overrides: []ScopeOverride{
+		{Caps: fileRead, Base: protocol.ScopeBase_None, IDs: []string{viewX}},
+	}}
+	tasks := viewTree(p, c)
+	find := func(ins []Influence, other string) (bits protocol.Capability, sees bool) {
+		for _, in := range ins {
+			if in.Other == other {
+				for _, b := range in.Bits {
+					bits |= b.Bit
+				}
+				return bits, in.Sees
+			}
+		}
+		return 0, false
+	}
+	has := func(all bool, ids []string, id string) bool {
+		for _, x := range ids {
+			all = all || x == id
+		}
+		return all
+	}
+	for _, h := range tasks {
+		_, on := InfluenceOf(tasks, h.ID)
+		vis := ReachOf(tasks, h.ID, protocol.Capability_None)
+		for _, x := range tasks {
+			if x.ID == h.ID {
+				continue
+			}
+			var want protocol.Capability
+			for bit := protocol.Capability(1); bit != 0 && bit <= protocol.Capability_All; bit <<= 1 {
+				if r := ReachOf(tasks, h.ID, bit); has(r.ActAll, r.Act, x.ID) {
+					want |= bit
+				}
+			}
+			wantSees := has(vis.SeeAll, vis.See, x.ID)
+			by, _ := InfluenceOf(tasks, x.ID)
+			if got, sees := find(on, x.ID); got != want || sees != wantSees {
+				t.Errorf("on(%s)[%s] = %v sees %v, want %v sees %v", h.ID[:2], x.ID[:2], got, sees, want, wantSees)
+			}
+			if got, sees := find(by, h.ID); got != want || sees != wantSees {
+				t.Errorf("by(%s)[%s] = %v sees %v, want %v sees %v", x.ID[:2], h.ID[:2], got, sees, want, wantSees)
+			}
+		}
+	}
+	if by, on := InfluenceOf(tasks, hexID(0xe)); by != nil || on != nil {
+		t.Errorf("unlisted id: by %v on %v", by, on)
+	}
+}
+
+func TestInfluenceVia(t *testing.T) {
+	g := Task{ID: viewP, Caps: cancel, Scope: Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{viewX, viewC}}}
+	mid := Task{ID: viewC, Creator: viewP}
+	leaf := Task{ID: hexID(0xe), Creator: viewC}
+	all := Task{ID: viewO, Caps: cancel, Scope: Scope{Base: protocol.ScopeBase_Global}}
+	tasks := []Task{g, mid, leaf, all, {ID: viewX}}
+	_, on := InfluenceOf(tasks, viewP)
+	got := map[string]Via{}
+	for _, in := range on {
+		got[in.Other] = in.Bits[0].Via
+	}
+	want := map[string]Via{viewC: ViaParent, leaf.ID: ViaAncestor, viewX: ViaID}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("via = %v, want %v", got, want)
+	}
+	by, _ := InfluenceOf(tasks, viewX)
+	if len(by) != 2 || by[0].Other != viewO || by[0].Bits[0].Via != ViaGlobal || by[1].Bits[0].Via != ViaID {
+		t.Errorf("by(X) = %+v", by)
+	}
+}

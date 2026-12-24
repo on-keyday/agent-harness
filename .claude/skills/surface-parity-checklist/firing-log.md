@@ -5783,3 +5783,17 @@ omitted: 24 for `credential rekey`, a task's `caps approve`, `schedule new --tas
 n/a:     the rest (no task or runner field, key, form, capability or agent launch change).
 missed:  24, found by the diff-only review: an open that fails after the ok answer lost its warning on the CLI and
          the WebUI, and a cascade repeated one change per task.
+
+## 2026-12-24 — `caps reach --around`: one task with what acts on it and what it acts on
+
+done:    1, 2 (exclusive with `--tree` / `--json`), 4 (`@`), 5 (`jj` as one message, tested), 7 (the
+         existing bridge function carries the flag), 8 (`influenceOf`), 21 (new WebUI task detail), 24
+         (`--cap` narrows it on every surface; the TUI's command line opens the screen instead of
+         printing), 31 (both counts print at 0), 34a (cards, not text, in the WebUI), 35 (tui.md,
+         capabilities.md, backlog.md), 36, 37, 39 (each row seen on a dummy harness: CLI, TUI in a PTY,
+         new WebUI at 1280 and 390 px).
+omitted: 6 (no button on the old WebUI page, whose replacement is in progress; its command line has the
+         flag), 32 (the new WebUI words the reasons in Japanese from Go's `via` values; the caps and the
+         condition are Go's text).
+n/a:     the rest (no task or runner field, request, capability or session default).
+missed:  none known.

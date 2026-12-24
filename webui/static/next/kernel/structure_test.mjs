@@ -75,8 +75,8 @@ function declarations() {
 }
 const DECL = declarations();
 
-test("B1: the registration map in main.go has the 194 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage, +4 runner roots, +3 agents condition: agentsUnbound, condNameText, storeKinds, +1 onOpenWarning)", () => {
-  assert.equal(EXPORTS.size, 194);
+test("B1: the registration map in main.go has the 195 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage, +4 runner roots, +3 agents condition: agentsUnbound, condNameText, storeKinds, +1 onOpenWarning, +1 influenceOf)", () => {
+  assert.equal(EXPORTS.size, 195);
 });
 
 test("an open's warning is shown by both pages", () => {

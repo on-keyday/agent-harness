@@ -88,7 +88,7 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
           onClick=${() => setUi({ chip: c })}>${CHIP_LABEL[c]} ${chipLabelCount(c, counts)}<//>`)}
     </div>
     <div class="tasks-toolbar-line">
-      <${Button} size="sm" pressed=${!ui.tree} onClick=${() => setUi({ tree: false, reach: null, whatIf: null })}>一覧<//>
+      <${Button} size="sm" pressed=${!ui.tree} onClick=${() => setUi({ tree: false, reach: null, whatIf: null, around: null })}>一覧<//>
       <${Button} size="sm" pressed=${ui.tree} onClick=${() => setUi({ tree: true })}>🌳 ツリー<//>
       <select class="tasks-order" value=${ui.order} aria-label="並び" title="並べ方 (state / repo / live は見出しで分ける)"
           onChange=${(e) => setUi({ order: e.currentTarget.value })}>

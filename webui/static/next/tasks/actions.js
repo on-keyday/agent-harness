@@ -34,14 +34,20 @@ async function quiet(p) {
 // harness.reachOf — the same authority functions `caps reach` prints.
 export function enterReach(taskId) {
   const first = (harness.reachOf({ taskId, sel: "view" }).bits || [])[0];
-  setUi({ tree: true, reach: { taskId, sel: first ? first.name : "view" }, whatIf: null });
+  setUi({ tree: true, reach: { taskId, sel: first ? first.name : "view" }, whatIf: null, around: null });
+  return invoke("navigate", "tasks");
+}
+
+// enterAround: the influence view with one task in the middle.
+export function enterAround(taskId) {
+  setUi({ tree: true, reach: null, whatIf: null, around: { taskId, trail: [] } });
   return invoke("navigate", "tasks");
 }
 
 // showInTree (tasks:C25 / F2): the tree with the node brought into view and
 // pulsed; capName, from the caps audit, marks that capability's holders.
 export function showInTree(taskId, opts = {}) {
-  const patch = { tree: true, reach: null, whatIf: null };
+  const patch = { tree: true, reach: null, whatIf: null, around: null };
   if (opts.capName) {
     const c = harness.capsAuditOrder().find((x) => x.name === opts.capName);
     if (c) patch.markBit = c.bit;
@@ -54,7 +60,7 @@ export function showInTree(taskId, opts = {}) {
 // showWhatIf (tasks:F4): a what-if answer (harness.whatIf) over the tree;
 // reopen returns to the dialog it came from with its edits.
 export function showWhatIf(result, opts = {}) {
-  setUi({ tree: true, reach: null, whatIf: { result, reopen: opts.reopen || null, what: opts.what || "" } });
+  setUi({ tree: true, reach: null, around: null, whatIf: { result, reopen: opts.reopen || null, what: opts.what || "" } });
   return invoke("navigate", "tasks");
 }
 
@@ -118,6 +124,7 @@ export async function run(actionId, t, extra = {}) {
     case "resumeDialog": return quiet(invoke("openResumeDialog", t));
     case "tree": return showInTree(t.id);
     case "reach": return enterReach(t.id);
+    case "around": return enterAround(t.id);
     case "whatIf": return quiet(invoke("openRegrant", t, { whatIf: true }));
     case "regrant": return quiet(invoke("openRegrant", t));
     case "parent": return quiet(invoke("openParent", t));

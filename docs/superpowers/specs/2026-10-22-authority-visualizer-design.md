@@ -55,6 +55,8 @@ the author chose it while writing; those rows are the ones to check.
 | V21 | Provenance has ONE rendering, `cli.AuthorityLabel` (`<source>@<actor> (<age>)`), on every surface — ls, TUI popup, WebUI row, caps audit, and Phase 3's marks. This replaces the per-surface wording the first draft invented (「見えない task」, Japanese tooltip phrases), which no decision asked for | operator (2026-10-22: 「統一でいいのでは」) |
 | V20 | "This scenario is a catalog case" is decided up to RENAMING: same tree shape, same caps and scope on each task, same change, task ids ignored (§ Matching a scenario to a case) | operator |
 | V22 | `caps reach --tree` draws the reached tasks in the creator tree as text, per task, under a flag rather than by default (the per-bit lines name tasks by id only) | operator (2026-11-03: a flag) |
+| V23 | One task in the middle, the tasks that influence it above, the tasks it influences below, parent-child authority included; on the CLI, the TUI and the new WebUI | operator (2026-12-24) |
+| V24 | One hop with re-centring; finished tasks with the same reasons folded; see-only tasks as a count; the old WebUI gets no button | operator (2026-12-24, accepted the proposal; the old WebUI's button: this spec) |
 | V19 | ~~The delegation bound lands after Phase 5~~ **Overtaken 2026-10-22**: the bound landed before Phase 3, inside `authority`, so Phases 3–5 show it from the start (Phase 3's `delegate` entry). Each feature still makes its own `TaskInfo` change | operator (2026-10-22: delegation first, then the visualizer) |
 
 ## Phases
@@ -258,6 +260,35 @@ task is nor where it sits. `--tree` appends the same answer per task:
   command line and the WebUI command input (`harness.capsReachText({tree})`)
   all print through it. The WebUI's graphical reach mode is unchanged.
 
+### Amendment (2026-12-24) — one task with both directions (V23, V24)
+
+The tree draws every task, so in a large fleet the tasks one task is entangled
+with sit far apart, and `caps reach` answers only the outgoing half. This view
+puts one task in the middle, the tasks that act on it above, the tasks it acts
+on below.
+
+- **What counts.** `authority.InfluenceOf` returns both lists through the same
+  `actionReach` / `VisibleSet` that `ReachOf` uses, so parent-child authority,
+  ids and global grants are all in it. One hop; putting another task in the
+  middle is how the next hop is read. A pair that reaches each other is on both
+  sides. Only what capabilities carry: a message between a parent and its child,
+  which needs no bit, and the operator are not drawn.
+- **Why.** Each capability carries the widest part of the holder's scope that
+  holds the target: `global`, `parent` / `ancestor` (a subtree base), `id`. Its
+  grant condition follows as `if <condition>`.
+- **Folding.** Finished tasks with the same reasons are one group that opens;
+  one alone is drawn as itself. Tasks that only see, or are only seen, are a
+  count that opens. Held bits that name no task are text beside the middle task.
+- **Partial listings.** The upper side is only as complete as the listing: over
+  a task's or a credential's, the report says so (`cli.PartialNote`).
+- **Surfaces.** `caps reach --around` prints it (exclusive with `--tree` and
+  `--json`); the JSON always carries the upper side as `acted_on_by`, with
+  `listing_complete`. In the TUI, `@` on the tasks pane or `--around` on its
+  command line opens a screen: enter puts a task in the middle or opens a group,
+  backspace goes back, `t` shows the task in the creator tree. In the new WebUI,
+  the task detail's 「⇅ 影響の上下を見る」 shows cards in the tree's place. The
+  old WebUI has the command line form only.
+
 ## Phase 4 — what-if on the live tree
 
 ### `authority.WhatIf`
@@ -413,7 +444,8 @@ the plan, and this table is checked back against the code at the end (item 39).
 | TUI detail popup, WebUI task row | 2 | provenance, the same label (V21) |
 | `caps audit` (CLI, TUI modal, WebUI) | 2 | provenance per holder |
 | WebUI tree, task sheet | 3 | reach mode, wider-than-parent marks |
-| CLI / TUI / WebUI command line | 3 | `caps reach`; `--tree` (V22) |
+| CLI / TUI / WebUI command line | 3 | `caps reach`; `--tree` (V22); `--around` (V23) |
+| TUI screen (`@`), new WebUI task detail | 3 | one task with both directions (V23) |
 | WebUI re-grant dialog, task sheet | 4 | what-if mode |
 | CLI / TUI / WebUI command line | 4 | `caps what-if` |
 | WebUI new tab | 5 | practice tree + catalog |

@@ -53,6 +53,7 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.rootsModal.IsOpen() }, (*App).inRootsModal},
 	{func(a *App) bool { return a.idleWatchersModal.IsOpen() }, (*App).inIdleWatchersModal},
 	{func(a *App) bool { return a.capsAuditModal.IsOpen() }, (*App).inCapsAuditModal},
+	{func(a *App) bool { return a.influence.IsOpen() }, (*App).inInfluence},
 	{func(a *App) bool { return a.forwardsModal.IsOpen() }, (*App).inForwardsModal},
 	// Opened from the grid (E) and drawn over it, so it comes first.
 	{func(a *App) bool { return a.bgform.IsOpen() }, (*App).inBgForm},
@@ -1422,6 +1423,40 @@ func (a *App) inCapsAuditModal(msg tea.KeyMsg) tea.Cmd {
 	case "t":
 		if c, ok := a.capsAuditModal.SelectedCap(); ok {
 			a.markBit(c)
+		}
+	}
+	return nil
+}
+
+// The influence screen: move, put another task in the middle, go back, or
+// leave for the creator tree.
+func (a *App) inInfluence(msg tea.KeyMsg) tea.Cmd {
+	// A fast `jj` arrives as one KeyRunes message; take it a key at a time.
+	if msg.Type == tea.KeyRunes && len(msg.Runes) > 1 {
+		var cmds []tea.Cmd
+		for _, r := range msg.Runes {
+			if !a.influence.IsOpen() {
+				break
+			}
+			cmds = append(cmds, a.inInfluence(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}))
+		}
+		return tea.Batch(cmds...)
+	}
+	switch msg.String() {
+	case "esc", "q":
+		a.influence.Close()
+	case "up", "k":
+		a.influence.Move(-1)
+	case "down", "j":
+		a.influence.Move(1)
+	case "enter":
+		a.influence.Enter()
+	case "backspace":
+		a.influence.Back()
+	case "t":
+		if id := a.influence.Selected(); id != "" {
+			a.influence.Close()
+			a.jumpToTask(id)
 		}
 	}
 	return nil

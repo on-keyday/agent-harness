@@ -74,4 +74,6 @@ as "nothing reaches".
 
 - No separate toggle for grant edges. Add one when a dense fleet makes the
   edges unreadable.
-- No reverse view ("who can reach me"). The arrowheads give it on the graph.
+- ~~No reverse view ("who can reach me"). The arrowheads give it on the graph.~~
+  Built 2026-12-24 as a view of its own, not on this graph
+  (`2026-10-22-authority-visualizer-design.md`, Amendment 2026-12-24).

@@ -803,7 +803,10 @@ and the scope forms (`--json` for the machine-readable form).
   action ids and (`see +N`) as view-only ids — computed as the server checks
   the spawn. `caps reach <worker-id>` afterwards shows what the worker holds.
   Its `wider than parent:` line reads `not computed` for you: your listing has
-  gaps, and only an operator's comparison is trustworthy.
+  gaps, and only an operator's comparison is trustworthy. `caps reach --around
+  <id>` shows both directions, the tasks that act on it and the tasks it acts
+  on, with why each capability reaches; for you the first half lacks the tasks
+  you cannot see.
 - **Try the spawn before you send it: `harness-cli caps what-if <your-id>
   --spawn --caps … --scope …`.** It applies the server's spawn rules to your
   listing and sends nothing: the child (`new`) with the caps and scope it would

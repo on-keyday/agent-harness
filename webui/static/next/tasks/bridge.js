@@ -5,6 +5,7 @@
 //
 //   orderTasks      the list's order and groups (cli.OrderTasks)
 //   reachOf         reach mode (tasks:F3, C26)
+//   influenceOf     the influence view: what acts on a task, what it acts on
 //   capsAuditOrder  権限で強調's selector (tasks:F2)
 //   cancel          ✕ Cancel (tasks:C35)
 //   progressClear   🧹 進捗を消す (tasks:C12)
@@ -18,6 +19,6 @@
 import { bridgeFor } from "../kernel/bridge.js";
 
 export const harness = bridgeFor("tasks", [
-  "orderTasks", "reachOf", "capsAuditOrder", "cancel", "progressClear", "sessionMode",
+  "orderTasks", "reachOf", "influenceOf", "capsAuditOrder", "cancel", "progressClear", "sessionMode",
   "restorable", "restore", "prune", "transcriptLastMessage", "transcriptTiming", "transcriptUsage",
 ]);

@@ -240,6 +240,7 @@ func main() {
 		"capsAuditText":         js.FuncOf(harnessCapsAuditText),
 		"capsReachText":         js.FuncOf(harnessCapsReachText),
 		"reachOf":               js.FuncOf(harnessReachOf),
+		"influenceOf":           js.FuncOf(harnessInfluenceOf),
 		"capsWhatIfText":        js.FuncOf(harnessCapsWhatIfText),
 		"whatIf":                js.FuncOf(harnessWhatIf),
 		"capsAuditOrder":        js.FuncOf(harnessCapsAuditOrder),
@@ -1344,10 +1345,10 @@ func harnessCapsAuditText(this js.Value, args []js.Value) any {
 // harnessCapsReachText is `caps reach` in the command input: the CLI's report
 // from the same writer, over a fresh listing.
 //
-//	harness.capsReachText({taskId, cap, json, tree}) -> Promise<string>
+//	harness.capsReachText({taskId, cap, json, tree, around}) -> Promise<string>
 func harnessCapsReachText(this js.Value, args []js.Value) any {
 	var id, name string
-	var asJSON, tree bool
+	var asJSON, tree, around bool
 	if len(args) > 0 && args[0].Type() == js.TypeObject {
 		if v := args[0].Get("taskId"); v.Type() == js.TypeString {
 			id = v.String()
@@ -1357,6 +1358,7 @@ func harnessCapsReachText(this js.Value, args []js.Value) any {
 		}
 		asJSON = args[0].Get("json").Truthy()
 		tree = args[0].Get("tree").Truthy()
+		around = args[0].Get("around").Truthy()
 	}
 	return capsAuditPromise("caps reach", func(tasks []protocol.TaskInfo) (js.Value, error) {
 		var focus protocol.Capability
@@ -1373,7 +1375,7 @@ func harnessCapsReachText(this js.Value, args []js.Value) any {
 			return js.Undefined(), err
 		}
 		var buf strings.Builder
-		if err := cli.WriteReachReport(&buf, r, cli.ReachFormatOf(asJSON, tree)); err != nil {
+		if err := cli.WriteReachReport(&buf, r, cli.ReachFormatOf(asJSON, tree, around)); err != nil {
 			return js.Undefined(), err
 		}
 		return js.ValueOf(buf.String()), nil
@@ -1449,6 +1451,49 @@ func harnessReachOf(this js.Value, args []js.Value) any {
 		"actAll": r.ActAll, "seeAll": r.SeeAll,
 		"act": strs(r.Act), "see": strs(r.See), "bits": bits,
 	})
+}
+
+// harnessInfluenceOf is `caps reach --around` over lastListing: the task in the
+// middle, the tasks that act on it (by) and the tasks it acts on (on). null
+// when the task is not in the listing.
+//
+//	harness.influenceOf({taskId}) -> {by, on, untargeted}
+//	  by / on: {count, groups: [{links: [{caps, via, condition}], ids}], seeOnly: [id]}; a group of several ids is finished tasks
+func harnessInfluenceOf(this js.Value, args []js.Value) any {
+	id := ""
+	if len(args) > 0 && args[0].Type() == js.TypeObject {
+		if v := args[0].Get("taskId"); v.Type() == js.TypeString {
+			id = v.String()
+		}
+	}
+	// The WebUI is an operator surface: no visibility rank narrows its listing.
+	in, err := cli.BuildInfluence(lastListing, id, 0, true)
+	if err != nil {
+		return js.Null()
+	}
+	ids := func(peers []cli.InfluencePeer) []any {
+		out := make([]any, 0, len(peers))
+		for _, p := range peers {
+			out = append(out, p.ID)
+		}
+		return out
+	}
+	side := func(s cli.InfluenceSide) map[string]any {
+		groups := make([]any, 0, len(s.Groups))
+		for _, g := range s.Groups {
+			links := make([]any, 0, len(g.Links))
+			for _, l := range g.Links {
+				links = append(links, map[string]any{"caps": cli.CapsLabel(l.Caps), "via": string(l.Via), "condition": l.Condition})
+			}
+			groups = append(groups, map[string]any{"links": links, "ids": ids(g.Peers)})
+		}
+		return map[string]any{"count": float64(s.Count()), "groups": groups, "seeOnly": ids(s.SeeOnly)}
+	}
+	untargeted := ""
+	if in.Untargeted != 0 {
+		untargeted = cli.CapsLabel(in.Untargeted)
+	}
+	return js.ValueOf(map[string]any{"by": side(in.By), "on": side(in.On), "untargeted": untargeted})
 }
 
 // taskTreeOf is the creator tree's nodes and grant edges over a listing: the

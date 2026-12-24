@@ -969,11 +969,11 @@ test("caps reach dispatches its report", async () => {
   const ID = "a".repeat(32);
   const r = await run(`caps reach ${ID} --cap cancel --json`, { capsReachText: "{}" });
   assert.equal(r.err, undefined);
-  eq(r.calls, [["capsReachText", { taskId: ID, cap: "cancel", json: true, tree: false }]]);
+  eq(r.calls, [["capsReachText", { taskId: ID, cap: "cancel", json: true, tree: false, around: false }]]);
   assert.equal(r.out, "{}");
   const t = await run(`caps reach ${ID} --tree`, { capsReachText: "  reach tree (by creator):\n" });
   assert.equal(t.err, undefined);
-  eq(t.calls, [["capsReachText", { taskId: ID, cap: "", json: false, tree: true }]]);
+  eq(t.calls, [["capsReachText", { taskId: ID, cap: "", json: false, tree: true, around: false }]]);
 });
 
 // caps set: the re-grant the 🔑 dialog applies, typed. Only the halves named

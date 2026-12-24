@@ -1034,7 +1034,7 @@ func (h cliVerbs) CapsReach(a verb.CapsReachAction) error {
 		if err != nil {
 			return err
 		}
-		return cli.WriteReachReport(h.stdout(), r, cli.ReachFormatOf(a.JSON, a.Tree))
+		return cli.WriteReachReport(h.stdout(), r, cli.ReachFormatOf(a.JSON, a.Tree, a.Around))
 	})
 }
 

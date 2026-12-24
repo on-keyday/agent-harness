@@ -158,7 +158,10 @@ sends the task's own agent args again), `y` puts that resume on the command
 line, its args spelled out as `--agent-arg`s, to edit before Enter, `d`
 detail (`Enter` on the task table does nothing: it followed the task log,
 which is retired), `c` cancel, `a` re-grant caps/scope, `i`
-who holds which capability (`caps audit`), `w`/`W` arm a watcher on the
+who holds which capability (`caps audit`), `@` the selected task in the middle
+with the tasks that act on it above and the tasks it acts on below (`caps reach
+--around`; `Enter` puts another one in the middle, `Backspace` goes back, `t`
+shows it in the creator tree), `w`/`W` arm a watcher on the
 selected task, picking what to wake on — output quiet, the hooks' lifecycle,
 the program's status, any of them, or the next progress line (`W` fires as an
 operator notification), `X` empties its

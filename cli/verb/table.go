@@ -3298,6 +3298,7 @@ var Verbs = []VerbSpec{
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List},
 		WebUIDispatch: WebUIDispatch{Fn: "capsReachText"},
 		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/influencemodal.go:InfluenceModal"},
 			{Surface: WebUI, At: "webui/index.html#task-tree-reach"},
 		},
 		Notes: []string{
@@ -3307,8 +3308,10 @@ var Verbs = []VerbSpec{
 		Args:   []Arg{{Name: "task-id", Type: ArgTaskID, Field: "TaskID"}},
 		// --json carries every id in full and the listing carries created_by,
 		// so a consumer joins the two itself — as `ls --tree` / `ls --json`.
-		Exclusive: []Rule{{Flags: []string{"tree", "json"}}},
+		Exclusive: []Rule{{Flags: []string{"tree", "json", "around"}}},
 		Flags: []Flag{
+			{Name: "around", Type: FlagBool, Default: false, Field: "Around",
+				Help: "the task in the middle instead: the tasks that act on it above, the tasks it acts on below, each with the capabilities and why (parent, ancestor, id, global); the TUI opens it as a screen"},
 			{Name: "cap", Type: FlagString, Default: "", Field: "Cap", Help: "show one capability's reach only"},
 			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", CmdlineSurfaces: CLI | WebUI,
 				SurfaceReason: "the TUI prints into its command output, which has no JSON form; the WebUI prints the object into its command output as `caps audit --json` does",
@@ -3330,7 +3333,7 @@ var Verbs = []VerbSpec{
 			}
 			return nil
 		},
-		Examples: []string{"caps reach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "caps reach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --cap cancel", "caps reach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --tree"},
+		Examples: []string{"caps reach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "caps reach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --cap cancel", "caps reach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --tree", "caps reach aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --around"},
 	},
 	{
 		// What a caps set, a spawn or a set-parent WOULD change, before it is

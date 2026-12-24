@@ -692,11 +692,12 @@ the (verb, surface) pairs that break it today. The list fails in both
 directions, so an entry has to leave when its screen is declared.
 
 **Evidence** (2026-12-05, the `screenGaps` literal): 35 verbs. `schedule edit`
-and `schedule new` have left the list since 2026-11-27 (37).
+and `schedule new` have left the list since 2026-11-27 (37), and `caps reach`
+since (2026-12-24; the lists below are without it).
 
 - No screen on either UI (6): `caps`, `caps set-defaults`, `prune`, `restore`,
   `session rename`, `session stream turn`.
-- No TUI screen (20): `caps reach`, `caps what-if`, `credential new`,
+- No TUI screen (19): `caps what-if`, `credential new`,
   `record get` / `off` / `on` / `rm`, `session kill`,
   `session ls`, `session stream answer` / `approve` / `finish` / `interrupt`,
   `ssh-gateway status` / `stop`, `transcript get`, `workspace detach` / `rm` /

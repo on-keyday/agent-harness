@@ -193,6 +193,9 @@ type App struct {
 	idleWatchersModal IdleWatchersModal
 	// capsAuditModal lists, per capability, the tasks holding it; opened with `i`.
 	capsAuditModal CapsAuditModal
+	// influence is one task with what acts on it and what it acts on; opened
+	// with `@` or `caps reach --around`.
+	influence InfluenceModal
 	// auditPins are tasks the caps audit pointed the tree at (a jump target, or
 	// a marked bit's holders) and their creator chains, kept in the task table
 	// past its history cut until the next jump, t, or T.
@@ -2174,6 +2177,7 @@ func (a *App) updateWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	a.rootsModal.SetSize(a.width, a.overlayHeight())
 	a.idleWatchersModal.SetSize(a.width, a.overlayHeight())
 	a.capsAuditModal.SetSize(a.width, a.overlayHeight())
+	a.influence.SetSize(a.width, a.overlayHeight())
 	a.boardModal.SetSize(a.width, a.overlayHeight())
 	a.gitModal.SetSize(a.width, a.overlayHeight())
 	a.grid.SetSize(a.width, a.overlayHeight())
@@ -2716,6 +2720,9 @@ func (a *App) overlayView() (string, bool) {
 	if a.capsAuditModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.capsAuditModal.View()), true
 	}
+	if a.influence.IsOpen() {
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.influence.View()), true
+	}
 	if a.forwardsModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.forwardsModal.View()), true
 	}
@@ -2940,15 +2947,19 @@ func (a *App) refreshTasksTable() {
 	if a.capsAuditModal.IsOpen() {
 		a.capsAuditModal.SetTasks(a.auditTasks())
 	}
+	if a.influence.IsOpen() {
+		a.influence.SetTasks(a.auditTasks())
+	}
 }
 
 // snapshotFinished is the bound this TUI's snapshots ask for: every finished
-// task when H asked for them, and also while the caps audit is open or has
+// task when H asked for them, and also while the caps audit or the influence
+// screen (`@`, which counts ended tasks the same way) is open or the audit has
 // pinned rows, because the audit counts ended tasks however old (a resume
 // brings their caps back). In that second case the table still cuts to the
 // default itself (refreshTasksTable), so only the audit sees the rest.
 func (a *App) snapshotFinished() uint32 {
-	if a.allFinished || a.capsAuditModal.IsOpen() || len(a.auditPins) > 0 {
+	if a.allFinished || a.capsAuditModal.IsOpen() || a.influence.IsOpen() || len(a.auditPins) > 0 {
 		return verb.FinishedAll
 	}
 	return verb.FinishedDefault

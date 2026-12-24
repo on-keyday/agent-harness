@@ -1083,7 +1083,7 @@ func (h tuiVerbs) CapsAudit(v verb.CapsAuditAction) tea.Cmd {
 }
 
 // CapsReach prints `caps reach` for one task into the command output, over
-// the listing this session already holds.
+// the listing this session already holds; --around opens the influence screen.
 func (h tuiVerbs) CapsReach(v verb.CapsReachAction) tea.Cmd {
 	a := h.a
 	full, errStr := a.resolveTaskIDPrefix(v.TaskID)
@@ -1095,16 +1095,18 @@ func (h tuiVerbs) CapsReach(v verb.CapsReachAction) tea.Cmd {
 	if v.Cap != "" {
 		focus, _ = verb.ParseCaps(v.Cap) // Validate already proved it one bit
 	}
+	if v.Around {
+		return a.openInfluence(full, focus)
+	}
 	// The aged listing, as every view reads it, so granter=… (age) advances
 	// between snapshots.
-	kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Tui)
-	r, err := cli.BuildReachReport(a.auditTasks(), full, focus, kind != protocol.ClientKind_Agent && kind != protocol.ClientKind_Credential)
+	r, err := cli.BuildReachReport(a.auditTasks(), full, focus, listingComplete())
 	if err != nil {
 		a.cmdresult.Append(ErrorStyle.Render(err.Error()))
 		return nil
 	}
 	var b strings.Builder
-	_ = cli.WriteReachReport(&b, r, cli.ReachFormatOf(false, v.Tree))
+	_ = cli.WriteReachReport(&b, r, cli.ReachFormatOf(false, v.Tree, false))
 	for _, l := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {
 		a.cmdresult.Append(l)
 	}

@@ -341,7 +341,6 @@ func TestDefinesEntryPointIsADefinitionNotAMention(t *testing.T) {
 // surface's entry must go with it.
 var screenGaps = map[string]Surface{
 	"caps":                     TUI | WebUI,
-	"caps reach":               TUI,
 	"caps set-defaults":        TUI | WebUI,
 	"caps what-if":             TUI,
 	"credential bind":          TUI | WebUI, // buildable, as credential keygen
