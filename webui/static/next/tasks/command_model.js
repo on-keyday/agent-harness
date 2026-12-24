@@ -1,6 +1,5 @@
 // The command screen's model (tasks:H1, IA §8.5 K1-K7): what a pasted text
-// becomes before it runs, the history, and the output split into one block
-// per run. No DOM, no Preact.
+// becomes before it runs, and the output split into one block per run. No DOM, no Preact.
 //
 // The verbs themselves are not here: a line runs through the classic
 // runVerbCommand with the kernel's ctx (kernel/command.js), the same dispatch
@@ -31,6 +30,12 @@ export function stripCli(line) {
   return m ? { line: line.slice(m[0].length).trim(), stripped: true } : { line: line.trim(), stripped: false };
 }
 
+// squeeze: runs of white space outside quotes become one space; inside quotes
+// they are part of the argument.
+function squeeze(line) {
+  return line.replace(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\s+/g, (m) => (/^\s/.test(m) ? " " : m));
+}
+
 // parsePaste (K3): a pasted text → the commands it holds. A trailing "\" joins
 // a line to the next (a shell continuation); every other line break starts a
 // new command. Blank lines and `#` comment lines are dropped.
@@ -49,18 +54,19 @@ export function parsePaste(text) {
   const commands = [];
   for (const l of logical) {
     if (!l.trim() || /^\s*#/.test(l)) continue;
-    const { line, stripped } = stripCli(l.replace(/\s+/g, " "));
+    const { line, stripped } = stripCli(squeeze(l));
     if (!line) continue;
     commands.push({ line, stripped, shell: shellToken(line) });
   }
   return commands;
 }
 
-// pushHistory (K5): newest first, no adjacent duplicate, at most max. Kept in
-// memory only: a pasted line may carry a secret, so it is not stored.
-export function pushHistory(history, line, max = 50) {
-  const next = [line, ...history.filter((h) => h !== line)];
-  return next.slice(0, max);
+// historyLabel: a history button's text. Ids are shortened first, so the cut
+// falls on the command and not in the middle of an id; the button puts back
+// the whole line.
+export function historyLabel(line, max = 56) {
+  const s = line.replace(/\b([0-9a-f]{8})[0-9a-f]{24}\b/g, "$1…");
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
 // blocksOf (K7): the command output (kernel/command.js: every run echoes

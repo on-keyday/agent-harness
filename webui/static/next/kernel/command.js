@@ -89,6 +89,24 @@ export function echo(text) {
   output.set(next.length > MAX_OUTPUT_LINES ? next.slice(next.length - MAX_OUTPUT_LINES) : next);
 }
 
+// The run history, newest first. It lives for the page's lifetime only (K5): a
+// line may carry a secret, so it is not written to storage.
+const history = defineSlice("kernel", "commandHistory", []);
+export const commandHistory = { get: history.get, id: history.id };
+
+// pushHistory: no repeat, at most max.
+export function pushHistory(list, line, max = 50) {
+  return [line, ...list.filter((h) => h !== line)].slice(0, max);
+}
+
+// echoCommand starts a run's block in the output and puts its line in the
+// history. The line is one the box can run again: a button that starts a run
+// passes the whole command, not a shortened form of it.
+export function echoCommand(line) {
+  history.set(pushHistory(history.get(), line));
+  echo(`> ${line}`);
+}
+
 const contributed = new Map();
 
 // contribute(unit, {key: fn}): a unit supplies the ctx keys CTX assigns to it.
@@ -135,7 +153,7 @@ const ctx = buildCtx();
 export async function runCommand(line) {
   const text = String(line).trim();
   if (!text) return;
-  echo(`> ${text}`);
+  echoCommand(text);
   try {
     const out = await runVerbCommand(tokenize(text), ctx);
     if (out !== undefined) echo(out);

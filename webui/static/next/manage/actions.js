@@ -12,7 +12,8 @@ import { Row } from "../kit/row.js";
 import { Dialog } from "../kit/dialog.js";
 import { askConfirm } from "../kit/dialog.js";
 import { invoke } from "../kernel/intents.js";
-import { echo } from "../kernel/command.js";
+import { echo, echoCommand } from "../kernel/command.js";
+import { execLine } from "../kernel/exec_line.js";
 import {
   actionFormModel, actionFormToObject, actionFormRenameParam, actionFormRemoveParam, actionFormErrors,
   actionFormSetElementIx, actionRunModel, actionRunValueSpecs,
@@ -141,7 +142,7 @@ function ActionRun({ task, onClose }) {
     const r = actionRunValueSpecs(a, vals);
     if (r.error) { setErr(r.error); return; }
     onClose();
-    echo(`> exec ${host ? "--host " : ""}${task.id.slice(0, 12)}… --action ${a.name} ${r.specs.map((s) => `--value ${s}`).join(" ")}`);
+    echoCommand(execLine(task.id, { action: a.name, valueSpecs: r.specs, host }));
     try {
       const out = await invoke("execToOutput", task.id, [], { action: a.name, valueSpecs: r.specs, host });
       if (typeof out === "string") report(out);

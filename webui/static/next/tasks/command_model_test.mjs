@@ -1,7 +1,7 @@
 // node --test webui/static/next/tasks/command_model_test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePaste, stripCli, shellToken, pushHistory, blocksOf } from "./command_model.js";
+import { parsePaste, stripCli, shellToken, historyLabel, blocksOf } from "./command_model.js";
 
 test("K1: a leading harness-cli is dropped and said so", () => {
   assert.deepEqual(stripCli("harness-cli ls --json"), { line: "ls --json", stripped: true });
@@ -26,10 +26,16 @@ test("K4: shell syntax outside quotes stops the line; inside quotes it is text",
   assert.equal(parsePaste("harness-cli ls | head")[0].shell, "|");
 });
 
-test("K5: history is newest first, without a repeat, bounded", () => {
-  let h = [];
-  for (const l of ["a", "b", "a", "c"]) h = pushHistory(h, l, 3);
-  assert.deepEqual(h, ["c", "a", "b"]);
+test("a history button shows the command, not a whole id", () => {
+  assert.equal(historyLabel("exec --shell 0123456789abcdef0123456789abcdef -- 'git status'"), "exec --shell 01234567… -- 'git status'");
+  assert.equal(historyLabel("x".repeat(57)), "x".repeat(55) + "…");
+});
+
+test("white space is squeezed outside quotes and kept inside them", () => {
+  const line = (t) => parsePaste(t)[0].line;
+  assert.equal(line("harness-cli  ls   --json"), "ls --json");
+  assert.equal(line(`exec  X --  "a  \\"b  c"  'd  e'`), `exec X -- "a  \\"b  c" 'd  e'`);
+  assert.equal(line("notify  it's   late"), "notify it's late");
 });
 
 test("K7: task-event lines gather into blocks of their own and do not end a run", () => {

@@ -3,7 +3,8 @@
 // (kernel/intents.js); the few the old sheet ran itself through the bridge —
 // cancel, clear progress, the run-mode switch — run here.
 import { invoke } from "../kernel/intents.js";
-import { echo } from "../kernel/command.js";
+import { echo, echoCommand } from "../kernel/command.js";
+import { execLine } from "../kernel/exec_line.js";
 import { askConfirm, askText } from "../kit/dialog.js";
 import { pushNotice } from "../kit/notice.js";
 import { writeText } from "../kit/clipboard.js";
@@ -139,7 +140,7 @@ export async function run(actionId, t, extra = {}) {
       });
       if (asked === null) return;
       const { value: line, checked: host } = asked;
-      echo(`> exec ${host ? "--host " : ""}${id12(t)} ${line}`);
+      echoCommand(execLine(t.id, { line, host }));
       await invoke("navigate", "command");
       // The LINE goes to the runner's shell, not a split argv
       // (main.js:9009-9014): `ls | wc -l` is the first thing anyone tries.

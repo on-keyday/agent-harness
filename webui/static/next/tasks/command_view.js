@@ -10,14 +10,10 @@ import { Button } from "../kit/button.js";
 import { writeText } from "../kit/clipboard.js";
 import { pushNotice } from "../kit/notice.js";
 import { useSlice } from "../kernel/use_store.js";
-import { runCommand, commandOutput, echo, EVENT_MARK } from "../kernel/command.js";
-import { parsePaste, pushHistory, blocksOf, FOLD_LINES } from "./command_model.js";
+import { runCommand, commandOutput, commandHistory, echo, EVENT_MARK } from "../kernel/command.js";
+import { parsePaste, historyLabel, blocksOf, FOLD_LINES } from "./command_model.js";
 
-// The history lives for the page's lifetime only (K5): a pasted line may carry
-// a secret, so it is not written to storage.
-let history = [];
-
-function Block({ b, last }) {
+function Block({ b, last, again }) {
   const [open, setOpen] = useState(false);
   const long = b.out.length > FOLD_LINES;
   const shown = long && !open ? b.out.slice(0, FOLD_LINES) : b.out;
@@ -29,6 +25,7 @@ function Block({ b, last }) {
     <div class="tasks-cmd-block-head">
       <span class="tasks-cmd-line">${b.line ? `> ${b.line}` : b.event ? "(task event)" : "(結果)"}</span>
       ${b.event ? null : html`<span class=${b.error ? "tasks-err" : "tasks-dim"}>${b.error ? "✗" : "✓"}</span>`}
+      ${b.line ? html`<${Button} variant="ghost" size="sm" title="このコマンドを入力欄に戻す (まだ実行しない)" onClick=${() => again(b.line)}>↻ 入力欄へ<//>` : null}
       <${Button} variant="ghost" size="sm" title="この結果をコピー" onClick=${copy}>⧉<//>
     </div>
     ${shown.length ? html`<pre class="tasks-cmd-out">${shown.join("\n")}</pre>` : null}
@@ -39,8 +36,10 @@ function Block({ b, last }) {
 export function CommandView() {
   const lines = useSlice(commandOutput) || [];
   const [text, setText] = useState("");
-  const [, bump] = useState(0);
+  const history = useSlice(commandHistory) || [];
   const end = useRef(null);
+  const input = useRef(null);
+  const again = (line) => { setText(line); if (input.current) input.current.focus(); };
   const blocks = blocksOf(lines, EVENT_MARK);
   const commands = parsePaste(text);
   const blocked = commands.find((c) => c.shell);
@@ -50,7 +49,6 @@ export function CommandView() {
   const runAll = async () => {
     if (!commands.length || blocked) return;
     for (const c of commands) {
-      history = pushHistory(history, c.line);
       const before = commandOutput.get().length;
       await runCommand(c.line);
       if (c.stripped) echo("(先頭の harness-cli を省いて実行した)");
@@ -58,7 +56,6 @@ export function CommandView() {
       if (commandOutput.get().slice(Math.max(0, before - 1)).some((l) => l.startsWith("error: "))) break;
     }
     setText("");
-    bump((n) => n + 1);
   };
 
   const plan = !text.trim() ? "harness-cli で始まる行をそのまま貼れる。改行で区切ると複数のコマンド、行末の \\ は次の行へ続く"
@@ -67,14 +64,14 @@ export function CommandView() {
 
   return html`<div class="tasks-cmd">
     <div class="tasks-cmd-blocks" aria-live="polite">
-      ${blocks.length ? blocks.map((b, i) => html`<${Block} key=${i} b=${b} last=${i === blocks.length - 1} />`)
+      ${blocks.length ? blocks.map((b, i) => html`<${Block} key=${i} b=${b} last=${i === blocks.length - 1} again=${again} />`)
         : html`<p class="tasks-empty">help で全コマンドの一覧</p>`}
       <div ref=${end}></div>
     </div>
     ${history.length ? html`<div class="tasks-cmd-history" aria-label="履歴">
-      ${history.slice(0, 8).map((h) => html`<${Button} key=${h} size="sm" title=${h} onClick=${() => setText(h)}>${h.length > 40 ? `${h.slice(0, 39)}…` : h}<//>`)}
+      ${history.slice(0, 8).map((h) => html`<${Button} key=${h} size="sm" title=${h} onClick=${() => again(h)}>${historyLabel(h)}<//>`)}
     </div>` : null}
-    <textarea class="tasks-cmd-input" rows="3" value=${text} aria-label="コマンド" spellcheck="false" autocapitalize="off"
+    <textarea ref=${input} class="tasks-cmd-input" rows="3" value=${text} aria-label="コマンド" spellcheck="false" autocapitalize="off"
       placeholder="例: harness-cli ls"
       onInput=${(e) => setText(e.currentTarget.value)}
       onKeyDown=${(e) => {

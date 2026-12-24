@@ -128,7 +128,7 @@
 .tasks-cmd-block { border: 1px solid var(--border-soft); border-radius: 4px; background: var(--surface); min-width: 0; }
 .tasks-cmd-block-error { border-color: var(--danger-border); }
 .tasks-cmd-block-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.2rem 0.2rem 0.2rem 0.5rem; border-bottom: 1px solid var(--border-soft); }
-.tasks-cmd-line { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, monospace; font-size: 0.85em; overflow-wrap: anywhere; }
+.tasks-cmd-line { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, monospace; font-size: 0.85em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tasks-cmd-out { margin: 0; padding: 0.4rem 0.5rem; font-size: 0.8em; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tasks-cmd-input { font-family: ui-monospace, monospace; min-height: 5.5rem; resize: vertical; }
 .tasks-cmd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
