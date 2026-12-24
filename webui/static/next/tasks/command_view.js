@@ -10,7 +10,7 @@ import { Button } from "../kit/button.js";
 import { writeText } from "../kit/clipboard.js";
 import { pushNotice } from "../kit/notice.js";
 import { useSlice } from "../kernel/use_store.js";
-import { runCommand, commandOutput, commandHistory, echo, EVENT_MARK } from "../kernel/command.js";
+import { runCommand, commandOutput, commandHistory, echo } from "../kernel/command.js";
 import { parsePaste, historyLabel, blocksOf, FOLD_LINES } from "./command_model.js";
 
 function Block({ b, last, again }) {
@@ -23,8 +23,8 @@ function Block({ b, last, again }) {
   };
   return html`<section class=${`tasks-cmd-block${b.error ? " tasks-cmd-block-error" : ""}`} data-last=${last ? "1" : undefined}>
     <div class="tasks-cmd-block-head">
-      <span class="tasks-cmd-line">${b.line ? `> ${b.line}` : b.event ? "(task event)" : "(結果)"}</span>
-      ${b.event ? null : html`<span class=${b.error ? "tasks-err" : "tasks-dim"}>${b.error ? "✗" : "✓"}</span>`}
+      <span class="tasks-cmd-line">${b.line ? `> ${b.line}` : "(結果)"}</span>
+      <span class=${b.error ? "tasks-err" : "tasks-dim"}>${b.error ? "✗" : "✓"}</span>
       ${b.line ? html`<${Button} variant="ghost" size="sm" title="このコマンドを入力欄に戻す (まだ実行しない)" onClick=${() => again(b.line)}>↻ 入力欄へ<//>` : null}
       <${Button} variant="ghost" size="sm" title="この結果をコピー" onClick=${copy}>⧉<//>
     </div>
@@ -40,7 +40,7 @@ export function CommandView() {
   const end = useRef(null);
   const input = useRef(null);
   const again = (line) => { setText(line); if (input.current) input.current.focus(); };
-  const blocks = blocksOf(lines, EVENT_MARK);
+  const blocks = blocksOf(lines);
   const commands = parsePaste(text);
   const blocked = commands.find((c) => c.shell);
 

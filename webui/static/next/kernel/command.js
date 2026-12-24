@@ -74,15 +74,6 @@ export const MAX_OUTPUT_LINES = 2000;
 const output = defineSlice("kernel", "commandOutput", []);
 export const commandOutput = { get: output.get, id: output.id };
 
-// EVENT_MARK starts a task-event line (echoEvent). blocksOf gathers these into
-// blocks of their own, so an event that lands while a command runs does not
-// read as that command's output.
-export const EVENT_MARK = "\u23f1 ";
-
-export function echoEvent(line) {
-  echo(EVENT_MARK + line);
-}
-
 export function echo(text) {
   const lines = String(text).split("\n");
   const next = [...output.get(), ...lines];

@@ -32,12 +32,12 @@
    "what": "H19: task event の banner",
    "verdict": "keep",
    "status": "done",
-   "at": "webui/static/next/kernel/runtime.js:taskEventEcho",
+   "at": "webui/static/next/kernel/task_events.js:recordTaskEvent",
    "decided": null,
    "dup_groups": [
     "task event 受信と即時更新"
    ],
-   "evidence": "tasks/command_model_test.mjs (K7 event blocks); checked on a dummy harness (2026-12-20)"
+   "evidence": "kernel/task_events_test.mjs; shown by session/notify.js TaskEvents, apart from the command output; checked on a dummy harness (2026-12-24)"
   },
   {
    "src": "T-085",

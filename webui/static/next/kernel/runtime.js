@@ -15,8 +15,7 @@ import { prefFor, storageFor } from "./prefs.js";
 import { getState, kernelWrite, defineSlice } from "./store.js";
 import { provide } from "./intents.js";
 import { parseRoute, buildHash } from "./router.js";
-import { echoEvent } from "./command.js";
-import { taskEventBanner } from "./classic.js";
+import { recordTaskEvent } from "./task_events.js";
 
 const prefs = prefFor("kernel");
 
@@ -72,16 +71,5 @@ export async function startKernel({ onBridgeReady }) {
   connection.start({ win: window, doc: document, loc: location });
   poll.setMobile(mobileMode.get(), document);
   poll.start({ doc: document });
-  onHook("harness_onTaskEvent", taskEventEcho);
-}
-
-// taskEventEcho (T-084): a task event's line in the command output, stamped
-// as the classic page stamped it (main.js harness_onTaskEvent), the routine
-// kinds left out by taskEventBanner. A record of what happened when, for
-// debugging; the snapshot refresh is the poll's, not this.
-export function taskEventEcho(json) {
-  let line = "";
-  try { line = JSON.parse(json).line; } catch (_) { return; }
-  const banner = taskEventBanner(line);
-  if (banner !== null) echoEvent(`[${new Date().toISOString()}] ${banner}`);
+  onHook("harness_onTaskEvent", recordTaskEvent);
 }

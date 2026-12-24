@@ -1,5 +1,5 @@
-// The 通知 screen (IA §8.4; session inventory W1-W6): the feed, the send form
-// and the watchers armed now. Arriving notifications are taken in at all times
+// The 通知 screen (IA §8.4; session inventory W1-W6): the feed, the task
+// events, the send form and the watchers armed now. Arriving notifications are taken in at all times
 // (not only while this screen is up): each new one lands in the feed and, past
 // the grace window after a (re)connect, pops a notice and beeps.
 import { useEffect, useState } from "preact/hooks";
@@ -10,7 +10,9 @@ import { Badge } from "../kit/badge.js";
 import { Field } from "../kit/field.js";
 import { pushNotice } from "../kit/notice.js";
 import { getState } from "../kernel/store.js";
-import { useStore } from "../kernel/use_store.js";
+import { useStore, useSlice } from "../kernel/use_store.js";
+import { taskEvents } from "../kernel/task_events.js";
+import { writeText } from "../kit/clipboard.js";
 import { onHook } from "../kernel/hooks.js";
 import { invoke } from "../kernel/intents.js";
 import { prefFor } from "../kernel/prefs.js";
@@ -135,6 +137,22 @@ function Feed() {
   return html`<div class="session-feed">${[...list].reverse().map((e) => html`<${FeedEntry} key=${e.key} e=${e} />`)}</div>`;
 }
 
+// TaskEvents: what started, ended or connected, newest first
+// (kernel/task_events.js).
+function TaskEvents() {
+  const list = useSlice(taskEvents) || [];
+  if (!list.length) return html`<p class="session-muted">このページを開いてからの出来事はまだありません</p>`;
+  const copy = async () => {
+    const ok = await writeText(list.map((e) => `[${e.at}] ${e.text}`).join("\n"));
+    pushNotice({ level: ok ? "info" : "warn", text: ok ? "コピーした" : "copy failed" });
+  };
+  return html`<div>
+    <${Button} size="sm" title="全部を古い順にコピー" onClick=${copy}>⧉ コピー<//>
+    <div class="session-feed">${[...list].reverse().map((e, i) => html`<div key=${list.length - i} class="session-feed-entry session-mono">
+      <span class="session-muted" title=${e.at}>${e.time}</span> ${e.text.replace(/ ts=\d+/, "")}</div>`)}</div>
+  </div>`;
+}
+
 function SendForm() {
   const [level, setLevel] = useState("info");
   const [title, setTitle] = useState("");
@@ -192,11 +210,11 @@ function Watching() {
 export function NotifyView() {
   const [tab, setTab] = useState("feed");
   const nw = useStore((s) => ((s.snap && (s.snap.idle_watchers || s.snap.watchers)) || []).length);
-  const tabs = [["feed", "feed"], ["send", "送信"], ["watch", `見張り中 (${nw})`]];
+  const tabs = [["feed", "feed"], ["events", "タスクの出来事"], ["send", "送信"], ["watch", `見張り中 (${nw})`]];
   return html`<div class="session-notify">
     <div class="session-tabs" role="tablist">
       ${tabs.map(([id, label]) => html`<${Button} key=${id} pressed=${tab === id} onClick=${() => setTab(id)}>${label}<//>`)}
     </div>
-    ${tab === "feed" ? html`<${Feed} />` : tab === "send" ? html`<${SendForm} />` : html`<${Watching} />`}
+    ${tab === "feed" ? html`<${Feed} />` : tab === "events" ? html`<${TaskEvents} />` : tab === "send" ? html`<${SendForm} />` : html`<${Watching} />`}
   </div>`;
 }
