@@ -982,6 +982,7 @@ func (a *App) inWorkspacePicker(msg tea.KeyMsg) tea.Cmd {
 // Authority picker: j/k move, space toggles, v toggles the see-only set,
 // A/N all or none, enter applies, esc cancels.
 func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
+	a.authorityPicker.ClearRefused()
 	switch {
 	case msg.Type == tea.KeyEsc:
 		a.authorityPicker.Close()

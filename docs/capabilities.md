@@ -352,6 +352,11 @@ task cannot put the wider one back (the same when the capability is grantable bu
 the earlier condition was wider than the granter's own); `caps what-if` run by a task refuses and
 warns the same way. The operator is refused and warned of neither.
 
+The TUI's authority picker and both WebUI pages refuse to add a capability to an
+override row whose condition does not apply to it, and say so on the row: put it
+in another override, or clear the condition first. Emptying the row, or removing
+it, takes the condition with it.
+
 A runner in a `runner_maint` condition may be
 handed down only by a holder that reaches it by itself: one whose own condition
 names it, or whose `runner_maint` is global (and, when it delegates, whose

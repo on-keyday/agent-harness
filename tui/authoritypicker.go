@@ -45,6 +45,9 @@ type AuthorityPickerModel struct {
 	// conditions C6, C7). removed names the ones the operator removed.
 	ovs     []pickerOverride
 	removed []string
+	// refused is why the last key's capability edit was not made, "" when
+	// nothing was refused; View shows it in place of the key hints.
+	refused string
 	// actionViews is the action list the exec_run condition checklist shows;
 	// tasks is the snapshot the rows were built from, kept to rebuild them.
 	actionViews []cli.ActionView
@@ -394,7 +397,7 @@ func (m *AuthorityPickerModel) reset(mode AuthorityPickerMode, caps protocol.Cap
 	m.pickerScope = newPickerScope(caps, scope)
 	m.deleg = newPickerScope(0, protocol.TaskScope{})
 	m.delegOpened = ""
-	m.ovs, m.removed = nil, nil
+	m.ovs, m.removed, m.refused = nil, nil, ""
 	m.cascade = false
 	m.keepConns = false
 	m.spawnDepth, m.maxDescendants, m.limitsOpened = authority.Unbounded(), authority.Unbounded(), ""
@@ -567,9 +570,13 @@ func (m *AuthorityPickerModel) SetAllCaps(all bool) {
 	}
 }
 
+// ClearRefused drops the last refusal: the key handler calls it on every key.
+func (m *AuthorityPickerModel) ClearRefused() { m.refused = "" }
+
 // Toggle flips the current row; on the base row it cycles
 // subtree → none → global → subtree.
 func (m *AuthorityPickerModel) Toggle() {
+	m.refused = ""
 	if len(m.rows) == 0 || m.mode == PickerModeParent {
 		// Parent mode is single-choice: the cursor is the selection and Enter
 		// applies it; there is nothing to toggle.
@@ -798,7 +805,12 @@ func (m *AuthorityPickerModel) View() string {
 
 	// Rows visible: popup height minus title + footer (2 lines each side of
 	// the border are added by lipgloss).
+	refused := ""
 	visible := m.h - 4
+	if m.refused != "" { // wrapped, never cut: it says what to do instead
+		refused = ErrorStyle.Width(inner).Render(m.refused)
+		visible -= lipgloss.Height(refused) - 1
+	}
 	if visible < 3 {
 		visible = 3
 	}
@@ -906,6 +918,10 @@ func (m *AuthorityPickerModel) View() string {
 		b.WriteString(line + "\n")
 	}
 
+	if refused != "" {
+		b.WriteString(refused)
+		return pickerBorderStyle.Render(b.String())
+	}
 	if m.mode == PickerModeParent {
 		b.WriteString(fit("j/k move · enter apply · esc cancel"))
 		return pickerBorderStyle.Render(b.String())

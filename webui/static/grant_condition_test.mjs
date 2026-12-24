@@ -100,6 +100,30 @@ test("conditionKindForCaps", () => {
   assert.ok(page.conditionInputHint("to").placeholder.includes(":"));
 });
 
+// A condition the new bits cannot carry is never dropped silently: the edit is
+// refused. One case per kind, each beside the edits that stay allowed.
+test("conditionEditRefusal: an edit that would lose the row's condition", () => {
+  const R = page.conditionEditRefusal;
+  for (const [before, after, cond] of [
+    [["forward_local"], ["forward_local", "forward_link"], "to:db:5432"],
+    [["exec_run"], ["exec_run", "file_read"], "actions:" + "0a".repeat(16)],
+    [["runner_view"], ["runner_view", "runner_maint"], "runners:gate-1"],
+    [["runner_maint"], ["runner_maint", "runner_admin"], "runners:gate-1:update"],
+    [["resume"], ["resume", "cancel"], "agents:claude"],
+    [["transcript_read"], ["transcript_read", "file_read"], "agents:codex"],
+    // a condition the row's own bits do not explain is kept too
+    [["cancel", "forward_local"], ["forward_local"], "to:db:5432"],
+  ]) {
+    const got = R(before, after, cond);
+    assert.ok(got.includes(cond) && got.includes("別の行に足すか、先に条件を外す"), `${before} -> ${after}: ${got}`);
+    eq(R(before, after, ""), "", "a row with no condition");
+    eq(R(before, after, "  "), "", "a blank condition");
+    eq(R(before, [], cond), "", "emptying the row");
+  }
+  eq(R(["forward_local"], ["forward_local", "runner_admin"], "to:db:5432"), "", "a bit of the same kind");
+  eq(R(["exec_run", "exec_host"], ["exec_run"], "actions:" + "0a".repeat(16)), "", "taking one of the same kind out");
+});
+
 test("conditionForOverride finds a re-grant row's condition by its exact capability list", () => {
   const specs = ["forward_local,forward_remote=ports:22", "exec_run=actions:" + "0a".repeat(16)];
   eq(page.conditionForOverride("forward_local,forward_remote", specs), "ports:22");

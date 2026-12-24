@@ -694,3 +694,29 @@ Not covered:
   inherits from the granter's own is not announced.
 - The comparison is with the condition read just before the write, not under one
   lock with it: a condition the operator adds in between is overwritten.
+
+## Amendment: an override row's condition and its capabilities (2026-12-25)
+
+The TUI's authority picker and the WebUI's override rows (old and new page)
+dropped a row's condition when a capability the condition does not apply to was
+added, without a word. Applied, the task held every capability of the row
+unconditioned: `forward_local=to:db.internal:5432` with `forward_link` added
+became both bits with no condition, seen on all three.
+
+- **Refused** (the decision on the issue, 2026-12-25): a capability edit that leaves the row with
+  a capability and would lose its condition is not made, and the row says why.
+  The cost is one more step where dropping the condition is what is wanted.
+- Rejected: allowing it with a warning and a confirmation before applying. A
+  confirmation read past still widens.
+- A row with no condition, a bit of the same condition kind, emptying the row
+  and removing it are as before. Clearing the condition is the operator's own
+  edit and is not asked about.
+- Taking a bit out never loses a condition while a bit is left: each kind's
+  bits (`ApplicableBits`) admit every non-empty subset. The rule is written on
+  the result, not on the direction, so it would hold if that changed.
+- Behind the refusal, the WebUI rows no longer clear the condition of a row that
+  still has a capability. One that slipped through would be sent with a
+  condition the parser refuses, not without one.
+- The approval screens: the TUI's (`J`, `s` / `S`) is the same picker and
+  refuses the same way. The new WebUI page's takes its bits as given and cannot
+  edit them, so it has no such edit; the old page has none.

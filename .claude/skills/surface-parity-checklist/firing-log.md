@@ -5797,3 +5797,16 @@ omitted: 6 (no button on the old WebUI page, whose replacement is in progress; i
          condition are Go's text).
 n/a:     the rest (no task or runner field, request, capability or session default).
 missed:  none known.
+
+## 2026-12-25 — an override row's capability edit that would lose its condition is refused
+
+done:    5 (the picker, in every mode that has override rows, `J`'s approval included), 6 (both pages'
+         rows, the new page's [all] included), 24 (re-grant, session defaults, schedule, decision and
+         approval all edit through the same rows), 30 (said on the row, not the connection badge), 32
+         (one JS function for both pages; Go's `condKind` stays its own, as before), 33, 35
+         (capabilities.md), 37.
+omitted: 1, 2, 7, 8 (typed command lines write a row whole: a condition that does not apply is refused
+         there already), 36 (nothing an agent types changed).
+n/a:     the rest (no field, verb, capability, wire or launch change).
+missed:  6, found by the diff-only review: the old page's spawn form is rebuilt on every snapshot, which
+         wiped the reason a chip was refused.

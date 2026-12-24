@@ -155,6 +155,18 @@ function conditionKindForCaps(names) {
   return "";
 }
 
+// conditionEditRefusal is why an override row holding cond may not go from the
+// capabilities `before` to `after` (names), "" when it may: the new bits would
+// not take the condition, and the row without it grants more. A row with no
+// condition, and one left with no capability, are never refused.
+function conditionEditRefusal(before, after, cond) {
+  const c = String(cond || "").trim();
+  if (!c || !after || after.length === 0) return "";
+  const kind = conditionKindForCaps(after);
+  if (kind && kind === conditionKindForCaps(before)) return "";
+  return `この行には条件がある (${c})。別の行に足すか、先に条件を外す`;
+}
+
 // TO_CONDITION_TITLE says what a host and port condition bounds, for the
 // title of every control that edits one.
 const TO_CONDITION_TITLE = "この絞り込みが使える接続先の host と port。forward_local と forward_local_host は runner が接続する先、forward_remote と forward_remote_host は runner が待ち受けるアドレス (指定なしは 127.0.0.1)、runner_admin は dial record に書ける接続先。"

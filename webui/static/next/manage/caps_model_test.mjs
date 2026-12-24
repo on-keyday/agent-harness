@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import {
   PRESETS, capsLabelOf, maskOfNames, presetHeld, togglePreset, toggleBit, withoutNames,
   scopeArgs, overrideSpecs, grantConditionSpecs, parseOverride, claimedByOthers,
-  newAuthority, authorityFlags, applyParsedDefaults, newOverride, conditionKindOf, groupCaps,
+  newAuthority, authorityFlags, applyParsedDefaults, newOverride, conditionKindOf, capsEditRefusal, allMaskOf, groupCaps,
   isSpawnRow, normalOverride, notWithSpawn,
 } from "./caps_model.js";
 
@@ -104,6 +104,19 @@ test("parseOverride inverts overrideSpecs and finds its grant condition", () => 
   assert.equal(conditionKindOf(defs, r), "to");
 });
 
+test("a capability edit never loses a row's condition", () => {
+  const m = (...n) => maskOfNames(defs, n);
+  const row = parseOverride(defs, "forward_local=subtree", ["forward_local=to:db:5432"]);
+  assert.match(capsEditRefusal(defs, row, m("forward_local", "file_read")), /to:db:5432.*先に条件を外す/);
+  assert.match(capsEditRefusal(defs, row, allMaskOf(defs)), /先に条件を外す/, "[all] on the row");
+  assert.equal(capsEditRefusal(defs, row, m("forward_local", "forward_remote")), "", "a bit of the same kind");
+  assert.equal(capsEditRefusal(defs, row, 0), "", "[none] on the row");
+  assert.equal(capsEditRefusal(defs, { ...row, cond: "" }, m("forward_local", "file_read")), "", "no condition");
+  // Behind the refusal: the row keeps the condition, which the parser refuses.
+  assert.equal(normalOverride(defs, { ...row, caps: m("forward_local", "file_read") }).cond, "to:db:5432");
+  assert.equal(normalOverride(defs, { ...row, caps: 0 }).cond, "");
+});
+
 test("claimedByOthers is every other row's caps", () => {
   const rows = [{ caps: 1 }, { caps: 2 ** 35 }, { caps: 4 }];
   assert.equal(claimedByOthers(rows, 1), 5);
@@ -144,9 +157,10 @@ test("an override of spawn stands alone, on base none with no ids", () => {
   const row = { caps: spawn, base: "global", excludeSelf: true, ids: ["a"], cond: "agents:bash" };
   const n = normalOverride(defs, row);
   assert.deepEqual([n.base, n.excludeSelf, n.ids, n.cond], ["none", false, [], "agents:bash"]);
-  // The control: another bit keeps its scope, and loses a condition it does not take.
+  // The control: another bit keeps its scope, and the condition, which is never
+  // dropped from a row that still grants something (capsEditRefusal).
   const c = normalOverride(defs, { ...row, caps: maskOfNames(defs, ["cancel"]) });
-  assert.deepEqual([c.base, c.excludeSelf, c.ids, c.cond], ["global", true, ["a"], ""]);
+  assert.deepEqual([c.base, c.excludeSelf, c.ids, c.cond], ["global", true, ["a"], "agents:bash"]);
   assert.equal(notWithSpawn(defs, { caps: resume }), spawn, "spawn cannot join another bit");
   assert.equal(notWithSpawn(defs, { caps: 0 }), 0, "an empty row takes any bit");
   assert.equal(capsLabelOf(defs, notWithSpawn(defs, { caps: spawn })).split(",").includes("spawn"), false);

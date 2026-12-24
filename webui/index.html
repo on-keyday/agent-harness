@@ -274,6 +274,7 @@
         </details>
         <details id="spawn-scope-for-details">
           <summary>個別 capability を絞る（--scope-for）</summary>
+          <p id="spawn-scope-for-rows-refusal" class="override-refusal" role="alert"></p>
           <div id="spawn-scope-for-rows" class="override-rows"></div>
           <p class="hint">選んだ capability だけ、上の scope より狭い対象に絞ります。
             可視性はタスク側の設定なので個別には持てません（verb は ls に出るものより
@@ -734,6 +735,7 @@
     <label class="regrant-flag" id="regrant-keep-conns-label"><input type="checkbox" id="regrant-keep-conns"> --keep-conns（対象の既存接続を切らない）</label>
     <details id="regrant-scope-for-details">
       <summary>個別 capability を絞る（--scope-for）</summary>
+      <p id="regrant-scope-for-rows-refusal" class="override-refusal" role="alert"></p>
       <div id="regrant-scope-for-rows" class="override-rows"></div>
       <p class="hint">現在の設定が入っています。<strong>行を消すとその絞り込みも消えます</strong>
         — scope と同じ半分として一緒に書き込まれるためです。</p>

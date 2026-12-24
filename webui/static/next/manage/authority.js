@@ -11,7 +11,7 @@
 //
 // Shape (IA §17.2): the purpose presets, the resulting caps right under them,
 // and the per-capability chips folded away.
-import { useEffect, useId, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { isKey } from "../kit/keys.js";
 import { Button } from "../kit/button.js";
@@ -23,7 +23,7 @@ import { runnersInOrder, agentOptions } from "./runners_model.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
   PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, allMaskOf, withoutNames, groupCaps,
-  scopeText, newOverride, conditionKindOf, claimedByOthers, overrideSpecs,
+  scopeText, newOverride, conditionKindOf, capsEditRefusal, claimedByOthers, overrideSpecs,
   isSpawnRow, normalOverride, notWithSpawn, authorityFlags,
 } from "./caps_model.js";
 
@@ -281,7 +281,8 @@ export function agentsUnboundText(a) {
 // only where one kind applies to every bit of the row (to: for forward bits
 // and runner_admin, runners for runner_maint, shown for runner_view, agents for
 // spawn / resume / resume_exact, stores for transcript_read, actions for
-// exec_run / exec_host), and is dropped when it no longer does.
+// exec_run / exec_host); a capability edit that would lose the row's condition is
+// refused, and the row says why until the rows next change.
 export function OverrideRows({ rows, onChange, taskList }) {
   const defs = capDefs();
   const id = useId();
@@ -289,6 +290,15 @@ export function OverrideRows({ rows, onChange, taskList }) {
     if (j !== i) return r;
     return normalOverride(defs, { ...r, ...patch });
   }));
+  const [refused, setRefused] = useState(null); // { rows, i, text }: for that value of rows only
+  const refusedAt = useRef(null);
+  // The chips can fill a phone's screen: bring the line under them into view.
+  useEffect(() => { if (refused && refusedAt.current) refusedAt.current.scrollIntoView({ block: "nearest" }); }, [refused]);
+  const setCaps = (i, caps) => {
+    const text = capsEditRefusal(defs, rows[i], caps);
+    if (text) setRefused({ rows, i, text });
+    else setRow(i, { caps });
+  };
   return html`<div class="manage-overrides">
     ${rows.map((r, i) => {
       const kind = conditionKindOf(defs, r);
@@ -298,7 +308,8 @@ export function OverrideRows({ rows, onChange, taskList }) {
           <span class="manage-label">絞り込み ${i + 1}</span>
           <${Button} size="sm" variant="danger" onClick=${() => onChange(rows.filter((_, j) => j !== i))}>✕ 削除<//>
         </div>
-        <${CapsChips} mask=${r.caps} claimed=${claimedByOthers(rows, i)} alone=${notWithSpawn(defs, r)} onChange=${(caps) => setRow(i, { caps })} />
+        <${CapsChips} mask=${r.caps} claimed=${claimedByOthers(rows, i)} alone=${notWithSpawn(defs, r)} onChange=${(caps) => setCaps(i, caps)} />
+        ${refused && refused.rows === rows && refused.i === i ? html`<p class="manage-warn" role="alert" ref=${refusedAt}>${refused.text}</p>` : null}
         ${spawn ? null : html`<div class="manage-radios" role="radiogroup" aria-label="base">
           ${["subtree", "none", "global"].map((b) => html`<${Radio} key=${b} name=${`${id}-${i}`} value=${b} current=${r.base} onPick=${(v) => setRow(i, { base: v })}>${b}<//>`)}
           <${Check} checked=${r.excludeSelf} onChange=${(on) => setRow(i, { excludeSelf: on })}>自分自身を除く<//>

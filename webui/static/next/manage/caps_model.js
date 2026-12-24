@@ -9,7 +9,7 @@
 // The --scope grammar itself is Go's (cli.ScopeSpec through harness.scopeSpec):
 // functions here build scopeSpec's ARGUMENT, and a caller that holds the bridge
 // passes `scopeSpec` in. The browser holds no copy of the grammar.
-import { capHas, capOr, capXor, conditionKindForCaps, conditionForOverride } from "../kernel/classic.js";
+import { capHas, capOr, capXor, conditionKindForCaps, conditionEditRefusal, conditionForOverride } from "../kernel/classic.js";
 
 // The purpose presets (IA §17.3, U11 = A, DECIDED operator 2026-12-09; the
 // bits in each are the IA spec's proposal, meant to be edited later; the fifth,
@@ -207,11 +207,18 @@ export function isSpawnRow(defs, row) {
   return n.length === 1 && n[0] === "spawn";
 }
 
-// normalOverride: a row as edited, with what its bits do not take dropped: a
-// condition of no kind they share, and a spawn row's base and ids.
+// capsEditRefusal: why the row may not take the mask caps, "" when it may: its
+// condition would be lost and the grant would widen (conditionEditRefusal).
+export function capsEditRefusal(defs, row, caps) {
+  return conditionEditRefusal(overrideCapNames(defs, row), overrideCapNames(defs, { caps }), row.cond);
+}
+
+// normalOverride: a row as edited, with what it cannot hold dropped: the
+// condition of a row emptied of capabilities, and a spawn row's base and ids. A
+// condition is never dropped from a row that still grants something.
 export function normalOverride(defs, row) {
   const next = { ...row };
-  if (!conditionKindOf(defs, next)) next.cond = "";
+  if (!next.caps) next.cond = "";
   if (isSpawnRow(defs, next)) Object.assign(next, { base: "none", excludeSelf: false, ids: [] });
   return next;
 }

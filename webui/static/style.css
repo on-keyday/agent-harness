@@ -666,6 +666,15 @@ body[data-active-tab="overview"] [data-tabgroup]:not([data-tabgroup="overview"])
   margin-bottom: 0.25rem;
 }
 
+/* Why the last chip was refused: the row's condition would be lost. */
+.override-refusal {
+  margin: 0.25rem 0;
+  color: #e88;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.override-refusal:empty { display: none; }
+
 /* A chip another row already claims: visibly unavailable rather than merely
    inert, since the masks must stay disjoint. */
 .cap-chip.disabled,

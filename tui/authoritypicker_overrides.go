@@ -77,6 +77,13 @@ func condKind(caps protocol.Capability) string {
 	return ""
 }
 
+// hasCondition is whether the row's controls hold a condition, a half-typed
+// one included.
+func (p *pickerOverride) hasCondition() bool {
+	return len(p.actions) != 0 || len(p.runnerOps) != 0 || len(p.agents) != 0 ||
+		strings.TrimSpace(p.to) != "" || strings.TrimSpace(p.args) != ""
+}
+
 func newPickerOverride(o protocol.ScopeOverride, conds []protocol.GrantCondition) pickerOverride {
 	p := pickerOverride{orig: o, caps: o.Caps, base: o.Base, excludeSelf: o.ExcludeSelf(), selected: map[string]bool{}}
 	for _, id := range o.Ids {
@@ -601,9 +608,17 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 		if !m.capSelectable(r.ov, r.bit) {
 			return
 		}
-		before := condKind(o.caps)
+		before, after := condKind(o.caps), condKind(o.caps^r.bit)
+		// A condition the new bits cannot carry is never dropped for the
+		// operator: without it the same row grants more. Emptying the row
+		// leaves nothing to grant, so its condition goes with it.
+		if o.caps^r.bit != 0 && before != after && o.hasCondition() {
+			m.refused = fmt.Sprintf("refused: override %d has a condition that %s cannot carry: put %s in another override (o), or clear the condition first",
+				r.ov+1, cli.CapsLabel(o.caps^r.bit), r.label)
+			return
+		}
 		o.caps ^= r.bit
-		if condKind(o.caps) != before {
+		if after != before {
 			o.actions, o.to, o.runnerOps, o.agents, o.args = nil, "", nil, nil, ""
 		}
 		if r.bit == protocol.Capability_Spawn {

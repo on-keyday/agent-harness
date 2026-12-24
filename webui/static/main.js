@@ -379,6 +379,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // initScope runs before that point in the file and a const in the temporal
   // dead zone throws rather than reading as undefined.
   const overrideRowsFor = { spawn: [], regrant: [] };
+  // The last refused chip of each form, { row, text }: shown while that row is
+  // in the form and no row was edited since, a rebuild for a snapshot included.
+  const overrideRefusalFor = { spawn: null, regrant: null };
   // Declared here (not beside the snapshot poller) because initCaps →
   // initScope → the spawn checklist reads it before the poller section runs.
   let lastTasks = [];        // latest snapshot; re-render source for filter events
@@ -6074,6 +6077,20 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     if (!container) return;
     const rows = overrideRowsFor[which];
     container.innerHTML = "";
+    // index.html's line above the rows says why the last chip was refused.
+    const showRefusal = () => {
+      const line = document.getElementById(containerId + "-refusal");
+      const r = overrideRefusalFor[which];
+      if (line) line.textContent = r && rows.includes(r.row) ? `絞り込み ${rows.indexOf(r.row) + 1}: ${r.text}` : "";
+      return line;
+    };
+    showRefusal();
+    // Every edit of the rows ends here; a rebuild that edits nothing does not.
+    const edited = () => {
+      overrideRefusalFor[which] = null;
+      showRefusal();
+      onChange();
+    };
 
     rows.forEach((row, idx) => {
       const box = document.createElement("div");
@@ -6091,7 +6108,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       del.addEventListener("click", () => {
         rows.splice(idx, 1);
         buildOverrideRows(which, containerId, onChange);
-        onChange();
+        edited();
       });
       head.appendChild(del);
       box.appendChild(head);
@@ -6115,10 +6132,18 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         btn.disabled = blocked;
         if (blocked) btn.title = alone ? "spawn の絞り込みは spawn だけで作ります" : "別の絞り込みが既にこの capability を持っています";
         btn.addEventListener("click", () => {
-          row.caps = capXor(row.caps, c.bit);
+          const caps = capXor(row.caps, c.bit);
+          const refusal = conditionEditRefusal(rowCapNames(row), rowCapNames({ caps }), row.cond);
+          if (refusal) {
+            overrideRefusalFor[which] = { row, text: refusal };
+            const line = showRefusal();
+            if (line) line.scrollIntoView({ block: "nearest" });
+            return;
+          }
+          row.caps = caps;
           if (rowIsSpawn(row)) { row.base = "none"; row.excludeSelf = false; row.ids.clear(); }
           buildOverrideRows(which, containerId, onChange);
-          onChange();
+          edited();
         });
         chips.appendChild(btn);
       }
@@ -6140,7 +6165,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
           if (radio.checked) {
             row.base = b;
             buildOverrideRows(which, containerId, onChange);
-            onChange();
+            edited();
           }
         });
         label.appendChild(radio);
@@ -6157,7 +6182,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       selfCb.addEventListener("change", () => {
         row.excludeSelf = selfCb.checked;
         buildOverrideRows(which, containerId, onChange);
-        onChange();
+        edited();
       });
       selfLabel.appendChild(selfCb);
       selfLabel.appendChild(document.createTextNode(" 自分自身を除く"));
@@ -6170,11 +6195,12 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // row (forward bits and runner_admin: to; runner_maint: runners; runner_view: shown; spawn / resume / resume_exact: agents; transcript_read: stores; exec_run / exec_host: actions), so a
       // condition the server would refuse as inapplicable cannot be built
       // (item 34a). A host and port list has no existing control to build it
-      // from, so its items are typed; so is a runner and operation list here. A row whose bits no longer take one
-      // drops it.
+      // from, so its items are typed; so is a runner and operation list here. Only a row emptied of
+      // capabilities drops its condition: the chips above refuse an edit that
+      // would lose it.
       const condKind = conditionKindForCaps(rowCapNames(row));
       if (!condKind) {
-        row.cond = "";
+        if (!row.caps) row.cond = "";
       } else if (condKind === "actions") {
         // Actions are picked by name: the ids are the server's, so a typed
         // one could only be copied from `action ls` (item 34a).
@@ -6206,7 +6232,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
             cb.addEventListener("change", () => {
               r.checked = cb.checked;
               row.cond = conditionFromChecklist(m.rows);
-              onChange();
+              edited();
             });
             lab.appendChild(cb);
             lab.appendChild(document.createTextNode(" " + r.label));
@@ -6234,7 +6260,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         // focus away mid-word.
         condInput.addEventListener("input", () => {
           row.cond = conditionFromField(condKind, condInput.value);
-          onChange();
+          edited();
         });
         condLabel.appendChild(condInput);
         box.appendChild(condLabel);
@@ -6253,7 +6279,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         box.appendChild(det);
         buildTaskChecklist(list, row.ids, "", () => {
           sum.textContent = "対象タスクを追加 (" + row.ids.size + ")";
-          onChange();
+          edited();
         });
       }
 
@@ -6280,7 +6306,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // and `none` fails closed while the operator picks.
       rows.push({ caps: 0, base: "none", excludeSelf: false, ids: new Set(), cond: "" });
       buildOverrideRows(which, containerId, onChange);
-      onChange();
+      edited();
     });
     container.appendChild(add);
   }
