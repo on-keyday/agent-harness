@@ -5810,3 +5810,19 @@ omitted: 1, 2, 7, 8 (typed command lines write a row whole: a condition that doe
 n/a:     the rest (no field, verb, capability, wire or launch change).
 missed:  6, found by the diff-only review: the old page's spawn form is rebuilt on every snapshot, which
          wiped the reason a chip was refused.
+
+## 2026-12-25 — `topology`: machines, their runners and tasks, and how each is reached
+
+done:    1, 4 (`#`), 5 (`jj` as one message, tested), 7, 10 (one tree writer for the CLI and the TUI;
+         the page draws the JSON), 31 (0/4, 0 runners), 32 (Go decides relay, unknown and inferred; the
+         page only words them in Japanese), 35 (tui.md, webui.md, architecture.md, capabilities.md), 38
+         (dummy harness: a chain of two relays, a one-shot via, udp, one name on two keys, no
+         runner_view; TUI at 80x24 and 140x45, WebUI at 390 and 1280 px), 39.
+omitted: 6 (no screen on the old WebUI page, whose replacement is in progress: its command line says
+         where the screen is), 36 (nothing an agent has to do changed; the verb is in `-h` and MCP).
+n/a:     the rest (no field, capability, request, wire, session default or launch change; no spec, the
+         decision is in the commit message).
+missed:  23's sibling, found by the diff-only review: a task event carries no runner and no runner count,
+         so the TUI overlay missed a task that left the queue. Also from it: rows whose runner the server
+         blanks, a reconnected runner listed twice, "no runner is connected" under a limited view, and
+         doubts cut off the right edge at 80 columns.

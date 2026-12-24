@@ -14,5 +14,5 @@ export const harness = bridgeFor("data", [
   "boardRetainable", "boardRetractThread", "boardPurgeThread", "boardSubscribers", "forwardKill",
   "forwardTap", "forwardList", "execTap", "execRun", "execArgvText", "execRunList", "execRunKill",
   "awaitIdleList", "awaitIdleKill", "trsfState", "parseDurationMs", "rawOpen", "rawSend",
-  "rawSendHTTP", "rawClose", "httpFetch", "previewPinOpen", "previewPinFetch", "previewPinClose",
+  "topology", "rawSendHTTP", "rawClose", "httpFetch", "previewPinOpen", "previewPinFetch", "previewPinClose",
 ]);

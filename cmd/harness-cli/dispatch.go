@@ -320,6 +320,22 @@ func (h cliVerbs) Overview(a verb.OverviewAction) error {
 	})
 }
 
+// Topology prints the machines, their runners and tasks as a tree under the
+// server (cli.BuildTopology), or its JSON.
+func (h cliVerbs) Topology(a verb.TopologyAction) error {
+	return h.withClient(func(c *cli.Client) error {
+		top, err := c.TopologyWith(h.ctx)
+		if err != nil {
+			return err
+		}
+		if a.JSON {
+			return json.NewEncoder(h.stdout()).Encode(top)
+		}
+		cli.WriteTopology(h.stdout(), top)
+		return nil
+	})
+}
+
 func (h cliVerbs) Cancel(a verb.CancelAction) error {
 	return cli.Cancel(h.ctx, h.cid(), a.TaskID)
 }

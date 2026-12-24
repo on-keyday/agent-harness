@@ -2723,6 +2723,37 @@ var Verbs = []VerbSpec{
 		Examples: []string{"overview", "overview --json"},
 	},
 	{
+		// Machine -> runner -> task, and how each runner is reached. `conns` is
+		// the connections as the server sees them, clients included; `ls` the
+		// same runners and tasks as two lists. Computed once in
+		// cli.BuildTopology; every surface draws it as given.
+		Path: []string{"topology"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List},
+		WebUIDispatch: WebUIDispatch{Fn: "topologyView", Local: true},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/topologymodal.go:TopologyModal"},
+			{Surface: WebUI, At: "webui/static/next/data/machines.js:MachinesView"},
+		},
+		SurfaceNotes: map[Surface][]string{
+			TUI:   {"`topology` opens the machines overlay (the '#' key does the same); it follows the task events and the snapshot, and enter opens the selected line where the TUI shows it"},
+			WebUI: {"`topology` shows the 機械 screen of the new page; the old page has none and says so"},
+		},
+		Notes: []string{
+			"a machine is the runners reporting one hostname and OS; its line has the transport, who dialed (← the runner, → the server side), active/max tasks and the runner that relays it",
+			"? for a transport, and a note for a relay, the listing does not name; what is inferred says (inferred)",
+			"live tasks only (running, detached, held); a VM is a machine of its own, and machines without a runner are not drawn",
+		},
+		Action: "TopologyAction",
+		Flags: []Flag{
+			{
+				Name: "json", Type: FlagBool, Default: false, Field: "JSON", CmdlineSurfaces: CLI,
+				SurfaceReason: "the other two answer with a live view, and a JSON dump is the CLI's answer shape -- stdout, to be piped or saved",
+				Help:          "print the machines, runners and tasks as JSON, full ids",
+			},
+		},
+		Examples: []string{"topology", "topology --json"},
+	},
+	{
 		// All three surfaces. The catalog is the only place the granular
 		// capabilities carry a description of what they actually gate, and it
 		// used to be reachable from the CLI alone -- so a TUI or WebUI

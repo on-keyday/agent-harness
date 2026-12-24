@@ -391,7 +391,7 @@ Without it:
 
 - `ls` / `ls --tree` print `RUNNERS (not shown: needs runner_view)` and
   `ls --json` has `"runners": []` with `"runners_withheld": true`; `overview`,
-  the TUI fleet line and the WebUI runner list say the same instead of "none";
+  `topology`, the TUI fleet line and the WebUI runner list say the same instead of "none";
 - `watch` gets no runner events, and `conns` lists no runner connection
   (other rows still follow the visibility of tasks), nor does `trsf`;
   asking a runner for its own trsf state answers `not_permitted` (its
@@ -411,7 +411,7 @@ the bit were not held:
 
 - `ls` lists the named runners that are connected, under the line `(only the
   runners your runner_view names are shown)`, and `--json` has
-  `"runners_limited": true`. `overview`, the TUI fleet line (`runners N
+  `"runners_limited": true`. `overview`, `topology`, the TUI fleet line (`runners N
   (limited)`) and the WebUI runner list say it too. The mark comes from the
   grant: it does not say that another runner is connected. The server's own
   machine load and maintenance are left out, its build is not;

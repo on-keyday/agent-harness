@@ -415,3 +415,83 @@
 .data-topic .kit-row-actions .kit-btn { white-space: nowrap; }
 
 .data-title-task { color: var(--muted); font-size: 0.8em; font-weight: normal; }
+
+/* ---- 機械 (machines.js): boxes under the server, a line into each ---- */
+.data-mach-server, .data-mach-box {
+  border: 1px solid var(--conn-host);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 0.6rem 0.75rem;
+  min-width: 0;
+}
+.data-mach-server {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  border-color: var(--conn-server);
+}
+.data-mach-list { list-style: none; margin: 0; padding: 0 0 0 0.75rem; min-width: 0; }
+.data-view > .data-mach-list { margin-top: -0.75rem; }
+/* The line: down the left edge of the list, and across to each label. The last
+   box ends it at its own label. */
+.data-mach-node { position: relative; padding: 0.75rem 0 0 1.1rem; min-width: 0; }
+.data-mach-node::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--conn-host);
+}
+.data-mach-node:last-child::before { bottom: auto; height: 1.4rem; }
+.data-mach-node > .data-mach-edge::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 1.4rem;
+  width: 0.9rem;
+  border-top: 2px solid var(--conn-host);
+}
+.data-mach-edge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.6rem;
+  line-height: 1.3rem;
+  margin-bottom: 0.3rem;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.data-mach-transport { color: var(--conn-server); font-weight: 600; }
+.data-mach-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; min-width: 0; }
+.data-mach-name { margin: 0; font-size: 1rem; overflow-wrap: anywhere; min-width: 0; }
+.data-mach-runners {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.data-mach-runner { border: 1px solid var(--border-soft); border-radius: 4px; padding: 0.25rem 0.5rem 0.5rem; min-width: 0; }
+.data-mach-open, .data-mach-task {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  min-height: 2.75rem;
+  padding: 0.25rem 0;
+  text-align: left;
+  cursor: pointer;
+}
+.data-mach-task {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  border-top: 1px solid var(--border-soft);
+}
+.data-mach-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.data-mach-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 8rem; }
+.data-mach-now { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.data-mach-note { color: var(--muted); font-size: 0.9em; margin: 0; }
+.data-mach-warn { color: var(--status-detached); font-size: 0.9em; overflow-wrap: anywhere; }

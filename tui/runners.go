@@ -300,6 +300,19 @@ func (m *RunnersModel) Connected(id protocol.RunnerID) bool {
 	return false
 }
 
+// SelectID puts the cursor on the row of the runner whose full hex id is id.
+func (m *RunnersModel) SelectID(id string) bool {
+	for i, r := range m.rowRunners {
+		if r.Id.Hex() == id {
+			// MoveDown keeps the row on screen, as in TasksModel.SelectID.
+			m.table.SetCursor(0)
+			m.table.MoveDown(m.serverRows() + i)
+			return true
+		}
+	}
+	return false
+}
+
 func (m *RunnersModel) SetRows(rs []protocol.RunnerInfo) {
 	m.rowRunners = rs
 	m.rebuild()

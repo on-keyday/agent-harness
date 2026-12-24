@@ -92,6 +92,14 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
   cwnd / srtt / loss and where each run loop's time goes, with its own
   target and interval pickers. It is read only while expanded, so a
   collapsed one costs the server nothing. See [Reading a connection's transport state](operations.md#reading-a-connections-transport-state).
+- **Machines** (機械, on the new page `/static/next/index.html` only, under
+  データ) — `harness-cli topology` as boxes: the server, then a box per machine
+  with its runners and live tasks inside, and on the line into each box the
+  transport, which end dialed and the relay (see
+  [Architecture](architecture.md)). A relayed machine hangs under its relay's.
+  Connections above is the connections as the server holds them, clients
+  included; this one is where things run. `topology` on the command line shows
+  it; the old page's says where it is.
 - **Terminal** — the interactive PTY view with on-screen key helpers.
 
 UDP-only servers (when `--listen` is empty and only `--udp-listen` is

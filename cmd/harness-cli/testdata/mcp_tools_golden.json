@@ -2428,6 +2428,23 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
+    "description": "a machine is the runners reporting one hostname and OS; its line has the transport, who dialed (← the runner, → the server side), active/max tasks and the runner that relays it",
+    "inputSchema": {
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "topology"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
     "description": "list the grantable --caps capability names and --scope forms",
     "inputSchema": {
       "properties": {

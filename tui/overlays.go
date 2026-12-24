@@ -54,6 +54,7 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.idleWatchersModal.IsOpen() }, (*App).inIdleWatchersModal},
 	{func(a *App) bool { return a.capsAuditModal.IsOpen() }, (*App).inCapsAuditModal},
 	{func(a *App) bool { return a.influence.IsOpen() }, (*App).inInfluence},
+	{func(a *App) bool { return a.topology.IsOpen() }, (*App).inTopology},
 	{func(a *App) bool { return a.forwardsModal.IsOpen() }, (*App).inForwardsModal},
 	// Opened from the grid (E) and drawn over it, so it comes first.
 	{func(a *App) bool { return a.bgform.IsOpen() }, (*App).inBgForm},

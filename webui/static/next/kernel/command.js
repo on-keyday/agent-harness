@@ -44,6 +44,7 @@ export const CTX = {
   openGridSet: "intent:openGridSet",
   overviewView: "intent:overviewView",
   connsView: "intent:connsView",
+  topologyView: "intent:topologyView",
   forwardLsView: "intent:forwardLsView",
   credentialSecret: "intent:showCredentialSecret",
   execRunToOutput: "intent:execToOutput",

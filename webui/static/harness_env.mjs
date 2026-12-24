@@ -206,6 +206,7 @@ export function recordingCtx(page, overrides = {}) {
     credentialsChanged: record("credentialsChanged"),
     connsView: (o) => { calls.push(["connsView", o]); },
     overviewView: () => { calls.push(["overviewView"]); },
+    topologyView: () => { calls.push(["topologyView"]); return "shown"; },
     routeAmbiguous: (e, req, reissue) => {
       calls.push(["routeAmbiguous", e && e.code, req, typeof reissue]);
       return !!(e && e.code === "ambiguous_runner");

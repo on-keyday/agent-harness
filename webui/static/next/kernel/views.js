@@ -38,12 +38,15 @@ export const VIEWS = {
   files:       { title: "ファイル",    icon: "📁", owner: "data" },
   git:         { title: "Git",         icon: "⎇",  owner: "data" },
   conns:       { title: "接続",        icon: "🔌", owner: "data" },
+  // Which machine runs which runner and task, and how each reaches the server;
+  // 接続 is the logical connections.
+  machines:    { title: "機械",        icon: "🗺",  owner: "data" },
   board:       { title: "Board",       icon: "💬", owner: "data" },
 };
 
 // The groups both the wide nav and the hub show (IA §6.1, §9).
 const MANAGE = ["schedules", "issues", "workspaces", "credentials", "actions", "runners", "perms"];
-const DATA = ["files", "git", "conns"];
+const DATA = ["files", "git", "conns", "machines"];
 
 // Narrow screens: a bottom nav of five (IA N1, U3 = B, DECIDED). The terminal
 // is not in it: while attached it is the header chip (TERMINAL_CHIP), and the

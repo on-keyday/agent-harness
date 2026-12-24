@@ -4852,6 +4852,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     forwardLsView: (o) => forwardLsView(o),
     connsView: (o) => connsView(o),
     overviewView: () => setActiveTab("overview"),
+    topologyView: () => "topology: this page has no such screen; the new page (/static/next/index.html) shows it under 機械",
     routeAmbiguous: (e, req, reissue) => routeAmbiguous(e, req, reissue),
     findForwardEntry: (id) => findForwardEntry(id),
     toggleForwardTap: (f, wrap, btn, opts) => toggleForwardTap(f, wrap, btn, opts),

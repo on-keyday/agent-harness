@@ -64,6 +64,7 @@ export const INTENTS = {
   openGit: { unit: "data", args: "(taskId, opts?)" },
   openFilePreview: { unit: "data", args: "(spec)" },
   connsView: { unit: "data", args: "(opts?)" },
+  topologyView: { unit: "data", args: "()" },
   forwardLsView: { unit: "data", args: "(opts?)" },
   execToOutput: { unit: "data", args: "(taskId, argv, opts)" },
 };

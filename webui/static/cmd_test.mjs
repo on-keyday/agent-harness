@@ -535,6 +535,13 @@ test("overview shows the 概要 tab", async () => {
   eq(named(calls, "overviewView"), [["overviewView"]]);
 });
 
+test("topology shows the machines screen", async () => {
+  const { calls, out, err } = await run("topology");
+  assert.equal(err, undefined);
+  eq(out, "shown");
+  eq(named(calls, "topologyView"), [["topologyView"]]);
+});
+
 // --- conns / the trsf reading ------------------------------------------
 //
 // The verb was CLI-only until the reading reached all three surfaces. What is

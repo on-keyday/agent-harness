@@ -196,6 +196,9 @@ type App struct {
 	// influence is one task with what acts on it and what it acts on; opened
 	// with `@` or `caps reach --around`.
 	influence InfluenceModal
+	// topology is the machines, runners and tasks as a tree under the server;
+	// opened with `#` or `topology`.
+	topology TopologyModal
 	// auditPins are tasks the caps audit pointed the tree at (a jump target, or
 	// a marked bit's holders) and their creator chains, kept in the task table
 	// past its history cut until the next jump, t, or T.
@@ -784,6 +787,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.schedules.rebuild()
 			return a, tea.Batch(a.refreshSnapshot(), a.scheduleListFor(msg.Event))
 		}
+		statusChanged := cur.Status != msg.Event.TaskStatus
 		cur.Status = msg.Event.TaskStatus
 		cur.Kind = msg.Event.TaskKind
 		if msg.Event.Kind == protocol.StatusEventKind_TaskEnded {
@@ -800,6 +804,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var usage tea.Cmd
 		if msg.Event.Kind == protocol.StatusEventKind_TaskUsage {
 			usage = a.refreshSnapshot() // the counts are in the snapshot only
+		}
+		if a.topology.IsOpen() && statusChanged {
+			usage = a.refreshSnapshot() // so are a task's runner and the runners' task counts
 		}
 		return a, tea.Batch(usage, a.scheduleListFor(msg.Event), a.advanceX11Restarts())
 
@@ -2178,6 +2185,7 @@ func (a *App) updateWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	a.idleWatchersModal.SetSize(a.width, a.overlayHeight())
 	a.capsAuditModal.SetSize(a.width, a.overlayHeight())
 	a.influence.SetSize(a.width, a.overlayHeight())
+	a.topology.SetSize(a.width, a.overlayHeight())
 	a.boardModal.SetSize(a.width, a.overlayHeight())
 	a.gitModal.SetSize(a.width, a.overlayHeight())
 	a.grid.SetSize(a.width, a.overlayHeight())
@@ -2723,6 +2731,9 @@ func (a *App) overlayView() (string, bool) {
 	if a.influence.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.influence.View()), true
 	}
+	if a.topology.IsOpen() {
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.topology.View()), true
+	}
 	if a.forwardsModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.forwardsModal.View()), true
 	}
@@ -2949,6 +2960,9 @@ func (a *App) refreshTasksTable() {
 	}
 	if a.influence.IsOpen() {
 		a.influence.SetTasks(a.auditTasks())
+	}
+	if a.topology.IsOpen() {
+		a.topology.Set(a.buildTopology())
 	}
 }
 

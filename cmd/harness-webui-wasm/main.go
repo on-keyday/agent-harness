@@ -103,6 +103,7 @@ func main() {
 		"restorable":            js.FuncOf(harnessRestorable),
 		"snapshot":              js.FuncOf(harnessSnapshot),
 		"overview":              js.FuncOf(harnessOverview),
+		"topology":              js.FuncOf(harnessTopology),
 		"gridSet":               js.FuncOf(harnessGridSet),
 		"previewStart":          js.FuncOf(harnessPreviewStart),
 		"streamStart":           js.FuncOf(harnessStreamStart),
@@ -2562,6 +2563,19 @@ func harnessOverview(this js.Value, args []js.Value) any {
 	})
 	defer executor.Release()
 	return js.Global().Get("Promise").New(executor)
+}
+
+// harnessTopology is cli.BuildTopology over the last snapshot poll, as the
+// object `topology --json` prints: the page draws fields it does not compute.
+//
+//	harness.topology() -> Topology
+func harnessTopology(this js.Value, args []js.Value) any {
+	blob, err := json.Marshal(cli.BuildTopology(cli.TopologyInput{
+		Runners: lastRunners, RunnersWithheld: lastWithheld, RunnersLimited: lastLimited, Tasks: lastListing}))
+	if err != nil {
+		return js.Null()
+	}
+	return js.Global().Get("JSON").Call("parse", string(blob))
 }
 
 // harnessGridSet answers the session grid's one question — WHICH tasks — plus

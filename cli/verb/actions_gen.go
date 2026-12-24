@@ -1553,6 +1553,13 @@ type SpawnAction struct {
 	Kind     string
 }
 
+// TopologyAction is built by: topology.
+type TopologyAction struct {
+	ActionMarker
+	// print the machines, runners and tasks as JSON, full ids
+	JSON bool
+}
+
 // TranscriptGetAction is built by: transcript get.
 type TranscriptGetAction struct {
 	ActionMarker
@@ -4117,6 +4124,19 @@ func init() {
 		},
 		"overview\x00webui": func(b Bound) (Action, error) {
 			a := OverviewAction{}
+			return a, nil
+		},
+		"topology\x00cli": func(b Bound) (Action, error) {
+			a := TopologyAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"topology\x00tui": func(b Bound) (Action, error) {
+			a := TopologyAction{}
+			return a, nil
+		},
+		"topology\x00webui": func(b Bound) (Action, error) {
+			a := TopologyAction{}
 			return a, nil
 		},
 		"caps\x00cli": func(b Bound) (Action, error) {
@@ -8018,6 +8038,7 @@ const (
 	CmdLs                     = "ls"
 	CmdConns                  = "conns"
 	CmdOverview               = "overview"
+	CmdTopology               = "topology"
 	CmdCaps                   = "caps"
 	CmdSkillLs                = "skill ls"
 	CmdWhoami                 = "whoami"
@@ -10149,6 +10170,27 @@ func ParseCmdOverview(sf Surface, args []string, ctx map[string]string) (Overvie
 		return zero, err
 	}
 	a := act.(OverviewAction)
+	return a, nil
+}
+
+func ParseCmdTopology(sf Surface, args []string, ctx map[string]string) (TopologyAction, error) {
+	var zero TopologyAction
+	sp, ok := Lookup("topology")
+	if !ok {
+		return zero, fmt.Errorf("topology: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(TopologyAction)
 	return a, nil
 }
 
@@ -12413,6 +12455,8 @@ type CLIDispatch[R any] interface {
 	Conns(ConnsAction) R
 	// overview
 	Overview(OverviewAction) R
+	// topology
+	Topology(TopologyAction) R
 	// caps
 	Caps(CatalogAction) R
 	// skill ls
@@ -13102,6 +13146,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.Overview(a), true, nil
+	case CmdTopology:
+		a, perr := ParseCmdTopology(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.Topology(a), true, nil
 	case CmdCaps:
 		a, perr := ParseCmdCaps(CLI, args, ctx)
 		if perr != nil {
@@ -13856,6 +13906,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.Conns(a), true
 	case OverviewAction:
 		return h.Overview(a), true
+	case TopologyAction:
+		return h.Topology(a), true
 	case CatalogAction:
 		switch a.Sub {
 		case "caps":
@@ -14555,6 +14607,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdTopology:
+			a, perr := ParseCmdTopology(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdCaps:
 			a, perr := ParseCmdCaps(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -15199,6 +15257,8 @@ type TUIDispatch[R any] interface {
 	Conns(ConnsAction) R
 	// overview
 	Overview(OverviewAction) R
+	// topology
+	Topology(TopologyAction) R
 	// caps
 	Caps(CatalogAction) R
 	// restore
@@ -15724,6 +15784,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.Overview(a), true, nil
+	case CmdTopology:
+		a, perr := ParseCmdTopology(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.Topology(a), true, nil
 	case CmdCaps:
 		a, perr := ParseCmdCaps(TUI, args, ctx)
 		if perr != nil {
@@ -16349,6 +16415,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.Conns(a), true
 	case OverviewAction:
 		return h.Overview(a), true
+	case TopologyAction:
+		return h.Topology(a), true
 	case CatalogAction:
 		switch a.Sub {
 		case "caps":
@@ -16884,6 +16952,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdOverview:
 			a, perr := ParseCmdOverview(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdTopology:
+			a, perr := ParseCmdTopology(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

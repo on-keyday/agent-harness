@@ -303,6 +303,8 @@ func (h tuiVerbs) RunnerLog(v verb.RunnerLogAction) tea.Cmd {
 // Overview opens the overview overlay, as V does.
 func (h tuiVerbs) Overview(verb.OverviewAction) tea.Cmd { return h.a.openOverview() }
 
+func (h tuiVerbs) Topology(verb.TopologyAction) tea.Cmd { return h.a.openTopology() }
+
 func (h tuiVerbs) Conns(v verb.ConnsAction) tea.Cmd {
 	a := h.a
 	if a.client == nil {

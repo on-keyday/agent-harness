@@ -166,7 +166,7 @@ selected task, picking what to wake on — output quiet, the hooks' lifecycle,
 the program's status, any of them, or the next progress line (`W` fires as an
 operator notification), `X` empties its
 progress line, `D` gives it X11 (see X11 forwarding), `I` the armed watchers
-(await-idle and await-progress, each with its condition), `V` the overview, `G` git, `F` files,
+(await-idle and await-progress, each with its condition), `V` the overview, `#` the machines, `G` git, `F` files,
 `q` quit. **The authoritative list is the TUI itself**:
 the footer shows as many of the focused pane's keys as fit, and `?` opens the
 help window — both render from the same table the dispatcher uses
@@ -187,7 +187,7 @@ The cmdline accepts `session {new,attach,ls,kill}
 / session await-idle [ls,kill] / await-progress [ls,kill] / session stream attach / file {ls,push,pull,delete} / git / exec
 / record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,stats,edit,propose,decide,close,reopen,archive,unarchive,rm} / credential {new,rekey,ls,revoke} / transcript {ls,get,time,usage}
 / forward {ls,kill,tap} / conns
-/ grid / overview / caps / scope
+/ grid / overview / topology / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
 / server {dial-runner,log,maint} / runner {enroll,keys,unenroll,kick,update,maint,max-tasks,log} / runner roots {add,set,rm} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
 `u` on the runners table lists the selected machine's maintenance operations
@@ -236,6 +236,12 @@ sections. ↑↓ select a row and Enter opens it where the TUI shows it (a task 
 selected in the tasks table, a topic opens the board modal on it, a host the
 runners table, a forward the forwards modal); Esc closes. While open it re-reads
 conns, forwards and the board every 5 s.
+`topology` opens the machines overlay — the same as `#`: `harness-cli
+topology`'s tree of server, machines, runners and live tasks (what each line
+says: [Architecture](architecture.md)). A runner's tasks past the fifth fold into
+one line, which Enter unfolds; Enter on a task selects it in the tasks table, on
+a machine or a runner in the runners table. It follows the task events and the
+snapshot while open.
 `session new --stream -d` opens an event-stream session (detached only in
 the TUI — there is no terminal to splice); `session stream attach <id>`
 opens the chat on it, the same view `r` opens. `caps NAMES`

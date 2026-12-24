@@ -1,6 +1,6 @@
 // The data unit (ファイル・Git・Board・接続・HTML preview).
 //
-// register() fills this unit's views (shell.registerView), provides its 6
+// register() fills this unit's views (shell.registerView), provides its 7
 // intents (intents.provide) and contributes its 6 command-line ctx keys
 // (command.contribute).
 import { registerView } from "../kernel/shell.js";
@@ -16,6 +16,7 @@ import { FilesView } from "./files.js";
 import { GitView } from "./git.js";
 import { BoardView } from "./board.js";
 import { ConnsView } from "./conns.js";
+import { MachinesView } from "./machines.js";
 import { DataLayer, openPreviewOverlay } from "./preview.js";
 import { execToOutput } from "./exec.js";
 import {
@@ -31,6 +32,7 @@ export function register() {
   registerView("data", "git", GitView);
   registerView("data", "board", BoardView);
   registerView("data", "conns", ConnsView);
+  registerView("data", "machines", MachinesView);
   registerLayer("data", DataLayer);
 
   provide("data", "openFiles", async (taskId, opts = {}) => {
@@ -78,6 +80,12 @@ export function register() {
       seq: Date.now(),
     });
     await invoke("navigate", "conns");
+  });
+
+  // `topology` from the command line.
+  provide("data", "topologyView", async () => {
+    await invoke("navigate", "machines");
+    return "topology: showing the 機械 screen";
   });
 
   provide("data", "forwardLsView", async (opts = {}) => {
