@@ -68,6 +68,7 @@ type OverviewHost struct {
 	Goos        string `json:"goos"`
 	Idle        int    `json:"idle"`
 	Busy        int    `json:"busy"`
+	Draining    int    `json:"draining"`
 	Offline     int    `json:"offline"`
 	ActiveTasks int    `json:"active_tasks"`
 	MaxTasks    int    `json:"max_tasks"`
@@ -284,7 +285,7 @@ func BuildOverview(in OverviewInput, now time.Time) Overview {
 	}
 	for h, rs := range byHost {
 		host := OverviewHost{Hostname: h, Goos: RunnerGOOSStr(rs[0].Goos)}
-		host.Idle, host.Busy, host.Offline = RunnerStatusCounts(rs)
+		host.Idle, host.Busy, host.Draining, host.Offline = RunnerStatusCounts(rs)
 		for _, r := range rs {
 			host.ActiveTasks += len(r.ActiveTasks)
 			host.MaxTasks += int(r.MaxTasks)

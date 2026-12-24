@@ -344,6 +344,8 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		// advertises is refused now rather than left queued until the queue
 		// timeout. No candidate at all still queues, as it does there.
 		actErr = &issueProfileError{profile: agent, repo: repo}
+	} else if msg, ok := s.pinnedDrained(repo, in.Selector, taskID, agent, kind); ok {
+		actErr = &runnerDrainingError{msg}
 	} else if resuming {
 		// The grant replaces the task's authority: what the decider grants,
 		// nothing kept from the previous run, except a spawn limit the decide
@@ -480,6 +482,8 @@ func issueStartRefusal(err error) protocol.IssueStatus {
 	switch {
 	case errors.As(err, &prof):
 		return protocol.IssueStatus_ProfileUnavailable
+	case errors.As(err, new(*runnerDrainingError)):
+		return protocol.IssueStatus_RunnerDraining
 	case errors.As(err, new(*AgentRefusedError)):
 		return protocol.IssueStatus_AgentNotPermitted
 	case errors.As(err, &lim):

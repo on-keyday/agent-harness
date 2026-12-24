@@ -540,7 +540,7 @@ bin/harness-cli action rm deploy
   refusal because the key or runner is in use is asked again, listing what is
   in the way.
 
-## Dial records and runner kick
+## Dial records, runner kick and runner drain
 
 For a runner the server must reach rather than the other way round — a cloud
 host listening on a public port, with nothing opened toward the server — the
@@ -557,6 +557,7 @@ bin/harness-cli runner dial add 'ws:runner.example:8540-*' --key <8+ hex> --labe
 bin/harness-cli runner dial ls [--json]   # connected / dialing / waiting (next attempt, last error) / duplicate
 bin/harness-cli runner dial rm <8-hex id> # stops re-dialing; the live connection stays
 bin/harness-cli runner kick <8+ hex of id=> [--force]
+bin/harness-cli runner drain <8+ hex of id=> [--off]   # no new task; what it runs goes on
 # a runner only another runner can reach: the record goes through that runner's record
 bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest --via-record <8-hex id>
 ```
@@ -614,6 +615,30 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
   to know the request is closed after 10 s and reported
   `closed_without_leaving` — a dialing one reconnects. Nothing keeps a kicked
   runner out after its host restarts; unenroll its key for that.
+- **`runner drain`** empties a runner before a restart of it: the server gives
+  it no new task (a new open, a resume, a queued task, an issue's decision, a
+  schedule's firing), and the tasks it runs go on, with attach, input and
+  cancel as before. The answer says how many are left, and so does the row:
+  `Draining` with `tasks=N/M` in `ls` (`"status": "draining"` in `--json`),
+  the TUI runners table (`D` there drains and undrains) and the WebUI runner
+  row (`⏸ Drain` / `▶ Undrain`). N counts every task, those you cannot see
+  included. When it reads 0, restart the runner.
+  - A foreground open or resume that only a drained runner could take is
+    refused `runner_draining`, and so is a background one, an issue's decision
+    or a schedule's firing (`skipped_refused` in its history) whose `--runner`,
+    `--host` or `--ip` picks only drained runners. A background one that names no
+    runner waits, as one already queued does: `wait=runner_draining`, placed by
+    any runner that can take it, or by this one after `--off`. One queued
+    before the drain with `--runner <id>` starts only after `--off`: the
+    restarted runner has another id, as after any restart, so cancel it and
+    pin again. `schedule new`
+    is refused while no other runner could take its task.
+  - The mark is the runner process's: a dropped connection keeps it, a restart
+    of the runner ends it. The server keeps it in memory only, so **a restart
+    of the server ends it too**: drain again after one.
+  - Runners relayed through a drained one still take tasks, and a restart of
+    the relay ends their connections: drain those as well.
+  - It needs `runner_enroll` and reaches the runners `runner kick` reaches.
 - Every runner row says how the runner is connected: `link=in` (it dialed),
   `out` (`server dial-runner`), `dial:<id>` (a record), `via:<id>` (through a
   relay runner, once: `server dial-runner --via`) — in `ls` and `ls --json`,
@@ -626,7 +651,7 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
   record.
 
 `runner dial add/ls/rm` need `runner_admin` (the server's network reach);
-`runner kick` needs `runner_enroll`. All four are on the CLI, the TUI command
+`runner kick` and `runner drain` need `runner_enroll`. All are on the CLI, the TUI command
 line and the WebUI command input. Design:
 `docs/superpowers/specs/2026-11-04-persistent-reverse-dial-and-runner-kick-design.md`.
 

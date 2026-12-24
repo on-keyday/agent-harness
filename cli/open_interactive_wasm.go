@@ -172,6 +172,9 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 		if oiResp.Status == protocol.OpenInteractiveStatus_PinnedLacksRoot {
 			return "", &pinnedLacksRootError{msg}
 		}
+		if oiResp.Status == protocol.OpenInteractiveStatus_RunnerDraining {
+			return "", &runnerDrainingError{msg}
+		}
 		return "", errors.New(msg)
 	}
 	if err := runModeStatusError(oiResp.Status); err != nil {
@@ -200,6 +203,8 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 		return "", errors.New(runnerChoiceHiddenText)
 	case protocol.OpenInteractiveStatus_PinnedLacksRoot:
 		return "", &pinnedLacksRootError{pinnedLacksRootText}
+	case protocol.OpenInteractiveStatus_RunnerDraining:
+		return "", &runnerDrainingError{runnerDrainingText}
 	case protocol.OpenInteractiveStatus_ResumeNotFound:
 		return "", fmt.Errorf("resume_not_found: the specified resume task id is unknown")
 	case protocol.OpenInteractiveStatus_ResumeNotTerminal:

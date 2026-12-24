@@ -132,6 +132,25 @@ func DoRunnerKick(c *cli.Client, prefix string, force bool) tea.Cmd {
 	}
 }
 
+// DoRunnerDrain is `runner drain`, from the command line and the runners
+// table's D.
+func DoRunnerDrain(c *cli.Client, prefix string, off bool) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := runnerKeyCtx()
+		defer cancel()
+		r, err := cli.RunnerDrainWith(ctx, c, prefix, off)
+		if err != nil {
+			return RunnerKeyResultMsg{Verb: "runner drain", Err: err}
+		}
+		text, ok := cli.FormatRunnerDrain(off, r)
+		return RunnerKeyResultMsg{Verb: "runner drain", Text: text, OK: ok, Refresh: ok}
+	}
+}
+
+// runnerDrainCmd is DoRunnerDrain, a variable so a test sees what a key or a
+// typed line hands it.
+var runnerDrainCmd = DoRunnerDrain
+
 // DoRunnerUpdate is `runner update` from the command line.
 func DoRunnerUpdate(c *cli.Client, prefix string, force bool) tea.Cmd {
 	return func() tea.Msg {

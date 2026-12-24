@@ -38,12 +38,13 @@ function renderRunnerSelect(sel, runners, emptyText) {
     sel.appendChild(opt);
     return;
   }
-  // Collect unique root paths; annotate with the first runner's status.
+  // Collect unique root paths; annotate with an Idle runner's status when one
+  // has the root, else the first runner's.
   const seen = new Map(); // path → status
   for (const r of runners) {
     if (!r.roots || r.roots.length === 0) continue;
     for (const root of r.roots) {
-      if (root && !seen.has(root)) seen.set(root, r.status);
+      if (root && (!seen.has(root) || r.status === "Idle")) seen.set(root, r.status);
     }
   }
   if (seen.size === 0) {

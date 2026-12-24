@@ -250,7 +250,7 @@ func RunStr(t *protocol.TaskInfo) string {
 // RunStr and the TUI's Run cell.
 func WaitStr(t *protocol.TaskInfo) string {
 	switch t.WaitReason {
-	case protocol.WaitReason_NoCandidate, protocol.WaitReason_AllBusy:
+	case protocol.WaitReason_NoCandidate, protocol.WaitReason_AllBusy, protocol.WaitReason_RunnerDraining:
 		return EnumWireName(t.WaitReason.String())
 	case protocol.WaitReason_LacksRoot:
 		w := EnumWireName(t.WaitReason.String())

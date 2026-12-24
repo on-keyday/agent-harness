@@ -585,6 +585,9 @@ enum WaitReason:
     # from their agents file, or never there. The task is placed when one
     # offers it. TaskInfo.agent_profile says which. Appended.
     lacks_agent = 4
+    # A runner that could take the task is connected and drained
+    # (RunnerStatus.Draining), and no other runner could. Appended.
+    runner_draining = 5
 
 # The conditions of a background run (A-D7). In every *_ms field 0 means the
 # server's default; for deadline_ms 0 means absent, which a background open
@@ -1468,6 +1471,9 @@ enum TaskControlKind:
     transcript_usage        # appended: on a stream, like transcript_messages
     # Make one change to a runner's roots file. Gated on runner_edit.
     runner_roots_edit       # appended: RunnerRootsEditBody on a stream
+    # Stop, or with off resume, giving one runner new tasks; what it runs goes
+    # on. Gated on runner_enroll, as runner_kick is, within the same reach.
+    runner_drain            # appended
 
 # ClientKind tags the kind of caller that opened a TaskControl session.
 # `agent` is an in-task harness-cli that proves its identity via agent_info;
@@ -1759,6 +1765,11 @@ enum RunnerStatus:
     Offline
     Idle
     Busy
+    # It takes no new task until it is undrained or its process restarts
+    # (runner_drain); its tasks run on. Said in place of Idle and Busy, which
+    # both only say whether it could take one: the row's active_tasks is what
+    # is left on it. Appended.
+    Draining
 
 # ActiveTaskRef records a currently-running task assigned to a runner.
 format ActiveTaskRef:
@@ -3538,6 +3549,12 @@ enum OpenInteractiveStatus:
     # the bit the caller starts it with (agents-condition spec). error_msg names
     # it and the condition. Nothing is created or resumed. Appended.
     agent_not_permitted = "agent_not_permitted"
+    # A runner that could take the open is connected and drained (runner
+    # drain), and no other could. Answered instead of waiting: to every
+    # foreground open, and to a background one whose selector names runners;
+    # one that names none queues (WaitReason.runner_draining). error_msg names
+    # the drained runners only to a caller shown each of them. Appended.
+    runner_draining = "runner_draining"
 
 # One RUNNER offered when a spawn is ambiguous: more than one (runner, agent
 # profile) choice matched. profiles lists the agents the caller may pick on
@@ -4184,6 +4201,7 @@ format TaskControlRequest:
         TaskControlKind.runner_maint             => runner_maint             :RunnerMaintRequest
         TaskControlKind.server_maint             => server_maint             :ServerMaintRequest
         TaskControlKind.runner_roots_edit        => runner_roots_edit        :RunnerRootsEditRequest
+        TaskControlKind.runner_drain             => runner_drain             :RunnerDrainRequest
         TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
@@ -4433,6 +4451,7 @@ format TaskControlResponse:
         TaskControlKind.runner_maint             => runner_maint             :MaintResponse
         TaskControlKind.server_maint             => server_maint             :MaintResponse
         TaskControlKind.runner_roots_edit        => runner_roots_edit        :RunnerRootsEditResponse
+        TaskControlKind.runner_drain             => runner_drain             :RunnerDrainResponse
         TaskControlKind.issue_archive            => issue_archive            :IssueResponse
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
@@ -4638,6 +4657,30 @@ format RunnerDialRemoveRequest:
 
 format RunnerDialRemoveResponse:
     status :RunnerDialStatus
+
+enum RunnerDrainStatus:
+    :u8
+    ok                = "ok"                # changed says whether anything did
+    not_found         = "not_found"         # no registered runner in the caller's runner_enroll reach has the prefix
+    ambiguous_prefix  = "ambiguous_prefix"
+
+# prefix as RunnerKickRequest's. The state is the runner PROCESS's: a reconnect
+# keeps it, a restart of the runner ends it, and so does one of the server.
+format RunnerDrainRequest:
+    prefix_len :u8
+    prefix :[prefix_len]u8
+    off :u1            # 1 = take new tasks again
+    reserved :u7
+
+format RunnerDrainResponse:
+    request_id :u32
+    status :RunnerDrainStatus
+    changed :u1        # 0 on ok = it already was as asked
+    reserved :u7
+    runner :RunnerKeyUser    # zero unless ok
+    # The tasks it still runs, all of them: a number, whether or not the
+    # caller sees the tasks.
+    active_tasks :u16
 
 enum RunnerKickStatus:
     :u8
@@ -8463,6 +8506,9 @@ enum ScheduleStatus:
     worktree_mode_not_permitted
     # appended (agents-condition spec): as OpenInteractiveStatus.agent_not_permitted.
     agent_not_permitted
+    # appended (runner drain): as OpenInteractiveStatus.runner_draining, for a
+    # schedule created while no other runner could take its task.
+    runner_draining
 
 # message: why, for the statuses that have more to say. stream_id is non-zero
 # for list and show (a ScheduleRow list / a ScheduleDetail on that stream).
@@ -8664,6 +8710,7 @@ enum IssueStatus:
     no_such_task            # decide --task naming a task that does not exist or is out of the decider's resume reach
     profile_unavailable     # decide whose agent no candidate runner for the repo and selector offers (as OpenInteractiveStatus.profile_unavailable)
     agent_not_permitted     # as OpenInteractiveStatus.agent_not_permitted
+    runner_draining         # as OpenInteractiveStatus.runner_draining: a decide whose selector names runners
 
 # One short text: a proposal on a new issue's body.
 format IssueText:

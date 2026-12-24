@@ -801,6 +801,19 @@ func (h cliVerbs) RunnerKick(a verb.RunnerKickAction) error {
 	return nil
 }
 
+func (h cliVerbs) RunnerDrain(a verb.RunnerDrainAction) error {
+	r, err := cli.RunnerDrain(h.ctx, h.cid(), a.RunnerID, a.Off)
+	if err != nil {
+		return err
+	}
+	out, ok := cli.FormatRunnerDrain(a.Off, r)
+	fmt.Fprintln(h.stdout(), out)
+	if !ok {
+		return exitCodeError{code: 1}
+	}
+	return nil
+}
+
 func (h cliVerbs) RunnerMaint(a verb.RunnerMaintAction) error {
 	st, res, err := cli.RunnerMaint(h.ctx, h.cid(), a.RunnerID, a.Name, a.Force)
 	if err != nil {

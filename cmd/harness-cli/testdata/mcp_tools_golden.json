@@ -867,6 +867,29 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
+    "description": "give one runner no new task, before a restart of it; what it runs goes on.",
+    "inputSchema": {
+      "properties": {
+        "off": {
+          "default": false,
+          "type": "boolean"
+        },
+        "runner-id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner-id"
+      ],
+      "type": "object"
+    },
+    "name": "runner_drain"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
     "description": "update the machine of one runner, named by 8-32 hex of its identity (the id= column):",
     "inputSchema": {
       "properties": {

@@ -49,6 +49,15 @@ func TestDialKickControlMessagesFitOneDatagram(t *testing.T) {
 		t.Errorf("worst runner_kick is %d bytes, budget %d", n, controlDatagramBudget)
 	}
 
+	// The refusal text is bounded where it is made (server's drainRefusal).
+	drain := RunnerDrainResponse{ActiveTasks: 65535}
+	drain.Runner.SetHostname(bytes.Repeat([]byte("h"), 255))
+	dresp := &TaskControlResponse{Kind: TaskControlKind_RunnerDrain}
+	dresp.SetRunnerDrain(drain)
+	if n := encodedLen(t, dresp); n > controlDatagramBudget {
+		t.Errorf("worst runner_drain answer is %d bytes, budget %d", n, controlDatagramBudget)
+	}
+
 	leave := LeaveRequest{}
 	leave.SetBy(bytes.Repeat([]byte("b"), 64))
 	lreq := &RunnerRequest{Kind: RunnerRequestType_Leave}

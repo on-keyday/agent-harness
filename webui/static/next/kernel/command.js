@@ -25,7 +25,7 @@ const commandHarness = bridgeFor("command", [
   "execRunList", "forwardKill", "help", "issueClose", "issueDecide", "issueEdit", "issueList",
   "issueNew", "issuePropose", "issueReopen", "issueRm", "issueShow", "issueStats", "list", "parseAuthority",
   "parseCommand", "parseDurationMs", "parseGit", "prune", "restore", "runnerDialAdd",
-  "runnerDialList", "runnerDialRemove", "runnerEnroll", "runnerKeys", "runnerKick", "runnerLog",
+  "runnerDialList", "runnerDialRemove", "runnerDrain", "runnerEnroll", "runnerKeys", "runnerKick", "runnerLog",
   "runnerUnenroll", "runnerUpdate", "runnerMaint", "runnerRootsAdd", "runnerRootsSet", "runnerRootsRemove", "runnerMaxTasks", "serverMaint", "scheduleCreate", "scheduleDelete", "scheduleEdit", "scheduleList",
   "scheduleRun", "scheduleShow", "serverDialRunner", "serverLog", "setCaps", "setParent", "streamAnswer",
   "streamApprove", "streamFinish", "streamInterrupt", "streamTurn", "taskRename",

@@ -105,6 +105,35 @@ func TestFormatRunnerDialAddAndRemove(t *testing.T) {
 	}
 }
 
+func TestFormatRunnerDrainEveryStatus(t *testing.T) {
+	r := protocol.RunnerDrainResponse{ActiveTasks: 3}
+	r.Runner.Id = protocol.RunnerID{Id: [16]byte{0x22, 0x22, 0x22, 0x22}}
+	r.Runner.SetHostname([]byte("aws-a"))
+	for _, c := range []struct {
+		st          protocol.RunnerDrainStatus
+		off, change bool
+		ok          bool
+		substr      string
+	}{
+		{protocol.RunnerDrainStatus_Ok, false, true, true, "runner 22222222 aws-a: draining: no new task until it restarts or runner drain --off; 3 task(s) still running"},
+		{protocol.RunnerDrainStatus_Ok, false, false, true, "already draining"},
+		{protocol.RunnerDrainStatus_Ok, true, true, true, "runner 22222222 aws-a: taking new tasks; 3 task(s) running"},
+		{protocol.RunnerDrainStatus_Ok, true, false, true, "already taking new tasks"},
+		{protocol.RunnerDrainStatus_NotFound, false, false, false, "no registered runner in your runner_enroll reach"},
+		{protocol.RunnerDrainStatus_AmbiguousPrefix, false, false, false, "more than one runner"},
+	} {
+		r.Status = c.st
+		r.SetChanged(c.change)
+		if s, ok := FormatRunnerDrain(c.off, r); ok != c.ok || !strings.Contains(s, c.substr) {
+			t.Errorf("%v off=%v: %q ok=%v, want %q ok=%v", c.st, c.off, s, ok, c.substr, c.ok)
+		}
+	}
+	info := protocol.RunnerInfo{Status: protocol.RunnerStatus_Draining}
+	if runnerStatusJSON(info.Status) != "draining" || strings.TrimSpace(runnerStatusStr(info.Status)) != "Draining" {
+		t.Error("ls does not say draining")
+	}
+}
+
 func TestFormatRunnerKickEveryStatus(t *testing.T) {
 	res := RunnerKickResult{Runner: RunnerKeyUser{ID: dialTestRunnerID(0x22), Hostname: "aws-a"},
 		Tasks: []protocol.TaskID{{Id: [16]byte{0xaa}}}, RemovedDials: []uint32{0x3fa9c012}}

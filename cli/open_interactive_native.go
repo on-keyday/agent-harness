@@ -147,6 +147,8 @@ func openInteractiveStatusError(repo, agentProfile string, status protocol.OpenI
 			return &resumeNotTerminalError{msg}
 		case protocol.OpenInteractiveStatus_PinnedLacksRoot:
 			return &pinnedLacksRootError{msg}
+		case protocol.OpenInteractiveStatus_RunnerDraining:
+			return &runnerDrainingError{msg}
 		}
 		return errors.New(msg)
 	}
@@ -173,6 +175,8 @@ func openInteractiveStatusError(repo, agentProfile string, status protocol.OpenI
 		return fmt.Errorf("interactive pinned_not_found: the specified runner was not found: %w", ErrPinnedNotFound)
 	case protocol.OpenInteractiveStatus_PinnedLacksRoot:
 		return &pinnedLacksRootError{"interactive " + pinnedLacksRootText}
+	case protocol.OpenInteractiveStatus_RunnerDraining:
+		return &runnerDrainingError{"interactive " + runnerDrainingText}
 	case protocol.OpenInteractiveStatus_ResumeNotFound:
 		return fmt.Errorf("interactive resume_not_found: the specified resume task id is unknown (was it pruned, or is the kind a mismatch?)")
 	case protocol.OpenInteractiveStatus_ResumeNotTerminal:

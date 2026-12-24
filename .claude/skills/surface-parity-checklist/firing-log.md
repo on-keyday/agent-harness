@@ -5826,3 +5826,17 @@ missed:  23's sibling, found by the diff-only review: a task event carries no ru
          so the TUI overlay missed a task that left the queue. Also from it: rows whose runner the server
          blanks, a reconnected runner listed twice, "no runner is connected" under a limited view, and
          doubts cut off the right edge at 80 columns.
+
+## 2026-12-25 — `runner drain`: a runner given no new task; status `Draining`, `wait=runner_draining`
+
+done:    1, 2, 4 (`D` on the runners table), 6 (both pages' runner row), 7, 11, 12, 15 (`runner_enroll`),
+         17, 18, 18a, 20, 23 (the status word goes through one Go function), 24 (new, resume, queued,
+         issue decide, schedule create and firing; pinned and not; `--off`; a reconnect, a restart), 29,
+         30, 31 (the tasks left print at 0), 35 (operations.md, cli-workflows.md, capabilities.md), 36,
+         39 (the issue's screens each seen on a dummy harness: CLI, TUI in a PTY, both WebUI pages).
+omitted: 28 (the mark is in memory only, by the decision), 37 (no spec: the design is in the commit
+         message and operations.md).
+n/a:     the rest (no task field, capability, session default, picker or agent launch change).
+missed:  6, 23 and 24, found by the diff-only review: the old page's resume dialog still preselected a
+         drained runner, a drained runner's reconnect was announced as Idle, and the docs said a task
+         queued with `--runner` starts after the restart, whose id is new.

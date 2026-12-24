@@ -29,7 +29,7 @@ import { RootsDialog } from "./runner_roots.js";
 import { buildBadge, buildGroupLines } from "./build_model.js";
 import { logView, withOlder, olderState } from "./host_log_model.js";
 
-const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" ? "warn" : s === "Offline" ? "muted" : "info");
+const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" || s === "Draining" ? "warn" : s === "Offline" ? "muted" : "info");
 const snapRunners = (s) => (s.snap && s.snap.runners) || [];
 const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
 
@@ -186,6 +186,13 @@ function RunnerCard({ r, tasks, runners, onLog }) {
     await runForceFlow((force) => harness.runnerKickOffer(r.id, force));
     invoke("refreshSnapshot").catch(() => {});
   };
+  const drain = async () => {
+    try {
+      const res = await harness.runnerDrain(r.id, m.draining);
+      report(res.text.trimEnd(), res.ok ? undefined : "error");
+    } catch (e) { report(errorText(e), "error"); }
+    invoke("refreshSnapshot").catch(() => {});
+  };
   return html`<${Card} title=${m.host} accent=${machineAccent(m.machine)} badges=${[
       html`<${Badge} key="s" tone=${statusTone(m.status)}>${m.status}<//>`,
       html`<${Badge} key="l" tone=${m.full ? "warn" : "neutral"}>${m.load}<//>`,
@@ -195,6 +202,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       html`<${MaintMenu} key="maint" machine=${{ runner: r }} runners=${runners} tasks=${tasks} />`,
       html`<${Button} key="roots" size="sm" title="this runner's roots and max tasks (runner roots / runner max-tasks)" onClick=${() => setRoots(true)}>📁 Roots…<//>`,
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
+      html`<${Button} key="drain" size="sm" title=${m.drainTitle} onClick=${drain}>${m.drainLabel}<//>`,
       html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
     ]}>
     <${MachineGauges} machine=${m.machine} />

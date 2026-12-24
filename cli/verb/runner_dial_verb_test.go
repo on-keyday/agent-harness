@@ -31,8 +31,8 @@ func TestCapDescriptionNamesDialAndKick(t *testing.T) {
 			t.Errorf("runner_admin description %q does not name %q", admin, v)
 		}
 	}
-	if enroll := CapDescription(protocol.Capability_RunnerEnroll); !strings.Contains(enroll, "runner kick") {
-		t.Errorf("runner_enroll description %q does not name runner kick", enroll)
+	if enroll := CapDescription(protocol.Capability_RunnerEnroll); !strings.Contains(enroll, "runner kick") || !strings.Contains(enroll, "runner drain") {
+		t.Errorf("runner_enroll description %q does not name runner kick and runner drain", enroll)
 	} else if strings.Contains(enroll, "runner update,") {
 		t.Errorf("runner_enroll description %q still offers the maintenance verbs", enroll)
 	}

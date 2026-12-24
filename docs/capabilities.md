@@ -398,7 +398,8 @@ Without it:
   connection id given as a client's, `runner_offline`);
 - `runner log` answers as for an unknown runner, even with `host_log`;
 - a pin to a runner that lacks the repo (`pinned_lacks_root`) leaves out that
-  runner's roots, and a queued background task's wait reason is `none`;
+  runner's roots, one refused `runner_draining` leaves out which runners are
+  drained, and a queued background task's wait reason is `none`;
 - an open more than one choice could take is not shown the candidates: with
   several agent profiles and no `--agent` it answers `profile_required`
   naming the profiles; with several runners it answers

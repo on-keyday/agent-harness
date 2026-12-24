@@ -237,6 +237,8 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	protocol.TaskControlKind_RunnerDialList:   protocol.Capability_RunnerAdmin,
 	protocol.TaskControlKind_RunnerDialRemove: protocol.Capability_RunnerAdmin,
 	protocol.TaskControlKind_RunnerKick:       protocol.Capability_RunnerEnroll,
+	// The milder of the two: no new task, the running ones left alone.
+	protocol.TaskControlKind_RunnerDrain: protocol.Capability_RunnerEnroll,
 	// A named maintenance operation of a runner's machine, as runner_update
 	// (maintenance-operations spec §4.8). Its own bit, not runner_enroll:
 	// updating a machine is not deciding which keys may register

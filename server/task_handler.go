@@ -53,6 +53,10 @@ type TaskHandler struct {
 	updates  updateWatch
 	Tasks    *TaskStore
 	Registry *Registry
+	// OnRunnerUpdated, when non-nil, is told a runner's row changed (runner
+	// drain), as RunnerHandler.OnRunnerUpdated is.
+	OnRunnerUpdated func(RunnerEntry)
+
 	OnChange func() // called after mutations that can free or queue work (Cancel, a background open, a run's end, ...)
 	// ServerHostStats is the server's reading of its own machine, listed with
 	// the runners; nil (test wiring) lists none.
@@ -1512,6 +1516,15 @@ func (h *TaskHandler) serveRunnerKick(c *call) {
 	}
 }
 
+// serveRunnerDrain serves RunnerDrain.
+func (h *TaskHandler) serveRunnerDrain(c *call) {
+	req := c.Req()
+	conn := c.Conn()
+	if r := req.RunnerDrain(); r != nil {
+		h.handleRunnerDrain(conn, req.Header.RequestId, c.Principal, r)
+	}
+}
+
 // serveRunnerUpdate serves RunnerUpdate.
 func (h *TaskHandler) serveRunnerUpdate(c *call) {
 	req := c.Req()
@@ -1968,6 +1981,8 @@ func isZeroTaskID(t protocol.TaskID) bool {
 //   - PinnedLacksRoot  — pinned selector, no candidates, and runners it picks
 //     are connected but none has the repo as a root
 //   - PinnedNotFound   — pinned selector (Kind != Any) but no candidates match
+//   - RunnerDraining   — a runner that could take it is drained, and no other
+//     could
 //   - NoRunnerForRepo  — Any selector and no candidates match
 //   - AmbiguousRunner  — more than one candidate matches
 //   - RunnerBusy       — exactly one candidate but it is at capacity
@@ -2226,6 +2241,38 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		}
 	}
 
+	// Resolve the requested agent profile. On a PINNED resume (selector Kind
+	// != Any, e.g. TUI r/R which pin to the last runner via by_runner_id)
+	// with an empty request profile, default to the resumed task's recorded
+	// AgentProfile — resuming stays on the same agent unless the caller
+	// explicitly switches (§4b), and the pin already chose the runner so
+	// there is no picker to fire. An UNPINNED resume (selector Kind == Any,
+	// e.g. TUI u/U) with an empty request profile must NOT default to the
+	// recorded profile: leaving it "" routes into expandCombos's
+	// Any-expansion branch below, which expands each candidate runner across
+	// its advertised profiles so the (runner, profile) picker can re-fire and
+	// let the caller pick a different agent. A fresh open (not resuming) with
+	// no --agent also leaves profile "" and takes the same expansion path.
+	profile := string(req.AgentProfile)
+	if profile == "" && resuming && req.Selector.Kind != protocol.RunnerSelectorKind_Any {
+		if existing, ok := taskFor(h, resumeTarget); ok {
+			profile = existing.AgentProfile
+		}
+	}
+	if exactRec != nil {
+		// The recorded profile is a setting: an exact resume never re-fires
+		// the picker, pinned or not.
+		profile = exactRec.AgentProfile
+	}
+
+	// A foreground open cannot wait, so a drained runner is its answer when no
+	// other could take it, before any answer that reads the candidates.
+	if msg, ok := h.drainRefusal(p.RunnerView(), repo, req.Selector, existingTaskIDHex, profile, oneshot); ok {
+		resp, body := errResp(protocol.OpenInteractiveStatus_RunnerDraining)
+		resp.SetErrorMsg([]byte(msg))
+		return resp, body
+	}
+
 	cands := h.Registry.Candidates(repo, req.Selector, existingTaskIDHex)
 	if oneshot && len(cands) > 0 {
 		// Only a runner that said it runs --oneshot may take one; another
@@ -2277,30 +2324,6 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		if last := preferLastRunner(pool, exactRec.AssignedTo); len(last) == 1 && len(pool) > 1 {
 			cands = last
 		}
-	}
-
-	// Resolve the requested agent profile. On a PINNED resume (selector Kind
-	// != Any, e.g. TUI r/R which pin to the last runner via by_runner_id)
-	// with an empty request profile, default to the resumed task's recorded
-	// AgentProfile — resuming stays on the same agent unless the caller
-	// explicitly switches (§4b), and the pin already chose the runner so
-	// there is no picker to fire. An UNPINNED resume (selector Kind == Any,
-	// e.g. TUI u/U) with an empty request profile must NOT default to the
-	// recorded profile: leaving it "" routes into expandCombos's
-	// Any-expansion branch below, which expands each candidate runner across
-	// its advertised profiles so the (runner, profile) picker can re-fire and
-	// let the caller pick a different agent. A fresh open (not resuming) with
-	// no --agent also leaves profile "" and takes the same expansion path.
-	profile := string(req.AgentProfile)
-	if profile == "" && resuming && req.Selector.Kind != protocol.RunnerSelectorKind_Any {
-		if existing, ok := taskFor(h, resumeTarget); ok {
-			profile = existing.AgentProfile
-		}
-	}
-	if exactRec != nil {
-		// The recorded profile is a setting: an exact resume never re-fires
-		// the picker, pinned or not.
-		profile = exactRec.AgentProfile
 	}
 
 	// Expand candidate runners into (runner, profile) combos (§4a). The picker
@@ -2420,6 +2443,12 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// a snapshot, and Tick may have taken the last slot since. On a refusal
 	// the just-created or resumed task is failed (still resumable).
 	if !h.Registry.BindTask(runner.ID, taskIDHex) {
+		if msg, ok := h.drainRefusal(p.RunnerView(), repo, req.Selector, taskIDHex, resolved, oneshot); ok {
+			h.Tasks.MarkFailed(taskIDHex, "runner_draining")
+			resp, body := errResp(protocol.OpenInteractiveStatus_RunnerDraining)
+			resp.SetErrorMsg([]byte(msg))
+			return resp, body
+		}
 		h.Tasks.MarkFailed(taskIDHex, "runner_busy")
 		return errResp(protocol.OpenInteractiveStatus_RunnerBusy)
 	}

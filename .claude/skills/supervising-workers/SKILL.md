@@ -235,9 +235,12 @@ TASK_ID=$(harness-cli session new --background --repo /path/to/repo --agent clau
   `run=bg deadline=<time left> until=<clock time>`, and while queued
   `wait=all_busy` (runners that could take it are full), `wait=no_candidate`
   (none could), `wait=lacks_root:<runner>` (the runner you pinned is
-  connected, and none of its roots is the repo) or `wait=lacks_agent:<agent>`
+  connected, and none of its roots is the repo), `wait=lacks_agent:<agent>`
   (no runner with the repo offers that agent any more; the task starts when one
-  does, so cancel it or tell the operator). The reason is about runners,
+  does, so cancel it or tell the operator) or `wait=runner_draining` (the only
+  runners that could take it are being emptied for a restart; it starts after
+  that, unless you pinned one with `--runner`: a restarted runner has a new id,
+  so cancel it and pin again). The reason is about runners,
   so a caller without `runner_view`, or whose `runner_view` does not name every
   runner it rests on, sees no `wait=` at all.
 - **A directory its agent has never trusted stops the run at the trust
@@ -455,7 +458,8 @@ Re-run with one line's `--runner` and one of its `--agent` names. Pass
 hostname, which is why the table gives `--runner`. A pin to a runner that is
 connected but has no root that IS the repo answers `pinned_lacks_root` and
 names the runner: a clone of the repo at another path is a different repo to
-the harness.
+the harness. A pin to a runner that is being emptied for a restart answers
+`runner_draining`: pin another one, or none.
 
 **Without `runner_view` you are not shown the candidates.** The table above
 names runners, so a caller lacking `runner_view` gets instead

@@ -894,10 +894,18 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     status: "Busy", host: "host1", os: "linux", rev: "0123456789ab+dirty",
     revDetail: "0123456789abcdef0123456789abcdef01234567 DIRTY (the revision does not describe this binary)",
     load: "8/8", full: true,
+    draining: false, drainLabel: "⏸ Drain",
+    drainTitle: "give this runner no new task, before a restart of it; what it runs goes on (runner drain)",
     agents: ["claude", "codex"], roots: ["/a", "/b"],
     id: "01234567", cid: "ws:h:1-2", key: "gmk", maint: "none", lastMaint: [], link: "dial:3fa9c012",
     target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", agentsFileError: "", relay: "", machine: null,
   });
+});
+
+// A drained runner says so with the tasks left, and its button takes it back.
+test("a drained runner row offers Undrain and keeps its load", () => {
+  const m = page.runnerRowModel({ status: "Draining", tasks: 2, maxTasks: 8 });
+  eq([m.status, m.load, m.draining, m.drainLabel], ["Draining", "2/8", true, "▶ Undrain"]);
 });
 
 // What the runner's machine offers, as ls prints maint= (maintenance

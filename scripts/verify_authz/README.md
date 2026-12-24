@@ -156,6 +156,13 @@ partial/failed run do not mean that the whole suite passed.
   `named-other-operation` fails, the operation having started; with
   `Scope.coversCond` ignoring the scope, `child-names-unreached-key` fails, the
   child having been created.
+- Draining a runner (`runner-drain`, current revision only, in the default
+  groups): two auxiliary runners serve one repo, one on an unbound key and one
+  on a key bound to the actor. The other runner bits together do not open the
+  verb; by scope the unbound key is out of reach, for `--off` too, and the bound
+  one is in. Each refusal is checked by the status the operator reads. With both
+  drained an open is refused, pinned or not, and names the drained runners only
+  to a caller that is shown them; after `--off` it opens.
 - Changing a runner's roots file (`runner-edit`, current revision only, in the
   default groups): three auxiliary runners, two whose file says `remote_edit`,
   one on an unbound key and one on a key bound to the actor, and one whose file
@@ -342,7 +349,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `agents,bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,kept-condition,notify-view,restore-list,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
+(default `agents,bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,kept-condition,notify-view,restore-list,runner-drain,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

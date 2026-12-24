@@ -40,7 +40,7 @@ function overviewSectionsModel(o) {
       error: o.hosts_err || "",
       rows: (o.hosts || []).map((h) => ({
         kind: "host", key: h.hostname,
-        text: `${h.hostname}  ${h.goos}  idle ${h.idle} busy ${h.busy} offline ${h.offline}  tasks ${h.active_tasks}/${h.max_tasks}`,
+        text: `${h.hostname}  ${h.goos}  idle ${h.idle} busy ${h.busy} draining ${h.draining} offline ${h.offline}  tasks ${h.active_tasks}/${h.max_tasks}`,
       })) },
     { section: "forwards", header: `ポート ${o.forward_count}`, error: o.forwards_err || "",
       rows: (o.forwards || []).map((f) => ({

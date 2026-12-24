@@ -909,8 +909,9 @@ func New(cfg Config) *Server {
 	s.runnerHandler.OnRunnerUpdated = func(entry RunnerEntry) {
 		publishRunnerEvent(entry.Identity, entry.Key, protocol.StatusEventKind_RunnerUpdated, entry.Status())
 	}
+	s.taskHandler.OnRunnerUpdated = s.runnerHandler.OnRunnerUpdated
 	s.registry.OnAdd = func(entry RunnerEntry) {
-		publishRunnerEvent(entry.Identity, entry.Key, protocol.StatusEventKind_RunnerRegistered, protocol.RunnerStatus_Idle)
+		publishRunnerEvent(entry.Identity, entry.Key, protocol.StatusEventKind_RunnerRegistered, entry.Status())
 		s.taskHandler.updateRunnerAdded(entry)
 	}
 	s.registry.OnRemove = func(id objproto.ConnectionID, snap RunnerEntry) {

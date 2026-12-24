@@ -449,6 +449,9 @@ var mainKeyBindings = []keyBinding{
 	// --- runners pane ---
 	{Keys: []string{mainKeys.ScheduleDelete}, Scope: scopeRunners, Do: (*App).onRunnerKick,
 		Short: "x kick", Long: "make the selected runner leave after a y/n (runner kick): it ends its tasks and exits; refused while it runs tasks until you confirm force"},
+	// X11Open's letter, in a scope of its own.
+	{Keys: []string{mainKeys.X11Open}, Scope: scopeRunners, Do: (*App).onRunnerDrain,
+		Short: "D drain", Long: "give the selected runner no new task (runner drain), before a restart of it: what it runs goes on, and its row reads Draining with the tasks left; D again takes tasks again, and so does its restart"},
 	// ResumeAnyContinue's letter, in a scope of its own, as kick takes
 	// ScheduleDelete's.
 	{Keys: []string{mainKeys.ResumeAnyContinue}, Scope: scopeRunners, Do: (*App).onRunnerMaint,

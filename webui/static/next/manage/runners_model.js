@@ -33,14 +33,14 @@ export function runnersLimitedText(snap) {
 }
 
 // repoOptions: the Repo select. One option per distinct root path, marked with
-// the first runner's status; only an Idle one is pickable. With no roots at
+// an Idle runner's status when one has the root, else the first runner's; only an Idle one is pickable. With no roots at
 // all, one option per runner by hostname. (selects.js renderRunnerSelect)
 // empty is the label of the one option shown when there is no runner.
 export function repoOptions(runners, empty = "(no runners)") {
   const rs = runnersInOrder(runners);
   if (!rs.length) return [{ value: "", label: empty, disabled: false }];
   const seen = new Map();
-  for (const r of rs) for (const root of r.roots || []) if (root && !seen.has(root)) seen.set(root, r.status);
+  for (const r of rs) for (const root of r.roots || []) if (root && (!seen.has(root) || r.status === "Idle")) seen.set(root, r.status);
   if (!seen.size) {
     return rs.map((r) => ({ value: r.hostname || "", label: `${r.hostname || "(unknown)"}  [${r.status}]`, disabled: r.status !== "Idle" }));
   }

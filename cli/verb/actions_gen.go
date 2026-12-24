@@ -965,6 +965,14 @@ type RunnerDialRemoveAction struct {
 	ID string
 }
 
+// RunnerDrainAction is built by: runner drain.
+type RunnerDrainAction struct {
+	ActionMarker
+	// give it new tasks again
+	Off      bool
+	RunnerID string
+}
+
 // RunnerEnrollAction is built by: runner enroll.
 type RunnerEnrollAction struct {
 	ActionMarker
@@ -2916,6 +2924,30 @@ func init() {
 		"runner kick\x00webui": func(b Bound) (Action, error) {
 			a := RunnerKickAction{}
 			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			return a, nil
+		},
+		"runner drain\x00cli": func(b Bound) (Action, error) {
+			a := RunnerDrainAction{}
+			a.Off = b.Bool("off")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			return a, nil
+		},
+		"runner drain\x00tui": func(b Bound) (Action, error) {
+			a := RunnerDrainAction{}
+			a.Off = b.Bool("off")
+			if len(b.Args) > 0 {
+				a.RunnerID = b.Args[0]
+			}
+			return a, nil
+		},
+		"runner drain\x00webui": func(b Bound) (Action, error) {
+			a := RunnerDrainAction{}
+			a.Off = b.Bool("off")
 			if len(b.Args) > 0 {
 				a.RunnerID = b.Args[0]
 			}
@@ -7981,6 +8013,7 @@ const (
 	CmdRunnerDialLs           = "runner dial ls"
 	CmdRunnerDialRm           = "runner dial rm"
 	CmdRunnerKick             = "runner kick"
+	CmdRunnerDrain            = "runner drain"
 	CmdRunnerUpdate           = "runner update"
 	CmdRunnerMaint            = "runner maint"
 	CmdRunnerRootsAdd         = "runner roots add"
@@ -8970,6 +9003,27 @@ func ParseCmdRunnerKick(sf Surface, args []string, ctx map[string]string) (Runne
 		return zero, err
 	}
 	a := act.(RunnerKickAction)
+	return a, nil
+}
+
+func ParseCmdRunnerDrain(sf Surface, args []string, ctx map[string]string) (RunnerDrainAction, error) {
+	var zero RunnerDrainAction
+	sp, ok := Lookup("runner", "drain")
+	if !ok {
+		return zero, fmt.Errorf("runner drain: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerDrainAction)
 	return a, nil
 }
 
@@ -12355,6 +12409,8 @@ type CLIDispatch[R any] interface {
 	RunnerDialRm(RunnerDialRemoveAction) R
 	// runner kick
 	RunnerKick(RunnerKickAction) R
+	// runner drain
+	RunnerDrain(RunnerDrainAction) R
 	// runner update
 	RunnerUpdate(RunnerUpdateAction) R
 	// runner maint
@@ -12846,6 +12902,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerKick(a), true, nil
+	case CmdRunnerDrain:
+		a, perr := ParseCmdRunnerDrain(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerDrain(a), true, nil
 	case CmdRunnerUpdate:
 		a, perr := ParseCmdRunnerUpdate(CLI, args, ctx)
 		if perr != nil {
@@ -13763,6 +13825,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerDialRm(a), true
 	case RunnerKickAction:
 		return h.RunnerKick(a), true
+	case RunnerDrainAction:
+		return h.RunnerDrain(a), true
 	case RunnerUpdateAction:
 		return h.RunnerUpdate(a), true
 	case RunnerMaintAction:
@@ -14303,6 +14367,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerKick:
 			a, perr := ParseCmdRunnerKick(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerDrain:
+			a, perr := ParseCmdRunnerDrain(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -15199,6 +15269,8 @@ type TUIDispatch[R any] interface {
 	RunnerDialRm(RunnerDialRemoveAction) R
 	// runner kick
 	RunnerKick(RunnerKickAction) R
+	// runner drain
+	RunnerDrain(RunnerDrainAction) R
 	// runner update
 	RunnerUpdate(RunnerUpdateAction) R
 	// runner maint
@@ -15610,6 +15682,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerKick(a), true, nil
+	case CmdRunnerDrain:
+		a, perr := ParseCmdRunnerDrain(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerDrain(a), true, nil
 	case CmdRunnerUpdate:
 		a, perr := ParseCmdRunnerUpdate(TUI, args, ctx)
 		if perr != nil {
@@ -16321,6 +16399,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerDialRm(a), true
 	case RunnerKickAction:
 		return h.RunnerKick(a), true
+	case RunnerDrainAction:
+		return h.RunnerDrain(a), true
 	case RunnerUpdateAction:
 		return h.RunnerUpdate(a), true
 	case RunnerMaintAction:
@@ -16778,6 +16858,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerKick:
 			a, perr := ParseCmdRunnerKick(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerDrain:
+			a, perr := ParseCmdRunnerDrain(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

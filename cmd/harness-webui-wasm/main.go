@@ -209,6 +209,7 @@ func main() {
 		"runnerDialList":        js.FuncOf(harnessRunnerDialList),
 		"runnerDialRemove":      js.FuncOf(harnessRunnerDialRemove),
 		"runnerKick":            js.FuncOf(harnessRunnerKick),
+		"runnerDrain":           js.FuncOf(harnessRunnerDrain),
 		"runnerUpdate":          js.FuncOf(harnessRunnerUpdate),
 		"actionViews":           js.FuncOf(harnessActionViews),
 		"actionPutForm":         js.FuncOf(harnessActionPutForm),
@@ -4254,6 +4255,20 @@ func harnessRunnerKick(this js.Value, args []js.Value) any {
 			return "", false, err
 		}
 		text, ok := cli.FormatRunnerKick(st, res)
+		return text, ok, nil
+	})
+}
+
+// harness.runnerDrain(runnerIDPrefix, off) -> Promise<{text, ok}>
+func harnessRunnerDrain(this js.Value, args []js.Value) any {
+	prefix := jsArgString(args, 0)
+	off := len(args) > 1 && args[1].Truthy()
+	return runnerKeyPromise(func(c *cli.Client) (string, bool, error) {
+		r, err := cli.RunnerDrainWith(rootCtx, c, prefix, off)
+		if err != nil {
+			return "", false, err
+		}
+		text, ok := cli.FormatRunnerDrain(off, r)
 		return text, ok, nil
 	})
 }

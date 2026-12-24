@@ -225,7 +225,9 @@ bin/harness-cli session new --stream -d --repo /abs/path/to/repo # open detached
 # (the runner pinned with --host / --runner / --ip is connected, and none of its
 # roots is the repo; a foreground open says pinned_lacks_root), or
 # wait=lacks_agent:<agent> (runners with the repo are connected and none offers
-# the task's agent any more; it starts when one does); while running,
+# the task's agent any more; it starts when one does), or wait=runner_draining
+# (the only runners that could take it are drained, `runner drain`; an open that
+# pins one, and a foreground one, are refused runner_draining); while running,
 # deadline=<left> until=<clock time>. --deadline is required (no default), so is
 # --agent on a new task; --turn-end any|lifecycle|program|quiet|off (default
 # any; a stream session takes off|lifecycle|any), --blocked (default 5m: how long

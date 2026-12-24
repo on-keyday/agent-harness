@@ -1082,6 +1082,87 @@ finally:
             for key in public.values():
                 op("runner", "unenroll", "--force", key)
 
+    if selected("runner-drain"):
+        # runner drain: gated and scoped as runner kick. Two auxiliary runners
+        # serve one repo of their own, "authz-drain-a" on an unbound key and
+        # "authz-drain-own" on one bound to the actor. A refusal is checked by
+        # the runner's status as the operator sees it.
+        runner_bin = str(Path(c.cli[0]).with_name("agent-runner"))
+        drain_repo = fixture / "drain-repo"
+        subprocess.run(["git", "init", "-q", str(drain_repo)], check=True)
+        subprocess.run(["git", "-C", str(drain_repo), "-c", "user.name=authz", "-c", "user.email=authz@example.invalid",
+                        "commit", "-q", "--allow-empty", "-m", "seed"], check=True)
+        names, public, daemons = ("a", "own"), {}, []
+
+        def drain_rows():
+            rows = json.loads(op("ls", "--json"))["runners"]
+            return {n: next((r for r in rows if r.get("key") == public[n]), None) for n in names}
+
+        def status(n):
+            return drain_rows()[n]["status"]
+        try:
+            for n in names:
+                key_file = str(fixture / ("drain-" + n))
+                p = subprocess.run([runner_bin, "--runner-key-file", key_file, "--print-pubkey"],
+                                   capture_output=True, text=True, check=True)
+                public[n] = re.search(r"[0-9a-f]{64}", p.stdout).group(0)
+                c.ids["drain-key-" + n] = public[n]
+                op("runner", "enroll", "--label", "authz-drain-" + n, *(["--bind", actor] if n == "own" else []), public[n])
+                daemons.append(subprocess.Popen(
+                    [runner_bin, "--runner-key-file", key_file, "--server-cid", c.args.server_cid, "--roots", str(drain_repo),
+                     "--no-worktree", "--max-tasks", "4", "--agent-bin", "bash", "--hostname", "authz-drain-host-" + n],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            end = time.monotonic() + 20
+            while not all(drain_rows().values()):
+                assert time.monotonic() < end, "the auxiliary runners did not register"
+                time.sleep(.1)
+            rid = {n: r["id"] for n, r in drain_rows().items()}
+            for n in names:
+                c.ids["drain-runner-" + n] = rid[n]
+            drain = lambda n, *flags: ["runner", "drain", rid[n], *flags]
+            unknown = "no registered runner in your runner_enroll reach"
+
+            # The bit, on both forms.
+            grant("runner_admin,runner_maint,runner_edit,runner_view", "global")
+            check("runner-drain/other-runner-bits-refused", drain("a"), contains="runner_enroll")
+            check("runner-drain/other-runner-bits-off-refused", drain("a", "--off"), contains="runner_enroll")
+            assert status("a") == "idle", "a refused drain drained"
+            # The scope: an unbound key needs global.
+            grant("runner_enroll", "subtree")
+            check("runner-drain/scope-unbound-refused", drain("a"), contains=unknown)
+            assert status("a") == "idle", "a refused drain drained"
+            check("runner-drain/scope-bound-allowed", drain("own"), True, "draining", unchanged=False)
+            assert status("own") == "draining", drain_rows()["own"]
+            grant("runner_enroll", "global")
+            check("runner-drain/global-allowed", drain("a"), True, "draining", unchanged=False)
+            assert status("a") == "draining", drain_rows()["a"]
+            grant("runner_enroll", "subtree")
+            check("runner-drain/off-out-of-reach-refused", drain("a", "--off"), contains=unknown)
+            assert status("a") == "draining", "a refused --off undrained"
+
+            # A drained runner takes no task: the open is told why, with no
+            # runner named to a caller that is shown none.
+            opened = lambda *pin: ["session", "new", "-d", "--repo", str(drain_repo), "--agent", "bash", *pin]
+            grant("spawn,runner_view", "global")
+            check("runner-drain/open-pinned-refused", opened("--runner", rid["a"]), contains="draining")
+            check("runner-drain/open-unpinned-refused", opened(), contains="authz-drain-host-a")
+            grant("spawn", "global")
+            r = check("runner-drain/open-hidden-refused", opened(), contains="draining")
+            assert "authz-drain-host" not in r["out"] + r["err"] and rid["a"][:8] not in r["out"] + r["err"], r
+            grant("runner_enroll", "global")
+            check("runner-drain/off-allowed", drain("a", "--off"), True, "taking new tasks", unchanged=False)
+            grant("spawn", "global")
+            made = check("runner-drain/open-after-off-allowed", opened("--runner", rid["a"]), True, unchanged=False)
+            op("cancel", made["out"].strip())
+            grant("none", "none")
+        finally:
+            for d in daemons:
+                d.terminate()
+            for d in daemons:
+                d.wait(timeout=10)
+            for key in public.values():
+                op("runner", "unenroll", "--force", key)
+
     if selected("runner-edit"):
         # runner_edit (runner roots edit spec §6): three auxiliary runners on
         # keys of their own, "authz-edit-a" on an unbound key and

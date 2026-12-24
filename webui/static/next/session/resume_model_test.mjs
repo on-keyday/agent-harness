@@ -23,6 +23,12 @@ test("a Busy assigned runner falls to any runner, and the label says why", () =>
   assert.equal(resumeLabel(false, t), "▶ 新しく再開 → any runner(host-a は満杯)");
 });
 
+test("a drained assigned runner falls to any runner, and the label says why", () => {
+  const t = resumeTarget(task(), [runner("Draining")]);
+  assert.equal(t.any, true);
+  assert.equal(resumeLabel(false, t), "▶ 新しく再開 → any runner(host-a は割り当て停止中)");
+});
+
 test("an assigned runner not in the snapshot falls to any runner", () => {
   const t = resumeTarget(task(), []);
   assert.equal(t.any, true);

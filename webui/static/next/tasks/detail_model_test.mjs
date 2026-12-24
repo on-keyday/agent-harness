@@ -71,6 +71,7 @@ test("D3: the resume target is assigned when usable, else any runner with the re
   assert.deepEqual(resumeTarget(t, [{ id, hostname: "h1", status: "Idle" }]), { anyRunner: false, assigned: true, label: "h1" });
   assert.equal(resumeTarget(t, [{ id, hostname: "h1", status: "Busy" }]).label, "any runner(h1 は満杯)");
   assert.ok(resumeTarget(t, [{ id, hostname: "h1", status: "Busy" }]).anyRunner);
+  assert.deepEqual(resumeTarget(t, [{ id, hostname: "h1", status: "Draining" }]), { anyRunner: true, assigned: true, label: "any runner(h1 は割り当て停止中)" });
   assert.ok(resumeTarget(t, []).anyRunner, "a disconnected runner is not usable");
   assert.equal(resumeTarget(T({ status: "Failed" }), []).label, "any runner");
 });

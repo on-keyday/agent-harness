@@ -145,7 +145,7 @@ export function detailModel(t) {
 // the server answers today: a pinned foreground open to a full runner is
 // refused with RunnerBusy and never queued (handleOpenInteractiveWith's
 // capacity gate, server/task_handler.go); to a disconnected one,
-// PinnedNotFound, and to a connected one that does not serve the repo,
+// PinnedNotFound, to a drained one, RunnerDraining, and to a connected one that does not serve the repo,
 // PinnedLacksRoot (its len(cands) == 0 case).
 export function resumeTarget(t, runners) {
   if (!t.assignedTo) return { anyRunner: false, assigned: false, label: "any runner" };
@@ -153,6 +153,7 @@ export function resumeTarget(t, runners) {
   const name = r ? (r.hostname || r.id.slice(0, 8)) : t.assignedTo.slice(0, 8);
   if (!r || r.status === "Offline") return { anyRunner: true, assigned: true, label: `any runner(${name} は接続なし)` };
   if (r.status === "Busy") return { anyRunner: true, assigned: true, label: `any runner(${name} は満杯)` };
+  if (r.status === "Draining") return { anyRunner: true, assigned: true, label: `any runner(${name} は割り当て停止中)` };
   return { anyRunner: false, assigned: true, label: name };
 }
 

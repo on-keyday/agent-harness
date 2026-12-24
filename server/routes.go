@@ -197,6 +197,7 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 		protocol.TaskControlKind_RunnerDialAdd:    {Target: gate.Infra(), Handle: h.serveRunnerDialAdd},
 		protocol.TaskControlKind_RunnerDialList:   {Target: gate.Infra(), Handle: h.serveRunnerDialList},
 		protocol.TaskControlKind_RunnerKick:       {Target: gate.Infra(), Handle: h.serveRunnerKick},
+		protocol.TaskControlKind_RunnerDrain:      {Target: gate.Infra(), Handle: h.serveRunnerDrain},
 		protocol.TaskControlKind_RunnerUpdate:     {Target: gate.Infra(), Handle: h.serveRunnerUpdate},
 		protocol.TaskControlKind_RunnerMaint:      {Target: gate.Infra(), Handle: h.serveRunnerMaint},
 		protocol.TaskControlKind_RunnerRootsEdit:  {Target: gate.Infra(), Handle: h.serveRunnerRootsEdit},

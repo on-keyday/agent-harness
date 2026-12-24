@@ -1345,6 +1345,8 @@ func runnerStatusJSON(s protocol.RunnerStatus) string {
 		return "idle"
 	case protocol.RunnerStatus_Busy:
 		return "busy"
+	case protocol.RunnerStatus_Draining:
+		return "draining"
 	default:
 		return "offline"
 	}
@@ -1527,11 +1529,13 @@ func SessionListJSON(ctx context.Context, peerCID objproto.ConnectionID, out io.
 func runnerStatusStr(s protocol.RunnerStatus) string {
 	switch s {
 	case protocol.RunnerStatus_Idle:
-		return "Idle   "
+		return "Idle    "
 	case protocol.RunnerStatus_Busy:
-		return "Busy   "
+		return "Busy    "
+	case protocol.RunnerStatus_Draining:
+		return "Draining"
 	default:
-		return "Offline"
+		return "Offline "
 	}
 }
 

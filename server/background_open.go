@@ -112,6 +112,9 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 	if st, msg := h.checkBackgroundRun(kind, profile, wc, b.prompt, b.repo, req.Selector, b.resumeHex, b.view); st != protocol.OpenInteractiveStatus_Ok {
 		return refuse(st, msg)
 	}
+	if msg, ok := h.pinnedDrainRefusal(b.view, b.repo, req.Selector, b.resumeHex, profile, kind); ok {
+		return refuse(protocol.OpenInteractiveStatus_RunnerDraining, msg)
+	}
 
 	cond := ConditionsFromWire(wc).WithDefaults(kind)
 	if r, c := req.InitialRows(), req.InitialCols(); r != nil && c != nil {
@@ -196,7 +199,8 @@ func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string,
 }
 
 // profileOffered is false when runners serving repo under sel are connected
-// and none advertises profile. With none connected it is true: the run queues
+// and none advertises profile, a drained one counted: what it offers is not
+// why it takes nothing. With none connected it is true: the run queues
 // and waits for one (no_candidate), as any background run does. A background
 // open, a schedule and an issue decision check the same way. Also returned: the
 // runners it looked at.
@@ -204,7 +208,7 @@ func (h *TaskHandler) profileOffered(repo string, sel protocol.RunnerSelector, t
 	if h.Registry == nil {
 		return true, nil
 	}
-	cands := h.Registry.Candidates(repo, sel, taskID)
+	cands := append(h.Registry.Candidates(repo, sel, taskID), h.Registry.DrainedCandidates(repo, sel, taskID, "")...)
 	return len(cands) == 0 || advertised(cands, profile), cands
 }
 
@@ -268,7 +272,8 @@ func readOpenPrompt(conn ConnHandle, id uint64) (string, protocol.OpenInteractiv
 // a listing is built from the same Candidates call Tick uses: the runners the
 // selector names are connected and none has the repo as a root (lacks_root),
 // runners that have it are connected and none offers the task's agent
-// (lacks_agent), no connected runner has the repo as a root and matches the
+// (lacks_agent), one that could take it is drained and no other could
+// (runner_draining), no connected runner has the repo as a root and matches the
 // selector (no_candidate), or such runners exist and none has a free slot
 // (all_busy). None for anything else — and for a queued task a runner could
 // take now, which Tick is about to place — and for a caller whose runner view
@@ -281,7 +286,8 @@ func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.Wa
 		return protocol.WaitReason_None
 	}
 	cands := h.Registry.Candidates(t.RepoPath, t.Selector, t.ID)
-	if len(cands) == 0 {
+	every := append(slices.Clone(cands), h.Registry.DrainedCandidates(t.RepoPath, t.Selector, t.ID, "")...)
+	if len(every) == 0 {
 		if picked := h.runnersLackingRoot(t.Selector, t.ID); len(picked) > 0 {
 			if !showsEach(rv, picked) {
 				return protocol.WaitReason_None
@@ -303,9 +309,16 @@ func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.Wa
 		}
 	}
 	if len(matching) == 0 {
+		drained := runsKind(h.Registry.DrainedCandidates(t.RepoPath, t.Selector, t.ID, t.AgentProfile), t.Kind == protocol.TaskKind_Oneshot)
+		if len(drained) > 0 {
+			if !showsEach(rv, drained) {
+				return protocol.WaitReason_None
+			}
+			return protocol.WaitReason_RunnerDraining
+		}
 		// Which of the two it was: the agent is offered by none of them, or
 		// the ones that offer it cannot run the kind.
-		if len(cands) > 0 && t.AgentProfile != "" && !advertised(cands, t.AgentProfile) && showsEach(rv, cands) {
+		if len(every) > 0 && t.AgentProfile != "" && !advertised(every, t.AgentProfile) && showsEach(rv, every) {
 			return protocol.WaitReason_LacksAgent
 		}
 		return protocol.WaitReason_NoCandidate

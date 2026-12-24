@@ -21,7 +21,10 @@ package gate
 //   - Registry.Candidates / displaced from the open picker
 //     (handleOpenInteractiveWith), the background checks (profileOffered,
 //     which checkBackgroundRun and an issue decision's start call; applySpec)
-//     and the wait reason (waitReasonFor), and Registry.Selected
+//     and the wait reason (waitReasonFor), Registry.PlacementCandidates and
+//     DrainedCandidates for the drained runner that is the reason
+//     (drainRefusal: names only what the caller's RunnerView shows; and the
+//     two checks above), and Registry.Selected
 //     from runnersLackingRoot, which the open picker, applySpec and
 //     waitReasonFor reach once Candidates found none (lacksRootRefusal adds
 //     roots only for a caller that sees every runner): the runner pool is read
@@ -123,12 +126,13 @@ var RawStoreAccess = map[string][]string{
 	"RecordStore.saveMetaLocked":         {"recordstore.go:Close", "recordstore.go:closeSegmentLocked"},
 	"RecordStore.segPath":                {"recordstore.go:openSegmentLocked"},
 	"Registry.Candidates":                {"background_open.go:profileOffered", "background_open.go:waitReasonFor", "schedule_handler.go:applySpec", "task_handler.go:handleOpenInteractiveWith"},
+	"Registry.DrainedCandidates":         {"background_open.go:profileOffered", "background_open.go:waitReasonFor", "runner_drain_handler.go:drainRefusal"},
 	"Registry.Get":                       {"boardkey.go:identityOfConn", "chained_relay_handler.go:Handle", "gate_facts.go:RunnerConnCurrent", "read_access.go:runnerConnShown", "read_access.go:runnerConnected", "runner_dialer.go:adoptOrYield", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "server.go:runnerByConn", "session_start.go:StartQueuedSession"},
 	"Registry.GetByConnectionID":         {"server.go:connInfoFor"},
 	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "task_usage.go:requestUsageSample", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "exec_run.go:stopExecOnRunner", "forward_datagram.go:relayForwardDatagram", "issue_deliver.go:taskDirtyPaths", "port_forward_list.go:teardownPortForward", "read_access.go:ownRunner", "read_access.go:readRunnersOf", "read_access.go:runnerOf", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "telemetry.go:fillEndpointDrops"},
 	"Registry.GetLiveByIdentity":         {"runner_dialer.go:relayHops", "server.go:resolveVia"},
 	"Registry.HostOf":                    {"read_access.go:runnerForHostLog", "read_access.go:runnerKeyOf"},
-	"Registry.PlacementCandidates":       {"scheduler.go:Tick"},
+	"Registry.PlacementCandidates":       {"runner_drain_handler.go:drainRefusal", "scheduler.go:Tick"},
 	"Registry.ReadCandidates":            {"read_access.go:readRunnersOf"},
 	"Registry.ReadRunner":                {"read_access.go:runnerForHostLog"},
 	"Registry.List":                      {"hold.go:RunHoldSequence", "maintenance_server.go:serverLiveTasks", "read_access.go:maintRunners", "read_access.go:reachableRunners", "read_access.go:runnersAndOrdersFor", "runner_dialer.go:adoptOrYield", "runner_keys_handler.go:runnersOnKey", "server.go:RegisteredRunners"},
@@ -188,7 +192,7 @@ var StoreEffects = []string{
 	"Board.SetReach", "Board.Wake", "RecordStore.CompressLeftovers", "RecordStore.Delete",
 	"RecordStore.FinishRun", "RecordStore.OpenRun", "RecordStore.SetRetention", "Registry.Add",
 	"Registry.BindHeldTask", "Registry.BindTask", "Registry.NoteTaskActivity", "Registry.Remove", "Registry.SetLink",
-	"Registry.SetHostStats", "Registry.SetUpdateTargets", "Registry.SetMaintenanceTargets", "Registry.SetRootsFileError", "Registry.UnbindTask", "Registry.UpdateAgents", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "ScheduleStore.Delete",
+	"Registry.SetDraining", "Registry.SetHostStats", "Registry.SetUpdateTargets", "Registry.SetMaintenanceTargets", "Registry.SetRootsFileError", "Registry.UnbindTask", "Registry.UpdateAgents", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "ScheduleStore.Delete",
 	"ScheduleStore.Put", "ScheduleStore.Settle", "ScheduleStore.Update", "ScheduleStore.UpdateForTask",
 	"TaskStore.Assign", "TaskStore.AssignIfQueued", "TaskStore.BindBackground", "TaskStore.Cancel",
 	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential",

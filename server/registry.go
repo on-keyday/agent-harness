@@ -180,6 +180,10 @@ type RunnerEntry struct {
 	// mutated, so snapshot shares it.
 	HostStats   *protocol.HostStats
 	HostStatsAt time.Time
+
+	// Draining: the runner is given no new task (runner drain). Set from
+	// Registry.drained, which is what outlives this connection.
+	Draining bool
 }
 
 // snapshot copies e for a caller outside r.mu. ActiveTasks is cloned: a plain
@@ -287,10 +291,14 @@ func (e RunnerEntry) boundTaskIDs() []protocol.TaskID {
 }
 
 // Status derives the wire-visible status from connection + slot occupancy.
-// Offline = no Conn; Busy = at capacity; Idle = capacity remains.
+// Offline = no Conn; Draining = given no new task, whatever its capacity;
+// Busy = at capacity; Idle = capacity remains.
 func (e *RunnerEntry) Status() protocol.RunnerStatus {
 	if e.Conn == nil {
 		return protocol.RunnerStatus_Offline
+	}
+	if e.Draining {
+		return protocol.RunnerStatus_Draining
 	}
 	if len(e.ActiveTasks) >= e.MaxTasks {
 		return protocol.RunnerStatus_Busy
@@ -348,6 +356,11 @@ type Registry struct {
 	// At most maxRememberedHosts, oldest dropped first (hostOrder).
 	hosts     map[protocol.RunnerID]RunnerHost
 	hostOrder []protocol.RunnerID
+	// drained is the runner processes given no new task (SetDraining), by
+	// identity: a reconnect keeps the identity and finds itself still here,
+	// a restarted runner has a new one and does not. Not persisted. An entry
+	// whose process is gone stays: 16 bytes per drained restart.
+	drained map[protocol.RunnerID]struct{}
 
 	OnAdd    func(RunnerEntry)                                // optional; called after Add inserts an entry.
 	OnRemove func(id objproto.ConnectionID, snap RunnerEntry) // optional; called after Remove deletes an entry.
@@ -359,6 +372,7 @@ func NewRegistry() *Registry {
 		runners:    make(map[objproto.ConnectionID]*RunnerEntry),
 		byIdentity: make(map[protocol.RunnerID]objproto.ConnectionID),
 		hosts:      make(map[protocol.RunnerID]RunnerHost),
+		drained:    make(map[protocol.RunnerID]struct{}),
 	}
 }
 
@@ -397,6 +411,7 @@ func (r *Registry) Add(e *RunnerEntry) (displaced objproto.ConnectionID, err err
 	if e.ActiveTasks == nil {
 		e.ActiveTasks = make(map[string]struct{})
 	}
+	_, e.Draining = r.drained[e.Identity]
 	r.runners[e.ID] = e
 	if !e.Identity.IsZero() {
 		if prev, ok := r.byIdentity[e.Identity]; ok && prev != e.ID {
@@ -528,7 +543,11 @@ func (r *Registry) PlacementCandidates(repo string, sel protocol.RunnerSelector,
 // displaced. Nothing is written: t keeps its AssignedTo.
 func (r *Registry) ReadCandidates(t TaskEntry) []RunnerEntry {
 	var out []RunnerEntry
-	for _, c := range r.PlacementCandidates(t.RepoPath, protocol.RunnerSelector{}, t.ID, t.AgentProfile) {
+	// The drained ones too: a read gives a runner no task.
+	pool := append(r.PlacementCandidates(t.RepoPath, protocol.RunnerSelector{}, t.ID, t.AgentProfile),
+		r.DrainedCandidates(t.RepoPath, protocol.RunnerSelector{}, t.ID, t.AgentProfile)...)
+	sortByConnected(pool)
+	for _, c := range pool {
 		if c.Conn == nil || c.IsolatedState != t.AssignedHost.IsolatedState || r.displaced(c.ID) {
 			continue
 		}
@@ -680,14 +699,15 @@ func (r *Registry) NoteTaskActivity(id objproto.ConnectionID, ts time.Time) bool
 }
 
 // BindTask atomically reserves a task slot on the runner. Returns false if
-// the runner is unknown or already at capacity. Caller (dispatcher) must
+// the runner is unknown, drained or already at capacity: a caller chose it
+// from a snapshot, and a drain since then holds. Caller (dispatcher) must
 // call UnbindTask on send failure to roll back the reservation.
 func (r *Registry) BindTask(id objproto.ConnectionID, taskID string) bool {
 	return r.bindTask(id, taskID, true)
 }
 
 // BindHeldTask binds a task the runner already runs, whatever max_tasks
-// says: re-adoption (roots-reload spec R10). Capacity gates new admission
+// says and drained or not: re-adoption (roots-reload spec R10). Capacity gates new admission
 // only; a task left unbound would be invisible to failAndRevokeTasksOf.
 func (r *Registry) BindHeldTask(id objproto.ConnectionID, taskID string) bool {
 	return r.bindTask(id, taskID, false)
@@ -700,7 +720,7 @@ func (r *Registry) bindTask(id objproto.ConnectionID, taskID string, capped bool
 	if !ok {
 		return false
 	}
-	if capped && len(e.ActiveTasks) >= e.MaxTasks {
+	if capped && (e.Draining || len(e.ActiveTasks) >= e.MaxTasks) {
 		return false
 	}
 	if e.ActiveTasks == nil {
@@ -750,6 +770,31 @@ func (r *Registry) UpdateAgents(id objproto.ConnectionID, bin string, profiles [
 	e.IsolatedState = isolatedState
 	e.AgentsFileError = agentsErr
 	return e.snapshot(), true
+}
+
+// SetDraining stops (on) or resumes giving the runner process holding rid new
+// tasks. Every connection of that identity is marked, a displaced one too.
+// Reports the current connection's entry after, whether anything changed, and
+// whether rid is connected.
+func (r *Registry) SetDraining(rid protocol.RunnerID, on bool) (after RunnerEntry, changed, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cur, ok := r.runners[r.byIdentity[rid]]
+	if rid.IsZero() || !ok {
+		return RunnerEntry{}, false, false
+	}
+	changed = cur.Draining != on
+	if on {
+		r.drained[rid] = struct{}{}
+	} else {
+		delete(r.drained, rid)
+	}
+	for _, e := range r.runners {
+		if e.Identity == rid {
+			e.Draining = on
+		}
+	}
+	return cur.snapshot(), changed, true
 }
 
 // SetRootsFileError records why a runner's last roots reread did not apply,
@@ -811,17 +856,32 @@ func (r *Registry) UnbindTask(id objproto.ConnectionID, taskID string) {
 // for "" (bound enrollment, C2).
 //
 // The slice is capacity-agnostic: at-capacity runners are still listed so
-// callers can detect ambiguity even when matching runners are all busy.
+// callers can detect ambiguity even when matching runners are all busy. A
+// drained runner is not listed: DrainedCandidates has those.
 //
 // The result is sorted by ConnectedAt asc then ID asc for deterministic
 // behavior in tests and dispatch.
 func (r *Registry) Candidates(repo string, sel protocol.RunnerSelector, taskID string) []RunnerEntry {
+	return r.candidates(repo, sel, taskID, false)
+}
+
+// DrainedCandidates is the runners PlacementCandidates leaves out only because
+// they are drained: what a refusal or a wait names as its reason.
+func (r *Registry) DrainedCandidates(repo string, sel protocol.RunnerSelector, taskID, profile string) []RunnerEntry {
+	cands := r.candidates(repo, sel, taskID, true)
+	if profile == "" {
+		return cands
+	}
+	return filterByProfile(cands, profile)
+}
+
+func (r *Registry) candidates(repo string, sel protocol.RunnerSelector, taskID string, draining bool) []RunnerEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	var out []RunnerEntry
 	for _, e := range r.runners {
-		if !r.selects(sel, e) || !servesRepo(e.AllowedRoots, repo) || !e.takes(taskID) {
+		if e.Draining != draining || !r.selects(sel, e) || !servesRepo(e.AllowedRoots, repo) || !e.takes(taskID) {
 			continue
 		}
 		out = append(out, e.snapshot())
@@ -831,7 +891,8 @@ func (r *Registry) Candidates(repo string, sel protocol.RunnerSelector, taskID s
 }
 
 // Selected returns snapshots of the runners Candidates would list for taskID
-// if it did not test the repo: those sel picks that take taskID. When
+// if it tested neither the repo nor the drain: those sel picks that take
+// taskID. A caller asks DrainedCandidates first. When
 // Candidates is empty for a repo and Selected is not, the repo is the reason:
 // the runners are connected and would take the task, and none has the repo as
 // a root (OpenInteractiveStatus.pinned_lacks_root, WaitReason.lacks_root).

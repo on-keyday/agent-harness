@@ -251,6 +251,28 @@ func RunnerKickWith(ctx context.Context, c *Client, prefix string, force bool) (
 	}, nil
 }
 
+// RunnerDrainWith stops giving the runner prefix names new tasks, or with off
+// gives them again (runner drain).
+func RunnerDrainWith(ctx context.Context, c taskControlClient, prefix string, off bool) (protocol.RunnerDrainResponse, error) {
+	var none protocol.RunnerDrainResponse
+	r := protocol.RunnerDrainRequest{}
+	if !r.SetPrefix([]byte(prefix)) {
+		return none, fmt.Errorf("runner drain: id prefix too long")
+	}
+	r.SetOff(off)
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RunnerDrain}}
+	req.SetRunnerDrain(r)
+	resp, err := c.RoundTripTaskControl(ctx, req)
+	if err != nil {
+		return none, err
+	}
+	d := resp.RunnerDrain()
+	if resp.Kind != protocol.TaskControlKind_RunnerDrain || d == nil {
+		return none, fmt.Errorf("runner drain: unexpected response kind=%v", resp.Kind)
+	}
+	return *d, nil
+}
+
 // RunnerUpdateWith asks the server to have the runner that can update the
 // machine of the runner prefix names run its update (runner update).
 func RunnerUpdateWith(ctx context.Context, c *Client, prefix string, force bool) (protocol.RunnerUpdateStatus, RunnerUpdateResult, error) {
@@ -325,6 +347,15 @@ func RunnerUpdate(ctx context.Context, server objproto.ConnectionID, prefix stri
 	}
 	defer c.Close()
 	return RunnerUpdateWith(ctx, c, prefix, force)
+}
+
+func RunnerDrain(ctx context.Context, server objproto.ConnectionID, prefix string, off bool) (protocol.RunnerDrainResponse, error) {
+	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	if err != nil {
+		return protocol.RunnerDrainResponse{}, fmt.Errorf("dial server: %w", err)
+	}
+	defer c.Close()
+	return RunnerDrainWith(ctx, c, prefix, off)
 }
 
 func RunnerKick(ctx context.Context, server objproto.ConnectionID, prefix string, force bool) (protocol.RunnerKickStatus, RunnerKickResult, error) {
@@ -520,6 +551,27 @@ func FormatRunnerUpdate(st protocol.RunnerUpdateStatus, res RunnerUpdateResult) 
 		return "runner update: more than one runner has that id prefix; give more of it", false
 	}
 	return fmt.Sprintf("runner update: %v", st), false
+}
+
+// FormatRunnerDrain renders `runner drain`; ok is false for a refusal.
+func FormatRunnerDrain(off bool, r protocol.RunnerDrainResponse) (string, bool) {
+	who := shortRunner(r.Runner.Id) + " " + string(r.Runner.Hostname)
+	switch r.Status {
+	case protocol.RunnerDrainStatus_Ok:
+		already := ""
+		if !r.Changed() {
+			already = "already "
+		}
+		if off {
+			return fmt.Sprintf("runner %s: %staking new tasks; %d task(s) running", who, already, r.ActiveTasks), true
+		}
+		return fmt.Sprintf("runner %s: %sdraining: no new task until it restarts or runner drain --off; %d task(s) still running", who, already, r.ActiveTasks), true
+	case protocol.RunnerDrainStatus_NotFound:
+		return "runner drain: no registered runner in your runner_enroll reach has that id prefix (8-32 hex of the id= column)", false
+	case protocol.RunnerDrainStatus_AmbiguousPrefix:
+		return "runner drain: more than one runner has that id prefix; give more of it", false
+	}
+	return fmt.Sprintf("runner drain: %v", r.Status), false
 }
 
 // FormatRunnerKick renders `runner kick`; ok is false for a refusal.

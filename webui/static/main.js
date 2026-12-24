@@ -2348,6 +2348,15 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     await runForceFlow((force) => window.harness.runnerKickOffer(r.id, force));
     refreshSnapshot();
   };
+  // drainRunner is the row's ⏸ Drain / ▶ Undrain; nothing to confirm, the
+  // same button takes it back.
+  const drainRunner = async (r) => {
+    try {
+      const res = await window.harness.runnerDrain(r.id, runnerRowModel(r).draining);
+      appendCmdOutput(res.text.trimEnd());
+    } catch (e) { appendCmdOutput(String((e && e.message) || e)); }
+    refreshSnapshot();
+  };
   document.getElementById("runner-keys-btn").addEventListener("click", () => openRunnerKeys());
   document.getElementById("runner-keys-modal-close").addEventListener("click", () => rkModal.close());
   document.getElementById("runner-keys-modal-refresh").addEventListener("click", () => loadRunnerKeys());
@@ -2608,7 +2617,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     renderTaskHistoryNote(snap.finishedOmitted || 0);
     // After renderTaskList, so a task line's jump finds the row it opens.
     renderRunnerRows(runnerList, sortedRunners, {
-      tasks: snap.tasks, statusColor: taskStatusColor, repoTail, onTask: revealTaskInList, onKick: kickRunner, onLog: openRunnerLog,
+      tasks: snap.tasks, statusColor: taskStatusColor, repoTail, onTask: revealTaskInList, onDrain: drainRunner, onKick: kickRunner, onLog: openRunnerLog,
       emptyText: runnersWithheld, noteText: snap.runnersLimited ? `(${snap.runnersLimitedNote})` : "",
     });
     drawTaskTree();
@@ -7065,7 +7074,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   function openResumeDialog(t) {
     const modal = document.getElementById("resume-modal");
     const $ = (id) => document.getElementById(id);
-    const d = resumeDialogDefaults(t, lastRunnerRows.map((r) => r.id));
+    const d = resumeDialogDefaults(t, lastRunnerRows.filter((r) => r.status !== "Draining").map((r) => r.id));
     $("resume-title").textContent = `▶ Resume ${t.id.slice(0, 8)} ${repoTail(t.repoPath || "")}`;
     const radio = (name, v) => { for (const r of modal.querySelectorAll(`input[name="${name}"]`)) r.checked = r.value === v; };
     radio("resume-kind", d.kind);

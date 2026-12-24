@@ -7,6 +7,7 @@
 //   - assigned runner not connected: the pinned open is refused PinnedNotFound;
 //   - connected but Busy (ActiveTasks >= MaxTasks): an interactive open is
 //     refused RunnerBusy at once — it does not queue;
+//   - connected and Draining (runner drain): refused runner_draining;
 //   - connected and Idle: accepted.
 // So assigned only when the runner is in the snapshot with status Idle.
 //
@@ -25,7 +26,7 @@ export function resumeTarget(task, runners) {
   const r = (runners || []).find((x) => x.id === assigned);
   const host = (r && r.hostname) || assigned.slice(0, 8);
   if (!r) return { runner: "", host, any: true, why: `${host} は未接続` };
-  if (r.status !== "Idle") return { runner: "", host, any: true, why: `${host} は${r.status === "Busy" ? "満杯" : r.status}` };
+  if (r.status !== "Idle") return { runner: "", host, any: true, why: `${host} は${{ Busy: "満杯", Draining: "割り当て停止中" }[r.status] || r.status}` };
   return { runner: assigned, host, any: false, why: "" };
 }
 

@@ -14,7 +14,7 @@ import {
   machineTree, transportText, dialedText, relayText, agentsText, sameNameText, foldTasks,
 } from "./machines_model.js";
 
-const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" ? "warn" : "muted");
+const statusTone = (s) => (s === "Idle" ? "ok" : s === "Busy" || s === "Draining" ? "warn" : "muted");
 
 function Edge({ link }) {
   const relay = relayText(link);

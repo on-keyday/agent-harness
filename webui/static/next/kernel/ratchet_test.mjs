@@ -20,7 +20,7 @@ const OLD_APP = ["admin_models.js", "board.js", "cmdline.js", "files.js", "graph
 // Counted exactly as the spec's §1.3 commands count them (raw text, comments
 // included, except the native-dialog line count which skips comment lines).
 const OLD_BASELINE = {
-  createElement: 437,
+  createElement: 436,
   innerHTMLAssign: 33,
   showModal: 25,
   nativeDialogLines: 45,

@@ -231,7 +231,7 @@ func CapDescription(c protocol.Capability) string {
 			"A to: condition (--grant-condition runner_admin=to:HOST:PORT,…, or hosts:NAME,.DOMAIN,ADDR,ADDR/LEN[+ports:P-Q]) bounds every candidate to those hosts and ports; server dial-runner needs it unconditioned"
 	case protocol.Capability_RunnerEnroll:
 		return "decide which runner keys may register: runner enroll, runner keys, runner unenroll; " +
-			"and make one runner leave (runner kick); NOT implied by runner_admin, and not runner maint / runner update (that is runner_maint). " +
+			"make one runner leave (runner kick), and give one no new task (runner drain); NOT implied by runner_admin, and not runner maint / runner update (that is runner_maint). " +
 			"Its scope is the tasks a key may be bound to (runner enroll --bind): an unbound key, and a runner on one, need it global"
 	case protocol.Capability_RunnerMaint:
 		return "run a named maintenance operation of a runner's machine (runner maint; runner update is its \"update\"): the command written in the roots file " +

@@ -311,6 +311,7 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_NoSuchTask:         "no such task, or it is outside your resume scope",
 	protocol.IssueStatus_AgentNotPermitted:  "the agent, one of its args or the prompt is outside your agents: condition (`whoami` shows it)",
 	protocol.IssueStatus_ProfileUnavailable: "no runner serving the repo advertises that agent profile (`ls` lists each runner's agents)",
+	protocol.IssueStatus_RunnerDraining:     "the runner named is draining: name another, or none, and the run waits (runner drain --off takes tasks again)",
 }
 
 // issueStatusError is the error for an issue answer: nil for ok, otherwise

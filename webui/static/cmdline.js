@@ -688,7 +688,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
       break;
     }
     case "runner": {
-      // runner enroll / keys / unenroll / kick and runner dial add / ls / rm:
+      // runner enroll / keys / unenroll / kick / drain and runner dial add / ls / rm:
       // the text is rendered by the same Go function the CLI prints with, so
       // the three surfaces say one thing.
       const b = parseOrHelp(ctx, tokens, {});
@@ -700,6 +700,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "keys": r = await ctx.harness.runnerKeys(); break;
         case "unenroll": r = await ctx.harness.runnerUnenroll(b.args[0], !!b.flags.force); break;
         case "kick": r = await ctx.harness.runnerKick(b.args[0], !!b.flags.force); break;
+        case "drain": r = await ctx.harness.runnerDrain(b.args[0], !!b.flags.off); break;
         case "update": r = await ctx.harness.runnerUpdate(b.args[0], !!b.flags.force); break;
         case "maint": r = await ctx.harness.runnerMaint(b.args[0], b.args[1] || "", !!b.flags.force); break;
         case "max-tasks": r = await ctx.harness.runnerMaxTasks(b.args[0], String(b.args[1])); break;

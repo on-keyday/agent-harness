@@ -206,7 +206,7 @@ func overviewRows(o cli.Overview, pending, capsUnread bool) []overviewRow {
 	errRow(o.HostsErr)
 	for _, h := range o.Hosts {
 		add(overviewRow{kind: "host", key: h.Hostname,
-			text: fmt.Sprintf("  %-16s %-8s idle %d busy %d offline %d  tasks %d/%d", truncateLeft(h.Hostname, 16), h.Goos, h.Idle, h.Busy, h.Offline, h.ActiveTasks, h.MaxTasks)})
+			text: fmt.Sprintf("  %-16s %-8s idle %d busy %d draining %d offline %d  tasks %d/%d", truncateLeft(h.Hostname, 16), h.Goos, h.Idle, h.Busy, h.Draining, h.Offline, h.ActiveTasks, h.MaxTasks)})
 	}
 	if pending {
 		head("forwards", "forwards: …")

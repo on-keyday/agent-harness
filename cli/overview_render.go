@@ -60,8 +60,8 @@ func WriteOverview(w io.Writer, o Overview, now time.Time) {
 	}
 	writeOverviewErr(w, o.HostsErr)
 	for _, h := range o.Hosts {
-		overviewLine(w, "  %-16s %-8s idle %d busy %d offline %d  tasks %d/%d",
-			h.Hostname, h.Goos, h.Idle, h.Busy, h.Offline, h.ActiveTasks, h.MaxTasks)
+		overviewLine(w, "  %-16s %-8s idle %d busy %d draining %d offline %d  tasks %d/%d",
+			h.Hostname, h.Goos, h.Idle, h.Busy, h.Draining, h.Offline, h.ActiveTasks, h.MaxTasks)
 	}
 
 	overviewLine(w, "forwards: %d", o.ForwardCount)

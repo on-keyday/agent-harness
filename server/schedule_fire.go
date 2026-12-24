@@ -306,7 +306,13 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 		fire, _ = gate.FromSchedule(gateFacts{s.taskHandler}, id)
 	}
 	var actErr error
+	bindTask := act.taskID
 	if act.creates {
+		bindTask = "" // no runner's key is bound to a task that does not exist
+	}
+	if msg, ok := s.pinnedDrained(sc.Repo, sc.Selector, bindTask, sc.Agent, sc.runKind()); ok {
+		actErr = &runnerDrainingError{msg}
+	} else if act.creates {
 		actErr = s.tasks.CreateWithinLimitsID(fire, act.taskID, sc.Repo, sc.Prompt, sc.runKind(),
 			protocol.ClientKind_Schedule, act.creatorTID, sc.Selector, sc.ExtraArgs, sc.Agent, run)
 		if actErr == nil {

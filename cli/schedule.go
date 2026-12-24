@@ -415,6 +415,7 @@ var scheduleStatusGloss = map[protocol.ScheduleStatus]string{
 	protocol.ScheduleStatus_AgentNotPermitted:        "the agent, one of its args or the prompt is outside your agents: condition (`whoami` shows it)",
 	protocol.ScheduleStatus_BadGrantConditions:       "the server refused the --grant-condition body",
 	protocol.ScheduleStatus_WorktreeModeNotPermitted: "choosing a task's worktree mode or skill injection (--worktree / --no-worktree / --inject / --no-inject) needs worktree_mode",
+	protocol.ScheduleStatus_RunnerDraining:           "every connected runner that could take the task is draining (runner drain --off takes tasks again)",
 }
 
 // scheduleDetailLayout is the detail's worktree and inject words: a stored

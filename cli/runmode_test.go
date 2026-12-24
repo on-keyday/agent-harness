@@ -74,6 +74,22 @@ func TestSessionModeStatusTexts(t *testing.T) {
 	}
 }
 
+// A drained runner is its own refusal, with the server's sentence, and a pin a
+// resume that only preferred the runner gets past.
+func TestRunnerDrainingError(t *testing.T) {
+	msg := []byte("runner host-a is draining")
+	err := openInteractiveStatusError("", "", protocol.OpenInteractiveStatus_RunnerDraining, msg)
+	if !errors.Is(err, ErrRunnerDraining) || errors.Is(err, ErrPinnedLacksRoot) || !PinMissed(err) || !strings.Contains(err.Error(), string(msg)) {
+		t.Fatalf("err %v", err)
+	}
+	if err := openInteractiveStatusError("", "", protocol.OpenInteractiveStatus_RunnerDraining, nil); !errors.Is(err, ErrRunnerDraining) {
+		t.Fatalf("fixed text: %v", err)
+	}
+	if got := WaitStr(&protocol.TaskInfo{WaitReason: protocol.WaitReason_RunnerDraining}); got != "runner_draining" {
+		t.Fatalf("wait %q", got)
+	}
+}
+
 // A pin to a connected runner that does not serve the repo is its own
 // refusal, with the server's sentence, and a pin the resume retry gets past
 // (PinMissed) as it gets past pinned_not_found.

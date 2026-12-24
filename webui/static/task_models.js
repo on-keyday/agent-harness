@@ -361,6 +361,13 @@ function runnerRowModel(r) {
     revDetail: r.revDetail || "-",
     load: `${r.tasks}/${r.maxTasks}`,
     full: r.maxTasks > 0 && r.tasks >= r.maxTasks,
+    // Drained: given no new task (runner drain); load says what is left on it.
+    // The button both pages draw is the other way round.
+    draining: r.status === "Draining",
+    drainLabel: r.status === "Draining" ? "▶ Undrain" : "⏸ Drain",
+    drainTitle: r.status === "Draining"
+      ? "give this runner new tasks again (runner drain --off); its restart does too"
+      : "give this runner no new task, before a restart of it; what it runs goes on (runner drain)",
     // No runner-wide "+skills": whether a task gets the skills is its root's
     // setting, which rootLabels marks per root (cli.RootLabel).
     agents,
@@ -422,7 +429,8 @@ function runnerTasks(tasks, runnerId) {
 function runnerStatusColor(status) {
   switch (status) {
     case "Idle":    return "#2d5";
-    case "Busy":    return "#e5c07b";
+    case "Busy":
+    case "Draining": return "#e5c07b";
     case "Offline": return "#888";
     default:        return "#61afef";
   }
@@ -483,24 +491,19 @@ function renderRunnerRows(container, runners, via) {
     const vs = span("runner-os", `vs-server=${r.revVsToken || "unknown"}`);
     vs.title = [r.revVsDetail, r.revOrder].filter(Boolean).join("\n");
     line1.append(dot, st, span("runner-host", m.host), load, span("runner-os", m.os), rev, vs);
-    if (v.onLog) {
-      const logBtn = document.createElement("button");
-      logBtn.type = "button";
-      logBtn.className = "cap-quick";
-      logBtn.textContent = "📜 Log";
-      logBtn.title = "read this runner's process log (runner log)";
-      logBtn.addEventListener("click", (e) => { e.stopPropagation(); v.onLog(r); });
-      line1.appendChild(logBtn);
-    }
-    if (v.onKick) {
-      const kick = document.createElement("button");
-      kick.type = "button";
-      kick.className = "cap-quick";
-      kick.textContent = "⏏ Kick";
-      kick.title = "make this runner leave: it ends its tasks and exits (runner kick)";
-      kick.addEventListener("click", (e) => { e.stopPropagation(); v.onKick(r); });
-      line1.appendChild(kick);
-    }
+    const button = (on, text, title) => {
+      if (!on) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "cap-quick";
+      b.textContent = text;
+      b.title = title;
+      b.addEventListener("click", (e) => { e.stopPropagation(); on(r); });
+      line1.appendChild(b);
+    };
+    button(v.onLog, "📜 Log", "read this runner's process log (runner log)");
+    button(v.onDrain, m.drainLabel, m.drainTitle);
+    button(v.onKick, "⏏ Kick", "make this runner leave: it ends its tasks and exits (runner kick)");
 
     const agents = document.createElement("div");
     agents.className = "runner-agents";
@@ -922,9 +925,9 @@ function msDurationStr(ms) {
 
 // resumeDialogDefaults is the Resume… dialog's starting values: the task's
 // last run (its kind, run mode, and a background run's conditions),
-// where it last ran when that runner is connected (connectedRunnerIds: a
-// background open is never refused for no runner, so a pin to a gone one
-// would queue it forever), its own agent, and the agent's conversation on. A
+// where it last ran when that runner takes tasks (connectedRunnerIds, without
+// the draining: a background open is never refused for no runner, so a pin to
+// a gone one would queue it forever, and one to a drained one is refused), its own agent, and the agent's conversation on. A
 // resume reuses nothing of the last run (A-D7), so these are only what the
 // form starts from.
 function resumeDialogDefaults(t, connectedRunnerIds) {

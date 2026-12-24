@@ -144,6 +144,21 @@ func (a *App) onRunnerKick(msg tea.KeyMsg) (tea.Cmd, bool) {
 	return nil, true
 }
 
+// `D` on the runners table drains the selected runner, or undrains one that is
+// draining (runner drain). No question first: the same key takes it back.
+func (a *App) onRunnerDrain(msg tea.KeyMsg) (tea.Cmd, bool) {
+	r := a.runners.SelectedRunner()
+	if r == nil {
+		a.cmdresult.Append(WarnStyle.Render("no runner selected"))
+		return nil, true
+	}
+	if a.client == nil {
+		a.cmdresult.Append(ErrorStyle.Render("runner drain: not connected to server"))
+		return nil, true
+	}
+	return runnerDrainCmd(a.client, r.Id.Hex(), r.Status == protocol.RunnerStatus_Draining), true
+}
+
 // `u` on the runners table updates the selected runner's machine (runner
 // update), after one question that lists the tasks that end.
 func (a *App) onRunnerMaint(msg tea.KeyMsg) (tea.Cmd, bool) {
