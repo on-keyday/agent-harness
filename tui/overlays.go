@@ -37,6 +37,8 @@ var appOverlays = []overlay{
 	// Opened from the d popup and drawn over it, so it comes first.
 	{func(a *App) bool { return a.recordKeep.IsOpen() }, (*App).inRecordKeep},
 	{func(a *App) bool { return a.detail.IsOpen() }, (*App).inDetail},
+	// Enter in the help opens the detail popup over it.
+	{func(a *App) bool { return a.help.IsOpen() }, (*App).inHelp},
 	{func(a *App) bool { return a.connsModal.IsOpen() }, (*App).inConnsModal},
 	{func(a *App) bool { return a.overview.IsOpen() }, (*App).inOverview},
 	// Opened from the forwards pane or the execs modal and drawn over both,
@@ -94,8 +96,8 @@ func (a *App) inDetail(msg tea.KeyMsg) tea.Cmd {
 	if msg.String() == modalKeys.DetailTranscripts && a.detail.TranscriptsFor() != "" {
 		return a.listTranscripts()
 	}
-	// Everything else scrolls: the body can be taller than the screen
-	// (`?` is), and a popup you cannot scroll hides its own top.
+	// Everything else scrolls: the body can be taller than the screen, and a
+	// popup you cannot scroll hides its own top.
 	var cmd tea.Cmd
 	a.detail, cmd = a.detail.Update(msg)
 	return cmd

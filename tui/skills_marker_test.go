@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -328,14 +329,22 @@ func TestTreeToggleRebuildsRowContent(t *testing.T) {
 	}
 }
 
-// --- the detail / ? popup must fit the terminal ---
+// --- the detail popup must fit the terminal ---
 
-// The popup rendered at its content's full height, so `?` (30 bindings across
-// five groups) pushed its own top border, title and first groups off a 24-row
+// longBody is taller than any terminal the popup tests use.
+func longBody() string {
+	var sb strings.Builder
+	for i := 1; i <= 80; i++ {
+		fmt.Fprintf(&sb, "line %d of a long body\n", i)
+	}
+	return sb.String()
+}
+
+// The popup rendered at its content's full height, so a long body pushed its own top border, title and first groups off a 24-row
 // terminal — the minimum the TUI itself enforces — with no way to scroll back.
 func TestDetailPopupFitsTheTerminal(t *testing.T) {
 	var d DetailPopup = NewDetailPopup()
-	d.Open("keys", keyHelpBody())
+	d.Open("keys", longBody())
 
 	for _, h := range []int{24, 30, 50} {
 		d.SetSize(100, h)
@@ -349,7 +358,7 @@ func TestDetailPopupFitsTheTerminal(t *testing.T) {
 // otherwise the popup silently hides its own tail instead of its own top.
 func TestDetailPopupScrollsWhenItOverflows(t *testing.T) {
 	var d DetailPopup = NewDetailPopup()
-	d.Open("keys", keyHelpBody())
+	d.Open("keys", longBody())
 	d.SetSize(100, 24)
 
 	top := d.View()
@@ -360,7 +369,7 @@ func TestDetailPopupScrollsWhenItOverflows(t *testing.T) {
 		t.Errorf("an overflowing popup does not offer scrolling in its footer:\n%s", top)
 	}
 	// The first group must be visible before anything is scrolled.
-	if !strings.Contains(top, "global") {
+	if !strings.Contains(top, "line 1 ") {
 		t.Fatalf("the top of the body is not shown at rest:\n%s", top)
 	}
 	for i := 0; i < 30; i++ {
@@ -389,7 +398,7 @@ func TestScrollHintNamesKeysThatWork(t *testing.T) {
 		t.Errorf("the scroll hint advertises a page key that needs Fn on a laptop: %q", scrollHint)
 	}
 	var d DetailPopup = NewDetailPopup()
-	d.Open("keys", keyHelpBody())
+	d.Open("keys", longBody())
 	d.SetSize(100, 24)
 	at := func() string { return d.View() }
 
@@ -402,7 +411,7 @@ func TestScrollHintNamesKeysThatWork(t *testing.T) {
 		{"f", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}}},
 		{"d", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}}},
 	} {
-		d.Open("keys", keyHelpBody())
+		d.Open("keys", longBody())
 		d.SetSize(100, 24)
 		before := at()
 		d, _ = d.Update(k.msg)

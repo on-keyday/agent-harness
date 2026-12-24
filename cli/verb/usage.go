@@ -126,8 +126,8 @@ const helpFlagColumn = 24
 // flag's description came to sit in two places with the copy beside the flag
 // being the unread one.
 //
-// Deliberately NOT in the full listings (the CLI's usage(), the TUI's help,
-// HelpLines for the WebUI): those are one line per verb across every declared
+// Deliberately NOT in the full listings (the CLI's usage(), HelpLines
+// for the WebUI): those are one line per verb across every declared
 // path, and every flag's description there would bury the grammar it exists to
 // explain. Detail is what naming ONE verb buys.
 //
@@ -243,9 +243,9 @@ func wrapHanging(first string, indent, width int, text string) []string {
 // bridge calls this and hands the lines to JS, so the browser reads the same
 // declaration the parser does.
 //
-// Deliberately plainer than the CLI's usage() and the TUI's cmdlineHelpLines:
-// those interleave family prose and key bindings that only they have. What is
-// shared is the part that must not disagree — which verbs exist, how they are
+// Deliberately plainer than the CLI's usage(), which interleaves family prose,
+// and the TUI's help window, which lists names and shows one verb at a time.
+// What is shared is the part that must not disagree — which verbs exist, how they are
 // spelled, and what their flags are called.
 func HelpLines(s Surface) []string {
 	var out []string

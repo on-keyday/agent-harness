@@ -1215,8 +1215,9 @@ type ScheduleSpecAction struct {
 // ScreenAction is built by: clear, diag, display, exit, help, quit, reconnect, refresh, repo, sync, trsf.
 type ScreenAction struct {
 	ActionMarker
-	Sub string
-	Arg string
+	Sub   string
+	Words []string
+	Arg   string
 }
 
 // SendAction is built by: session send.
@@ -4240,6 +4241,9 @@ func init() {
 		"help\x00tui": func(b Bound) (Action, error) {
 			a := ScreenAction{}
 			a.Sub = "help"
+			if len(b.Args) > 0 {
+				a.Words = b.Args[0:]
+			}
 			return a, nil
 		},
 		"help\x00webui": func(b Bound) (Action, error) {

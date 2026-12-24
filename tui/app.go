@@ -83,6 +83,7 @@ type App struct {
 	bgform          BgFormModel
 	recordKeep      RecordKeepForm
 	detail          DetailPopup
+	help            HelpModal
 	filepicker      FilePickerModel
 	fileEditor      FileEditModel
 	// One-shot: set when a commit came back FileEditConflict, consumed by the
@@ -506,6 +507,7 @@ func New(cfg Config) *App {
 		capsRequests:      NewCapsRequests(),
 		issueForm:         NewIssueForm(),
 		detail:            NewDetailPopup(),
+		help:              NewHelpModal(),
 		notify:            NewNotify(),
 		cmdresult:         NewCmdResult(),
 		cmdline:           cmd,
@@ -2199,12 +2201,10 @@ func (a *App) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if a.focus != focusCmdline && msg.String() == mainKeys.Quit {
 		return a, a.quit()
 	}
-	// `?` shows every binding. The footer is one row and drops what does
-	// not fit (see footerHints), so this is where the full list lives.
-	// Reuses the read-only DetailPopup — same Esc-closes / swallow-all
-	// handling as the `d` detail view.
+	// `?` opens the help on the focused pane's keys. The footer is one row
+	// and drops what does not fit (see footerHints).
 	if a.focus != focusCmdline && msg.String() == mainKeys.Help {
-		a.detail.Open("keys", keyHelpBody())
+		a.help.Open(helpHere, a.focus, "")
 		return a, nil
 	}
 	// Tab cycles focus over the shown table, notify, cmdresult and cmdline;
@@ -2637,6 +2637,10 @@ func (a *App) overlayView() (string, bool) {
 	if a.detail.IsOpen() {
 		a.detail.SetSize(a.width, h)
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.detail.View()), true
+	}
+	if a.help.IsOpen() {
+		a.help.SetSize(a.width, h)
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.help.View()), true
 	}
 	if a.portForwardModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.portForwardModal.View()), true
@@ -3238,51 +3242,11 @@ func (a *App) openGitNarrowed(taskID, path string) tea.Cmd {
 }
 
 // cmdlinePlaceholder is the cmdline's ghost text: a width-limited SUMMARY, so
-// unlike cmdlineHelpLines it does not name every verb. What it must not do is
+// unlike commandHelpRows it does not name every verb. What it must not do is
 // name one the cmdline cannot parse, which is what
 // TestPlaceholderNamesNothingUnreachable checks -- the placeholder is the
 // first thing an operator reads, and a verb listed there is a promise.
 const cmdlinePlaceholder = "session / file / forward / conns / ssh-gateway / server / workspace / cancel / notify / prune / repo / caps / clear / help / quit"
-
-// tuiKeyHelp is the part no table holds: what a KEY does, and how a verb
-// pairs with one. It stays hand-written because a keybinding is not a verb --
-// nothing parses it -- and pretending otherwise would put screen state in the
-// grammar.
-var tuiKeyHelp = []string{
-	"F (tasks focus): open file picker — Enter/→ to descend a dir, Backspace/← to go back. e edit / n new / u push / g pull / G git diff of the entry / d delete / D rm -rf. Esc closes.",
-	"  picker push/pull input — Tab toggles local fs browser. Tab back to typing pre-fills the selected file's path; Enter commits.",
-	"  push/pull overwrite — first try fails on existing dest; picker prompts overwrite? (y/n). y retries with force=true.",
-}
-
-// cmdlineHelpLines renders the `help` body: one line per declared verb, its
-// synopsis generated and its description declared, then the key bindings.
-func cmdlineHelpLines() []string {
-	out := []string{
-		"commands: session / file / git / forward / exec / conns / grid / workspace / " +
-			"cancel / notify / prune / restore / repo / caps / caps set-defaults / credential / refresh / clear / help / quit",
-	}
-	for _, path := range verb.PathsForSurface(verb.TUI) {
-		sp, ok := verb.Lookup(strings.Fields(path)...)
-		if !ok {
-			continue
-		}
-		// Synopsis and description on separate lines. `session new`'s declared
-		// flags run past 300 characters, and this panel is narrower than a
-		// terminal -- one line carrying both put the description where a
-		// reader never reaches it.
-		// Synopsis and notes both come from the declaration now. The notes
-		// used to live here in a tuiVerbHelp map, which is the shape that
-		// needed a completeness test to stay in step with the table; a
-		// TUI-scoped note in the table cannot fall behind the verb it
-		// describes, because it IS the verb's declaration.
-		lines := sp.For(verb.TUI).UsageLines()
-		out = append(out, lines[0])
-		for _, n := range lines[1:] {
-			out = append(out, "    - "+n)
-		}
-	}
-	return append(out, tuiKeyHelp...)
-}
 
 // principalLabel words what this process connects AS for the header.
 //

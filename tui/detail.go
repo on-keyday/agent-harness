@@ -27,7 +27,7 @@ import (
 const scrollHint = "space/f,b: page · d/u: half · j/k: line"
 
 // DetailPopup is a read-only popup that displays formatted details for a
-// selected runner or task row, and the `?` key list. Long fields (full repo
+// selected runner or task row, and one help row in full. Long fields (full repo
 // path, worktree dir, multi-line prompt) that the row table truncates are shown
 // in full here — so the body is routinely taller than the terminal and the
 // popup scrolls. It has no editable state: Esc closes, everything else scrolls.
@@ -36,10 +36,9 @@ type DetailPopup struct {
 	title string
 	body  string
 	// vp bounds the body to the terminal. Without it the box rendered at its
-	// content's full height and the terminal simply scrolled: `?` lists 30
-	// bindings across five groups, so on the 24-row minimum the TUI itself
-	// enforces, the top border, the title and the first groups were pushed off
-	// the top with no way to get them back. Mirrors NotifyModel / CmdResultModel.
+	// content's full height and the terminal simply scrolled: the top border,
+	// the title and the first lines of a long body were pushed off the top with
+	// no way to get them back. Mirrors NotifyModel / CmdResultModel.
 	vp viewport.Model
 	// overflow records whether the body did not fit, so the footer only offers
 	// scrolling when there is something to scroll to.

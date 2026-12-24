@@ -888,9 +888,7 @@ func (h tuiVerbs) Quit(v verb.ScreenAction) tea.Cmd {
 
 func (h tuiVerbs) Help(v verb.ScreenAction) tea.Cmd {
 	a := h.a
-	for _, l := range cmdlineHelpLines() {
-		a.cmdresult.Append(l)
-	}
+	a.help.Open(helpCommands, a.focus, strings.Join(v.Words, " "))
 	return nil
 }
 

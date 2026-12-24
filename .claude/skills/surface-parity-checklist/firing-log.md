@@ -5746,3 +5746,12 @@ missed:  1, 7 and 30, found after the walk with every unit test green. `caps set
          client refused to send it (dummy harness). The new page put the warning on the second line of
          a result whose notice shows only the first (dummy harness). The WebUI command line printed
          the result's message and dropped its warning (reading every caller of the bridge function).
+
+## 2026-12-24 — the TUI help window (`?`, `help [<word>...]`)
+
+done:    1 (`help`'s words are a TUI-only positional, with its SurfaceReason), 4 (`?` unchanged), 5 (its
+         filter takes every letter while it is open), 24 (`?` opens the pane's keys, `help` the commands),
+         34 (rows are built once per opening, not per column set), 35 (tui.md).
+omitted: 6, 7: the WebUI's `help` still prints its whole list as text; it has no filter to fill.
+n/a:     the rest (no task or runner field, request, capability or session default; no spec).
+missed:  none known.

@@ -19,7 +19,8 @@ import (
 // appOverlays routes keys by, so a new overlay reaches this test the moment it
 // reaches the App.
 var overlaysThatAreNotAVerbSurface = map[string]string{
-	"DetailPopup":       "read-only detail and the `?` key list; it shows, it does nothing",
+	"DetailPopup":       "read-only detail; it shows, it does nothing",
+	"HelpModal":         "the `?` key list and `help`, a LineCommand, which may declare no screen; it shows, it does nothing",
 	"RunnerPickerModel": "resolves an ambiguous runner for a spawn already declared elsewhere; not a verb of its own",
 }
 

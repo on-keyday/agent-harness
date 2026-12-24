@@ -10,8 +10,8 @@ import (
 // Every key this TUI binds is declared in this file, once. mainKeyBindings is
 // the main view's dispatch table as well as its help: a row's Keys say what
 // fires it, Scope where, Do what happens (dispatchMainKey, actions.go), and the
-// footer hint line plus the `?` popup render from the same rows — so a key
-// cannot be dispatched without being documented, nor documented without being
+// footer hint line plus the help window (helpmodal.go) render from the same
+// rows — so a key cannot be dispatched without being documented, nor documented without being
 // dispatched (keys_test.go checks both directions), which is exactly the drift
 // that kept happening when the literals were scattered across a 400-line key
 // switch.
@@ -353,7 +353,7 @@ const (
 
 // keyBinding is one row of the main view's key table. Keys carries the exact
 // key values so keys_test.go can prove every declared key is documented; Do is
-// what pressing one does; Short is the footer wording and Long the `?` popup
+// what pressing one does; Short is the footer wording and Long the `?` window's
 // wording.
 type keyBinding struct {
 	Keys  []string
@@ -564,49 +564,4 @@ func footerHints(f focus, width int) string {
 		}
 	}
 	return strings.Join(append(picked, tail...), hintSep)
-}
-
-// keyHelpBody renders the full key list for the `?` popup — every binding,
-// grouped by where it applies. The footer shows a width-limited subset; this
-// is the complete one, so nothing is ever merely hidden.
-func keyHelpBody() string {
-	groups := []struct {
-		title string
-		scope keyScope
-		only  bool // list bindings whose scope is exactly this group's
-	}{
-		{title: "global ", scope: scopeGlobal},
-		{title: "runners", scope: scopeRunners, only: true},
-		{title: "tasks  ", scope: scopeTasks, only: true},
-		{title: "sched  ", scope: scopeSchedules, only: true},
-		{title: "creds  ", scope: scopeCredentials, only: true},
-		{title: "notify ", scope: scopeNotify, only: true},
-		{title: "cmdline", scope: scopeCmdline, only: true},
-	}
-	var sb strings.Builder
-	for _, g := range groups {
-		first := true
-		for _, b := range mainKeyBindings {
-			switch {
-			case g.only && b.isGlobal():
-				continue
-			case g.only && b.Scope&g.scope == 0:
-				continue
-			case !g.only && !b.isGlobal():
-				continue
-			}
-			label := g.title
-			if !first {
-				label = strings.Repeat(" ", runewidth.StringWidth(g.title))
-			}
-			first = false
-			sb.WriteString(label + "  " + runewidth.FillRight(strings.Join(b.Keys, ", "), 18) + b.Long + "\n")
-		}
-		if !first {
-			sb.WriteString("\n")
-		}
-	}
-	sb.WriteString("modals   esc closes · forwards: x kill (y/n confirms) · board: r reload, s subscribers, x purge topic, X purge message, w retract message, m send as operator, a reply as operator, p wake topic" +
-		" · conns: t trsf reading (cwnd/srtt/loss and where the run loop's time goes), then enter reads the selected runner's own transport and s the server's")
-	return sb.String()
 }

@@ -13,7 +13,7 @@ import (
 
 // TestMainKeysAreAllDocumented is the guard the keys.go split exists for:
 // every key the main view binds must appear in mainKeyBindings, so it reaches
-// the `?` popup. Adding a field to mainKeys without a table row fails here
+// the `?` window. Adding a field to mainKeys without a table row fails here
 // instead of silently producing an undiscoverable key.
 func TestMainKeysAreAllDocumented(t *testing.T) {
 	documented := map[string]bool{}
@@ -123,18 +123,17 @@ func TestFooterHintsIsContextual(t *testing.T) {
 	}
 }
 
-// TestKeyHelpBodyListsEveryBinding — the `?` popup is the complete list; the
-// footer is allowed to drop entries only because this one never does.
-func TestKeyHelpBodyListsEveryBinding(t *testing.T) {
-	body := keyHelpBody()
+// TestHelpListsEveryBinding — the help window is the complete list; the footer
+// is allowed to drop entries only because this one never does.
+func TestHelpListsEveryBinding(t *testing.T) {
+	rows := allKeyHelpRows()
 	for _, b := range mainKeyBindings {
-		if !strings.Contains(body, b.Long) {
-			t.Errorf("keyHelpBody() is missing %q (keys %v)", b.Long, b.Keys)
+		found := false
+		for _, r := range rows {
+			found = found || (r.text == b.Long && reflect.DeepEqual(r.keys, b.Keys))
 		}
-		for _, k := range b.Keys {
-			if !strings.Contains(body, k) {
-				t.Errorf("keyHelpBody() never mentions key %q", k)
-			}
+		if !found {
+			t.Errorf("the help's key list is missing keys %v (%q)", b.Keys, b.Long)
 		}
 	}
 }

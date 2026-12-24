@@ -2985,9 +2985,11 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"help"}, CmdlineSurfaces: TUI | WebUI,
 		WebUIDispatch: WebUIDispatch{Fn: "help"},
-		SurfaceNotes:  map[Surface][]string{WebUI: {"this list"}, TUI: {"this list"}},
+		SurfaceNotes:  map[Surface][]string{WebUI: {"this list"}, TUI: {"the list of commands, filtered by the words given; ? is the same window on the keys"}},
 		LineCommand:   true,
 		Action:        "ScreenAction", Const: map[string]string{"Sub": "help"},
+		Args: []Arg{{Name: "word", Type: ArgString, Variadic: true, Field: "Words", CmdlineSurfaces: TUI,
+			SurfaceReason: "the words fill the TUI help window's filter; the page prints the whole list as text and has no filter to fill"}},
 		Examples: []string{"help"},
 	},
 	{

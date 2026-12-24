@@ -165,10 +165,20 @@ operator notification), `X` empties its
 progress line, `D` gives it X11 (see X11 forwarding), `I` the armed watchers
 (await-idle and await-progress, each with its condition), `V` the overview, `G` git, `F` files,
 `q` quit. **The authoritative list is the TUI itself**:
-the footer shows the keys that work in the focused pane and `?` shows
-everything — both render from the same table the dispatcher uses
+the footer shows as many of the focused pane's keys as fit, and `?` opens the
+help window — both render from the same table the dispatcher uses
 (`tui/keys.go`, test-enforced), so unlike a README table they cannot go
 stale.
+
+The help window holds three lists, switched with `Tab`: the keys that work in
+the focused pane (what `?` opens on), every key, and every command of the
+command line (what `help` opens on; `help session new` opens it filtered by
+those words). Each entry is one line; the selected one's text is shown in full
+below the list, or as much as seven rows hold. Typing filters the list — a key
+or command equal to what is typed comes first — and each list's name carries its
+number of matches. `Enter` opens the selected entry whole: for a command, its
+synopsis and every flag, as `<command> -h` prints them into the results pane.
+`Esc` clears the filter, then closes; `?` closes.
 
 The cmdline accepts `session {new,attach,ls,kill}
 / session await-idle [ls,kill] / await-progress [ls,kill] / session stream attach / file {ls,push,pull,delete} / git / exec
