@@ -238,6 +238,29 @@ export function claimedByOthers(rows, index) {
   return (rows || []).reduce((m, r, i) => (i === index ? m : capOr(m, r.caps)), 0);
 }
 
+// overrideLimits: what row index's chips may not take, for chipBlock and
+// allChips. spawnAlone: spawn and the other bits exclude each other here, also
+// while the row is empty and either may still be picked.
+export function overrideLimits(defs, rows, index) {
+  return { claimed: claimedByOthers(rows, index), alone: notWithSpawn(defs, rows[index]), spawnAlone: true };
+}
+
+// chipBlock: why a chip cannot be picked under limits ("claimed" | "alone"),
+// "" when it can. A disabled chip and [all] both read it.
+export function chipBlock(limits, bit) {
+  if (!limits) return "";
+  if (capHas(limits.claimed, bit)) return "claimed";
+  return capHas(limits.alone, bit) ? "alone" : "";
+}
+
+// allChips: the mask [all] gives: every chip that can be picked, without spawn
+// where it could not stand beside the others.
+export function allChips(defs, limits) {
+  const free = (defs || []).filter((c) => !chipBlock(limits, c.bit));
+  const others = free.filter((c) => c.name !== "spawn");
+  return allMaskOf(limits && limits.spawnAlone && others.length ? others : free);
+}
+
 // ---- the whole authority ---------------------------------------------------
 
 // An authority: what a spawn (or a schedule, a decision) requests.

@@ -1,13 +1,14 @@
 // node --test webui/static/next/manage/caps_model_test.mjs
 import "../kernel/testing/classic_env.mjs";
 import { goSource } from "../kernel/testing/source.mjs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   PRESETS, capsLabelOf, maskOfNames, presetHeld, togglePreset, toggleBit, withoutNames,
   scopeArgs, overrideSpecs, grantConditionSpecs, parseOverride, claimedByOthers,
   newAuthority, authorityFlags, applyParsedDefaults, newOverride, conditionKindOf, capsEditRefusal, allMaskOf, groupCaps,
-  isSpawnRow, normalOverride, notWithSpawn,
+  isSpawnRow, normalOverride, notWithSpawn, overrideLimits, chipBlock, allChips,
 } from "./caps_model.js";
 
 // The real catalog's shape: 37 capabilities, bit i = 2^i. issue_edit is 2^35
@@ -108,7 +109,7 @@ test("a capability edit never loses a row's condition", () => {
   const m = (...n) => maskOfNames(defs, n);
   const row = parseOverride(defs, "forward_local=subtree", ["forward_local=to:db:5432"]);
   assert.match(capsEditRefusal(defs, row, m("forward_local", "file_read")), /to:db:5432.*先に条件を外す/);
-  assert.match(capsEditRefusal(defs, row, allMaskOf(defs)), /先に条件を外す/, "[all] on the row");
+  assert.match(capsEditRefusal(defs, row, allChips(defs, overrideLimits(defs, [row], 0))), /先に条件を外す/, "[all] on the row");
   assert.equal(capsEditRefusal(defs, row, m("forward_local", "forward_remote")), "", "a bit of the same kind");
   assert.equal(capsEditRefusal(defs, row, 0), "", "[none] on the row");
   assert.equal(capsEditRefusal(defs, { ...row, cond: "" }, m("forward_local", "file_read")), "", "no condition");
@@ -120,6 +121,41 @@ test("a capability edit never loses a row's condition", () => {
 test("claimedByOthers is every other row's caps", () => {
   const rows = [{ caps: 1 }, { caps: 2 ** 35 }, { caps: 4 }];
   assert.equal(claimedByOthers(rows, 1), 5);
+});
+
+test("[all] on an override row takes only the chips that can be picked", () => {
+  const m = (...n) => maskOfNames(defs, n);
+  const all = (rows, i, d = defs) => allChips(d, overrideLimits(d, rows, i));
+  const less = (mask, ...n) => withoutNames(defs, mask, n);
+  const every = allMaskOf(defs);
+  const claimed = [{ caps: m("file_read", "issue_edit") }, { caps: m("cancel") }];
+  assert.equal(all(claimed, 1), less(every, "file_read", "issue_edit", "spawn"), "not another row's, past bit 31 too");
+  assert.equal(all([{ caps: 0 }], 0), less(every, "spawn"), "an empty row: spawn cannot stand beside the rest");
+  assert.equal(all([{ caps: m("spawn") }], 0), m("spawn"), "a spawn row stays spawn");
+  assert.equal(all([{ caps: m("spawn") }, { caps: 0 }], 1), less(every, "spawn"), "spawn claimed by another row");
+  assert.equal(all([{ caps: less(every, "spawn") }, { caps: 0 }], 1), m("spawn"), "only spawn is left");
+  assert.equal(all([{ caps: every }, { caps: 0 }], 1), 0, "nothing is left");
+  // What [all] gives never holds a chip the row then disables.
+  for (const [rows, i] of [[claimed, 1], [[{ caps: 0 }], 0], [[{ caps: m("spawn") }], 0]]) {
+    const next = rows.map((r, j) => (j === i ? { caps: all(rows, i) } : r));
+    const limits = overrideLimits(defs, next, i);
+    for (const c of defs) if (Math.floor(next[i].caps / c.bit) % 2) assert.equal(chipBlock(limits, c.bit), "", c.name);
+  }
+});
+
+test("chipBlock names the reason; without limits [all] is every chip, spawn included", () => {
+  const m = (...n) => maskOfNames(defs, n);
+  const limits = overrideLimits(defs, [{ caps: m("file_read") }, { caps: m("cancel") }], 1);
+  assert.deepEqual(["file_read", "spawn", "cancel", "resume"].map((n) => chipBlock(limits, m(n))), ["claimed", "alone", "", ""]);
+  assert.equal(chipBlock(null, m("spawn")), "");
+  assert.equal(allChips(defs, null), allMaskOf(defs));
+});
+
+// The wiring no model test reaches: the chips' [all] and an override row's limits.
+test("CapsChips takes [all] from allChips, and an override row passes its limits", () => {
+  const src = readFileSync(new URL("./authority.js", import.meta.url), "utf8");
+  assert.match(src, /onChange\(allChips\(defs, limits\)\)\}>\[all\]/);
+  assert.match(src, /<\$\{CapsChips\} mask=\$\{r\.caps\} limits=\$\{overrideLimits\(defs, rows, i\)\}/);
 });
 
 test("a fresh authority is default-deny and the spawn default scope", () => {

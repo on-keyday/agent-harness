@@ -5840,3 +5840,13 @@ n/a:     the rest (no task field, capability, session default, picker or agent l
 missed:  6, 23 and 24, found by the diff-only review: the old page's resume dialog still preselected a
          drained runner, a drained runner's reconnect was announced as Idle, and the docs said a task
          queued with `--runner` starts after the restart, whose id is new.
+
+## 2026-12-25 — an override row's [all] on the new WebUI page takes only what the row can hold
+
+done:    2 (the disabled chips and [all] read one rule, `chipBlock`), 6 (the new page's rows; the old page's
+         rows have no [all]), 32 (the grammar stays Go's), 34a (an overlap or a spawn mix cannot be built).
+omitted: 5 (no [all] on a TUI override row: `A` / `N` set the task's own capabilities wherever the cursor
+         is outside the delegation section, an override row included; reported, not changed here), 35
+         (nothing documented says what [all] takes).
+n/a:     the rest (no field, verb, capability, request, wire or launch change).
+missed:  none known.

@@ -22,34 +22,38 @@ import { harness } from "./bridge.js";
 import { runnersInOrder, agentOptions } from "./runners_model.js";
 import { capDefs, scopeSpec } from "./state.js";
 import {
-  PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, allMaskOf, withoutNames, groupCaps,
-  scopeText, newOverride, conditionKindOf, capsEditRefusal, claimedByOthers, overrideSpecs,
-  isSpawnRow, normalOverride, notWithSpawn, authorityFlags,
+  PRESETS, capsLabelOf, presetHeld, togglePreset, toggleBit, withoutNames, groupCaps,
+  scopeText, newOverride, conditionKindOf, capsEditRefusal, overrideSpecs,
+  isSpawnRow, normalOverride, overrideLimits, chipBlock, allChips, authorityFlags,
 } from "./caps_model.js";
 
 const snapTasks = (s) => (s.snap && s.snap.tasks) || [];
 const NO_RUNNERS = [];
 const snapRunners = (s) => (s.snap && s.snap.runners) || NO_RUNNERS;
 
+// Why a chip is disabled, by chipBlock's answer.
+const BLOCK_TITLES = {
+  claimed: "別の絞り込みが既にこの capability を持っています",
+  alone: "spawn の絞り込みは spawn だけで作ります",
+};
+
 // CapsChips: [all] [none] and one chip per capability, a line per group with
 // how many of it are on. exclude: names the
 // holder can never have (a credential's masked bits): no chip, and [all]
-// leaves them out. claimed: bits another override row holds (disabled); alone:
-// bits that cannot join this row because spawn stands alone (disabled).
-export function CapsChips({ mask, onChange, exclude = [], claimed = 0, alone = 0 }) {
+// leaves them out. limits: an override row's (overrideLimits), which disable
+// chips (chipBlock) and bound [all] (allChips).
+export function CapsChips({ mask, onChange, exclude = [], limits = null }) {
   const defs = capDefs().filter((c) => !exclude.includes(c.name));
-  const all = allMaskOf(defs);
   return html`<div class="manage-chips">
-    <${Button} size="sm" onClick=${() => onChange(all)}>[all]<//>
+    <${Button} size="sm" onClick=${() => onChange(allChips(defs, limits))}>[all]<//>
     <${Button} size="sm" onClick=${() => onChange(0)}>[none]<//>
     ${groupCaps(defs, defs).map((g) => html`<div key=${g.group} class="manage-capgroup" role="group" aria-label=${g.group}>
       <span class="manage-capgroup-name">${g.group} <span class="manage-note">${g.items.filter((c) => capHas(mask, c.bit)).length}/${g.items.length}</span></span>
       <div class="manage-capgroup-chips">
         ${g.items.map((c) => {
-          const taken = capHas(claimed, c.bit);
-          const blocked = taken || capHas(alone, c.bit);
-          return html`<${Button} key=${c.name} size="sm" pressed=${capHas(mask, c.bit)} disabled=${blocked}
-            title=${taken ? "別の絞り込みが既にこの capability を持っています" : blocked ? "spawn の絞り込みは spawn だけで作ります" : c.name}
+          const block = chipBlock(limits, c.bit);
+          return html`<${Button} key=${c.name} size="sm" pressed=${capHas(mask, c.bit)} disabled=${!!block}
+            title=${BLOCK_TITLES[block] || c.name}
             onClick=${() => onChange(toggleBit(mask, c.bit))}>${c.name}<//>`;
         })}
       </div>
@@ -308,7 +312,7 @@ export function OverrideRows({ rows, onChange, taskList }) {
           <span class="manage-label">絞り込み ${i + 1}</span>
           <${Button} size="sm" variant="danger" onClick=${() => onChange(rows.filter((_, j) => j !== i))}>✕ 削除<//>
         </div>
-        <${CapsChips} mask=${r.caps} claimed=${claimedByOthers(rows, i)} alone=${notWithSpawn(defs, r)} onChange=${(caps) => setCaps(i, caps)} />
+        <${CapsChips} mask=${r.caps} limits=${overrideLimits(defs, rows, i)} onChange=${(caps) => setCaps(i, caps)} />
         ${refused && refused.rows === rows && refused.i === i ? html`<p class="manage-warn" role="alert" ref=${refusedAt}>${refused.text}</p>` : null}
         ${spawn ? null : html`<div class="manage-radios" role="radiogroup" aria-label="base">
           ${["subtree", "none", "global"].map((b) => html`<${Radio} key=${b} name=${`${id}-${i}`} value=${b} current=${r.base} onPick=${(v) => setRow(i, { base: v })}>${b}<//>`)}
