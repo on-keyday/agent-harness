@@ -92,9 +92,9 @@ type TaskDiff struct {
 	Before, After Grant
 	Added         map[protocol.Capability][]string
 	Removed       map[protocol.Capability][]string
-	// Unrestorable is the conditions the actor of a Regrant narrows here and
+	// Unrestorable is the conditions and ranges the actor of a Regrant narrows here and
 	// could not put back (Granter.Unrestorable); none for the operator.
-	Unrestorable []ConditionChange
+	Unrestorable []KeptChange
 }
 
 func short(id string) string {
@@ -118,7 +118,7 @@ func WhatIf(tasks []Task, c Change) ([]TaskDiff, error) {
 		actor := v.byID[r.Actor]
 		g := NewGranter(actor.ID, actor.grant(), v.children)
 		for i := range out {
-			out[i].Unrestorable = g.Unrestorable(out[i].Before, out[i].After)
+			out[i].Unrestorable = g.Unrestorable(out[i].ID, out[i].Before, out[i].After)
 		}
 	}
 	return out, nil
@@ -268,7 +268,7 @@ func taskRegrant(v view, c Regrant, t Task) (Task, error) {
 			return Task{}, err
 		}
 		t.Scope = scope
-		if err := g.RefuseWidenedConditions(before, t.grant()); err != nil {
+		if err := g.RefuseWidened(t.ID, before, t.grant()); err != nil {
 			return Task{}, err
 		}
 	}

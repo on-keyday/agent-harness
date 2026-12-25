@@ -5850,3 +5850,18 @@ omitted: 5 (no [all] on a TUI override row: `A` / `N` set the task's own capabil
          (nothing documented says what [all] takes).
 n/a:     the rest (no field, verb, capability, request, wire or launch change).
 missed:  none known.
+
+## 2026-12-25 — a written scope that widens the range of a bit the granter could not grant is refused
+
+done:    10 (CLI and TUI print the server's text; `caps what-if --json` gains `unrestorable_ranges`), 24
+         (`caps set`, with `--cascade`, resume and `caps what-if` go through one judgement; no `--scope`
+         keeps the range), 25 (`scope_present`, as it was), 27, 29, 33, 35 (capabilities.md), 36, 37, 38
+         (no screen rendering), 39 (each answer seen on a dummy harness: CLI, and the TUI run inside the
+         granting task at 150 and 80 columns).
+omitted: 6, 7, 20 to 22 (the WebUI connects as the operator, who is refused and warned of neither).
+n/a:     the rest (no field, flag, verb, capability, wire format, session default or launch change).
+missed:  29, found by the diff-only review: two long id lists were cut before the id that differs, so both
+         ranges read the same. 35 and 36 too: the docs sent the reader to `scope_by_cap`, which leaves
+         out a bit held by implication. Seen, not changed: the TUI's result panel cuts a line at its right
+         edge, so at 80 columns the refusal and the warning lose the bit and the ranges, as the
+         condition ones did.

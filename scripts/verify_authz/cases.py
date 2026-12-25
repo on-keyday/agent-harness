@@ -1878,12 +1878,10 @@ finally:
         # hold reaches. The operator gave the child forward_local over itself
         # alone (none); the actor holds `resume` and not that bit.
         #
-        # OPEN DEFECT (2026-12-25): every widens() below is accepted. Until they
-        # are refused this asserts the widening, so that it passes, says so, and
-        # FAILS once the server refuses: then set fixed to True, which requires
-        # the refusal, naming the bit, with nothing changed.
-        fixed = False
-        cap = "forward_local"
+        # Every widens() below is refused, naming the bit and both ranges, with
+        # nothing changed; a narrowing is applied, with a warning that the actor
+        # cannot undo it.
+        cap, undo = "forward_local", "you cannot undo this range change yourself"
 
         def reach():
             row = c.state()[child]
@@ -1893,21 +1891,24 @@ finally:
             op("caps", "set", child, "--caps", cap, "--scope", "subtree", "--scope-for", cap + "=none")
             assert reach() == "none", c.state()[child]
 
-        def widens(label, argv, now, preview=False):
+        def widens(label, argv, now):
             restore()
-            if fixed:
-                check("kept-condition/range/" + label + "-refused", argv, contains=cap)
-                return
-            check("kept-condition/range/" + label + "-KNOWN-GAP", argv, True, unchanged=preview)
-            c.wait_done(child)
-            assert preview or reach() == now, (label, "not widened: set fixed = True", c.state()[child])
-            print("KNOWN GAP: kept-condition/range/" + label + ": " + cap + " none → " + now, flush=True)
+            check("kept-condition/range/" + label + "-refused", argv, contains=cap + " range none → " + now)
+
+        def narrows(label, argv, preview=False):
+            op("caps", "set", child, "--caps", cap, "--scope", "subtree")
+            r = check("kept-condition/range/" + label + "-warned", argv, True, undo, unchanged=preview)
+            assert cap + " range subtree → none" in r["out"] + r["err"], (label, r)
+            if not preview:
+                c.wait_done(child)
+                assert reach() == "none", (label, c.state()[child])
 
         def kept(label, argv):
             restore()
-            check("kept-condition/range/" + label + "-allowed", argv, True, unchanged=False)
+            r = check("kept-condition/range/" + label + "-allowed", argv, True, unchanged=False)
             c.wait_done(child)
             assert reach() == "none", (label, c.state()[child])
+            assert undo not in r["out"] + r["err"], (label, r)
 
         grant("spawn", "subtree")
         child = request("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash",
@@ -1928,12 +1929,17 @@ finally:
             widens(verb + "-unwritten", argv + ["--scope", "subtree"], "subtree")
             # The actor's own id: the child's bit then reaches the actor.
             widens(verb + "-id-added", argv + named, "ids:" + actor)
-        widens("what-if-unwritten", ["caps", "what-if", child, "--scope", "subtree"], "subtree", preview=True)
+            narrows(verb + "-narrower", argv + written)
+        widens("caps-set-cascade", ["caps", "set", child, "--cascade", "--scope", "subtree"], "subtree")
+        widens("what-if-unwritten", ["caps", "what-if", child, "--scope", "subtree"], "subtree")
+        narrows("what-if-narrower", ["caps", "what-if", child, *written], preview=True)
 
-        # The operator may widen it.
+        # The operator may widen it, and narrow it without the warning.
         restore()
         op("caps", "set", child, "--scope", "subtree")
         assert reach() == "subtree", c.state()[child]
+        r = c.run([*c.cli, "caps", "set", child, *written])
+        assert r["code"] == 0 and undo not in r["out"] + r["err"], r
         print("PASS", "kept-condition/range/operator-widen-allowed", flush=True)
 
     if selected("kept-condition"):

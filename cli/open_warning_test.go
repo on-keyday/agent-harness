@@ -39,8 +39,8 @@ func TestTakeOpenWarning(t *testing.T) {
 	}
 }
 
-// caps what-if warns, in text and JSON, of a condition the asking task could
-// not put back; the operator's preview of the same change does not.
+// caps what-if warns, in text and JSON, of a condition and a range the asking
+// task could not put back; the operator's preview of the same change does not.
 func TestWhatIfWarnsOfAnUnrestorableCondition(t *testing.T) {
 	cond, err := authority.NewCondition(protocol.ConditionKind_PortRange, nil, []authority.PortSpan{{Lo: 22, Hi: 22}}, nil)
 	if err != nil {
@@ -51,7 +51,7 @@ func TestWhatIfWarnsOfAnUnrestorableCondition(t *testing.T) {
 	c.CreatorTaskId = p.Id
 	p.Capabilities, c.Capabilities = protocol.Capability_Resume, protocol.Capability_ForwardLocal
 	sc := authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{
-		{Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_Subtree, Cond: cond}}}
+		{Caps: protocol.Capability_ForwardLocal, Base: protocol.ScopeBase_None, Cond: cond}}}
 	pid, cid := "01"+strings.Repeat("0", 30), "02"+strings.Repeat("0", 30)
 	for _, actor := range []string{pid, ""} {
 		r, err := BuildWhatIf([]protocol.TaskInfo{p, c}, authority.Regrant{Actor: actor, Target: cid, Scope: &sc})
@@ -65,9 +65,9 @@ func TestWhatIfWarnsOfAnUnrestorableCondition(t *testing.T) {
 		if err := WriteWhatIf(&js, r, true); err != nil {
 			t.Fatal(err)
 		}
-		want, wantJSON := "cannot undo", `"unrestorable_conditions":["forward_local (none) → ports:22"]`
+		want, wantJSON := "cannot undo this condition and range change", `"unrestorable_conditions":["forward_local (none) → ports:22"],"unrestorable_ranges":["forward_local range subtree → none"]`
 		if actor == "" {
-			wantJSON = `"unrestorable_conditions":[]`
+			wantJSON = `"unrestorable_conditions":[],"unrestorable_ranges":[]`
 		}
 		if strings.Contains(text.String(), want) != (actor != "") || !strings.Contains(js.String(), wantJSON) {
 			t.Errorf("actor %q:\n%s%s", actor, text.String(), js.String())

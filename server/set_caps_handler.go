@@ -393,11 +393,11 @@ func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantCondi
 // setCapsWarning is the warning of an ok answer. The answer is one datagram and
 // lists every affected task (16 bytes each), so on a wide cascade the warning
 // gives way to a count rather than cost the caller the answer.
-func setCapsWarning(changes []authority.ConditionChange, affected int) string {
+func setCapsWarning(changes []authority.KeptChange, affected int) string {
 	const room = 1000
 	w := authority.UnrestorableWarning(changes)
 	if len(w)+affected*len(protocol.TaskID{}.Id) > room && len(changes) > 0 {
-		return fmt.Sprintf("warning: you cannot undo %d condition change(s) yourself; ls shows the conditions now", len(changes))
+		return fmt.Sprintf("warning: you cannot undo %d %s change(s) yourself; ls shows what the tasks hold now", len(changes), authority.ChangeKinds(changes))
 	}
 	return w
 }
@@ -406,7 +406,7 @@ func setCapsWarning(changes []authority.ConditionChange, affected int) string {
 // the cascade, the narrowing teardown and the answer. p is the permit the
 // target was written under; each cascade write derives its own from it
 // (gate.CascadeFrom: a strict descendant of the target, read live). An ok
-// answer to a task carries the warning about the conditions granter narrowed,
+// answer to a task carries the warning about the conditions and ranges granter narrowed,
 // on the target or through the cascade, and could not put back.
 func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle, req *protocol.SetCapsRequest, before, after TaskEntry, u GrantUpdate,
 	granter *authority.Granter, respondMsg setCapsSink) {
@@ -463,7 +463,7 @@ func (h *TaskHandler) finishSetCaps(p gate.Permit[gate.Regrant], conn ConnHandle
 				continue
 			}
 			affected = append(affected, childHex)
-			unrestorable = append(unrestorable, granter.Unrestorable(cBefore.Grant(), cAfter.Grant())...)
+			unrestorable = append(unrestorable, granter.Unrestorable(childHex, cBefore.Grant(), cAfter.Grant())...)
 			narrowed = narrowed || authority.IsNarrowing(cBefore.Capabilities, cBefore.Scope, cAfter.Capabilities, cAfter.Scope)
 		}
 	}

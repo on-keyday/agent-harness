@@ -682,9 +682,8 @@ recorded condition dropped it, and the task's authority widened.
 
 Not covered:
 
-- The RANGE of such a bit. A written scope can still widen the tasks a bit the
-  granter does not hold reaches (`forward_local=none` to `subtree`, or an id
-  added), up to the granter's own base scope and `--delegate-scope`.
+- ~~The RANGE of such a bit.~~ Covered since 2026-12-25 (§ Amendment: a written
+  scope against the range the task holds).
 - A condition on a bit the task does not hold now (an inert override) may be
   dropped; a later grant of that bit alone then finds no condition.
 - The warning on the re-grants that write both halves: `credential rekey`,
@@ -694,6 +693,47 @@ Not covered:
   inherits from the granter's own is not announced.
 - The comparison is with the condition read just before the write, not under one
   lock with it: a condition the operator adds in between is overwritten.
+
+## Amendment: a written scope against the range the task holds (2026-12-25)
+
+The amendment above compared the condition on a kept bit, not its range: which
+tasks the bit reaches. A granter holding `resume` alone could put a child's
+`forward_local`, given over the child itself (`none`), over the child's subtree
+or over the granter's own id, up to the granter's own scope and
+`--delegate-scope`.
+
+- **Refused** (the decision on the issue, 2026-12-25): on a bit the task keeps
+  and the granter could not grant, a range not inside the recorded one. One
+  judgement answers for both: `Granter.RefuseWidened`, which replaces
+  `RefuseWidenedConditions`, called by the server's `grantFor` and by
+  `caps what-if`. The message names the bit and both ranges as `--scope-for`
+  takes them, conditions and ranges in one message. The cost: a granter that
+  rewrites a scope repeats the `--scope-for` of such bits, or leaves `--scope`
+  out.
+- **Warned** (same): a range the write narrows and the granter could not put
+  back (`Granter.Unrestorable`), through the channels of the amendment above.
+  "Could put back" asks the checks a grant passes, for that bit alone, so it
+  includes the granter's reach and its delegation bound.
+- **What is compared** (this spec): the resolved target sets on the tree as it
+  is now (`ActionSet`), and the ranks. The sets alone would let `none` become
+  `subtree` on a task with no descendants yet; the text alone would refuse an id
+  the subtree already holds. As at a spawn, an id is judged once, on the
+  present tree.
+- **A bit no task scope bounds has no range** (this spec): `spawn`,
+  `board_send`, `notify` and the rest of `authority.UnscopedCaps`. A scope
+  written for one changes nothing it reaches, so it is neither refused nor
+  warned of. The set was in `cli/verb`, which now reads it from `authority`.
+- **Each bit is compared by its own range only** (this spec). A few gates also
+  ask something else: a tap and `forward kill` find the forward or exec by
+  visibility, a resize happens inside a view attach. Widening visibility, or an
+  `exec_view` the granter may grant, can therefore make usable a range the
+  operator already gave the other bit, never one it did not.
+- The operator is refused and warned of nothing. A cascade only narrows, so it
+  is warned of and never refused below the target.
+
+Not covered: the other items under "Not covered" above; and visibility itself,
+which is no capability. A granter may still raise what its child sees up to what
+it sees itself, whatever the operator had set.
 
 ## Amendment: an override row's condition and its capabilities (2026-12-25)
 

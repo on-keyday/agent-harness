@@ -757,12 +757,15 @@ and the scope forms (`--json` for the machine-readable form).
   request (`caps refused: …`; narrow it or ask the operator, do not retry), the
   scope is bounded by your reach, and an id outside it is refused with the
   reason (`… is outside what you may delegate`). `--scope` replaces the whole
-  scope, conditions included: when the worker holds a capability you could not
-  grant under a condition (`conditions=` in `ls`), repeat its `--scope-for` and
-  `--grant-condition`, or leave `--scope` out; dropping or widening it is refused
-  (`scope refused: it widens a condition …`). Narrowing it is applied with
-  `warning: you cannot undo this condition change yourself …`, which is literal:
-  preview first. `--cascade` narrows the worker's own workers with it, and a
+  scope, overrides and conditions included: when the worker holds a capability
+  you could not grant, repeat its `--scope-for` and `--grant-condition`
+  (`scope_by_cap` and `conditions_by_cap` in `ls --json`), or leave `--scope`
+  out; reaching more tasks with it, or dropping or widening its condition, is
+  refused (`scope refused: it widens the range of a capability you cannot
+  grant: forward_local range none → subtree …`, `… widens a condition …`). It
+  may name a bit that map leaves out: `exec_view`, implied by `exec_control`.
+  Narrowing either is applied with `warning: you cannot undo this range change
+  yourself …` (or `condition change`), which is literal: preview first. `--cascade` narrows the worker's own workers with it, and a
   narrowing closes the worker's open attaches and transfers, as the operator's
   does. Preview it first with `harness-cli caps what-if <worker-id> --caps …`,
   which applies the same rule. Your own bound stays the operator's to widen.

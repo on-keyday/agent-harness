@@ -119,6 +119,14 @@ func (s Scope) ForCap(c protocol.Capability) (base protocol.ScopeBase, excludeSe
 	return s.Base, s.ExcludeSelf, s.IDs
 }
 
+// UnscopedCaps is the bits no task scope bounds: each acts on something no
+// scope contains (a task not yet created, a board topic, a host, a stored
+// workspace), so a scope written for one changes nothing it reaches.
+const UnscopedCaps = protocol.Capability_Spawn | protocol.Capability_BoardSend | protocol.Capability_BoardObserve |
+	protocol.Capability_BoardPersist | protocol.Capability_ActionAdmin | protocol.Capability_HostLog |
+	protocol.Capability_WorktreeMode | protocol.Capability_Notify | protocol.Capability_RunnerView |
+	protocol.Capability_WorkspaceView | protocol.Capability_WorkspaceEdit | protocol.Capability_ServerMaint
+
 // CapsLabel renders a capability mask for error text, so a rejection
 // names bits rather than a number.
 func CapsLabel(m protocol.Capability) string {

@@ -148,7 +148,7 @@ func orNone(s string) string {
 }
 
 // whatIfWarning is what caps set would warn about on the task: the conditions
-// the caller could not put back, and the warning ls would show.
+// and ranges the caller could not put back, and the warning ls would show.
 func whatIfWarning(d authority.TaskDiff) string {
 	return joinWarnings(authority.UnrestorableWarning(d.Unrestorable),
 		AgentsUnboundLabel(authority.UnboundStartCaps(d.After.Caps, d.After.Scope)))
@@ -322,13 +322,17 @@ func WriteWhatIf(w io.Writer, r WhatIfReport, asJSON bool) error {
 				}
 				bits = append(bits, j)
 			}
-			unrestorable := []string{}
+			conditions, ranges := []string{}, []string{}
 			for _, u := range d.Unrestorable {
-				unrestorable = append(unrestorable, u.String())
+				if u.IsRange() {
+					ranges = append(ranges, u.String())
+				} else {
+					conditions = append(conditions, u.String())
+				}
 			}
 			m := map[string]any{"task": d.ID, "new": d.New, "after": grant(d.After), "bits": bits,
-				"unrestorable_conditions": unrestorable,
-				"agents_unbound":          AgentsUnboundNames(authority.UnboundStartCaps(d.After.Caps, d.After.Scope))}
+				"unrestorable_conditions": conditions, "unrestorable_ranges": ranges,
+				"agents_unbound": AgentsUnboundNames(authority.UnboundStartCaps(d.After.Caps, d.After.Scope))}
 			if !d.New {
 				m["before"] = grant(d.Before)
 			}

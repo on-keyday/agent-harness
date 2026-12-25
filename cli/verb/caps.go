@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -631,8 +632,9 @@ func (t CapTier) Label() string {
 // CapScopeKind says whether a task scope bounds a bit's reach. A ScopeNone
 // bit acts on something no task scope contains — a board topic, a runner, the
 // operator's egress, or a task not yet created — so its scope is not shown as
-// a reach. server's capTargetClasses makes the same classification for the
-// gates; a server test holds the two together.
+// a reach. The bits are authority.UnscopedCaps; server's capTargetClasses makes
+// the same classification for the gates, and a server test holds the two
+// together.
 type CapScopeKind int
 
 const (
@@ -642,20 +644,19 @@ const (
 
 type capAuditEntry struct {
 	tier      CapTier
-	scope     CapScopeKind
 	impliedBy []protocol.Capability
 }
 
-// capAuditTable is the one place tiers, scope kinds and implications are
-// written down. Every granular bit has an explicit entry
+// capAuditTable is the one place tiers and implications are written
+// down. Every granular bit has an explicit entry
 // (TestEveryGrantableCapHasATier).
 var capAuditTable = map[protocol.Capability]capAuditEntry{
-	protocol.Capability_Spawn:       {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_Spawn:       {tier: TierStrong},
 	protocol.Capability_Resume:      {tier: TierStrong},
 	protocol.Capability_ExecControl: {tier: TierStrong},
 	protocol.Capability_BoardPurge:  {tier: TierStrong},
 	protocol.Capability_Prune:       {tier: TierStrong},
-	protocol.Capability_BoardSend:   {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_BoardSend:   {tier: TierStrong},
 	// Scoped (runner_admin by scope, R1): a dial record is reached through
 	// the binding of the key it dials; an unbound key, and a single server
 	// dial-runner, need it global. Strong: it is the server's network reach.
@@ -687,8 +688,8 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_FileWrite:     {tier: TierMid},
 	protocol.Capability_Cancel:        {tier: TierMid},
 	protocol.Capability_BoardPeer:     {tier: TierMid},
-	protocol.Capability_BoardObserve:  {tier: TierMid, scope: ScopeNone},
-	protocol.Capability_BoardPersist:  {tier: TierMid, scope: ScopeNone},
+	protocol.Capability_BoardObserve:  {tier: TierMid},
+	protocol.Capability_BoardPersist:  {tier: TierMid},
 	protocol.Capability_BoardMember:   {tier: TierMid},
 	protocol.Capability_RecordPersist: {tier: TierMid},
 	protocol.Capability_RecordDelete:  {tier: TierStrong},
@@ -704,13 +705,13 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	// caller's own subtree (its descendants) within this bit's scope. An
 	// operator hands someone else's credential over by reparenting it.
 	protocol.Capability_CredentialIssue: {tier: TierStrong},
-	protocol.Capability_ActionAdmin:     {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_ActionAdmin:     {tier: TierStrong},
 	// Strong: a host's process log mixes every task on that host and cannot be
 	// scoped to a subset of tasks (pillar C, G19).
-	protocol.Capability_HostLog: {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_HostLog: {tier: TierStrong},
 	// Strong: a task without a worktree writes in the repo checkout every
 	// other task and the operator share.
-	protocol.Capability_WorktreeMode: {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_WorktreeMode: {tier: TierStrong},
 	// Mid: it plants text a decider may act on, and starts nothing itself.
 	protocol.Capability_IssueEdit: {tier: TierMid},
 	// Strong: a decision starts a task (bounded by the decider's grant and spawn).
@@ -719,12 +720,12 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_ExecView:    {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_ExecCowrite, protocol.Capability_ExecControl}},
 	protocol.Capability_ExecResize:  {tier: TierWeak},
 	protocol.Capability_FileRead:    {tier: TierWeak},
-	protocol.Capability_Notify:      {tier: TierWeak, scope: ScopeNone},
+	protocol.Capability_Notify:      {tier: TierWeak},
 	// Weak: it reads text the tasks in its scope wrote for the operator, and
 	// acts on nothing.
 	protocol.Capability_NotifyView: {tier: TierWeak},
 	// Weak: it looks (host names, roots, slot counts) and acts on nothing.
-	protocol.Capability_RunnerView: {tier: TierWeak, scope: ScopeNone},
+	protocol.Capability_RunnerView: {tier: TierWeak},
 	// Weak: it reads issues (text a filer wrote) and acts on nothing; the
 	// other two issue bits read the same.
 	protocol.Capability_IssueView: {tier: TierWeak, impliedBy: []protocol.Capability{protocol.Capability_IssueEdit, protocol.Capability_IssueDecide}},
@@ -734,13 +735,13 @@ var capAuditTable = map[protocol.Capability]capAuditEntry{
 	protocol.Capability_Reparent: {tier: TierMid},
 	// Weak: it reads text the operator stored (task ids, addresses, paths) and
 	// acts on nothing.
-	protocol.Capability_WorkspaceView: {tier: TierWeak, scope: ScopeNone},
+	protocol.Capability_WorkspaceView: {tier: TierWeak},
 	// Mid: it can replace or delete a stored workspace, which a later pull on
 	// another PC writes into that PC's file; it starts and stops nothing.
-	protocol.Capability_WorkspaceEdit: {tier: TierMid, scope: ScopeNone},
+	protocol.Capability_WorkspaceEdit: {tier: TierMid},
 	// Strong: it runs commands on the server's host and may restart the
 	// server, which pauses every live session.
-	protocol.Capability_ServerMaint: {tier: TierStrong, scope: ScopeNone},
+	protocol.Capability_ServerMaint: {tier: TierStrong},
 }
 
 // CapTierOf is c's audit tier. A bit missing from the table reads as strong,
@@ -753,7 +754,12 @@ func CapTierOf(c protocol.Capability) CapTier {
 }
 
 // CapScopeKindOf says whether a task scope bounds c.
-func CapScopeKindOf(c protocol.Capability) CapScopeKind { return capAuditTable[c].scope }
+func CapScopeKindOf(c protocol.Capability) CapScopeKind {
+	if authority.UnscopedCaps&c != 0 {
+		return ScopeNone
+	}
+	return ScopeOwn
+}
 
 // CapImpliedBy lists the stronger bits whose holders can also do what c
 // allows; the audit lists literal holders only and notes these.

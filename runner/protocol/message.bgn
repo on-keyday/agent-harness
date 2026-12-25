@@ -3608,8 +3608,8 @@ format OpenInteractiveResponse:
     # status: on scope_not_permitted the refused id and which bound refused
     # it; on pinned_lacks_root the runner and the repo; on profile_unavailable
     # the agent and what the repo's runners offer. On ok, a warning about the
-    # grant a resuming TASK wrote: the conditions it narrowed and could not
-    # put back itself. Empty otherwise; a client prints its fixed text then.
+    # grant a resuming TASK wrote: the conditions and ranges it narrowed and
+    # could not put back itself. Empty otherwise; a client prints its fixed text then.
     error_msg_len :u16
     error_msg :[error_msg_len]u8
     # Populated ONLY when status == ambiguous_runner: the stream carrying a
@@ -4977,8 +4977,9 @@ format SetCapsResponse:
     conns_closed :u32
     # Appended: the refusal text when a TASK's caps set is refused by the
     # re-grant bound (delegated-regrant spec R4), e.g. "scope id … is outside
-    # what you may delegate". On ok to a TASK, a warning: the conditions this
-    # re-grant narrowed that the task could not put back itself, "" for none.
+    # what you may delegate". On ok to a TASK, a warning: the conditions and
+    # ranges this re-grant narrowed that the task could not put back itself, ""
+    # for none.
     # Empty on every other answer.
     message_len  :u16
     message      :[message_len]u8

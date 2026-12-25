@@ -6,6 +6,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 )
 
 func portScope(t *testing.T, lo, hi uint16) authority.Scope {
@@ -155,8 +156,83 @@ func TestSetCapsCascadeWarnsOfTheKeptCondition(t *testing.T) {
 	if got := send(op, 22); got != "" {
 		t.Errorf("operator: %q", got)
 	}
-	changes := []authority.ConditionChange{{Caps: protocol.Capability_ForwardLocal}}
+	changes := []authority.KeptChange{{Caps: protocol.Capability_ForwardLocal}}
 	if w := setCapsWarning(changes, 60); !strings.Contains(w, "1 condition change(s)") || len(w) > 100 {
 		t.Errorf("wide: %q", w)
+	}
+}
+
+// The range of a bit the caller could not grant, through the two verbs that
+// write it: caps set and a resume.
+func TestRegrantAgainstTheKeptRangeOnTheServer(t *testing.T) {
+	const fwd = protocol.Capability_ForwardLocal
+	narrow := authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{Caps: fwd, Base: protocol.ScopeBase_None}}}
+	wide := authority.DefaultScope()
+	for _, c := range []struct {
+		name     string
+		was, now authority.Scope
+		op, ok   bool
+		message  string
+	}{
+		{"widened", narrow, wide, false, false, "forward_local range none → subtree"},
+		{"written again", narrow, narrow, false, true, ""},
+		{"narrowed", wide, narrow, false, true, "forward_local range subtree → none"},
+		{"operator widens", narrow, wide, true, true, ""},
+		{"operator narrows", wide, narrow, true, true, ""},
+	} {
+		setup := func(t *testing.T) (*TaskHandler, *fakeConn, string) {
+			h, conn, op, child := keptConditionEnv(t)
+			if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), child, GrantUpdate{Scope: true, To: authority.Grant{Scope: c.was}}, AuthorityWrite{}); !ok {
+				t.Fatal("set the child's scope")
+			}
+			if c.op {
+				conn = op
+			}
+			return h, conn, child
+		}
+		check := func(t *testing.T, h *TaskHandler, child string, ok bool, msg string) {
+			t.Helper()
+			if ok != c.ok || !strings.Contains(msg, c.message) || (c.message == "") != (msg == "") {
+				t.Errorf("ok=%v (%s), want ok=%v with %q", ok, msg, c.ok, c.message)
+			}
+			want := c.was
+			if c.ok {
+				want = c.now
+			}
+			e, _ := h.Tasks.Get(child)
+			got, _, _ := e.Scope.ForCap(fwd)
+			if w, _, _ := want.ForCap(fwd); got != w {
+				t.Errorf("stored range %s, want %s", got, w)
+			}
+		}
+		t.Run(c.name+"/caps set", func(t *testing.T) {
+			h, conn, child := setup(t)
+			req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, child)}
+			req.SetScopePresent(true)
+			req.Scope = c.now.ToWire()
+			req.SetOverrides(c.now.OverridesToWire())
+			h.applySetCaps(conn, conn.ConnectionID(), pOf(h, conn.ConnectionID()), &req, protocol.GrantConditions{}, 0,
+				func(st protocol.SetCapsStatus, _ []string, _ uint32, msg string) {
+					if st != protocol.SetCapsStatus_Ok && st != protocol.SetCapsStatus_InvalidScope {
+						t.Errorf("status %v", st)
+					}
+					check(t, h, child, st == protocol.SetCapsStatus_Ok, msg)
+				}, nil)
+		})
+		t.Run(c.name+"/resume", func(t *testing.T) {
+			h, conn, child := setup(t)
+			h.Tasks.Cancel(child, protocol.EndReason_Cancelled, protocol.TaskID{})
+			oi := bgOpen("claude")
+			oi.ResumeTaskId = hexToTaskID(t, child)
+			oi.SetScopePresent(true)
+			oi.Scope = c.now.ToWire()
+			oi.SetOverrides(c.now.OverridesToWire())
+			p := pOf(h, conn.ConnectionID())
+			r, _ := h.handleOpenInteractiveWith(p, p.Held(), conn, oi, protocol.ClientKind_Agent, "p", protocol.GrantConditions{})
+			if r.Status != protocol.OpenInteractiveStatus_Ok && r.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted {
+				t.Errorf("status %v", r.Status)
+			}
+			check(t, h, child, r.Status == protocol.OpenInteractiveStatus_Ok, string(r.ErrorMsg))
+		})
 	}
 }

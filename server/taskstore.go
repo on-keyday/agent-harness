@@ -457,9 +457,9 @@ type GrantUpdate struct {
 	TightenLimits bool
 	To            authority.Grant
 	// Unrestorable is what the granter is warned about, not a half to write:
-	// the conditions this update narrows that it could not put back
+	// the conditions and ranges this update narrows that it could not put back
 	// (authority.Granter.Unrestorable).
-	Unrestorable []authority.ConditionChange
+	Unrestorable []authority.KeptChange
 }
 
 // Any reports whether the update writes anything.

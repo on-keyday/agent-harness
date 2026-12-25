@@ -343,14 +343,23 @@ already carries the condition), and narrowing a parent with `caps set
 --cascade` clamps its descendants.
 
 A scope is written whole, so a `--scope` with no `--grant-condition` drops the
-conditions the task had. A task that re-grants another (`caps set`, or a resume
-with `--scope`) is refused when that drops or widens the condition on a
-capability it could not grant itself (one it does not hold, or holds but may not
-delegate): write the condition again as `ls` shows it, or leave `--scope` out.
-Narrowing such a condition is applied with a warning that names it, since the
-task cannot put the wider one back (the same when the capability is grantable but
-the earlier condition was wider than the granter's own); `caps what-if` run by a task refuses and
-warns the same way. The operator is refused and warned of neither.
+conditions the task had, and one with no `--scope-for` puts every capability on
+the new base. A task that re-grants another (`caps set`, or a resume with
+`--scope`) is refused when that drops or widens the condition, or widens the
+range (which tasks it reaches), on a capability it could not grant itself (one
+it does not hold, or holds but may not delegate): repeat its `--scope-for` and
+`--grant-condition` as `ls --json` shows them (`scope_by_cap`,
+`conditions_by_cap`), or leave `--scope` out. An attach bit that a stronger one
+implies (`exec_view` under `exec_control`) is compared too, though
+`scope_by_cap` lists only the bits held by name; the refusal names it. What is compared is the tasks
+reached, not the text: an id already in the task's subtree widens nothing, while
+`none` to `subtree` does even for a task with no descendants yet. What the task
+sees is not a capability's range: it is bounded only by what the granter sees.
+Narrowing such a condition or range is applied with a warning that names it,
+since the task cannot put the wider one back (the same when the capability is
+grantable but the earlier one was wider than the granter may write); `caps
+what-if` run by a task refuses and warns the same way. The operator is refused
+and warned of neither.
 
 The TUI's authority picker and both WebUI pages refuse to add a capability to an
 override row whose condition does not apply to it, and say so on the row: put it

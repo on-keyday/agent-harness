@@ -1793,10 +1793,10 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 	u.To.Scope = scope
 	if u.Scope && base.found {
 		before := authority.Grant{Caps: base.caps, Scope: base.scope}
-		if err := g.RefuseWidenedConditions(before, u.To); err != nil {
+		if err := g.RefuseWidened(idHex, before, u.To); err != nil {
 			return GrantUpdate{}, err
 		}
-		u.Unrestorable = g.Unrestorable(before, u.To)
+		u.Unrestorable = g.Unrestorable(idHex, before, u.To)
 	}
 	dcaps, dscope, err := g.ChildBound(r.DelegateCaps, r.DelegateScope, idHex)
 	if err != nil && u.DelegateScope {
