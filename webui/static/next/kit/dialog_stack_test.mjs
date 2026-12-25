@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { createDialogStack } from "./dialog_stack.js";
 
 // A session history: entries with states, a cursor, popstate fired
-// asynchronously as browsers do.
+// asynchronously as browsers do. back() moves the cursor asynchronously too:
+// what is pushed between the call and the landing is what it steps off.
 function fakeHistory() {
   const entries = [{ state: null }];
   let at = 0;
@@ -15,7 +16,7 @@ function fakeHistory() {
   const h = {
     get state() { return entries[at].state; },
     pushState(state) { entries.splice(at + 1); entries.push({ state }); at++; },
-    back() { if (at > 0) { at--; fire(); } },
+    back() { setTimeout(() => { if (at > 0) { at--; onPop && onPop({ state: entries[at].state }); } }, 0); },
     navigate() { entries.splice(at + 1); entries.push({ state: null }); at++; fire(); }, // location.hash = …
     length: () => entries.length,
     at: () => at,
@@ -71,4 +72,33 @@ test("a dialog closed out of order leaves the newer one to the next back", async
   assert.equal(h.at(), 2);
   h.back(); await tick();
   assert.deepEqual(closed, ["B"]);
+});
+
+test("a dialog opened as another closes stays open, and one back closes it", async () => {
+  const { h, addEventListener } = fakeHistory();
+  const s = createDialogStack({ history: h, addEventListener });
+  const closed = [];
+  const menu = s.opened(() => closed.push("menu"));
+  s.closed(menu);
+  s.opened(() => closed.push("editor")); // before the menu's step back lands
+  await tick();
+  assert.deepEqual(closed, [], "the menu's own step back does not close the editor");
+  assert.equal(s.depth(), 1);
+  assert.equal(h.at(), 1, "one entry: the editor's");
+  h.back(); await tick();
+  assert.deepEqual(closed, ["editor"]);
+  assert.equal(h.at(), 0);
+});
+
+test("a dialog opened and closed before the step back lands leaves no entry", async () => {
+  const { h, addEventListener } = fakeHistory();
+  const s = createDialogStack({ history: h, addEventListener });
+  const closed = [];
+  s.opened(() => closed.push("under"));
+  s.closed(s.opened(() => closed.push("menu")));
+  s.closed(s.opened(() => closed.push("brief")));
+  await tick();
+  assert.deepEqual(closed, []);
+  assert.equal(s.depth(), 1);
+  assert.equal(h.at(), 1, "only the dialog underneath has an entry");
 });

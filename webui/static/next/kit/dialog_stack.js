@@ -11,26 +11,40 @@
 //   change: kernel/router writes location.hash) closes them all.
 // - Closing a dialog by its own means (✕, Esc, an action) while its entry is
 //   the current one steps history back once, so the entry does not linger and
-//   a later back goes where it should.
+//   a later back goes where it should. That step is asynchronous: a dialog
+//   opened before it lands (a menu item that closes the menu and opens an
+//   editor) gets its entry when it has landed. Pushed at once, that entry is
+//   what the step would go back off, closing the new dialog.
 // - Esc needs nothing here: the browser sends cancel to the newest modal only.
 
 export function createDialogStack({ history, addEventListener }) {
-  const open = []; // { token, onBack }, oldest first
+  const open = []; // { token, onBack, pushed }, oldest first
   let seq = 0;
+  let stepping = false; // our own history.back() has not landed yet
+
+  function push(e) {
+    history.pushState({ kitDialog: e.token }, "");
+    e.pushed = true;
+  }
 
   addEventListener("popstate", (ev) => {
     const at = ev && ev.state && typeof ev.state.kitDialog === "number" ? ev.state.kitDialog : 0;
+    stepping = false;
+    const waiting = open.filter((e) => !e.pushed); // always the newest ones
+    open.length -= waiting.length;
     while (open.length && open[open.length - 1].token > at) {
       const top = open.pop();
       try { top.onBack(); } catch (e) { console.error("dialog onBack", e); }
     }
+    for (const e of waiting) { push(e); open.push(e); }
   });
 
   // opened(onBack) → token. onBack is called when history goes back past it.
   function opened(onBack) {
     const token = ++seq;
-    history.pushState({ kitDialog: token }, "");
-    open.push({ token, onBack });
+    const e = { token, onBack, pushed: false };
+    open.push(e);
+    if (!stepping) push(e);
     return token;
   }
 
@@ -38,8 +52,11 @@ export function createDialogStack({ history, addEventListener }) {
   function closed(token) {
     const i = open.findIndex((e) => e.token === token);
     if (i < 0) return; // already closed by a back
-    open.splice(i, 1);
-    if (history.state && history.state.kitDialog === token) history.back();
+    const [e] = open.splice(i, 1);
+    if (e.pushed && !stepping && history.state && history.state.kitDialog === token) {
+      stepping = true;
+      history.back();
+    }
   }
 
   return { opened, closed, depth: () => open.length, tokens: () => open.map((e) => e.token) };
