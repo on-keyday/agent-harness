@@ -48,6 +48,9 @@ type AuthorityPickerModel struct {
 	// refused is why the last key's capability edit was not made, "" when
 	// nothing was refused; View shows it in place of the key hints.
 	refused string
+	// note is what the last A / N changed, "" after any other key; View shows
+	// it where refused goes: the rows it changed can be off the screen.
+	note string
 	// actionViews is the action list the exec_run condition checklist shows;
 	// tasks is the snapshot the rows were built from, kept to rebuild them.
 	actionViews []cli.ActionView
@@ -397,7 +400,7 @@ func (m *AuthorityPickerModel) reset(mode AuthorityPickerMode, caps protocol.Cap
 	m.pickerScope = newPickerScope(caps, scope)
 	m.deleg = newPickerScope(0, protocol.TaskScope{})
 	m.delegOpened = ""
-	m.ovs, m.removed, m.refused = nil, nil, ""
+	m.ovs, m.removed, m.refused, m.note = nil, nil, "", ""
 	m.cascade = false
 	m.keepConns = false
 	m.spawnDepth, m.maxDescendants, m.limitsOpened = authority.Unbounded(), authority.Unbounded(), ""
@@ -554,29 +557,49 @@ func (m *AuthorityPickerModel) ToggleVisID() {
 }
 
 // SetAllCaps sets every granular capability bit on (all=true) or off
-// (all=false) in the section the cursor is in — the TUI counterpart of the
-// WebUI chip row's [all] / [none] quick-set buttons.
+// (all=false) in what the cursor row edits: the task's own authority, the
+// delegation bound, or one override (setAllOverrideCaps) — the TUI
+// counterpart of the WebUI chip row's [all] / [none] quick-set buttons. A
+// heading belongs to none of them, and the cursor can stand on one after x.
 func (m *AuthorityPickerModel) SetAllCaps(all bool) {
-	deleg := len(m.rows) > 0 && m.rows[m.cursor].deleg
-	s := m.section(pickerRow{deleg: deleg})
-	s.caps = protocol.Capability_None
-	if !all {
+	m.ClearRefused()
+	if len(m.rows) == 0 || m.mode == PickerModeParent {
 		return
 	}
-	for _, r := range m.rows {
-		if r.kind == rowCap && r.deleg == deleg {
-			s.caps |= r.bit
+	at := m.rows[m.cursor]
+	switch {
+	case at.kind == rowSection:
+		m.refused = "refused: the cursor is on a heading: move it to the rows A / N should change"
+		return
+	case isOverrideRow(at.kind):
+		m.setAllOverrideCaps(at.ov, all)
+		return
+	}
+	s := m.section(at)
+	s.caps = protocol.Capability_None
+	what, word := "the task's own capabilities", "none"
+	if at.deleg {
+		what = "delegation bound's capabilities"
+	}
+	if all {
+		word = "all"
+		for _, r := range m.rows {
+			if r.kind == rowCap && r.deleg == at.deleg {
+				s.caps |= r.bit
+			}
 		}
 	}
+	m.note = what + ": " + word + " selected"
 }
 
-// ClearRefused drops the last refusal: the key handler calls it on every key.
-func (m *AuthorityPickerModel) ClearRefused() { m.refused = "" }
+// ClearRefused drops what the last key reported (refused, note): the key
+// handler calls it on every key.
+func (m *AuthorityPickerModel) ClearRefused() { m.refused, m.note = "", "" }
 
 // Toggle flips the current row; on the base row it cycles
 // subtree → none → global → subtree.
 func (m *AuthorityPickerModel) Toggle() {
-	m.refused = ""
+	m.ClearRefused()
 	if len(m.rows) == 0 || m.mode == PickerModeParent {
 		// Parent mode is single-choice: the cursor is the selection and Enter
 		// applies it; there is nothing to toggle.
@@ -805,11 +828,16 @@ func (m *AuthorityPickerModel) View() string {
 
 	// Rows visible: popup height minus title + footer (2 lines each side of
 	// the border are added by lipgloss).
-	refused := ""
+	said := ""
 	visible := m.h - 4
-	if m.refused != "" { // wrapped, never cut: it says what to do instead
-		refused = ErrorStyle.Width(inner).Render(m.refused)
-		visible -= lipgloss.Height(refused) - 1
+	switch { // wrapped, never cut: a refusal says what to do instead
+	case m.refused != "":
+		said = ErrorStyle.Width(inner).Render(m.refused)
+	case m.note != "":
+		said = lipgloss.NewStyle().Width(inner).Render(m.note)
+	}
+	if said != "" {
+		visible -= lipgloss.Height(said) - 1
 	}
 	if visible < 3 {
 		visible = 3
@@ -918,8 +946,8 @@ func (m *AuthorityPickerModel) View() string {
 		b.WriteString(line + "\n")
 	}
 
-	if refused != "" {
-		b.WriteString(refused)
+	if said != "" {
+		b.WriteString(said)
 		return pickerBorderStyle.Render(b.String())
 	}
 	if m.mode == PickerModeParent {

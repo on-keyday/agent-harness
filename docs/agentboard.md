@@ -191,8 +191,9 @@ that no task may rename itself. On `caps set`, `--delegate-caps` /
 `--delegate-scope` rewrite the target's delegation bound (see [Delegation bound](capabilities.md#delegation-bound)); `--cascade` clamps its descendants too, and a
 narrowing drops the affected tasks' open connections unless
 `--keep-conns`. The TUI task list binds this to `a` (a selection
-picker; `A`/`N` = all/none quick-set) and the WebUI task sheet to
-「🔑 caps/scope 再付与」.
+picker; `A`/`N` = all/none quick-set: on an override's rows of that override,
+which takes only what it can hold, on the delegation rows of the bound,
+elsewhere of the task's own capabilities) and the WebUI task sheet to 「🔑 caps/scope 再付与」.
 
 Every task also records **who last granted its authority** — wrote its caps
 or scope — and when. `ls` shows it as

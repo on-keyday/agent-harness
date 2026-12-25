@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/hex"
 	"fmt"
+	"math/bits"
 	"slices"
 	"strings"
 
@@ -594,6 +595,99 @@ func (m *AuthorityPickerModel) rebuildKeepCursor() {
 	m.cursor = at
 }
 
+// losesCondition is whether the row's condition cannot go with the bits next.
+// It is never dropped for the operator: without it the same row grants more.
+// Emptying the row leaves nothing to grant, so its condition goes with it.
+func (p *pickerOverride) losesCondition(next protocol.Capability) bool {
+	return next != 0 && condKind(p.caps) != condKind(next) && p.hasCondition()
+}
+
+// setCaps gives the row the bits next; the caller has asked losesCondition. A
+// row of spawn alone names no task, and one that stops being that starts over
+// at the default base.
+func (p *pickerOverride) setCaps(next protocol.Capability) {
+	was := p.caps
+	p.caps = next
+	if condKind(next) != condKind(was) {
+		p.actions, p.to, p.runnerOps, p.agents, p.args = nil, "", nil, nil, ""
+	}
+	if spawn := protocol.Capability_Spawn; (was == spawn) != (next == spawn) {
+		p.base, p.excludeSelf, p.selected = protocol.ScopeBase_None, false, map[string]bool{}
+		if was == spawn {
+			p.base = protocol.ScopeBase_Subtree
+		}
+	}
+}
+
+// allOverrideCaps is what A gives override ov: every bit its rows offer that
+// no other override holds, without spawn where it could not stand beside the
+// others; a row of spawn alone stays that. The new WebUI's [all] has the same
+// rule (caps_model.js allChips).
+func (m *AuthorityPickerModel) allOverrideCaps(ov int) protocol.Capability {
+	const spawn = protocol.Capability_Spawn
+	if m.ovs[ov].caps == spawn {
+		return spawn
+	}
+	claimed := m.claimedElsewhere(ov)
+	var free protocol.Capability
+	for _, r := range m.rows {
+		if r.kind == rowOvCap && r.ov == ov && claimed&r.bit == 0 {
+			free |= r.bit
+		}
+	}
+	if free&^spawn != 0 {
+		free &^= spawn
+	}
+	return free
+}
+
+// setAllOverrideCaps is SetAllCaps on a row of override ov.
+func (m *AuthorityPickerModel) setAllOverrideCaps(ov int, all bool) {
+	if ov < 0 || ov >= len(m.ovs) {
+		return
+	}
+	o := &m.ovs[ov]
+	if o.unknown {
+		m.refused = fmt.Sprintf("refused: override %d has a condition this client cannot read, so its capabilities are not edited here: x removes the override", ov+1)
+		return
+	}
+	var next protocol.Capability
+	if all {
+		next = m.allOverrideCaps(ov)
+	}
+	if o.losesCondition(next) {
+		m.refused = fmt.Sprintf("refused: override %d has a condition that not every capability can carry: put the others in another override (o), or clear the condition first", ov+1)
+		return
+	}
+	switch {
+	case next == 0 && all:
+		m.note = fmt.Sprintf("override %d: other overrides hold every one", ov+1)
+	case next == 0:
+		m.note = fmt.Sprintf("override %d: none selected; apply drops it", ov+1)
+	case next == protocol.Capability_Spawn:
+		m.note = fmt.Sprintf("override %d: spawn only (it stands alone)", ov+1)
+	default:
+		m.note = fmt.Sprintf("override %d: %d selected, all it can hold", ov+1, bits.OnesCount64(uint64(next)))
+	}
+	if next == o.caps {
+		return // untouched: it goes back exactly as it came
+	}
+	o.setCaps(next)
+	o.dirty = true
+	m.rebuildKeepCursor()
+	// The edit can take the cursor's own row away (a condition's, spawn's
+	// base); the row now at that index may belong to something else, which the
+	// next A / N would then change.
+	if r := m.rows[m.cursor]; isOverrideRow(r.kind) && r.ov == ov {
+		return
+	}
+	for i, r := range m.rows {
+		if r.kind == rowOvHead && r.ov == ov {
+			m.cursor = i
+		}
+	}
+}
+
 // toggleOverride is Toggle on an override row.
 func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 	if r.ov < 0 || r.ov >= len(m.ovs) {
@@ -608,25 +702,13 @@ func (m *AuthorityPickerModel) toggleOverride(r pickerRow) {
 		if !m.capSelectable(r.ov, r.bit) {
 			return
 		}
-		before, after := condKind(o.caps), condKind(o.caps^r.bit)
-		// A condition the new bits cannot carry is never dropped for the
-		// operator: without it the same row grants more. Emptying the row
-		// leaves nothing to grant, so its condition goes with it.
-		if o.caps^r.bit != 0 && before != after && o.hasCondition() {
+		next := o.caps ^ r.bit
+		if o.losesCondition(next) {
 			m.refused = fmt.Sprintf("refused: override %d has a condition that %s cannot carry: put %s in another override (o), or clear the condition first",
-				r.ov+1, cli.CapsLabel(o.caps^r.bit), r.label)
+				r.ov+1, cli.CapsLabel(next), r.label)
 			return
 		}
-		o.caps ^= r.bit
-		if after != before {
-			o.actions, o.to, o.runnerOps, o.agents, o.args = nil, "", nil, nil, ""
-		}
-		if r.bit == protocol.Capability_Spawn {
-			o.base, o.excludeSelf, o.selected = protocol.ScopeBase_None, false, map[string]bool{}
-			if o.caps == 0 {
-				o.base = protocol.ScopeBase_Subtree
-			}
-		}
+		o.setCaps(next)
 	case rowOvBase:
 		switch o.base {
 		case protocol.ScopeBase_Subtree:

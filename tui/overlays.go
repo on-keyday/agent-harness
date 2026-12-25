@@ -981,7 +981,7 @@ func (a *App) inWorkspacePicker(msg tea.KeyMsg) tea.Cmd {
 }
 
 // Authority picker: j/k move, space toggles, v toggles the see-only set,
-// A/N all or none, enter applies, esc cancels.
+// A/N all or none of what the cursor is in, enter applies, esc cancels.
 func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 	a.authorityPicker.ClearRefused()
 	switch {
@@ -1012,6 +1012,7 @@ func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 		// so compare per rune, not msg.String() — a "jjj" burst is
 		// three moves, not an unknown key.
 		for _, r := range msg.Runes {
+			a.authorityPicker.ClearRefused()
 			// On a to: row every rune is text, letters and digits included.
 			if a.authorityPicker.TypeText(r) {
 				continue
