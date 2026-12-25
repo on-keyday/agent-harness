@@ -1357,7 +1357,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// slog records routed via SlogTailHandler land here. Display in cmdresult
 		// with a dim "[log]" prefix so they share the panel without scribbling
 		// over the alt-screen TUI.
-		a.cmdresult.Append(FooterStyle.Render("[log] " + msg.Line))
+		a.cmdresult.AppendLog(FooterStyle.Render("[log] " + msg.Line))
 		return a, nil
 
 	case RecordListMsg:
