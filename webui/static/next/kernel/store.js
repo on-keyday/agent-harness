@@ -8,7 +8,7 @@
 // reads it is use_store.js.
 
 let state = {
-  conn: { bridge: "loading", phase: "connecting", attempt: 0, nextRetryMs: 0, error: "" },
+  conn: { bridge: "loading", phase: "connecting", attempt: 0, nextRetryMs: 0, error: "", principal: { kind: "operator", taskId: "" } },
   snap: null,
   allFinished: false,
   // The pending caps requests, re-read with each snapshot

@@ -60,6 +60,23 @@ harness-cli whoami
 harness-cli schedule run <schedule-id>      # needs schedule_run, and resume or resume_exact over the schedule's task
 ```
 
+**Using it in the WebUI.** A link whose fragment carries the credential opens
+the page as that credential instead of as the operator:
+
+```
+http(s)://<server>/static/next/index.html#cred=<task-id>:<seed>
+```
+
+(`/#cred=…` for the old page.) `#cred=` wins over a `#psk=` beside it, and a
+malformed one ends the connection with an error rather than falling back to the
+operator. The header shows the credential's id while connected. The page shows
+and does what the credential's caps and scope allow; every other screen says
+which capability it lacks. Each such refusal is also recorded as a pending caps
+request of the credential, as for any task, so opening those screens adds to the
+operator's list (権限). The link holds the secret, as a `#psk=` link does: it stays
+in the browser's history, and whoever has it is the credential until it expires
+or is revoked.
+
 **Firing a schedule.** `schedule run` of a schedule bound to task T needs
 `schedule_run` with T in its scope and `resume` or `resume_exact` over T (see
 **Schedules**), so a credential holding `schedule_run,resume_exact` scoped to

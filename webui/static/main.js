@@ -299,10 +299,16 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     }
   }
 
+  // Who the page connects as: "operator", or the #cred= credential.
+  const principal = window.harness.principal();
+  const me = principal.kind === "credential" ? `credential ${principal.taskId.slice(0, 8)}` : "operator";
+
+  const connectedText = me === "operator" ? "connected" : `connected as ${me}`;
+
   window.harness.onConnectionChange((state) => {
     paintBanner(state);
     if (state.phase === 'connected') {
-      setStatus("connected", "connected");
+      setStatus(connectedText, "connected");
       connectionIsUp = true;
       // The re-subscribe in the handler loop below makes the server replay its
       // backlog ring; hold off toasting until that burst settles.
@@ -331,14 +337,19 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // dropped, and only on an actual psk change. hashchange fires for address-bar
   // fragment edits / location.hash= / anchors (not history.pushState — fine, the
   // manual "add #psk" flow is an address-bar edit).
-  let lastHashPsk = new URLSearchParams(location.hash.replace(/^#/, '')).get('psk');
+  // #cred= (a credential task; it wins over psk) is a secret the same way.
+  const hashSecrets = () => {
+    const q = new URLSearchParams(location.hash.replace(/^#/, ''));
+    return JSON.stringify([q.get('psk'), q.get('cred')]);
+  };
+  let lastHashSecrets = hashSecrets();
   window.addEventListener('hashchange', () => {
-    const psk = new URLSearchParams(location.hash.replace(/^#/, '')).get('psk');
-    if (psk !== lastHashPsk && !connectionIsUp) {
+    const secrets = hashSecrets();
+    if (secrets !== lastHashSecrets && !connectionIsUp) {
       location.reload();
       return;
     }
-    lastHashPsk = psk;
+    lastHashSecrets = secrets;
   });
 
   // Cap chip state — declared early so the function definitions below can close
@@ -491,7 +502,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // command line.
   setStatus("connecting…");
   window.harness.connect(SERVER_CID, { persist: true }).then(
-    () => setStatus("connected", "connected"),
+    () => setStatus(connectedText, "connected"),
     // The persist loop is still dialing; its 'connected' overwrites this.
     (e) => { if (!connectionIsUp) setStatus(`connect failed: ${e.message}`, "error"); },
   );
@@ -9751,6 +9762,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // What it sends is built by boardComposeTarget / boardSendRequest and
   // reported by boardSendResultLine (top level, so node --test reaches them).
   const boardComposeBody = document.getElementById("board-compose-body");
+  if (boardComposeBody) boardComposeBody.placeholder = `${me} として送信（Enter 送信 / Shift+Enter 改行）`;
   const boardComposeWake = document.getElementById("board-compose-wake");
   const boardComposeKeep = document.getElementById("board-compose-keep");
   const boardComposeReplyTo = document.getElementById("board-compose-reply-to");
@@ -9828,8 +9840,8 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       resetBoardCompose();
     }
     boardComposeBody.placeholder = view === "chains"
-      ? "↩ を押したメッセージに operator として返信（Enter 送信 / Shift+Enter 改行）"
-      : "operator として送信（Enter 送信 / Shift+Enter 改行）";
+      ? `↩ を押したメッセージに ${me} として返信（Enter 送信 / Shift+Enter 改行）`
+      : `${me} として送信（Enter 送信 / Shift+Enter 改行）`;
   }
 
   document.getElementById("board-compose-send")?.addEventListener("click", sendBoardCompose);

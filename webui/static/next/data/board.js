@@ -13,6 +13,7 @@ import { TaskPick } from "../kit/task_pick.js";
 import { writeText } from "../kit/clipboard.js";
 import { pushNotice } from "../kit/notice.js";
 import { useStore } from "../kernel/use_store.js";
+import { principalText } from "../kernel/connection.js";
 import {
   triggerDownload,
   boardOlderCursor,
@@ -52,6 +53,7 @@ export function BoardView({ param = "" } = {}) {
   const [topicMeta, setTopicMeta] = useState(null);
   const [msgs, setMsgs] = useState([]);
   const [subs, setSubs] = useState([]);
+  const me = useStore((s) => principalText(s.conn.principal));
   const [subsOpen, setSubsOpen] = useState(false);
   const [opsOpen, setOpsOpen] = useState(false);
   const [memberOpen, setMemberOpen] = useState(false);
@@ -484,7 +486,7 @@ export function BoardView({ param = "" } = {}) {
             <${Button} size="sm" variant="ghost" onClick=${() => setReplySeq("")}>× 解除<//>
           </div>` : null}
           <textarea class="kit-textarea" rows="3" value=${composeBody}
-            placeholder="operator として送信（Enter 送信 / Shift+Enter 改行）"
+            placeholder=${`${me} として送信（Enter 送信 / Shift+Enter 改行）`}
             onInput=${(e) => setComposeBody(e.currentTarget.value)}
             onKeyDown=${(e) => { if (isKey(e) && !e.shiftKey) { e.preventDefault(); sendMsg(); } }} />
           <div class="data-bar">
@@ -512,7 +514,7 @@ export function BoardView({ param = "" } = {}) {
               <span class="data-chain-meta">${chainMeta(r)}</span>
               ${r.orphan ? html`<${Badge} tone="warn" title="親がリテンション窓の外、またはこの画面で読めない topic にあります">ORPHAN<//>` : null}
               ${r.retracted ? html`<${Badge} tone="warn">retracted${r.retractedBy ? " by=" + r.retractedBy : ""}<//>` : null}
-              <${Button} size="sm" variant="ghost" title=${`#${r.seq} に operator として返信`} onClick=${() => replyFromChain(r)}>↩<//>
+              <${Button} size="sm" variant="ghost" title=${`#${r.seq} に ${me} として返信`} onClick=${() => replyFromChain(r)}>↩<//>
             </div>
             <pre class="data-pre">${topicMessageText({ payload: r.body })}</pre>
           </div>`)}

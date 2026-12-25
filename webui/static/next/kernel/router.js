@@ -1,4 +1,5 @@
-// The route, kept in the URL fragment NEXT TO psk: #psk=<secret>&v=task/<id>.
+// The route, kept in the URL fragment NEXT TO the secret (psk= or
+// cred=): #psk=<secret>&v=task/<id>.
 //
 // Not #/task/<id>: the wasm reads the operator secret from location.hash on
 // every dial, reconnects included (cli/client.go resolveBinderPSK →
@@ -7,7 +8,7 @@
 // fail authentication. url.ParseQuery ignores the v= key.
 //
 // Writing location.hash keeps the browser's back button working (a hashchange
-// per navigation). The psk reload in connection.js compares psk only, so a
+// per navigation). The reload in connection.js compares the secrets only, so a
 // route change never reloads the page.
 import { VIEWS, DEFAULT_VIEW } from "./views.js";
 

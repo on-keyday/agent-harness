@@ -20,7 +20,8 @@ import vm from "node:vm";
 // live `harness`. main.js's IIFE throws on the first DOM call it cannot fake;
 // that is expected and ignored, because every declaration a test reaches is in
 // a file loaded before it.
-export async function loadPage(dir) {
+// hash is the page's URL fragment, which the bridge reads its secret from.
+export async function loadPage(dir, { hash = "" } = {}) {
   // One element stub, permissive in both directions: any method is a no-op,
   // any unknown property is another stub so `el.dataset.fpid = 1` and
   // `el.style.width = "2px"` work, and the handful the page reads as text
@@ -50,7 +51,7 @@ export async function loadPage(dir) {
     setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
     Uint8Array, Error, URL: { createObjectURL: () => "blob:", revokeObjectURL: () => {} },
     Blob: class {},
-    location: { protocol: "http:", host: "127.0.0.1:0", hash: "", href: "http://127.0.0.1:0/" },
+    location: { protocol: "http:", host: "127.0.0.1:0", hash, href: "http://127.0.0.1:0/" },
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     document: {
       getElementById: () => el, addEventListener: () => {},

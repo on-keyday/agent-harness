@@ -11,24 +11,28 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
-// EffectiveClientKind is the WASM variant: a browser is always an operator
-// context, so there is no in-task env to upgrade to Agent and the kind asked
-// for is the kind announced.
+// EffectiveClientKind is the WASM variant: Credential when the page's link
+// carries one (#cred=), else the kind asked for. There is no in-task env in a
+// browser, so never Agent.
 //
 // Declared here rather than left to the !js build so buildMergedClientHello
 // and the telemetry row a client reports about ITSELF go through one function
 // on both builds — the header cannot disagree with the handshake, and neither
 // can the row.
 func EffectiveClientKind(operatorKind protocol.ClientKind) (protocol.ClientKind, protocol.TaskID) {
+	// An unusable one is not decided here: Dial reports it, before it connects
+	// as anything.
+	if cred, err := ActiveCredential(); err == nil && cred != nil {
+		return protocol.ClientKind_Credential, cred.TaskID
+	}
 	return operatorKind, protocol.TaskID{}
 }
 
 // buildMergedClientHello constructs the ClientHello for the WASM context.
-// WASM runs in the browser (operator context) so agent-env detection is not
-// applicable; the supplied operatorKind is always used.
+// It is the operator's: a page with a credential sends SendCredentialHandshake
+// instead, which has no hello.
 func buildMergedClientHello(operatorKind protocol.ClientKind) protocol.ClientHello {
-	kind, _ := EffectiveClientKind(operatorKind)
-	return protocol.ClientHello{Kind: kind}
+	return protocol.ClientHello{Kind: operatorKind}
 }
 
 // SendMergedHandshake is the WASM variant of the merged PSK+identity handshake.

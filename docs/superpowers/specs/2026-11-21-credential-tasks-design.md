@@ -166,6 +166,13 @@ new ticket. Both are required; the request is refused without them.
 `HARNESS_SERVER_PUBKEY` are used as today; the server signature on
 `PskAuthResponse` is verified as today.
 
+**Amendment (2026-12-26): the WebUI connects as a credential too.** `#cred=<task-id>:<seed>`
+in the page's URL fragment, beside `#psk=` and winning over it; malformed is an
+error, never a fall back to `#psk=`. Until then a browser was always the
+operator. No wire change: the handshake above, sent from the wasm client. The
+link is the operator's to make; the page never builds one and never stores the
+seed anywhere but the URL it was opened with.
+
 `whoami` on a credential connection reports the credential task id, its caps,
 scope and expiry.
 

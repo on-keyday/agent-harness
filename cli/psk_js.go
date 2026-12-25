@@ -25,8 +25,9 @@ func GetOperatorPSK() []byte {
 	return []byte(v)
 }
 
-// resolveBinderPSK in the browser is always the operator surface: WASM never
-// runs as an in-task agent. The #psk fragment IS the operator secret.
+// resolveBinderPSK in the browser is the operator's: WASM never runs as an
+// in-task agent, and a page with a #cred= sends no binder (dialOn). The #psk
+// fragment IS the operator secret.
 func resolveBinderPSK() []byte {
 	return GetOperatorPSK()
 }

@@ -104,6 +104,7 @@ func main() {
 		"snapshot":              js.FuncOf(harnessSnapshot),
 		"overview":              js.FuncOf(harnessOverview),
 		"topology":              js.FuncOf(harnessTopology),
+		"principal":             js.FuncOf(harnessPrincipal),
 		"gridSet":               js.FuncOf(harnessGridSet),
 		"previewStart":          js.FuncOf(harnessPreviewStart),
 		"streamStart":           js.FuncOf(harnessStreamStart),
@@ -986,8 +987,8 @@ func harnessScopeForms(this js.Value, args []js.Value) any {
 
 // harnessSetCaps re-grants a live task's authority: the bridge for the
 // re-grant dialog and for `caps set` typed on the command line, so it takes
-// every half the verb's flags name. Operator-only, enforced server-side; a
-// WebUI connection is an operator connection by construction, so there is no
+// every half the verb's flags name. The server decides whether the
+// page's principal (operator or #cred= credential) may, so there is no
 // client-side gate here.
 //
 // caps and delegateCaps take either the bitmask the dialog's chips hold or the
@@ -1174,9 +1175,9 @@ func harnessStoreKinds(this js.Value, args []js.Value) any {
 }
 
 // harnessSetParent re-points a live task's parent link, or swaps the task
-// with its current parent. Operator-only, enforced server-side; a WebUI
-// connection is an operator connection by construction, so there is no
-// client-side gate here. Omitting parentId without swap detaches the task to
+// with its current parent. Operator-only, enforced server-side (a
+// page on a #cred= credential is refused), so there is no client-side gate
+// here. Omitting parentId without swap detaches the task to
 // the operator root.
 //
 //	harness.setParent({taskId, parentId?, swap?})
@@ -1371,8 +1372,7 @@ func harnessCapsReachText(this js.Value, args []js.Value) any {
 			}
 			focus = c
 		}
-		// The WebUI is an operator surface: its listing is everything.
-		r, err := cli.BuildReachReport(tasks, id, focus, true)
+		r, err := cli.BuildReachReport(tasks, id, focus, listingComplete())
 		if err != nil {
 			return js.Undefined(), err
 		}
@@ -1382,6 +1382,25 @@ func harnessCapsReachText(this js.Value, args []js.Value) any {
 		}
 		return js.ValueOf(buf.String()), nil
 	})
+}
+
+// listingComplete reports whether this page's listing is everything: a
+// credential's (#cred=) holds only what it may see. As the TUI's.
+func listingComplete() bool {
+	kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Webui)
+	return kind != protocol.ClientKind_Credential
+}
+
+// harnessPrincipal says who this page connects as, from the decision the
+// handshake makes (connauth.EffectiveClientKind).
+//
+//	harness.principal() -> {kind: "operator" | "credential", taskId}
+func harnessPrincipal(this js.Value, args []js.Value) any {
+	kind, tid := connauth.EffectiveClientKind(protocol.ClientKind_Webui)
+	if kind != protocol.ClientKind_Credential {
+		return js.ValueOf(map[string]any{"kind": "operator", "taskId": ""})
+	}
+	return js.ValueOf(map[string]any{"kind": "credential", "taskId": hex.EncodeToString(tid.Id[:])})
 }
 
 // lastListing is the listing the last snapshot drew the tree from.
@@ -1468,8 +1487,7 @@ func harnessInfluenceOf(this js.Value, args []js.Value) any {
 			id = v.String()
 		}
 	}
-	// The WebUI is an operator surface: no visibility rank narrows its listing.
-	in, err := cli.BuildInfluence(lastListing, id, 0, true)
+	in, err := cli.BuildInfluence(lastListing, id, 0, listingComplete())
 	if err != nil {
 		return js.Null()
 	}
@@ -1597,8 +1615,7 @@ func harnessCapsWhatIfText(this js.Value, args []js.Value) any {
 		if err != nil {
 			return js.Undefined(), err
 		}
-		// The WebUI is an operator surface: its listing is everything.
-		change, err := cli.WhatIfChange(a)
+		change, err := cli.WhatIfChangeAs(a, cli.WhatIfActor())
 		if err != nil {
 			return js.Undefined(), err
 		}
@@ -1606,6 +1623,7 @@ func harnessCapsWhatIfText(this js.Value, args []js.Value) any {
 		if err != nil {
 			return js.Undefined(), err
 		}
+		r.Partial = !listingComplete()
 		var buf strings.Builder
 		if err := cli.WriteWhatIf(&buf, r, a.JSON); err != nil {
 			return js.Undefined(), err
@@ -1632,7 +1650,7 @@ func harnessWhatIf(this js.Value, args []js.Value) any {
 	if err != nil {
 		return fail(err)
 	}
-	change, err := cli.WhatIfChange(a)
+	change, err := cli.WhatIfChangeAs(a, cli.WhatIfActor())
 	if err != nil {
 		return fail(err)
 	}

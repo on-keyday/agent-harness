@@ -30,6 +30,17 @@ so: skipping the walk is itself a datum about when the trigger fails to fire.
 
 ## Entries
 
+### 2026-12-26 — `topology`: addresses and clients; the WebUI connects by `#cred=`
+
+done:    1 (no new flag; notes and `Sends` on the `topology` row), 23 (the wasm
+         hands `topology` the conns of the last poll), 24 (`#cred=` beside
+         `#psk=`: cred wins; malformed: error), 31 (`addr=?` where the listing
+         does not say, `client connections in the list: 0`), 32 (one builder and
+         one text form, `cli.BuildTopology`), 33, 35 (architecture, tui, webui,
+         credentials docs), 37 (credential spec amendment)
+omitted: the old WebUI page has no machines screen (as before); no control that
+         builds a `#cred=` link
+
 ### 2026-09-10 `546d6899` — the runner identity becomes visible and joinable again
 
 Post-landing repair walk, not a feature walk: `20d13b5c` made `RunnerID` an

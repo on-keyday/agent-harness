@@ -2,7 +2,7 @@
 import "./testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createConnection, serverCid } from "./connection.js";
+import { createConnection, serverCid, principalText } from "./connection.js";
 
 function fakes({ hash = "#psk=one" } = {}) {
   const calls = [];
@@ -13,6 +13,7 @@ function fakes({ hash = "#psk=one" } = {}) {
     reconnectNow: () => calls.push(["reconnectNow"]),
     setPageVisible: (v) => calls.push(["setPageVisible", v]),
     probeConnection: async () => true,
+    principal: () => ({ kind: "credential", taskId: "c1c1c1c1ffff" }),
     setLowBandwidth: (v) => calls.push(["setLowBandwidth", v]),
   };
   const win = { addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); } };
@@ -67,6 +68,15 @@ test("#psk reload: only a psk change, only while not connected", () => {
   f.bridge.change({ phase: "closed", error: "BadPsk" });
   fire("#psk=three");                   // psk changed while down: reload to re-read it
   assert.equal(f.loc.reloads, 1);
+  fire("#psk=three&cred=a:b");          // so is a credential's
+  assert.equal(f.loc.reloads, 2);
+});
+
+test("the store says who the page connects as", () => {
+  const f = fakes();
+  f.c.start({ win: f.win, doc: f.doc, loc: f.loc });
+  assert.equal(principalText(f.conn().principal), "credential c1c1c1c1");
+  assert.equal(principalText({ kind: "operator", taskId: "" }), "operator");
 });
 
 test("the low-bandwidth state reaches the bridge at start", () => {
