@@ -1885,7 +1885,7 @@ func rejectAmbiguous(reject js.Value, err error) bool {
 
 // harnessList returns the list output as a string.
 //
-//	harness.list(mode, {allFinished?}) -> Promise<string>
+//	harness.list(mode, {allFinished?, parents?}) -> Promise<string>
 //
 // harnessList renders the shared listing. mode selects which of the three
 // renderers cli.Client already has -- "" (rows), "json" or "tree".
@@ -1903,6 +1903,7 @@ func harnessList(this js.Value, args []js.Value) any {
 	if len(args) > 1 && args[1].Type() == js.TypeObject && args[1].Get("allFinished").Truthy() {
 		finished = verb.FinishedAll
 	}
+	parents := len(args) > 1 && args[1].Type() == js.TypeObject && args[1].Get("parents").Truthy()
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
 		resolve := promiseArgs[0]
 		reject := promiseArgs[1]
@@ -1919,6 +1920,11 @@ func harnessList(this js.Value, args []js.Value) any {
 				render = c.ListJSON
 			case "tree":
 				render = c.ListTree
+			}
+			if parents {
+				render = func(ctx context.Context, out io.Writer, finished uint32) error {
+					return c.ListParents(ctx, out, cli.ListParentsOpts{Tree: mode == "tree", JSON: mode == "json"}, finished)
+				}
 			}
 			if err := render(rootCtx, &buf, finished); err != nil {
 				rejectErr(reject, fmt.Errorf("list: %w", err))
@@ -2164,20 +2170,25 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			}
 			tasks := make([]any, 0, len(lr.Tasks))
 			levels := cli.TaskLevels(lr.Tasks)
+			parentRoots := cli.ParentRoots(lr.Tasks)
 			for _, t := range lr.Tasks {
 				row := map[string]any{
-					"id":         hex.EncodeToString(t.Id.Id[:]),
-					"status":     t.Status.String(),
-					"kind":       t.Kind.String(),
-					"repoPath":   string(t.RepoPath),
-					"prompt":     string(t.Prompt),
-					"assignedTo": runnerIdentityOrEmpty(t.AssignedTo),
-					"exitCode":   float64(t.ExitCode),
-					"createdAt":  float64(t.CreatedAt),
-					"startedAt":  float64(t.StartedAt),
-					"endedAt":    float64(t.EndedAt),
-					"origin":     clientKindLower(t.OriginKind),
-					"resumedBy":  clientKindLower(t.ResumedByKind),
+					// parentDescendants is how many tasks sit below this one when
+					// it is a root of the creator tree, else 0: the 親のみ filter
+					// admits the rows above 0 (cli.ParentRoots).
+					"parentDescendants": float64(parentRoots[hex.EncodeToString(t.Id.Id[:])]),
+					"id":                hex.EncodeToString(t.Id.Id[:]),
+					"status":            t.Status.String(),
+					"kind":              t.Kind.String(),
+					"repoPath":          string(t.RepoPath),
+					"prompt":            string(t.Prompt),
+					"assignedTo":        runnerIdentityOrEmpty(t.AssignedTo),
+					"exitCode":          float64(t.ExitCode),
+					"createdAt":         float64(t.CreatedAt),
+					"startedAt":         float64(t.StartedAt),
+					"endedAt":           float64(t.EndedAt),
+					"origin":            clientKindLower(t.OriginKind),
+					"resumedBy":         clientKindLower(t.ResumedByKind),
 					// The schedule this task is bound to (pillar S), raw 32 hex,
 					// "" when bound to none: the row prints its first 8
 					// characters and the sheet the whole id (item 22/23).
@@ -2377,6 +2388,9 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			lastWithheld = lr.RunnersWithheld()
 			lastLimited = lr.RunnersLimited()
 			taskTree, grantEdges := taskTreeOf(lr.Tasks)
+			// The same tree with 親のみ on. Laid out apart rather than filtered in
+			// the page: a dropped task would leave its column empty.
+			parentTree, parentGrantEdges := taskTreeOf(cli.ParentTreeTasks(lr.Tasks))
 
 			// Fetch the live connection list using the same long-lived client
 			// (Pitfall 3 / feedback_reuse_long_lived_client: never dial+close here).
@@ -2460,6 +2474,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				"tasks":         tasks,
 				"taskTree":      taskTree,
 				"grantEdges":    grantEdges,
+				"parentTree":    map[string]any{"taskTree": parentTree, "grantEdges": parentGrantEdges},
 				"conns":         conns,
 				"forwards":      forwards,
 				"execs":         execs,

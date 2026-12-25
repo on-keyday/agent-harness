@@ -30,7 +30,9 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
   Active / Finished / All chips: 最近の動き, the default, 作成順,
   動いているもの優先, 状態ごと or リポジトリごと — the last three under group
   headers, by the same rules as `ls --order`; the choice is kept in this
-  browser), an **id で開く** field beside the filter (a full id or a unique
+  browser), **親のみ** beside them (only the tasks at a root of the creator tree
+  that have a child, as `ls --parents`; the creator tree then keeps their whole
+  trees), an **id で開く** field beside the filter (a full id or a unique
   prefix, e.g. pasted from a sheet's Copy id, opens a dialog with that task's
   Reattach / resumes, which stays put while the list re-sorts), the creator
   tree (🌳) with the capability audit folded under it (権限の棚卸し), the

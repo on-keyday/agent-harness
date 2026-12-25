@@ -15,7 +15,7 @@ import { renderTaskTreeGraph } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { uiSlice, setUi, treeMemory } from "./state.js";
 import {
-  outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, saveTreeScroll, restoreTreeScroll, treeUsesSvg, PHANTOM,
+  outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, treeSource, saveTreeScroll, restoreTreeScroll, treeUsesSvg, PHANTOM,
 } from "./tree_model.js";
 import { rowModel } from "../kit/task_row_model.js";
 import { InfluenceView } from "./influence.js";
@@ -187,8 +187,7 @@ export function TreePanel({ narrow }) {
     reachSel: ui.reach && reachSelection(reach, ui.reach.sel).sel,
     whatIf: wi && !wi.error ? new Set((wi.diffs || []).map((d) => d.id)) : null,
   };
-  const nodes = wi && wi.tree ? wi.tree : snap.taskTree;
-  const view = { ...snap, taskTree: nodes, grantEdges: (wi && wi.grantEdges) || snap.grantEdges };
+  const view = { ...snap, ...treeSource(snap, ui) };
   const showMark = !reach && !wi;
   return html`<div class="tasks-tree">
     ${showMark || narrow ? html`<div class="tasks-tree-bar">

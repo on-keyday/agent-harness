@@ -3,12 +3,24 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  filterTasks, searchTerms, chipCounts, groupsFrom, pinGroups, rowText, filteredText, historyNote,
+  filterTasks, parentCount, searchTerms, chipCounts, groupsFrom, pinGroups, rowText, filteredText, historyNote,
 } from "./list_model.js";
 // The row itself is kit's (kit/task_row_model_test.mjs); ls --filtered prints it.
 import { rowModel } from "../kit/task_row_model.js";
 
 const T = (id, o = {}) => ({ id: id.padEnd(32, "0"), status: "Running", kind: "Interactive", repoPath: "/w/repo", outputIdleMs: -1, ...o });
+
+test("親のみ admits what Go counted as a parent, ANDed with the chip", () => {
+  const ts = [
+    { id: "a", status: "Running", parentDescendants: 2 },
+    { id: "b", status: "Running", parentDescendants: 0 },
+    { id: "c", status: "Succeeded", parentDescendants: 1 },
+  ];
+  assert.deepEqual(filterTasks(ts, { chip: "all", parents: true }).map((t) => t.id), ["a", "c"]);
+  assert.deepEqual(filterTasks(ts, { chip: "active", parents: true }).map((t) => t.id), ["a"]);
+  assert.equal(filterTasks(ts, { chip: "all" }).length, 3);
+  assert.equal(parentCount(ts), 2);
+});
 
 test("A1: the chips split live from finished; needs takes Go's group", () => {
   const ts = [T("a"), T("b", { status: "Failed" }), T("c", { status: "Held" }), T("d", { status: "Succeeded" })];

@@ -2626,12 +2626,15 @@ var Verbs = []VerbSpec{
 		// same data two shapes.
 		// --tree is its own order (by creator link), so it and --order
 		// cannot both decide the rows.
-		Exclusive: []Rule{{Flags: []string{"tree", "json"}}, {Flags: []string{"tree", "order"}}},
+		Exclusive: []Rule{{Flags: []string{"tree", "json"}}, {Flags: []string{"tree", "order"}},
+			{Flags: []string{"parents", "filtered"}, Reason: "--filtered prints the rows the task list shows, its own parents filter included"}},
 		Flags: []Flag{
 			{Name: "json", Type: FlagBool, Default: false, Field: "JSON",
 				Help: `emit a single JSON object {"runners":[...],"tasks":[...]} instead of the table`},
 			{Name: "tree", Type: FlagBool, Default: false, Field: "Tree",
 				Help: "order tasks by their creator link and draw the hierarchy"},
+			{Name: "parents", Type: FlagBool, Default: false, Field: "Parents",
+				Help: "only the tasks at a root of the creator tree that have a child (descendants= counts what is below each); with --tree, their whole trees"},
 			{
 				Name: "filtered", Type: FlagBool, Default: false, CmdlineSurfaces: WebUI, Field: "Filtered",
 				SurfaceReason: "only the WebUI has a task-list filter pane; neither the CLI nor the TUI has a filter to honour",
@@ -2649,7 +2652,7 @@ var Verbs = []VerbSpec{
 				Help:          "how many finished tasks to list, newest first: a number or all (default 100); the tasks left out are counted on the last line",
 			},
 		},
-		Examples: []string{"ls", "ls --json", "ls --tree", "ls --order state", "ls --finished all"},
+		Examples: []string{"ls", "ls --json", "ls --tree", "ls --parents", "ls --order state", "ls --finished all"},
 	},
 	{
 		Path: []string{"conns"}, CmdlineSurfaces: CLI | TUI | WebUI,

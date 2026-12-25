@@ -79,7 +79,16 @@ export function treeUsesSvg(narrow, diagram) {
 // fields TreePanel turns into its nodes and marks. A render that changes none
 // of them (a keystroke in the search, the chip row) does not redraw.
 export function treeDrawDeps(snap, ui) {
-  return [snap, ui.whatIf, ui.reach, ui.markBit, ui.focusId];
+  return [snap, ui.whatIf, ui.reach, ui.markBit, ui.focusId, ui.parents];
+}
+
+// treeSource: the nodes and grant edges TreePanel draws. A what-if brings its
+// own tree; 親のみ takes the one Go laid out without the childless roots, but
+// not under a what-if or reach mode, which answer about every task.
+export function treeSource(snap, ui) {
+  const wi = ui.whatIf && ui.whatIf.result;
+  const base = ui.parents && !wi && !ui.reach && snap.parentTree ? snap.parentTree : snap;
+  return { taskTree: (wi && wi.tree) || base.taskTree, grantEdges: (wi && wi.grantEdges) || base.grantEdges };
 }
 
 // The wide tree's sideways scroll across a remount. Every route change mounts

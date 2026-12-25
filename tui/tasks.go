@@ -62,7 +62,21 @@ type TasksModel struct {
 	// finishedNote, when set, is a last header row saying what the history
 	// cut leaves out and how H changes it (App.refreshTasksTable).
 	finishedNote string
+	// parentsOnly is ^: the table shows cli.ParentRootTasks (flat) or
+	// cli.ParentTreeTasks (tree). unfiltered is then every task SetRows was
+	// given, which Rows answers from: the pickers choose among tasks, not among
+	// what the table happens to show. descendants is each parent's count.
+	parentsOnly bool
+	unfiltered  []protocol.TaskInfo
+	descendants map[string]int
 }
+
+// SetParentsOnly turns the parents filter on or off; the next SetRows applies
+// it.
+func (m *TasksModel) SetParentsOnly(on bool) { m.parentsOnly = on }
+
+// ParentsOnly reports whether the parents filter is on.
+func (m *TasksModel) ParentsOnly() bool { return m.parentsOnly }
 
 // SetFinishedNote sets the history row SetRows appends; "" for none. It takes
 // effect on the next SetRows, which is what refreshTasksTable calls next.
@@ -352,6 +366,17 @@ func (m *TasksModel) swapColumnsAndRebuild(cols []table.Column) {
 // mode, not on width) and hands the cell-building to rebuild. A resize calls
 // rebuild alone — the order does not change, only how many columns there are.
 func (m *TasksModel) SetRows(ts []protocol.TaskInfo, runners []protocol.RunnerInfo) {
+	m.unfiltered, m.descendants = nil, nil
+	parentsNote := ""
+	if m.parentsOnly {
+		m.unfiltered = ts
+		var roots []protocol.TaskInfo
+		roots, m.descendants = cli.ParentRootTasks(ts)
+		parentsNote = fmt.Sprintf("── parents only: %d of %d tasks (%s: every task) ──", len(roots), len(ts), mainKeys.Parents)
+		if ts = roots; m.tree {
+			ts = cli.ParentTreeTasks(m.unfiltered)
+		}
+	}
 	// One ordering decision, applied to the row cells AND to the parallel
 	// rowIDs / rowTasks slices below. They index by table position, so a
 	// reordering applied to only one of them opens the detail popup on a
@@ -374,6 +399,16 @@ func (m *TasksModel) SetRows(ts []protocol.TaskInfo, runners []protocol.RunnerIn
 				gutter[i] += "\u2020"
 			}
 		}
+	}
+	// The parents note goes first, so a filtered table says so without a
+	// scroll.
+	if parentsNote != "" {
+		if header == nil {
+			header = make([]string, len(ordered))
+		}
+		ordered = append([]protocol.TaskInfo{{}}, ordered...)
+		header = append([]string{parentsNote}, header...)
+		gutter = append([]string{""}, gutter...)
 	}
 	// The history note goes last, as a header row: never selected, and
 	// drawn across the line like a group header in either view.
@@ -522,7 +557,7 @@ func (m *TasksModel) rebuild() {
 		}
 		row = append(row,
 			truncateLeft(string(t.RepoPath), m.repoCellWidth()),
-			aboutCell(t),
+			m.descendantsMark(idHex)+aboutCell(t),
 		)
 		if m.isHeader(i) {
 			// Every cell blank but a marker the view swaps for the header
@@ -541,6 +576,15 @@ func (m *TasksModel) rebuild() {
 	// setTableRows, not table.SetRows: it carries the negative-cursor lift that
 	// keeps this table from rendering one row short. See its doc comment.
 	setTableRows(&m.table, rows)
+}
+
+// descendantsMark is "+n " before a parent's About text while the parents
+// filter hides its descendants; the tree view draws them instead.
+func (m *TasksModel) descendantsMark(id string) string {
+	if n := m.descendants[id]; n > 0 && !m.tree {
+		return fmt.Sprintf("+%d ", n)
+	}
+	return ""
 }
 
 // treeMarks is the fixed-width head of a tree-order ID cell: a ◆ slot while a
@@ -626,10 +670,13 @@ func (m *TasksModel) repoCellWidth() int {
 	return 28
 }
 
-// SelectedID returns the full 32-char hex ID of the focused row, or "" if empty.
 // Rows returns a copy of the current task rows in table order, for callers
-// that need the full snapshot (the authority picker's id checklist).
+// that need the full snapshot (the authority picker's id checklist). Under the
+// parents filter it is every task all the same, in the order SetRows got them.
 func (m *TasksModel) Rows() []protocol.TaskInfo {
+	if m.parentsOnly {
+		return append([]protocol.TaskInfo(nil), m.unfiltered...)
+	}
 	out := make([]protocol.TaskInfo, 0, len(m.rowTasks))
 	for i, t := range m.rowTasks {
 		if !m.isHeader(i) {
@@ -639,6 +686,7 @@ func (m *TasksModel) Rows() []protocol.TaskInfo {
 	return out
 }
 
+// SelectedID returns the full 32-char hex ID of the focused row, or "" if empty.
 func (m *TasksModel) SelectedID() string {
 	if len(m.rowIDs) == 0 {
 		return ""

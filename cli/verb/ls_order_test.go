@@ -15,3 +15,15 @@ func TestLsOrderExclusiveWithTree(t *testing.T) {
 		t.Errorf("--json --order repo = %+v, %v", a, err)
 	}
 }
+
+// --parents narrows any form; only --filtered, which has its own, refuses it.
+func TestLsParentsCombines(t *testing.T) {
+	for _, args := range [][]string{{"--parents"}, {"--parents", "--tree"}, {"--parents", "--json", "--order", "repo"}} {
+		if a, err := ParseCmdLs(CLI, args, nil); err != nil || !a.Parents {
+			t.Errorf("%v = %+v, %v", args, a, err)
+		}
+	}
+	if _, err := ParseCmdLs(WebUI, []string{"--parents", "--filtered"}, nil); err == nil {
+		t.Error("--parents --filtered was accepted")
+	}
+}

@@ -191,7 +191,7 @@ func (a *App) inTopology(msg tea.KeyMsg) tea.Cmd {
 			a.topology.Unfold(key)
 		case "task":
 			a.topology.Close()
-			a.tasks.SelectID(key)
+			a.selectTask(key)
 			a.setFocus(focusTasks)
 		case "machine", "runner":
 			a.topology.Close()

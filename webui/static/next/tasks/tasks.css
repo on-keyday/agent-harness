@@ -64,6 +64,7 @@
 .tasks-capsreq .tasks-group-head { cursor: default; color: var(--status-detached); }
 .tasks-capsreq-row { overflow-wrap: anywhere; }
 .tasks-row-out { opacity: 0.6; }
+.tasks-descendants { color: var(--info); font-size: 0.85em; }
 .tasks-dim { color: var(--muted); font-style: italic; }
 .tasks-agent { color: var(--info); font-size: 0.85em; }
 .tasks-err { color: var(--danger); }

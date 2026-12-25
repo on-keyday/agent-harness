@@ -327,7 +327,7 @@ func (a *App) inOverview(msg tea.KeyMsg) tea.Cmd {
 func (a *App) openOverviewTarget(kind, key string) tea.Cmd {
 	switch kind {
 	case "task":
-		a.tasks.SelectID(key)
+		a.selectTask(key)
 		a.setFocus(focusTasks)
 	case "header:needs-you", "header:tasks":
 		a.setFocus(focusTasks)

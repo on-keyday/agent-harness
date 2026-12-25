@@ -38,6 +38,12 @@ switch, and in a mode that reorders on every poll the cursor stays on its
 task. The creator tree (`T`) is its own order, so `o` does nothing there.
 These are the same rules as `ls --order` and the WebUI's order select.
 
+`^` narrows the tasks table to the tasks at a root of the creator tree that
+have a child, as `ls --parents` does, and back. In the flat order each shows
+how many tasks are below it (`+3`, before About); in the tree their whole trees
+stay. The table's first row says so while it is on. Opening a hidden task from
+another view turns it off.
+
 The tasks table holds every task that has not ended and the 100 newest
 finished ones, as `ls` does. When older finished tasks are left out, its last
 row says how many; `H` lists every finished task (and back). The WebUI says

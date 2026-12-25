@@ -76,6 +76,8 @@ bin/harness-cli ls                      # every task that has not ended, however
                                         # line counts the finished ones left out
 bin/harness-cli ls --finished all       # every finished task too (or a number)
 bin/harness-cli ls --tree               # order tasks under whoever spawned them
+bin/harness-cli ls --parents            # only root tasks that have children (descendants=
+                                        # counts them); with --tree, their whole trees
 bin/harness-cli ls --order state        # created|activity|live|state|repo; live/state/repo
                                         # print an `== label (n) ==` line per group, and
                                         # with --json each row carries its "group"

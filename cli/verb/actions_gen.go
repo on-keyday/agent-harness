@@ -815,6 +815,8 @@ type ListAction struct {
 	JSON bool
 	// order tasks by their creator link and draw the hierarchy
 	Tree bool
+	// only the tasks at a root of the creator tree that have a child (descendants= counts what is below ea…
+	Parents bool
 	// list only the rows the task-list filter currently admits
 	Filtered bool
 	// order and group the tasks: created|activity|live|state|repo (default: the server's order)
@@ -4100,6 +4102,7 @@ func init() {
 			a := ListAction{}
 			a.JSON = b.Bool("json")
 			a.Tree = b.Bool("tree")
+			a.Parents = b.Bool("parents")
 			a.Order = b.Str("order")
 			if b.Set["finished"] {
 				v, err := parseFinishedFlag(b.Str("finished"))
@@ -4114,6 +4117,7 @@ func init() {
 			a := ListAction{}
 			a.JSON = b.Bool("json")
 			a.Tree = b.Bool("tree")
+			a.Parents = b.Bool("parents")
 			a.Filtered = b.Bool("filtered")
 			return a, nil
 		},

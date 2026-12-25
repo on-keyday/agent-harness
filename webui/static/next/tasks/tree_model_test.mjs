@@ -3,7 +3,7 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  markOf, outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, saveTreeScroll, restoreTreeScroll,
+  markOf, outlineRows, reachBanner, reachSelection, whatIfLines, treeDrawDeps, treeSource, saveTreeScroll, restoreTreeScroll,
   treeUsesSvg,
 } from "./tree_model.js";
 import { treeMemory } from "./state.js";
@@ -52,13 +52,24 @@ test("the wide tree's sideways scroll survives the remount a detail opening make
   assert.equal(treeMemory.left, 1500);
 });
 
+test("親のみ takes Go's parents tree, except under reach mode and a what-if", () => {
+  const snap = { taskTree: ["all"], grantEdges: ["e"], parentTree: { taskTree: ["p"], grantEdges: [] } };
+  const off = { parents: false, reach: null, whatIf: null };
+  assert.deepEqual(treeSource(snap, off), { taskTree: ["all"], grantEdges: ["e"] });
+  const on = { ...off, parents: true };
+  assert.deepEqual(treeSource(snap, on), { taskTree: ["p"], grantEdges: [] });
+  assert.deepEqual(treeSource(snap, { ...on, reach: { taskId: "a" } }).taskTree, ["all"]);
+  assert.deepEqual(treeSource(snap, { ...on, whatIf: { result: { diffs: [] } } }).taskTree, ["all"]);
+  assert.deepEqual(treeSource(snap, { ...on, whatIf: { result: { tree: ["w"], grantEdges: ["x"] } } }), { taskTree: ["w"], grantEdges: ["x"] });
+});
+
 test("the SVG redraws on a change of its inputs, not on every render", () => {
   const snap = { tasks: [] };
   const ui = { search: "", chip: "active", whatIf: null, reach: null, markBit: 0, focusId: "" };
   const same = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
   assert.ok(same(treeDrawDeps(snap, ui), treeDrawDeps(snap, { ...ui, search: "abc", chip: "all" })), "a search / chip change draws nothing new");
   assert.ok(!same(treeDrawDeps(snap, ui), treeDrawDeps({ tasks: [] }, ui)), "a new snapshot redraws");
-  for (const patch of [{ markBit: 4 }, { focusId: "a" }, { reach: { taskId: "a" } }, { whatIf: { result: {} } }]) {
+  for (const patch of [{ markBit: 4 }, { focusId: "a" }, { reach: { taskId: "a" } }, { whatIf: { result: {} } }, { parents: true }]) {
     assert.ok(!same(treeDrawDeps(snap, ui), treeDrawDeps(snap, { ...ui, ...patch })), `${Object.keys(patch)[0]} redraws`);
   }
 });

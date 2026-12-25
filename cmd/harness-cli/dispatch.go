@@ -246,11 +246,17 @@ func (h cliVerbs) Ls(a verb.ListAction) error {
 	if a.Finished != nil {
 		finished = *a.Finished
 	}
+	var o cli.TaskOrder
 	if a.Order != "" {
-		o, err := cli.ParseTaskOrder(a.Order)
-		if err != nil {
+		var err error
+		if o, err = cli.ParseTaskOrder(a.Order); err != nil {
 			return err
 		}
+	}
+	if a.Parents {
+		return cli.ListParents(h.ctx, h.cid(), h.stdout(), cli.ListParentsOpts{Tree: a.Tree, JSON: a.JSON, Order: o}, finished)
+	}
+	if a.Order != "" {
 		return cli.ListOrdered(h.ctx, h.cid(), h.stdout(), o, a.JSON, finished)
 	}
 	switch {

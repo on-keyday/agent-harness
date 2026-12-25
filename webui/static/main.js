@@ -532,6 +532,16 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // chips are ignored, because a tree with its middle links filtered out is a
   // set of disconnected fragments pretending to be a hierarchy.
   let taskTreeMode = false;
+  // 親のみ: the list narrowed to the roots that have a child, the tree to those
+  // roots' whole trees. Reach mode and a what-if answer about every task, so
+  // the tree draws them all while one is on.
+  let taskParentsOnly = false;
+  let lastParentTree = null;       // {taskTree, grantEdges} for 親のみ
+  const taskParentsChip = document.getElementById("task-chip-parents");
+  function setParentsOnly(on) {
+    taskParentsOnly = on;
+    if (taskParentsChip) taskParentsChip.classList.toggle("is-active", on);
+  }
   let lastTaskTree = [];           // wasm-computed order+gutter; see snapshot()
   let lastRunnerRows = [];         // the snapshot's runners, for a resume's host pin
   // 権限で強調: the capability whose holders the tree marks (0 = none), and a
@@ -575,8 +585,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // 権限で強調 draws nothing under a what-if (markBit is 0 below), so it is
     // put away as reach mode puts it away, rather than left to do nothing.
     if (taskTreeBit && wi) taskTreeBit.hidden = true;
-    renderTaskTreeGraph(taskTreeMode ? ((wi && wi.tree) || lastTaskTree) : null,
-      (wi && wi.grantEdges) || lastGrantEdges, lastTasks,
+    const parents = taskParentsOnly && !reach && !wi ? lastParentTree : null;
+    renderTaskTreeGraph(taskTreeMode ? ((wi && wi.tree) || (parents && parents.taskTree) || lastTaskTree) : null,
+      (wi && wi.grantEdges) || (parents && parents.grantEdges) || lastGrantEdges, lastTasks,
       taskStatusColor, revealTaskInList,
       { markBit: reach || wi ? 0 : Number(taskTreeBit && taskTreeBit.value) || 0,
         // Not the reach subject: the banner names it, and the ring this would
@@ -757,6 +768,11 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     // what-if would draw over; leave them first.
     reachMode = null;
     whatIfState = null;
+    if (taskParentsOnly) {
+      // The task, or another holder of the capability, may be one it hides.
+      setParentsOnly(false);
+      renderTaskList(lastTasks);
+    }
     fillTaskTreeBit();
     const opt = taskTreeBit && [...taskTreeBit.options].find((o) => o.dataset.name === capName);
     if (opt) taskTreeBit.value = opt.value;
@@ -798,7 +814,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       taskStatusFilter = "all";
       for (const [k, b] of Object.entries(taskChips)) b.classList.toggle("is-active", k === "all");
       taskFilterInput.value = "";
+      setParentsOnly(false);
       renderTaskList(lastTasks);
+      drawTaskTree();
     }
     const sheet = find();
     if (!sheet) return;
@@ -823,6 +841,11 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       drawTaskTree();
     });
   }
+  if (taskParentsChip) taskParentsChip.addEventListener("click", () => {
+    setParentsOnly(!taskParentsOnly);
+    renderTaskList(lastTasks);
+    drawTaskTree();
+  });
   taskFilterInput.addEventListener("input", () => renderTaskList(lastTasks));
   taskOrderSelect.addEventListener("change", () => {
     taskOrder = taskOrderSelect.value;
@@ -2612,6 +2635,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     knownAgentProfiles = collectAgentProfiles(sortedRunners);
     renderAgentSelect(agentSelect, knownAgentProfiles);
     lastTaskTree = snap.taskTree || [];
+    lastParentTree = snap.parentTree || null;
     lastGrantEdges = snap.grantEdges || [];
     renderTaskList(snap.tasks);
     renderTaskHistoryNote(snap.finishedOmitted || 0);
@@ -8568,6 +8592,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   function taskMatchesFilter(t, terms) {
     if (taskStatusFilter === "active" && TERMINAL_STATES.has(t.status)) return false;
     if (taskStatusFilter === "finished" && !TERMINAL_STATES.has(t.status)) return false;
+    if (taskParentsOnly && !(t.parentDescendants > 0)) return false;
     if (terms.length === 0) return true;
     const keys = [t.id, t.repoPath, t.status, t.agentProfile, t.prompt]
       .map((v) => (v || "").toLowerCase());
@@ -8604,6 +8629,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     taskChips.active.textContent   = `Active (${lastTasks.length - finished})`;
     taskChips.finished.textContent = `Finished (${finished})`;
     taskChips.all.textContent      = `All (${lastTasks.length})`;
+    if (taskParentsChip) taskParentsChip.textContent = `親のみ (${lastTasks.filter((t) => t.parentDescendants > 0).length})`;
     const terms = taskFilterInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const visible = lastTasks.filter((t) => taskMatchesFilter(t, terms));
     // The order and its groups are Go's (harness.orderTasks).

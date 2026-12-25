@@ -23,7 +23,7 @@ import { resolveTaskIdInput } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { uiSlice, setUi, listMemory, ORDERS } from "./state.js";
 import {
-  CHIPS, NEEDS_GROUP, searchTerms, filterTasks, chipCounts, chipLabelCount, capsRequestRows, groupsFrom, pinGroups, historyNote,
+  CHIPS, NEEDS_GROUP, searchTerms, filterTasks, parentCount, chipCounts, chipLabelCount, capsRequestRows, groupsFrom, pinGroups, historyNote,
 } from "./list_model.js";
 import { TreePanel } from "./tree.js";
 import { TaskDetail } from "./detail.js";
@@ -57,6 +57,7 @@ function TaskRow({ r, selected, out }) {
   return html`<button type="button" class=${cls} title=${r.tooltip} data-task-id=${r.id}
       aria-current=${selected ? "true" : undefined} onClick=${() => invoke("navigate", "task", r.id)}>
     <${TaskRowBody} r=${r} />
+    ${r.descendants ? html`<div class="tasks-descendants">└ 子孫 ${r.descendants} 件</div>` : null}
   </button>`;
 }
 
@@ -86,6 +87,8 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
       ${CHIPS.map((c) => html`<${Button} key=${c} size="sm" pressed=${ui.chip === c}
           title=${c === "needs" ? "介入待ちの task と、承認待ちの caps request(権限)の数" : undefined}
           onClick=${() => setUi({ chip: c })}>${CHIP_LABEL[c]} ${chipLabelCount(c, counts)}<//>`)}
+      <${Button} size="sm" pressed=${ui.parents} title="親がいなくて子がいる task だけにする。一覧は親の行だけ、ツリーはその配下も出す"
+          onClick=${() => setUi({ parents: !ui.parents })}>親のみ ${parentCount(tasks)}<//>
     </div>
     <div class="tasks-toolbar-line">
       <${Button} size="sm" pressed=${!ui.tree} onClick=${() => setUi({ tree: false, reach: null, whatIf: null, around: null })}>一覧<//>
@@ -117,8 +120,16 @@ function CapsRequestGroup({ rows, unread }) {
   </section>`;
 }
 
+// listRow: the row's model, with the descendant count 親のみ shows in place of
+// the rows it hides.
+function listRow(t, ui, nowMs) {
+  const r = rowModel(t, nowMs, knownRepoPaths());
+  return ui.parents ? { ...r, descendants: t.parentDescendants || 0 } : r;
+}
+
 function Groups({ groups, byId, admitted, selectedId, ui, nowMs }) {
   const toggle = (label) => setUi({ collapsed: { ...ui.collapsed, [label]: !ui.collapsed[label] } });
+  const model = (t) => listRow(t, ui, nowMs);
   return groups.map((g) => {
     const closed = !!(g.label && ui.collapsed[g.label]);
     return html`<section key=${g.label || "-"} class="tasks-group">
@@ -126,7 +137,7 @@ function Groups({ groups, byId, admitted, selectedId, ui, nowMs }) {
         <span aria-hidden="true">${closed ? "▶" : "▼"}</span>${g.label} (${g.ids.length})</button>` : null}
       ${closed ? null : g.ids.map((id) => {
         const t = byId.get(id);
-        return t ? html`<${TaskRow} key=${id} r=${rowModel(t, nowMs, knownRepoPaths())} selected=${id === selectedId} out=${!admitted.has(id)} />` : null;
+        return t ? html`<${TaskRow} key=${id} r=${model(t)} selected=${id === selectedId} out=${!admitted.has(id)} />` : null;
       })}
     </section>`;
   });
@@ -156,16 +167,16 @@ export function ListPane({ selectedId, narrow }) {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const state = order("state", tasks);
   const needsIds = new Set((state.find((g) => g.label === NEEDS_GROUP) || { ids: [] }).ids);
-  const admittedList = filterTasks(tasks, { chip: ui.chip, terms: searchTerms(ui.search), needsIds });
+  const admittedList = filterTasks(tasks, { chip: ui.chip, terms: searchTerms(ui.search), needsIds, parents: ui.parents });
   const admitted = new Set(admittedList.map((t) => t.id));
   const fresh = ui.order === "state" ? groupsFrom(state.map((g) => ({ group: g.label, ids: g.ids })), admittedList) : order(ui.order, admittedList);
 
   // Re-sort only on an explicit act (IA §4.3): the page's first draw, a
-  // change of order / chip / search, or the bar below.
-  const key = `${ui.order}|${ui.chip}|${ui.search}|${allFinished}`;
+  // change of order / chip / search / 親のみ, or the bar below.
+  const key = `${ui.order}|${ui.chip}|${ui.search}|${ui.parents}|${allFinished}`;
   if (!listMemory.pin || listMemory.pin.key !== key) listMemory.pin = { key, groups: fresh };
   const pinned = pinGroups(listMemory.pin.groups, fresh, new Set(tasks.map((t) => t.id)));
-  listMemory.shown = pinned.groups.flatMap((g) => g.ids).map((id) => rowModel(byId.get(id), nowMs, knownRepoPaths()));
+  listMemory.shown = pinned.groups.flatMap((g) => g.ids).map((id) => listRow(byId.get(id), ui, nowMs));
   const resort = () => { listMemory.pin = { key, groups: fresh }; force((n) => n + 1); };
   const note = historyNote(allFinished, snap.finishedOmitted || 0);
   const capsRows = ui.chip === "needs" ? capsRequestRows(asks, byId, (t) => rowModel(t, nowMs, knownRepoPaths()).title) : [];

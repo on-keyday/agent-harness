@@ -47,7 +47,8 @@ export function enterAround(taskId) {
 // showInTree (tasks:C25 / F2): the tree with the node brought into view and
 // pulsed; capName, from the caps audit, marks that capability's holders.
 export function showInTree(taskId, opts = {}) {
-  const patch = { tree: true, reach: null, whatIf: null, around: null };
+  // 親のみ off: the task, or another holder, may be one it hides.
+  const patch = { tree: true, reach: null, whatIf: null, around: null, parents: false };
   if (opts.capName) {
     const c = harness.capsAuditOrder().find((x) => x.name === opts.capName);
     if (c) patch.markBit = c.bit;

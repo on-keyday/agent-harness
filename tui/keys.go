@@ -36,6 +36,7 @@ type mainKeyMap struct {
 	Topology        string
 	Board           string
 	Tree            string
+	Parents         string
 	Order           string
 	Forwards        string
 	Execs           string
@@ -105,6 +106,7 @@ var mainKeys = mainKeyMap{
 	Topology:        "#",
 	Board:           "O",
 	Tree:            "T",
+	Parents:         "^",
 	Order:           "o",
 	Forwards:        "f",
 	Execs:           "e",
@@ -475,6 +477,7 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.Topology}, Scope: scopeGlobal, Do: (*App).onTopology, Short: "# machines", Long: "topology: which machine holds which runner and task, and through what each reaches the server"},
 	{Keys: []string{mainKeys.Board}, Scope: scopeGlobal, Do: (*App).onBoard, Short: "O board", Long: "agentboard topics view"},
 	{Keys: []string{mainKeys.Tree}, Scope: scopeGlobal, Do: (*App).onTree, Short: "T tree", Long: "toggle the task list between flat and creator-tree order"},
+	{Keys: []string{mainKeys.Parents}, Scope: scopeGlobal, Do: (*App).onParents, Short: "^ parents", Long: "show only the tasks at a root of the creator tree that have a child, each with its descendant count (+n); in the tree view (T), their whole trees. Again for every task"},
 	{Keys: []string{mainKeys.LowBandwidth}, Scope: scopeGlobal, Do: (*App).onLowBandwidth, Short: "h low-bw",
 		Long: "low-bandwidth mode on/off: attaches (reattach, view, chat, grid panes, the hosted ssh gateway) send the current screen without the scrollback; also --low-bandwidth. The header shows low-bw while it is on"},
 	{Keys: []string{mainKeys.FinishedAll}, Scope: scopeGlobal, Do: (*App).onFinishedAll, Short: "H history", Long: "toggle the task list between the newest 100 finished tasks and every one (the last row says how many are not listed)"},

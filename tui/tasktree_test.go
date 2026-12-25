@@ -181,3 +181,80 @@ func TestTreeToggleKeepsTheSelectedTask(t *testing.T) {
 		t.Fatalf("tree=%v selected=%s; want flat order still on %s", a.tasks.TreeMode(), a.tasks.SelectedID()[:2], want[:2])
 	}
 }
+
+// ^ narrows the table to the parents: their rows alone with a count when flat,
+// their whole trees under T, and the pickers still offer every task.
+func TestParentsOnlyFiltersTheTable(t *testing.T) {
+	a := New(Config{})
+	a.width, a.height = 160, 40
+	setAuditTasks(a, tuiTask('p', 0, 10), tuiTask('s', 0, 20), tuiTask('c', 'p', 30))
+	a.setFocus(focusTasks)
+	shown := func() string {
+		var ids string
+		for i, id := range a.tasks.rowIDs {
+			if id != "" {
+				ids += string(rune(a.tasks.rowTasks[i].Id.Id[0]))
+			}
+		}
+		return ids
+	}
+	if got := shown(); got != "csp" {
+		t.Fatalf("unfiltered rows = %q, want csp", got)
+	}
+	a = press(t, a, runes("^"))
+	if got := shown(); got != "p" {
+		t.Fatalf("flat parents = %q, want p", got)
+	}
+	if a.tasks.SelectedTask() == nil || a.tasks.SelectedID()[:2] != "70" {
+		t.Errorf("cursor is not on the parent's row: %q", a.tasks.SelectedID())
+	}
+	row := a.tasks.table.Rows()[1]
+	if about := row[len(row)-1]; !strings.HasPrefix(about, "+1 ") {
+		t.Errorf("About = %q, want the descendant count first", about)
+	}
+	if v := a.tasks.View(); !strings.Contains(v, "parents only: 1 of 3 tasks") {
+		t.Errorf("the table does not say it is filtered:\n%s", v)
+	}
+	if n := len(a.tasks.Rows()); n != 3 {
+		t.Errorf("Rows() = %d tasks, want all 3 for the pickers", n)
+	}
+	a = press(t, a, runes("T"))
+	if got := shown(); got != "pc" {
+		t.Errorf("tree parents = %q, want pc", got)
+	}
+	a = press(t, a, runes("^"))
+	if got := shown(); got != "psc" && got != "pcs" {
+		t.Errorf("tree after ^ again = %q, want all three", got)
+	}
+}
+
+// A view that points at a task the filter hides must land on it.
+func TestJumpsDropTheParentsFilter(t *testing.T) {
+	single := tuiTask('s', 0, 20)
+	for name, jump := range map[string]func(*App, string){
+		"overview":  func(a *App, id string) { a.openOverviewTarget("task", id) },
+		"audit":     func(a *App, id string) { a.jumpToTask(id) },
+		"selection": func(a *App, id string) { a.selectTask(id) },
+	} {
+		a := New(Config{})
+		a.width, a.height = 160, 40
+		setAuditTasks(a, tuiTask('p', 0, 10), single, tuiTask('c', 'p', 30))
+		a.setFocus(focusTasks)
+		a = press(t, a, runes("^"))
+		jump(a, FormatTaskID(single.Id))
+		if a.tasks.SelectedID() != FormatTaskID(single.Id) {
+			t.Errorf("%s: selected %q, want the hidden task", name, a.tasks.SelectedID())
+		}
+	}
+}
+
+func TestParentsOnlyWithNoParents(t *testing.T) {
+	a := New(Config{})
+	a.width, a.height = 160, 40
+	setAuditTasks(a, tuiTask('s', 0, 20))
+	a = press(t, a, runes("^"))
+	if a.tasks.SelectedID() != "" || a.tasks.SelectedTask() != nil {
+		t.Errorf("a header row is selected: %q", a.tasks.SelectedID())
+	}
+	_ = a.View()
+}

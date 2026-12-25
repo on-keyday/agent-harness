@@ -68,6 +68,9 @@
           <option value="repo">並び: リポジトリごと</option>
         </select>
         <button type="button" id="task-chip-tree" class="task-chip" title="親子（作成者）順に並べる。ツリー中は状態フィルタを無視して可視タスクを全部出す">🌳 ツリー</button>
+        <!-- The list and the tree alike: only the roots of the creator tree that
+             have a child (cli.ParentRoots); the tree keeps what is below them. -->
+        <button type="button" id="task-chip-parents" class="task-chip" title="親がいなくて子がいるタスクだけにする。一覧は親の行だけ、ツリーはその配下も出す">親のみ</button>
         <!-- Marks the holders of one capability in the tree (ended tasks too:
              a resume brings their recorded caps back). Filled from
              harness.capsAuditOrder(). -->

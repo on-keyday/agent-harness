@@ -366,6 +366,7 @@ func (a *App) jumpToTask(id string) {
 		ids = append(ids, a.holdersOf(c)...)
 	}
 	a.auditPins = a.withCreatorChains(ids)
+	a.tasks.SetParentsOnly(false)
 	if !a.tasks.TreeMode() {
 		a.setTreeMode(true)
 	}
@@ -379,6 +380,8 @@ func (a *App) jumpToTask(id string) {
 func (a *App) markBit(c protocol.Capability) {
 	a.capsAuditModal.Close()
 	a.auditPins = a.withCreatorChains(a.holdersOf(c))
+	// The mark's header claims every holder, a childless root included.
+	a.tasks.SetParentsOnly(false)
 	if !a.tasks.TreeMode() {
 		a.setTreeMode(true)
 	}
@@ -495,6 +498,32 @@ func (a *App) onTree(msg tea.KeyMsg) (tea.Cmd, bool) {
 	}
 	a.cmdresult.Append("tasks: " + mode + " order")
 	return nil, true
+}
+
+// onParents is `^`: the task table narrowed to the parents, or every task
+// again. Applied from the last snapshot like T.
+func (a *App) onParents(msg tea.KeyMsg) (tea.Cmd, bool) {
+	sel := a.tasks.SelectedID()
+	a.tasks.SetParentsOnly(!a.tasks.ParentsOnly())
+	a.refreshTasksTable()
+	a.tasks.SelectID(sel)
+	if a.tasks.ParentsOnly() {
+		a.cmdresult.Append("tasks: parents only")
+	} else {
+		a.cmdresult.Append("tasks: every task")
+	}
+	return nil, true
+}
+
+// selectTask puts the cursor on a task another view pointed at, dropping the
+// parents filter when that is what hides it.
+func (a *App) selectTask(id string) {
+	if a.tasks.SelectID(id) || !a.tasks.ParentsOnly() {
+		return
+	}
+	a.tasks.SetParentsOnly(false)
+	a.refreshTasksTable()
+	a.tasks.SelectID(id)
 }
 
 // onOrder is `o`: the next flat order (cli.TaskOrders' cycle), applied from

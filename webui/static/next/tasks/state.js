@@ -34,6 +34,8 @@ const ui = defineSlice("tasks", "ui", {
   // Collapsed group labels; "finished" starts collapsed (IA §4.2).
   collapsed: readCollapsed(),
   tree: false,
+  // 親のみ: the list's parents with a child, the tree's whole trees of them.
+  parents: false,
   // 図で表示 on a narrow screen (tree_model.js treeUsesSvg); kept in the browser.
   treeDiagram: prefs.get("treeDiagram", "off") === "on",
   reach: null,     // {taskId, sel}

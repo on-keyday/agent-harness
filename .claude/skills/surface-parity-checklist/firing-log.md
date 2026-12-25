@@ -5865,3 +5865,13 @@ missed:  29, found by the diff-only review: two long id lists were cut before th
          out a bit held by implication. Seen, not changed: the TUI's result panel cuts a line at its right
          edge, so at 80 columns the refusal and the warning lose the bit and the ranges, as the
          condition ones did.
+
+## 2026-12-25 — a parents filter on every task listing (`ls --parents`, TUI `^`, WebUI 親のみ)
+
+done:    1, 2 (`--parents` with `--filtered` refused by the declaration), 4, 6 (both pages), 7, 11, 12, 16, 20,
+         23, 29, 32 (one judgement, `cli.ParentRoots`), 33, 34 (the note is a header row, no new column), 35,
+         37, 39 (each row seen on a dummy harness: CLI, TUI, both pages at 1280px, the new page at 390px).
+omitted: 5 (the pickers keep offering every task), 36 (no agent workflow needs it).
+n/a:     the rest (no task field, capability, scope, request, session default or launch change).
+missed:  none known. Caught in the walk of 12: `descendants` was already on the row and the wire; the first
+         draft counted listed rows instead, which lost a parent whose children the finished bound left out.

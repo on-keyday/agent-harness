@@ -674,11 +674,17 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 		runnerByID[r.Id.Hex()] = r
 	}
 	fmt.Fprintln(out, "TASKS (by creator)")
-	if len(lr.Tasks) == 0 {
+	writeTaskTree(lr.Tasks, runnerByID, w, out)
+	renderListTail(lr, w, out)
+}
+
+// writeTaskTree is the rows of `ls --tree`, with and without --parents.
+func writeTaskTree(tasks []protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, w listWanted, out io.Writer) {
+	if len(tasks) == 0 {
 		fmt.Fprintln(out, "  (none)")
 	}
-	levels := TaskLevels(lr.Tasks)
-	for _, row := range BuildTaskTree(lr.Tasks) {
+	levels := TaskLevels(tasks)
+	for _, row := range BuildTaskTree(tasks) {
 		// by= is dropped in this view: the gutter already says who the creator
 		// is, and repeating it on every row is the noise the tree replaces.
 		// The orphan marker stays, because there the gutter says nothing.
@@ -694,7 +700,6 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 		}
 		fmt.Fprintf(out, "  %s%s%s\n", TreePrefix(row.IsLast), line, marker)
 	}
-	renderListTail(lr, w, out)
 }
 
 // orphanMarker flags a task whose creator is not in the listing — pruned, or

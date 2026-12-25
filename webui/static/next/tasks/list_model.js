@@ -36,16 +36,24 @@ export function searchKeys(t) {
 }
 
 // filterTasks: chip then terms. needsIds is the set of ids Go put in the
-// "needs you" group (used only by the "needs" chip).
-export function filterTasks(tasks, { chip = "active", terms = [], needsIds = new Set() } = {}) {
+// "needs you" group (used only by the "needs" chip). parents is 親のみ: the
+// roots of the creator tree that have a child, which Go counted
+// (parentDescendants, cli.ParentRoots).
+export function filterTasks(tasks, { chip = "active", terms = [], needsIds = new Set(), parents = false } = {}) {
   return (tasks || []).filter((t) => {
     if (chip === "active" && isTerminal(t)) return false;
     if (chip === "finished" && !isTerminal(t)) return false;
     if (chip === "needs" && !needsIds.has(t.id)) return false;
+    if (parents && !(t.parentDescendants > 0)) return false;
     if (!terms.length) return true;
     const keys = searchKeys(t);
     return terms.every((term) => keys.some((k) => k.includes(term)));
   });
+}
+
+// parentCount: the count on 親のみ, from the whole snapshot like the chips'.
+export function parentCount(tasks) {
+  return (tasks || []).filter((t) => t.parentDescendants > 0).length;
 }
 
 // chipCounts: the counts on the chips, always from the whole fresh snapshot
@@ -139,6 +147,7 @@ export function rowText(r) {
   parts.push("|", r.id8, r.kind, `from=${r.origin}`);
   if (r.heldFor) parts.push(`held_for=${r.heldFor}`);
   if (r.err) parts.push(`err=${r.err}`);
+  if (r.descendants) parts.push(`descendants=${r.descendants}`);
   if (r.line2) parts.push("|", r.age ? `${r.line2} ${r.age}` : r.line2);
   return parts.join(" ");
 }

@@ -575,7 +575,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         // hold the same rows.
         out = await ctx.harness.list(
           b.flags.json ? "json" : b.flags.tree ? "tree" : "",
-          { allFinished: ctx.allFinished() });
+          { allFinished: ctx.allFinished(), parents: !!b.flags.parents });
       }
       break;
     }
