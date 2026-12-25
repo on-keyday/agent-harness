@@ -333,15 +333,43 @@ type TaskGrants struct {
 	// Edges are sorted by From, then To, so the drawing is stable across polls.
 	Edges []TaskGrantEdge
 	// Offscreen counts, per From, the edges whose target is not in the input
-	// set (pruned). They are counted rather than dropped so a grant the
-	// diagram cannot place is still said to exist.
+	// set: pruned, or a finished task the listing's bound left out. They are
+	// counted rather than dropped so a grant the diagram cannot place is still
+	// said to exist.
 	Offscreen map[string]int
-	Global    map[string]TaskGlobalGrant
+	// Undrawn counts, per From, the edges DrawnOver took out because the
+	// diagram does not draw their target. The target is in the input set, so
+	// this says nothing about it being pruned. Nil before DrawnOver.
+	Undrawn map[string]int `json:",omitempty"`
+	Global  map[string]TaskGlobalGrant
 	// ParentReach is, per child id, what its direct creator reaches of it —
 	// what the creator edge carries. Only children whose creator is in the
 	// input set have an entry. One level only: a grandparent's subtree reaches
 	// the child too, and that is the grandparent's edge, not this one.
 	ParentReach map[string]TaskReach
+}
+
+// DrawnOver is g for a diagram that draws only the tasks in drawn, a part of
+// the listing g was built from (the parents filter). Build the grants from the
+// whole listing and narrow them here: built from drawn alone, a target the
+// filter hides would count as one that is not listed.
+func (g TaskGrants) DrawnOver(drawn []protocol.TaskInfo) TaskGrants {
+	on := make(map[string]bool, len(drawn))
+	for _, t := range drawn {
+		on[hex.EncodeToString(t.Id.Id[:])] = true
+	}
+	edges := g.Edges
+	g.Edges, g.Undrawn = nil, map[string]int{}
+	for _, e := range edges {
+		switch {
+		case !on[e.From]:
+		case !on[e.To]:
+			g.Undrawn[e.From]++
+		default:
+			g.Edges = append(g.Edges, e)
+		}
+	}
+	return g
 }
 
 // TaskReach is what one task reaches of another.

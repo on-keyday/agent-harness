@@ -1500,18 +1500,20 @@ func harnessInfluenceOf(this js.Value, args []js.Value) any {
 
 // taskTreeOf is the creator tree's nodes and grant edges over a listing: the
 // snapshot draws the live tree with it, and a spawn what-if the tree with its
-// phantom child, so the two cannot draw a node differently.
-func taskTreeOf(tasks []protocol.TaskInfo) ([]any, []any) {
-	treeRows := cli.BuildTaskTree(tasks)
+// phantom child, so the two cannot draw a node differently. drawn is the part
+// of the listing to draw (親のみ leaves some out); what a node says of its
+// authority always comes from the whole listing.
+func taskTreeOf(tasks, drawn []protocol.TaskInfo) ([]any, []any) {
+	treeRows := cli.BuildTaskTree(drawn)
 	reachView := cli.AuthorityTasks(tasks)
 	labelOf := make(map[string]string, len(tasks))
 	for _, t := range tasks {
 		labelOf[hex.EncodeToString(t.Id.Id[:])] = cli.AuthorityLabel(t)
 	}
 	// The authority the creator edges do not show, from the same
-	// listing: id-named grants as edges, global reach and pruned
-	// targets as node properties.
-	grants := cli.BuildTaskGrants(tasks)
+	// listing: id-named grants as edges, global reach and the targets
+	// with no node to draw to as node properties.
+	grants := cli.BuildTaskGrants(tasks).DrawnOver(drawn)
 	taskTree := make([]any, 0, len(treeRows))
 	for _, n := range cli.TaskTreeLayout(treeRows) {
 		node := map[string]any{
@@ -1521,6 +1523,7 @@ func taskTreeOf(tasks []protocol.TaskInfo) ([]any, []any) {
 			"col":       n.Col,
 			"orphan":    n.Orphan,
 			"offscreen": float64(grants.Offscreen[n.ID]),
+			"undrawn":   float64(grants.Undrawn[n.ID]),
 		}
 		// What the creator edge into this node carries; absent for a
 		// root or an orphan, which have no such edge.
@@ -1658,7 +1661,8 @@ func harnessWhatIf(this js.Value, args []js.Value) any {
 	}
 	out := map[string]any{"diffs": diffs, "command": r.Command, "runBy": r.RunBy}
 	if s, ok := change.(authority.Spawn); ok && phantom != nil {
-		tree, edges := taskTreeOf(withPhantom(lastListing, s.Creator, phantom.After))
+		listing := withPhantom(lastListing, s.Creator, phantom.After)
+		tree, edges := taskTreeOf(listing, listing)
 		for _, list := range [][]any{tree, edges} {
 			for _, x := range list {
 				m := x.(map[string]any)
@@ -2387,10 +2391,10 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 			lastRunners = lr.Runners
 			lastWithheld = lr.RunnersWithheld()
 			lastLimited = lr.RunnersLimited()
-			taskTree, grantEdges := taskTreeOf(lr.Tasks)
+			taskTree, grantEdges := taskTreeOf(lr.Tasks, lr.Tasks)
 			// The same tree with 親のみ on. Laid out apart rather than filtered in
 			// the page: a dropped task would leave its column empty.
-			parentTree, parentGrantEdges := taskTreeOf(cli.ParentTreeTasks(lr.Tasks))
+			parentTree, parentGrantEdges := taskTreeOf(lr.Tasks, cli.ParentTreeTasks(lr.Tasks))
 
 			// Fetch the live connection list using the same long-lived client
 			// (Pitfall 3 / feedback_reuse_long_lived_client: never dial+close here).

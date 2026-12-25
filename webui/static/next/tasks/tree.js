@@ -155,6 +155,7 @@ function OutlineTree({ snap, opts }) {
           <span>${n.id.slice(0, 8)}</span>
           ${r && r.agent ? html`<span class="kit-taskrow-agent">${r.agent}</span>` : null}
           ${n.global ? html`<span class="kit-taskrow-warn">global ${n.global}</span>` : null}
+          ${n.undrawn ? html`<span class="kit-taskrow-warn" title="id 指定の対象のうち「親のみ」で隠れているもの">+${n.undrawn} 非表示</span>` : null}
           ${n.offscreen ? html`<span class="kit-taskrow-warn">+${n.offscreen} 一覧外</span>` : null}
         </div>
       </button>`;

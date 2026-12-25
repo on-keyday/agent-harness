@@ -80,3 +80,8 @@ test("L5 as amended: wide is always the SVG; narrow is the outline unless 図で
   assert.equal(treeUsesSvg(true, false), false);
   assert.equal(treeUsesSvg(true, true), true);
 });
+
+test("outlineRows keeps a target 親のみ hides apart from one no listing holds", () => {
+  const [a, b] = outlineRows([{ id: "a", undrawn: 2, offscreen: 1 }, { id: "b" }], []);
+  assert.deepEqual([a.undrawn, a.offscreen, b.undrawn, b.offscreen], [2, 1, 0, 0]);
+});

@@ -518,6 +518,31 @@ func TestBuildTaskGrants_PrunedTargetIsCountedNotDrawn(t *testing.T) {
 	}
 }
 
+// The parents filter hides s; x is in no listing. The two are counted apart.
+func TestTaskGrantsDrawnOver_HiddenTargetIsNotUnlisted(t *testing.T) {
+	a := mkTask('a', 0, 10)
+	a.Scope = protocol.TaskScope{Base: protocol.ScopeBase_Subtree,
+		VisIds: []protocol.TaskID{tid('b'), tid('s'), tid('x')}, VisIdsLen: 3}
+	s := mkTask('s', 0, 30)
+	s.Scope = protocol.TaskScope{Base: protocol.ScopeBase_Subtree,
+		VisIds: []protocol.TaskID{tid('a')}, VisIdsLen: 1}
+	all := []protocol.TaskInfo{a, mkTask('b', 0, 20), mkTask('c', 'a', 25), mkTask('d', 'b', 26), s}
+	drawn := ParentTreeTasks(all)
+	if len(drawn) != 4 {
+		t.Fatalf("the filter draws %d tasks, want 4 (all but s)", len(drawn))
+	}
+	g := BuildTaskGrants(all).DrawnOver(drawn)
+	if len(g.Edges) != 1 || g.Edges[0].To != idHex('b') {
+		t.Errorf("edges = %v, want a to b only", g.Edges)
+	}
+	if g.Undrawn[idHex('a')] != 1 || g.Offscreen[idHex('a')] != 1 {
+		t.Errorf("undrawn = %v, offscreen = %v, want 1 (s) and 1 (x)", g.Undrawn, g.Offscreen)
+	}
+	if whole := BuildTaskGrants(all).DrawnOver(all); len(whole.Undrawn) != 0 || len(whole.Edges) != 3 {
+		t.Errorf("drawing everything: undrawn = %v, edges = %v, want none and 3", whole.Undrawn, whole.Edges)
+	}
+}
+
 func TestBuildTaskGrants_ParentReach(t *testing.T) {
 	// p: subtree base, but exec_view narrowed to none — the child gets every
 	// bit except exec_view.

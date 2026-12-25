@@ -44,6 +44,7 @@ export function outlineRows(nodes, tasks, opts = {}) {
       focus: n.id === opts.focusId,
       global: n.global || "",
       offscreen: n.offscreen || 0,
+      undrawn: n.undrawn || 0,
     };
   });
 }

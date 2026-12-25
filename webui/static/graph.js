@@ -233,7 +233,7 @@ function treeNodeRepoLabel(t, allRepoPaths) {
 // `depth` are unitless grid slots, multiplied here by the pixel spacing. This
 // file decides what a node LOOKS like and nothing about where it goes.
 //
-// grantEdges and each node's global / offscreen are the authority the creator
+// grantEdges and each node's global / offscreen / undrawn are the authority the creator
 // edges do not show (cli.BuildTaskGrants): a task naming another by id in its
 // scope, or reaching every task through a global base.
 // opts.markBit marks the holders of one capability (a ring; the rest dimmed),
@@ -280,13 +280,15 @@ function renderTaskTreeGraph(nodes, grantEdges, tasks, statusColor, onSelect, op
     if (n.col > maxCol) maxCol = n.col;
     if (n.depth > maxDepth) maxDepth = n.depth;
   }
-  const W = PAD_X * 2 + maxCol * COL_W;
+  // A node with both counts (非表示 and 一覧外) runs past PAD_X in the last column.
+  const markRoom = nodes.some((n) => n.undrawn > 0 && n.offscreen > 0) ? 40 : 0;
+  const W = PAD_X * 2 + maxCol * COL_W + markRoom;
   const H = PAD_TOP + GRANT_BAND + PAD_BOTTOM + maxDepth * ROW_H;
 
   host.innerHTML = "";
   // A legend only when there is something to decode: a plain creator tree
   // needs none.
-  if (edges.length > 0 || nodes.some((n) => n.global || n.offscreen > 0)) {
+  if (edges.length > 0 || nodes.some((n) => n.global || n.offscreen > 0 || n.undrawn > 0)) {
     const legend = document.createElement("div");
     legend.className = "tt-legend";
     legend.innerHTML =
@@ -481,25 +483,30 @@ function renderTaskTreeGraph(nodes, grantEdges, tasks, statusColor, onSelect, op
       g.appendChild(pl);
     }
 
-    // Grants whose target is not in the listing (pruned): no edge can be
-    // drawn, so the count stands in for them. Shown only when there are any.
-    if (n.offscreen > 0) {
+    // Grants whose target has no node here — not in the listing (offscreen), or
+    // hidden by 親のみ (undrawn): no edge can be drawn, so the counts stand in
+    // for them. Shown only when there are any.
+    const missing = [];
+    if (n.undrawn > 0) missing.push(`+${n.undrawn} 非表示`);
+    if (n.offscreen > 0) missing.push(`+${n.offscreen} 一覧外`);
+    if (missing.length) {
       // Below the tier mark when there is one, which takes this spot.
       const off = svgEl("text", { class: "tt-offscreen", x: R + 6, y: t && t.tierMark ? 16 : 4 });
-      off.textContent = `+${n.offscreen} 一覧外`;
+      off.textContent = missing.join(" ");
       g.appendChild(off);
     }
 
     const title = svgEl("title", {});
     const tipTarget = t ? (t.kind === "Credential" ? (t.name || "") : (t.repoPath || "")) : "";
     const lines = t ? [n.id, `${t.status}  ${tipTarget}`.trimEnd()] : [n.id];
-    if (n.orphan) lines.push("作成者が一覧に居ない（prune 済み / スコープ外）");
+    if (n.orphan) lines.push("作成者が一覧に居ない（prune 済み / 省かれた古い終了タスク / スコープ外）");
     if (n.global) {
       lines.push(n.global === "view"
         ? "global: 全タスクを閲覧"
         : `global: ${n.globalCaps} が全タスクに届く`);
     }
-    if (n.offscreen > 0) lines.push(`id 指定の対象のうち ${n.offscreen} 件が一覧に居ない（prune 済み）`);
+    if (n.undrawn > 0) lines.push(`id 指定の対象のうち ${n.undrawn} 件は「親のみ」で隠れている`);
+    if (n.offscreen > 0) lines.push(`id 指定の対象のうち ${n.offscreen} 件が一覧に居ない（prune 済み / 省かれた古い終了タスク）`);
     if (n.wider) lines.push(n.wider);
     if (prog) lines.push(...prog.tooltip);
     title.textContent = lines.join("\n");
