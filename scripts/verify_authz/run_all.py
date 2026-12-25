@@ -32,7 +32,7 @@ DECIDED = {
 # Case groups of features the baseline does not have: the baseline run leaves
 # them out (--skip-sections) and the comparison ignores them on the current one.
 CURRENT_ONLY = {"agents": "agents/", "issue": "issue-decide/", "issue-scope": "issue-scope/", "bound-caps": "bound-caps/",
-                "runner-scope": "runner-scope/", "runner-drain": "runner-drain/", "runner-edit": "runner-edit/", "runner-maint": "runner-maint/", "runner-view": "runner-view/", "kept-condition": "kept-condition/", "notify-view": "notify-view/", "restore-list": "restore-list/", "forward-host": "forward-host/", "exec-place": "exec-place/", "forward-place": "forward-place/"}
+                "runner-scope": "runner-scope/", "runner-drain": "runner-drain/", "runner-edit": "runner-edit/", "runner-maint": "runner-maint/", "runner-view": "runner-view/", "kept-condition": "kept-condition/", "kept-visibility": "kept-visibility/", "notify-view": "notify-view/", "restore-list": "restore-list/", "forward-host": "forward-host/", "exec-place": "exec-place/", "forward-place": "forward-place/"}
 
 
 def main():

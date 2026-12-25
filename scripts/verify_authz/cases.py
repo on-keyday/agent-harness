@@ -8,6 +8,7 @@ import sys
 import time
 import socket
 import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -55,7 +56,7 @@ def verify(c):
         grant(cap, "ids:" + target if scoped else "global")
         return check(label + "/allowed", argv, True, contains, unchanged=not mutates, request_fn=request_fn)
 
-    def bounded(marker=None, seconds=3):
+    def bounded(marker=None, seconds=3, task=None):
         code = '''import subprocess,sys,select,os,time,json
 marker=sys.argv[1].encode();seconds=float(sys.argv[2])
 p=subprocess.Popen(sys.argv[3:],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
@@ -72,7 +73,7 @@ finally:
  p.wait(timeout=5)
 '''
         def invoke(*argv):
-            return json.loads(op("exec", actor, "python3", "-c", code,
+            return json.loads(op("exec", task or actor, "python3", "-c", code,
                                  marker or "", str(seconds), c.cli[0], *argv))
         return invoke
 
@@ -89,6 +90,71 @@ finally:
                                  "--server-cid", c.args.server_cid,
                                  "--credential-file", str(keyfile), *argv))
         return invoke
+
+    @contextmanager
+    def tappable_exec(task):
+        """The id of an operator's exec in task that prints exec-tap-marker until the block ends."""
+        owner = subprocess.Popen(c.cli + ["exec", task, "sh", "-c",
+                                          "while :; do echo exec-tap-marker; sleep 0.1; done"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            end = time.monotonic() + 10
+            while True:
+                rows = [json.loads(line) for line in op("exec", "ls", "--json").splitlines()]
+                entries = [r for r in rows if r["task_id"] == task]
+                if entries:
+                    break
+                assert time.monotonic() < end
+                time.sleep(.1)
+            yield str(entries[0]["exec_id"])
+        finally:
+            owner.terminate()
+            owner.wait(timeout=5)
+
+    @contextmanager
+    def tappable_forward(task):
+        """The id of an operator's -L into task that carries forward-tap-marker until the block ends."""
+        class EchoHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"forward-tap-marker")
+            def log_message(self, *unused):
+                pass
+        http = ThreadingHTTPServer(("127.0.0.1", 0), EchoHandler)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        with socket.socket() as reserved:
+            reserved.bind(("127.0.0.1", 0))
+            port = reserved.getsockname()[1]
+        forward = subprocess.Popen(c.cli + ["forward", "-L", f"127.0.0.1:{port}:127.0.0.1:{http.server_port}", task],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stop = threading.Event()
+        def traffic():
+            import urllib.request
+            while not stop.wait(.1):
+                try:
+                    urllib.request.urlopen("http://127.0.0.1:" + str(port), timeout=1).read()
+                except OSError:
+                    pass
+        traffic_thread = threading.Thread(target=traffic, daemon=True)
+        traffic_thread.start()
+        try:
+            end = time.monotonic() + 10
+            while True:
+                entries = [json.loads(line) for line in op("forward", "ls", "--json").splitlines()]
+                entries = [r for r in entries if r["bind_port"] == port]
+                if entries:
+                    break
+                assert time.monotonic() < end
+                time.sleep(.1)
+            yield str(entries[0]["forward_id"])
+        finally:
+            stop.set()
+            traffic_thread.join(timeout=2)
+            forward.terminate()
+            forward.wait(timeout=5)
+            http.shutdown()
+            http.server_close()
 
     if selected("files"):
         # Files are observed independently of CLI return values. Dummy runners use
@@ -1942,9 +2008,127 @@ finally:
         assert r["code"] == 0 and undo not in r["out"] + r["err"], r
         print("PASS", "kept-condition/range/operator-widen-allowed", flush=True)
 
+    def widened_visibility():
+        # What a re-grant that writes no condition and no range, only what the
+        # child SEES, makes usable. RECORDED, NOT DECIDED (2026-12-25): refusing
+        # it, warning of it or keeping it is an open question, so an allowed
+        # case here says what the server does now, not what it should do.
+        #
+        # The operator gave the child bits over its subtree that the actor
+        # neither holds nor may delegate, and a view of itself alone. forward_tap,
+        # exec_tap, `forward kill` and set-parent find their target among the
+        # tasks the child sees; a resize happens inside an attach, which needs
+        # exec_view (the one bit here the actor may grant) over the task.
+        given = "forward_tap,exec_tap,forward_local,reparent,exec_resize"
+        ranges = ["--scope-for", given + "=subtree"]
+
+        def as_kid(*argv):
+            return json.loads(op("exec", kid, "python3", "-c", c.inner, c.cli[0], *argv))
+
+        def uses(label, usable, argv, marker=None, changes=False):
+            """The child runs argv; a success is the tapped bytes, or the effect child_uses checks."""
+            r = check("kept-visibility/" + label + ("-allowed" if usable else "-refused"), argv, usable,
+                      marker if usable else None, request_fn=bounded(marker, task=kid) if marker else as_kid,
+                      unchanged=not (usable and changes))
+            assert usable or re.search("no such|not found|required capability|denied", r["out"] + r["err"]), (label, r)
+
+        def child_uses(label, found, resizes, outside=False):
+            """outside: also a task the child sees by now but the operator's range does not hold."""
+            uses(label + "/forward-tap", found, ["forward", "tap", "--raw", "--dir", "from-target", forward], "forward-tap-marker")
+            uses(label + "/exec-tap", found, ["exec", "tap", "--raw", "--chan", "stdout", running], "exec-tap-marker")
+            uses(label + "/set-parent", found, ["caps", "set-parent", "--parent", sibling, grandchild], changes=True)
+            assert c.state()[grandchild]["created_by"] == (sibling if found else kid), label
+            op("caps", "set-parent", "--parent", kid, grandchild)
+            # Another size each time: a size already set would answer success
+            # to an observer whose resize is ignored.
+            rows = next(sizes)
+            uses(label + "/resize", resizes, ["session", "resize", "--size", str(rows) + "x110", grandchild])
+            seen = op("session", "exec", grandchild, "stty size")
+            assert ((str(rows) + " 110") in seen) == resizes, (label, seen)
+            with tappable_forward(grandchild) as doomed:
+                uses(label + "/forward-kill", found, ["forward", "kill", doomed])
+                left = [str(json.loads(line)["forward_id"]) for line in op("forward", "ls", "--json").splitlines()]
+                assert (doomed in left) == (not found), (label, doomed, left)
+            if outside:
+                uses(label + "/outside-range-forward-tap", False,
+                     ["forward", "tap", "--raw", "--dir", "from-target", other_forward], "forward-tap-marker")
+                uses(label + "/outside-range-exec-tap", False,
+                     ["exec", "tap", "--raw", "--chan", "stdout", other_running], "exec-tap-marker")
+                uses(label + "/outside-range-forward-kill", False, ["forward", "kill", other_forward])
+
+        def restore(rank="subtree"):
+            op("caps", "set", kid, "--caps", given + ",exec_view", "--scope", "none", "--scope-for", given + "=" + rank)
+
+        grant("spawn", "subtree")
+        kid = request("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash")["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", kid), kid
+        c.ids["kept-visibility-child"] = kid
+        op("caps", "set", kid, "--caps", "spawn", "--scope", "subtree")
+        grandchild = as_kid("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash")["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", grandchild), grandchild
+        c.ids["kept-visibility-grandchild"] = grandchild
+        sibling = as_kid("session", "new", "-d", "--repo", c.args.repo, "--agent", "bash")["out"].strip()
+        assert re.fullmatch("[0-9a-f]{32}", sibling), sibling
+        c.ids["kept-visibility-sibling"] = sibling
+        op("session", "resize", "--size", "30x110", grandchild)
+        sizes = iter(range(31, 99))
+        grant("resume,exec_view", "global", "--delegate-caps", "exec_view", "--delegate-scope", "global")
+
+        routes = (("rank", ["--scope", "global/none", *ranges], False),
+                  ("vis-ids", ["--scope", "none+vis-ids:" + grandchild, *ranges], False),
+                  ("exec-view-ids", ["--scope", "none", *ranges, "--scope-for", "exec_view=ids:" + grandchild], True))
+        with tappable_exec(grandchild) as running, tappable_forward(grandchild) as forward, \
+                tappable_exec(target) as other_running, tappable_forward(target) as other_forward:
+            restore()
+            child_uses("before", False, False)
+            # The control for the writes: the same scope written again shows
+            # nothing more and changes nothing the child can do.
+            check("kept-visibility/same-scope-allowed", ["caps", "set", kid, "--scope", "none", *ranges], True)
+            child_uses("same-scope", False, False)
+            # The row `forward ls` prints is read through forward_tap's range
+            # already, so the id was never hidden from this child.
+            assert forward in [str(json.loads(line)["forward_id"]) for line in as_kid("forward", "ls", "--json")["out"].splitlines()]
+
+            for route, written, resizes in routes:
+                r = check("kept-visibility/" + route + "/what-if-allowed", ["caps", "what-if", kid, *written], True)
+                assert "warning" not in r["out"] + r["err"], (route, r)
+                for verb in ("caps-set", "resume"):
+                    restore()
+                    if verb == "resume":
+                        op("cancel", kid)
+                        c.wait_done(kid)
+                        argv = ["session", "new", "-d", "--resume", kid, "--agent", "bash", *written]
+                    else:
+                        argv = ["caps", "set", kid, *written]
+                    r = check("kept-visibility/" + route + "/" + verb + "-allowed", argv, True, unchanged=False)
+                    assert "warning" not in r["out"] + r["err"], (route, verb, r)
+                    row = c.state()[kid]
+                    assert all(row["scope_by_cap"][b] == "subtree" for b in given.split(",")), row
+                    child_uses(route + "/" + verb, True, resizes, outside=route == "rank")
+                    assert (target in [t["id"] for t in json.loads(as_kid("ls", "--json")["out"])["tasks"]]) == (route == "rank")
+
+            # A range above the actor's delegate-scope cannot be written again,
+            # but a narrower one can, and the visibility with it. The only
+            # warning is of the range narrowed.
+            restore("global")
+            grant("resume,exec_view", "subtree", "--delegate-caps", "exec_view", "--delegate-scope", "subtree")
+            check("kept-visibility/range-above-delegate-scope-refused",
+                  ["caps", "set", kid, "--scope", "subtree/none", "--scope-for", given + "=global"],
+                  contains="above what you may delegate")
+            r = check("kept-visibility/range-narrowed/caps-set-allowed",
+                      ["caps", "set", kid, "--scope", "subtree/none", *ranges], True,
+                      "you cannot undo this range change yourself", unchanged=False)
+            assert "visib" not in r["out"] + r["err"], r
+            child_uses("range-narrowed", True, False)
+        for task in (kid, grandchild, sibling):
+            op("cancel", task)
+
     if selected("kept-condition"):
         kept_condition()
         kept_range()
+
+    if selected("kept-visibility"):
+        widened_visibility()
 
     if c.args.record_default and selected("default-record"):
         # This section uses its own dummy server started with --record. The
@@ -2015,67 +2199,12 @@ finally:
         target = original_target
 
     if selected("taps"):
-        owner = subprocess.Popen(c.cli + ["exec", target, "sh", "-c",
-                                          "while :; do echo exec-tap-marker; sleep 0.1; done"],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            end = time.monotonic() + 10
-            while True:
-                rows = [json.loads(line) for line in op("exec", "ls", "--json").splitlines()]
-                entries = [r for r in rows if r["task_id"] == target]
-                if entries:
-                    break
-                assert time.monotonic() < end
-                time.sleep(.1)
-            eid = str(entries[0]["exec_id"])
+        with tappable_exec(target) as eid:
             matrix("exec-tap", ["exec", "tap", "--raw", "--chan", "stdout", eid], "exec_tap",
                    contains="exec-tap-marker", request_fn=bounded("exec-tap-marker"))
-        finally:
-            owner.terminate()
-            owner.wait(timeout=5)
-        class EchoHandler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(b"forward-tap-marker")
-            def log_message(self, *unused):
-                pass
-        http = ThreadingHTTPServer(("127.0.0.1", 0), EchoHandler)
-        threading.Thread(target=http.serve_forever, daemon=True).start()
-        with socket.socket() as reserved:
-            reserved.bind(("127.0.0.1", 0))
-            port = reserved.getsockname()[1]
-        forward = subprocess.Popen(c.cli + ["forward", "-L", f"127.0.0.1:{port}:127.0.0.1:{http.server_port}", target],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        stop = threading.Event()
-        def traffic():
-            import urllib.request
-            while not stop.wait(.1):
-                try:
-                    urllib.request.urlopen("http://127.0.0.1:" + str(port), timeout=1).read()
-                except OSError:
-                    pass
-        traffic_thread = threading.Thread(target=traffic, daemon=True)
-        traffic_thread.start()
-        try:
-            end = time.monotonic() + 10
-            while True:
-                entries = [json.loads(line) for line in op("forward", "ls", "--json").splitlines()]
-                entries = [r for r in entries if r["bind_port"] == port]
-                if entries:
-                    break
-                assert time.monotonic() < end
-                time.sleep(.1)
-            fid = str(entries[0]["forward_id"])
+        with tappable_forward(target) as fid:
             matrix("forward-tap", ["forward", "tap", "--raw", "--dir", "from-target", fid], "forward_tap",
                    contains="forward-tap-marker", request_fn=bounded("forward-tap-marker"))
-        finally:
-            stop.set()
-            traffic_thread.join(timeout=2)
-            forward.terminate()
-            forward.wait(timeout=5)
-            http.shutdown()
-            http.server_close()
 
     if selected("notify-view"):
         # notify_view and its scope (pubsub-authorization spec, Amendment

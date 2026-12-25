@@ -230,6 +230,27 @@ partial/failed run do not mean that the whole suite passed.
   it, unwarned. Negative control (2026-12-25; the run stops at its first
   failure): with `Granter.rangeInside` always true,
   `range/caps-set-unwritten-refused` fails.
+- What widening only a child's visibility makes usable (`kept-visibility`,
+  current revision only, in the default groups). It records what the server
+  does; whether that should be refused or warned of is not decided
+  (2026-12-25), and a decision changes the `-allowed` cases here. The operator
+  gave the child `forward_tap`, `exec_tap`, `forward_local`, `reparent` and
+  `exec_resize` over `subtree` with a visibility of `none`; the actor holds and
+  may delegate none of them. Before the write, and after the same scope written
+  again, the child is refused the taps, `forward kill`, `set-parent` and a
+  resize on its own child. After a wider visibility rank, a `vis-ids:` or an
+  `exec_view=ids:` (the actor may grant that bit), each by `caps set` and by a
+  resume, the taps carry real bytes and the kill and `set-parent` succeed; the
+  resize succeeds only by the `exec_view` route. No answer warns. A task the
+  child then sees but the operator's range does not hold stays refused. A
+  range above the actor's `delegate-scope` cannot be written again; written
+  narrower, with the visibility widened, the narrowing is warned of and the bits
+  become usable. Negative controls (2026-12-25; each run stops at its first
+  failure): without the visibility check of the forward tap, the exec tap,
+  `forward kill` or `set-parent`, the `before/*-refused` case of that operation
+  fails; without the forward tap's range check,
+  `outside-range-forward-tap-refused` fails; with `RefuseWidened` refusing a
+  wider visibility rank, `rank/what-if-allowed` fails.
 - The notifications a task is sent (`notify-view`, current revision only, in
   the default groups): the actor, a child of it, a stranger and the operator
   each send one, and the operator's `await-progress --notify` fires for the
@@ -353,7 +374,7 @@ compares server authorization, not the historical client panic.
 ## In `make test`
 
 `make authz-test` (part of `make test`) runs the groups in `AUTHZ_SECTIONS`
-(default `agents,bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,kept-condition,notify-view,restore-list,runner-drain,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
+(default `agents,bound-caps,exec-place,forward-host,forward-place,identity,issue,issue-scope,kept-condition,kept-visibility,notify-view,restore-list,runner-drain,runner-edit,runner-maint,runner-scope,runner-view`) against ONE dummy harness built from the working
 tree, through `run_current.py`; it takes about half a minute once built (more when `make build` has work to do), and
 fails on the first failed case. It is the only part of this suite that gates a
 change by default, so a group that should not regress goes in that variable:

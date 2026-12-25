@@ -724,10 +724,20 @@ or over the granter's own id, up to the granter's own scope and
   written for one changes nothing it reaches, so it is neither refused nor
   warned of. The set was in `cli/verb`, which now reads it from `authority`.
 - **Each bit is compared by its own range only** (this spec). A few gates also
-  ask something else: a tap and `forward kill` find the forward or exec by
-  visibility, a resize happens inside a view attach. Widening visibility, or an
-  `exec_view` the granter may grant, can therefore make usable a range the
-  operator already gave the other bit, never one it did not.
+  ask something else: a tap, `forward kill` and `caps set-parent` find their
+  target by visibility, a resize happens inside a view attach. Widening
+  visibility, or an `exec_view` the granter may grant, can therefore make usable
+  a range the operator already gave the other bit, never one it did not.
+  **Observed 2026-12-25, and NOT DECIDED** whether to refuse it, warn of it or
+  keep it: with `forward_tap` over `subtree` and a visibility of `none`, a
+  child is refused a tap on its own child's forward; after its parent, holding
+  no `forward_tap`, writes a wider visibility rank, a `vis-ids:` or an
+  `exec_view=ids:`, by `caps set` or a resume, the tap reads the forward's bytes,
+  and neither verb nor `caps what-if` warns. For the operations that look among
+  visible tasks, only a range given as a rank can be unusable this way: an id a
+  grant names is always visible. `forward ls` shows
+  the row, its id included, before the write too. The `kept-visibility` group of
+  `scripts/verify_authz` records it for the five bits.
 - The operator is refused and warned of nothing. A cascade only narrows, so it
   is warned of and never refused below the target.
 
