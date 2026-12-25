@@ -118,3 +118,16 @@ export function closedNotice(reason, task) {
 export const isPtyKind = (t) => !!t && (t.kind === "Interactive" || t.kind === "Oneshot");
 export const isStreamKind = (t) => !!t && t.kind === "Stream";
 export const isLive = (t) => !!t && (t.status === "Running" || t.status === "Detached");
+
+// liveSessions: every session that can be opened now, terminals and chats.
+export const liveSessions = (tasks) => (tasks || []).filter((t) => isLive(t) && (isPtyKind(t) || isStreamKind(t)));
+
+// emptyOffer: what the terminal screen offers while nothing is attached. all is
+// live in the given order of ids, a session the order does not name last; rows
+// is its first three terminals.
+export function emptyOffer(live, order) {
+  const at = new Map(order.map((id, i) => [id, i]));
+  const rank = (t) => at.get(t.id) ?? order.length;
+  const all = [...live].sort((a, b) => rank(a) - rank(b));
+  return { all, rows: all.filter(isPtyKind).slice(0, 3) };
+}

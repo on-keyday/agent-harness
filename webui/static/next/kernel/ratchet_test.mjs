@@ -54,6 +54,9 @@ const ONLY = [
   // A task is picked and shown through kit/task_pick.js and kit/task_field.js;
   // the one allowed list of ids is runners.
   ["an <option> per id", /<option[^>]*\bvalue=\$\{\w+\.id\}/g, { "manage/runners.js": 1 }],
+  // The same rule for a list of buttons: the row is kit/task_row.js's. The one
+  // allowed is a runner's task in the machines tree, one line inside a node.
+  ["a hand-written task row (id, then state)", /\$\{(\w+)\.id\.slice\([^)]*\)\}[^`]{0,40}\$\{\1\.status\}/g, { "data/machines.js": 1 }],
   ["dynamic import", /(^|[^.\w$])import\(/gm, {}],
 ];
 

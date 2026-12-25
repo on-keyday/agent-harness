@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createAttachGate, createResizeGate, keySequence, typedWithMods, closedNotice, TOUCH_KEYS,
+  liveSessions, emptyOffer,
 } from "./terminal_model.js";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -89,4 +90,23 @@ test("a close with no snapshot offers reattach; a far-side end does not", () => 
   assert.equal(ended.reattachable, false);
   assert.equal(ended.ended, true);
   assert.equal(closedNotice("refused", null).reattachable, false);
+});
+
+const sess = (id, kind = "Interactive", status = "Running") => ({ id, kind, status });
+
+test("liveSessions keeps running and detached terminals and chats only", () => {
+  const got = liveSessions([
+    sess("a"), sess("b", "Oneshot", "Detached"), sess("c", "Stream"),
+    sess("d", "Interactive", "Succeeded"), sess("e", "Interactive", "Queued"), sess("f", "Credential"),
+  ]);
+  assert.deepEqual(got.map((t) => t.id), ["a", "b", "c"]);
+  assert.deepEqual(liveSessions(undefined), []);
+});
+
+test("emptyOffer: rows are the first three terminals in order; all keeps every session, chats too", () => {
+  const live = [sess("a"), sess("b"), sess("c", "Stream"), sess("d"), sess("e")];
+  const { rows, all } = emptyOffer(live, ["c", "e", "d", "b"]);
+  assert.deepEqual(all.map((t) => t.id), ["c", "e", "d", "b", "a"]);
+  assert.deepEqual(rows.map((t) => t.id), ["e", "d", "b"]);
+  assert.deepEqual(emptyOffer([], []), { rows: [], all: [] });
 });

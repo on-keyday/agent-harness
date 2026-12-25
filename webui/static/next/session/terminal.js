@@ -13,12 +13,15 @@
 // the Terminal is made once and its element moves into whichever host the
 // terminal screen renders. Output that arrives while the screen is closed
 // still lands in the terminal's buffer.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
 import { Card } from "../kit/card.js";
 import { askConfirm, askText } from "../kit/dialog.js";
 import { pushNotice } from "../kit/notice.js";
+import { TaskPickDialog } from "../kit/task_field.js";
+import { TaskRowBody } from "../kit/task_row.js";
+import { rowModel } from "../kit/task_row_model.js";
 import { writeText } from "../kit/clipboard.js";
 import { defineSlice, getState } from "../kernel/store.js";
 import { useSlice, useStore } from "../kernel/use_store.js";
@@ -31,7 +34,7 @@ import { parseDurationMs } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import {
   createAttachGate, createResizeGate, keySequence, typedWithMods, TOUCH_KEYS, closedNotice,
-  isLive, isPtyKind,
+  isLive, isStreamKind, liveSessions, emptyOffer,
 } from "./terminal_model.js";
 import { resumeRequest, resumeTarget, isRunnerBusy, isAmbiguous } from "./resume_model.js";
 import { ChatPanel, openChat, closeChat, chatTask } from "./stream.js";
@@ -428,29 +431,44 @@ function XtermHost({ column, narrow }) {
   return html`<div class="session-xterm" ref=${ref}></div>`;
 }
 
-// Empty: nothing attached. Says where to attach from and offers the three most
-// recently active live sessions (IA §8.2).
+// Empty: nothing attached. Offers the most recently active live terminals as
+// rows (IA §8.2), and every live session, chats included, in the shared picker.
+// What a row says follows each poll; the order is taken again only when the set
+// of sessions changes or the picker opens or closes, so a poll does not move a
+// button under the finger.
 function Empty() {
-  const live = useStore((s) => ((s.snap && s.snap.tasks) || []).filter((t) => isPtyKind(t) && isLive(t)), sameIds);
-  let top = live;
-  try {
-    const order = harness.orderTasks("activity", live.map((t) => t.id)) || [];
-    const ids = order.flatMap((g) => g.ids);
-    top = ids.map((id) => live.find((t) => t.id === id)).filter(Boolean);
-  } catch (_) { /* bridge not ready: snapshot order */ }
-  return html`<${Card} title="何も attach していません">
-    <p class="session-muted">タスクの詳細から ↪ Reattach するか、下の live な session を選んでください。</p>
-    ${top.slice(0, 3).map((t) => html`<div key=${t.id} class="session-empty-row">
-      <span class="session-mono">${t.id.slice(0, 8)} ${t.status}</span>
-      <${Button} onClick=${() => reattach(t.id)}>↪ Reattach<//>
-      <${Button} onClick=${() => invoke("openSessionPreview", t.id)}>🔍 プレビュー<//>
+  const tasks = useStore((s) => (s.snap && s.snap.tasks) || NO_TASKS);
+  const [picking, setPicking] = useState(false);
+  const live = liveSessions(tasks);
+  const order = useMemo(() => {
+    const ids = live.map((t) => t.id);
+    try { return (harness.orderTasks("activity", ids) || []).flatMap((g) => g.ids); }
+    catch (_) { return ids; } // bridge not ready: snapshot order
+  }, [live.map((t) => t.id).sort().join(), picking]);
+  const { rows, all } = emptyOffer(live, order);
+  const repoPaths = tasks.map((t) => t.repoPath).filter(Boolean);
+  const pick = (id) => {
+    const t = all.find((x) => x.id === id);
+    return isStreamKind(t) ? openChatFor(id) : reattach(id);
+  };
+  return html`<${Card} class="session-empty" title="何も attach していません">
+    <p class="session-muted">${all.length
+      ? "最近動いた順に出しています。選ぶとこの画面で操作できます。"
+      : "live な session はありません。"}</p>
+    ${rows.map((t) => html`<div key=${t.id} class="session-empty-row" title=${`${t.id}\n${t.repoPath || ""}`}>
+      <${TaskRowBody} r=${rowModel(t, Date.now(), repoPaths)} />
+      <div class="session-empty-actions">
+        <${Button} onClick=${() => reattach(t.id)}>↪ Reattach<//>
+        <${Button} onClick=${() => invoke("openSessionPreview", t.id)}>🔍 プレビュー<//>
+      </div>
     </div>`)}
+    ${all.length > rows.length ? html`<${Button} onClick=${() => setPicking(true)}>他の session を選ぶ (全 ${all.length} 件)<//>` : null}
+    <${TaskPickDialog} open=${picking} onClose=${() => setPicking(false)} onPick=${pick} tasks=${all}
+      filter=${isLive} title="attach する session" />
   <//>`;
 }
 
-function sameIds(a, b) {
-  return a.length === b.length && a.every((t, i) => t.id === b[i].id && t.status === b[i].status);
-}
+const NO_TASKS = [];
 
 function TerminalView() {
   const a = useSlice(attached);

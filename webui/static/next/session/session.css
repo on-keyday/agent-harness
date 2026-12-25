@@ -22,7 +22,12 @@
    and the old UI, which has no such rule, advances the caret. */
 .xterm .xterm-helper-textarea { max-width: none; }
 .session-xterm { flex: 1 1 auto; min-height: 12rem; min-width: 0; background: var(--bg); border: 1px solid var(--border-soft); border-radius: 4px; overflow: hidden; }
-.session-empty-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.3rem 0; }
+/* The column's height is the screen's (terminal.js XtermHost): the offer
+   scrolls inside it. */
+.session-empty { flex: 0 1 auto; overflow: auto; }
+.session-empty-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.4rem 0; border-top: 1px solid var(--border-soft); }
+.session-empty-row > .kit-taskrow { flex: 1 1 18rem; }
+.session-empty-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 
 /* The touch keys: a keyboard-accessory row (layout_check exempts it from the
    44px rule; on a phone the keys are 3rem anyway). */
