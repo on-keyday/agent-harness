@@ -405,6 +405,13 @@ func (m *ConnsModal) selectedCID() string {
 	return ""
 }
 
+// SelectCID puts the cursor on a connection now, or when a row set carrying it
+// arrives.
+func (m *ConnsModal) SelectCID(cid string) {
+	m.pendingSelect = cid
+	m.restoreSelection()
+}
+
 // selectCID puts the cursor on a connection by cid and reports whether the
 // current mode carries it. A cid it does not leaves the cursor where
 // setTableRows put it.

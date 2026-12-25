@@ -19,6 +19,9 @@ export function machineTree(top) {
 
 export function transportText(link) { return link.transport || "transport 不明"; }
 
+// addrText: the address the server sees, or the dial record's behind a relay.
+export function addrText(link) { return link.addr || "アドレス不明"; }
+
 export function dialedText(link) {
   return link.dialed === "runner" ? "← runner から接続" : "→ server 側から接続";
 }

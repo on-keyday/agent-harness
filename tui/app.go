@@ -155,6 +155,9 @@ type App struct {
 
 	// connections view
 	connsModal ConnsModal
+	// connsErr is why connsModal's rows are not the live connections: the last
+	// snapshot's error, errConnsUnread before the first, nil after a good one.
+	connsErr error
 	// overview overlay (V / `overview`) and the inputs it last fetched itself
 	overview   OverviewModel
 	overviewIn OverviewFetchMsg
@@ -524,6 +527,7 @@ func New(cfg Config) *App {
 		filepicker:        NewFilePicker(),
 		fileEditor:        NewFileEdit(),
 		connsModal:        NewConnsModal(),
+		connsErr:          errConnsUnread,
 		overview:          NewOverviewModel(),
 		forwardsModal:     NewForwardsModal(),
 		execsModal:        NewExecsModal(),
@@ -830,11 +834,14 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.refreshSnapshot()
 
 	case ConnSnapshotMsg:
+		a.connsErr = msg.Err
 		if msg.Err != nil {
 			a.cmdresult.Append(WarnStyle.Render("conns snapshot: " + msg.Err.Error()))
+			a.redrawTopology()
 			return a, nil
 		}
 		a.connsModal.ApplySnapshot(msg.Conns)
+		a.redrawTopology()
 		return a, nil
 
 	case TrsfStateMsg:
@@ -1013,6 +1020,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ConnStatusMsg:
 		a.connsModal.ApplyEvent(msg.Event)
+		a.redrawTopology()
 		return a, nil
 
 	case GitResultMsg:
@@ -1324,6 +1332,11 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.Topic == topics.RunnersStatus():
 			if msg.Resubscribed && a.client != nil {
 				return a, a.refreshSnapshot()
+			}
+		case msg.Topic == topics.ConnsStatus():
+			// What closed while the stream was down sent no event here.
+			if a.topology.IsOpen() {
+				return a, a.readTopologyConns()
 			}
 		}
 		return a, nil

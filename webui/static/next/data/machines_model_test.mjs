@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { machineTree, transportText, dialedText, relayText, agentsText, sameNameText, foldTasks, TASK_ROWS } from "./machines_model.js";
+import { machineTree, transportText, addrText, dialedText, relayText, agentsText, sameNameText, foldTasks, TASK_ROWS } from "./machines_model.js";
 
 test("machineTree nests by parent and keeps the order", () => {
   const m = (key, parent) => ({ key, parent });
@@ -12,6 +12,8 @@ test("machineTree nests by parent and keeps the order", () => {
 test("a line says what is unknown", () => {
   const l = (o) => ({ dialed: "server", transport: "ws", relay: "none", relay_id: "", relay_name: "", ...o });
   assert.equal(transportText(l({ transport: "" })), "transport 不明");
+  assert.equal(addrText(l({ addr: "" })), "アドレス不明");
+  assert.equal(addrText(l({ addr: "192.0.2.1" })), "192.0.2.1");
   assert.match(dialedText(l({ dialed: "runner" })), /^←/);
   assert.match(dialedText(l({})), /^→/);
   assert.deepEqual(relayText(l({})), { text: "直接", warn: false });

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ func topoRunner(id byte, host, goos, transport string, mod ...func(*protocol.Run
 	r.SetHostname([]byte(host))
 	r.SetGoos([]byte(goos))
 	r.Cid.SetTransport([]byte(transport))
+	r.Cid.SetIpAddr([]byte{192, 0, 2, 1})
 	for _, m := range mod {
 		m(&r)
 	}
@@ -90,12 +92,13 @@ func TestTopologyTree(t *testing.T) {
 		Tasks: []protocol.TaskInfo{topoTask(0xa1, 3, protocol.TaskStatus_Running)},
 	})
 	want := `server
-├─ udp ← laptop [windows] 0/4  01000000 idle
-└─ ws → relay [linux] 0/4  02000000 idle
-   └─ vsock → guest [linux] 1/4  (relayed by relay)  03000000 idle
+├─ udp ← laptop [windows] addr=192.0.2.1 0/4  01000000 idle
+└─ ws → relay [linux] addr=192.0.2.1 0/4  02000000 idle
+   └─ vsock → guest [linux] addr=3 1/4  (relayed by relay)  03000000 idle
       ├─ agents reach the server through this runner (inferred)
       ├─ a1000000 Running - app  <interactive>
-      └─ udp → inner [linux] 0/4  (relayed by guest)  04000000 idle
+      └─ udp → inner [linux] addr=10.0.0.1 0/4  (relayed by guest)  04000000 idle
+client connections in the list: 0
 `
 	if got := topoText(top, nil); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -136,7 +139,7 @@ func TestTopologyRelayUnknown(t *testing.T) {
 	}
 	// A one-shot --via through a listed relay: the relay is known, its hop's transport not.
 	top := BuildTopology(TopologyInput{Runners: []protocol.RunnerInfo{topoRunner(2, "relay", "linux", "ws"), topoRunner(3, "g", "linux", "ws", topoVia(2))}})
-	if s := topoText(top, nil); !strings.Contains(s, "└─ ? → g [linux] 0/4  (relayed by relay)") {
+	if s := topoText(top, nil); !strings.Contains(s, "└─ ? → g [linux] addr=? 0/4  (relayed by relay)") {
 		t.Errorf("one-shot via:\n%s", s)
 	}
 }
@@ -182,7 +185,7 @@ func TestTopologySameHostname(t *testing.T) {
 		t.Fatalf("want h/linux, h/windows and one box per nameless runner: %+v", top.Machines)
 	}
 	s := topoText(top, nil)
-	if !strings.Contains(s, "h [linux] 0/8  2 runners") || strings.Contains(s, "maybe") {
+	if !strings.Contains(s, "h [linux] addr=192.0.2.1 0/8  2 runners") || strings.Contains(s, "maybe") {
 		t.Errorf("one key:\n%s", s)
 	}
 	top = BuildTopology(TopologyInput{Runners: []protocol.RunnerInfo{
@@ -309,7 +312,62 @@ func TestTopologyKeysSurviveJSON(t *testing.T) {
 // A hostname is runner-written, so it cannot carry an escape to the terminal.
 func TestTopologyTextIsEscaped(t *testing.T) {
 	s := topoText(BuildTopology(TopologyInput{Runners: []protocol.RunnerInfo{topoRunner(1, "h\x1b[31m\nx", "linux", "ws")}}), nil)
-	if strings.Contains(s, "\x1b") || strings.Count(s, "\n") != 2 {
+	if strings.Contains(s, "\x1b") || strings.Count(s, "\n") != 3 {
 		t.Errorf("%q", s)
+	}
+}
+
+func TestTopologyAddr(t *testing.T) {
+	for in, want := range map[string]string{
+		"ws:192.0.2.1:80-7": "192.0.2.1", "ws:[::ffff:192.0.2.1]:80-7": "192.0.2.1", "udp:[2001:db8::1]:80-7": "2001:db8::1",
+		"udp:ec2-1-2.example:1-*": "ec2-1-2.example", "wss://h.example:8/ws": "h.example", "vsock:3:1-*": "3", "": "",
+	} {
+		if got := topologyAddr(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	// Behind a relay the cid is the relay's, so it is never the runner's address.
+	for name, mod := range map[string]func(*protocol.RunnerInfo){"via": topoVia(9), "withheld": topoVia(0)} {
+		if l := BuildTopology(TopologyInput{Runners: []protocol.RunnerInfo{topoRunner(1, "g", "linux", "ws", mod)}}).Machines[0].Link; l.Addr != "" {
+			t.Errorf("%s: addr %q", name, l.Addr)
+		}
+	}
+	// One machine seen at two addresses says which runner is at which.
+	other := topoRunner(2, "h", "linux", "ws")
+	other.Cid.SetIpAddr([]byte{127, 0, 0, 1})
+	s := topoText(BuildTopology(TopologyInput{Runners: []protocol.RunnerInfo{topoRunner(1, "h", "linux", "ws"), other}}), nil)
+	if !strings.Contains(s, "runner 01000000 0/4 idle addr=192.0.2.1") || !strings.Contains(s, "runner 02000000 0/4 idle addr=127.0.0.1") {
+		t.Errorf("two addresses:\n%s", s)
+	}
+}
+
+func TestTopologyClients(t *testing.T) {
+	conn := func(cid string, role protocol.ConnRole, at uint64) protocol.ConnInfo {
+		ci := protocol.ConnInfo{Role: role, ConnectedAt: at}
+		ci.SetCid([]byte(cid))
+		return ci
+	}
+	cred := conn("ws:192.0.2.9:3-3", protocol.ConnRole_Credential, 3)
+	cred.PrincipalTask.Id[0] = 0xc1
+	top := BuildTopology(TopologyInput{Conns: []protocol.ConnInfo{
+		cred, conn("udp:192.0.2.9:2-2", protocol.ConnRole_Tui, 2), conn("ws:192.0.2.5:1-1", protocol.ConnRole_Webui, 1),
+		conn("ws:192.0.2.7:4-4", protocol.ConnRole_Runner, 1), conn("ws:192.0.2.7:5-5", protocol.ConnRole_Agent, 1),
+		conn("ws:192.0.2.7:6-6", protocol.ConnRole_Unspecified, 1),
+	}})
+	want := `client connections in the list: 3
+├─ ws ← webui addr=192.0.2.5
+├─ udp ← tui addr=192.0.2.9
+└─ ws ← credential addr=192.0.2.9  task c1000000
+`
+	if s := topoText(top, nil); !strings.HasSuffix(s, want) {
+		t.Errorf("got:\n%s\nwant the end:\n%s", s, want)
+	}
+	if len(top.Clients) != 2 || len(top.Clients[1].Conns) != 2 {
+		t.Errorf("clients: %+v", top.Clients)
+	}
+	// A failed read is not "no clients", and the machines are still drawn.
+	s := topoText(BuildTopology(TopologyInput{ConnsErr: errors.New("boom"), Runners: []protocol.RunnerInfo{topoRunner(1, "h", "linux", "ws")}}), nil)
+	if !strings.Contains(s, "clients: boom") || strings.Contains(s, "in the list: 0") || !strings.Contains(s, "h [linux]") {
+		t.Errorf("error:\n%s", s)
 	}
 }

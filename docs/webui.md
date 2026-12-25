@@ -97,9 +97,10 @@ reload returns to the tab last shown in this browser (kept in `localStorage`;
 - **Machines** (機械, on the new page `/static/next/index.html` only, under
   データ) — `harness-cli topology` as boxes: the server, then a box per machine
   with its runners and live tasks inside, and on the line into each box the
-  transport, which end dialed and the relay (see
+  transport, which end dialed, the address and the relay (see
   [Architecture](architecture.md)). A relayed machine hangs under its relay's.
-  Connections above is the connections as the server holds them, clients
+  The cli, tui, webui and credential connections follow, by address.
+  Connections above is every connection as the server holds it, agents'
   included; this one is where things run. `topology` on the command line shows
   it; the old page's says where it is.
 - **Terminal** — the interactive PTY view with on-screen key helpers.

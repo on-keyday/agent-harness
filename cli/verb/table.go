@@ -2753,11 +2753,11 @@ var Verbs = []VerbSpec{
 	},
 	{
 		// Machine -> runner -> task, and how each runner is reached. `conns` is
-		// the connections as the server sees them, clients included; `ls` the
+		// every connection as the server sees it, agents' included; `ls` the
 		// same runners and tasks as two lists. Computed once in
 		// cli.BuildTopology; every surface draws it as given.
 		Path: []string{"topology"}, CmdlineSurfaces: CLI | TUI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List},
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_ListConns},
 		WebUIDispatch: WebUIDispatch{Fn: "topologyView", Local: true},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/topologymodal.go:TopologyModal"},
@@ -2769,7 +2769,9 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"a machine is the runners reporting one hostname and OS; its line has the transport, who dialed (← the runner, → the server side), active/max tasks and the runner that relays it",
-			"? for a transport, and a note for a relay, the listing does not name; what is inferred says (inferred)",
+			"addr is the address the server sees (a NAT's or a proxy's, when one is between), or the one the dial record names for a runner behind a relay",
+			"cli, tui, webui and credential connections are listed after the machines by address, which does not say which machine they are on; `conns` has every connection",
+			"? for a transport or an addr, and a note for a relay, the listing does not name; what is inferred says (inferred)",
 			"live tasks only (running, detached, held); a VM is a machine of its own, and machines without a runner are not drawn",
 		},
 		Action: "TopologyAction",
@@ -2777,7 +2779,7 @@ var Verbs = []VerbSpec{
 			{
 				Name: "json", Type: FlagBool, Default: false, Field: "JSON", CmdlineSurfaces: CLI,
 				SurfaceReason: "the other two answer with a live view, and a JSON dump is the CLI's answer shape -- stdout, to be piped or saved",
-				Help:          "print the machines, runners and tasks as JSON, full ids",
+				Help:          "print the machines, runners, tasks and clients as JSON, full ids",
 			},
 		},
 		Examples: []string{"topology", "topology --json"},

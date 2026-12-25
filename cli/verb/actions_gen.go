@@ -1566,7 +1566,7 @@ type SpawnAction struct {
 // TopologyAction is built by: topology.
 type TopologyAction struct {
 	ActionMarker
-	// print the machines, runners and tasks as JSON, full ids
+	// print the machines, runners, tasks and clients as JSON, full ids
 	JSON bool
 }
 

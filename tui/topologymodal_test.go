@@ -5,8 +5,10 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/topics"
 )
 
 func topologyApp(w, h, tasks int) *App {
@@ -139,5 +141,35 @@ func TestTopologyModalWithoutRunners(t *testing.T) {
 	a.openTopology()
 	if v := a.topology.View(); !strings.Contains(v, "no runner is connected") || !strings.Contains(v, "runners: 0") {
 		t.Errorf("none:\n%s", v)
+	}
+}
+
+// The clients come from the conns snapshot and its events; enter opens the
+// connection in the conns modal.
+func TestTopologyModalClients(t *testing.T) {
+	a := topologyApp(100, 40, 0)
+	a.client = &cli.Client{}
+	if cmd := a.openTopology(); cmd == nil {
+		t.Fatal("the connections are not asked for")
+	}
+	if v := a.topology.View(); !strings.Contains(v, "not read yet") {
+		t.Fatalf("before the snapshot:\n%s", v)
+	}
+	conn := func(cid string) protocol.ConnInfo {
+		ci := protocol.ConnInfo{Role: protocol.ConnRole_Tui}
+		ci.SetCid([]byte(cid))
+		return ci
+	}
+	a.Update(ConnSnapshotMsg{Conns: []protocol.ConnInfo{conn("ws:192.0.2.1:1-1")}})
+	a.Update(ConnStatusMsg{Event: protocol.ConnStatusEvent{Kind: protocol.StatusEventKind_ConnOpened, Info: conn("ws:192.0.2.2:2-2")}})
+	if v := a.topology.View(); !strings.Contains(v, "addr=192.0.2.1") || !strings.Contains(v, "addr=192.0.2.2") || strings.Contains(v, "not read yet") {
+		t.Fatalf("after it:\n%s", v)
+	}
+	if _, cmd := a.Update(SubscribedMsg{Topic: topics.ConnsStatus(), Resubscribed: true}); cmd == nil {
+		t.Error("a resubscribe leaves the rows of the dead stream")
+	}
+	a = press(t, a, runes("jjjj"), enter)
+	if a.topology.IsOpen() || !a.connsModal.IsOpen() || a.connsModal.selectedCID() != "ws:192.0.2.2:2-2" {
+		t.Errorf("enter on a client: conns open %v on %q", a.connsModal.IsOpen(), a.connsModal.selectedCID())
 	}
 }

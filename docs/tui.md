@@ -246,8 +246,8 @@ conns, forwards and the board every 5 s.
 topology`'s tree of server, machines, runners and live tasks (what each line
 says: [Architecture](architecture.md)). A runner's tasks past the fifth fold into
 one line, which Enter unfolds; Enter on a task selects it in the tasks table, on
-a machine or a runner in the runners table. It follows the task events and the
-snapshot while open.
+a machine or a runner in the runners table, on a client in the connections view.
+It follows the task and connection events and the snapshot while open.
 `session new --stream -d` opens an event-stream session (detached only in
 the TUI — there is no terminal to splice); `session stream attach <id>`
 opens the chat on it, the same view `r` opens. `caps NAMES`

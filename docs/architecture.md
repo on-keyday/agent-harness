@@ -101,14 +101,17 @@
     - Topology: `topology` prints where things run — the server, each machine
       with its OS and active / max tasks, its runners, their live tasks — and
       how each machine is reached: the transport, `←` when the runner dialed or
-      `→` when the server side did, and the runner that relays it, under whose
-      machine it hangs. `--json` emits the structure; the TUI (`#`) and the new
+      `→` when the server side did, the address (`addr=`: the one the server
+      sees, or the dial record's for a relayed runner), and the runner that
+      relays it, under whose machine it hangs. The cli, tui, webui and
+      credential connections follow, by address: an address is not a machine
+      (NAT, proxies), so they are not tied to the machines. `--json` emits the structure; the TUI (`#`) and the new
       WebUI page (機械) draw it. A machine is the runners reporting one hostname
       and OS; when they use several enrolled keys the line says it may be several
       machines. A VM is a machine of its own, not tied to its host, and a
       machine without a runner is not shown. What the listing does not hold is
       said to be unknown, never drawn as a direct connection: `?` for the
-      transport of a one-shot `server dial-runner --via`, a relay that is not in
+      transport and address of a one-shot `server dial-runner --via`, a relay that is not in
       the list or not shown to you. Whether a runner's agents reach the server
       through it is inferred from which end dialed, and marked so.
     - Agent runtime (called from inside agent sessions):

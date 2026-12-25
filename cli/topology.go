@@ -5,6 +5,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
+	"net/url"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -41,9 +44,14 @@ type TopologyLink struct {
 	// Transport is that of the last hop, the one that ends at this runner:
 	// "ws", "wss", "udp", "vsock", …; "" when the listing does not say (a
 	// one-shot `server dial-runner --via`, whose cid names the relay's hop).
-	Transport string        `json:"transport"`
-	Relay     TopologyRelay `json:"relay"`
-	RelayID   string        `json:"relay_id"`
+	Transport string `json:"transport"`
+	// Addr is the address of the far end of that hop, without the port: the
+	// one the server sees for a direct connection (a NAT's or a proxy's, when
+	// one is between), the one the dial record names behind a relay. "" when
+	// the listing does not say: a relayed runner's cid is the relay's address.
+	Addr    string        `json:"addr"`
+	Relay   TopologyRelay `json:"relay"`
+	RelayID string        `json:"relay_id"`
 	// RelayName is the relay's hostname, with its short id when the hostname
 	// alone does not name one runner.
 	RelayName string `json:"relay_name"`
@@ -56,7 +64,7 @@ type TopologyLink struct {
 // sameWay reports whether two runners reach the server the same way, whichever
 // dial record made each connection.
 func (l TopologyLink) sameWay(o TopologyLink) bool {
-	return l.Dialed == o.Dialed && l.Transport == o.Transport && l.Relay == o.Relay && l.RelayID == o.RelayID
+	return l.Dialed == o.Dialed && l.Transport == o.Transport && l.Addr == o.Addr && l.Relay == o.Relay && l.RelayID == o.RelayID
 }
 
 // Arrow is the transport and the end that dialed: "udp ←" from the runner,
@@ -70,6 +78,14 @@ func (l TopologyLink) Arrow() string {
 		return t + " ←"
 	}
 	return t + " →"
+}
+
+// AddrText is Addr for a line of text, "addr=?" when it is not known.
+func (l TopologyLink) AddrText() string {
+	if l.Addr == "" {
+		return "addr=?"
+	}
+	return "addr=" + l.Addr
 }
 
 // RelayNote is the relay in words, "" for a direct connection.
@@ -140,12 +156,31 @@ type TopologyMachine struct {
 	Runners     []TopologyRunner `json:"runners"`
 }
 
+// TopologyClient is one operator's or credential's connection to the server.
+type TopologyClient struct {
+	CID       string `json:"cid"`
+	Role      string `json:"role"` // cli | tui | webui | credential
+	Transport string `json:"transport"`
+	// PrincipalTask is the credential's task, "" for an operator's connection.
+	PrincipalTask string `json:"principal_task"`
+	ConnectedAt   uint64 `json:"connected_at"`
+}
+
+// TopologyClientAddr is the clients the server sees at one address. That is
+// all it says: several machines behind one NAT share an address, and one that
+// is also a runner's does not make them the same machine.
+type TopologyClientAddr struct {
+	Addr  string           `json:"addr"`
+	Conns []TopologyClient `json:"conns"`
+}
+
 // Topology is which machine runs what, and through what each reaches the
 // server. Every surface draws this and decides nothing itself.
 //
-// A machine here is what a runner reports about itself. A client's machine (an
-// operator's terminal) has no box: a connection row carries no hostname. A VM
-// is a box of its own, with no line to the host it runs on.
+// A machine here is what a runner reports about itself. A connection row
+// carries no hostname, so a client (an operator's terminal) is listed under its
+// address, apart from the machines. A VM is a box of its own, with no line to
+// the host it runs on.
 type Topology struct {
 	// Machines are in drawing order: a machine, then those reached through it.
 	Machines    []TopologyMachine `json:"machines"`
@@ -153,6 +188,13 @@ type Topology struct {
 	// Unplaced are the live tasks whose runner the listing does not hold or
 	// name: one hidden from the caller, or one that is gone (a held task).
 	Unplaced []TopologyTask `json:"unplaced"`
+	// Clients are the operator and credential connections in the listing, by
+	// address. Agents' connections are left out (their tasks are in the boxes),
+	// and so are those with no role (a handshake not completed, a data-plane
+	// connection); `conns` has them all.
+	Clients []TopologyClientAddr `json:"clients"`
+	// ClientsErr is why Clients could not be read, "" when they were.
+	ClientsErr string `json:"clients_error"`
 	// RunnersWithheld / RunnersLimited are the listing's: no runner, or only
 	// the ones the caller's runner_view names, were shown.
 	RunnersWithheld bool `json:"runners_withheld"`
@@ -165,16 +207,20 @@ type TopologyInput struct {
 	RunnersWithheld bool
 	RunnersLimited  bool
 	Tasks           []protocol.TaskInfo
+	Conns           []protocol.ConnInfo
+	ConnsErr        error
 }
 
-// TopologyWith reads a listing over c and builds the topology.
+// TopologyWith reads a listing over c and builds the topology. Connections that
+// cannot be read are said to be so in it; the machines are still drawn.
 func (c *Client) TopologyWith(ctx context.Context) (Topology, error) {
 	lr, err := c.Snapshot(ctx)
 	if err != nil {
 		return Topology{}, err
 	}
+	conns, connsErr := c.ConnListWith(ctx)
 	return BuildTopology(TopologyInput{Runners: lr.Runners, RunnersWithheld: lr.RunnersWithheld(),
-		RunnersLimited: lr.RunnersLimited(), Tasks: lr.Tasks}), nil
+		RunnersLimited: lr.RunnersLimited(), Tasks: lr.Tasks, Conns: conns, ConnsErr: connsErr}), nil
 }
 
 // BuildTopology is pure: every surface calls it on the listing it holds.
@@ -193,7 +239,11 @@ func BuildTopology(in TopologyInput) Topology {
 	}
 
 	top := Topology{Machines: []TopologyMachine{}, Unplaced: []TopologyTask{},
-		RunnerCount: len(rs), RunnersWithheld: in.RunnersWithheld, RunnersLimited: in.RunnersLimited}
+		RunnerCount: len(rs), RunnersWithheld: in.RunnersWithheld, RunnersLimited: in.RunnersLimited,
+		Clients: topologyClients(in.Conns)}
+	if in.ConnsErr != nil {
+		top.ClientsErr = in.ConnsErr.Error()
+	}
 
 	sort.Slice(rs, func(i, j int) bool {
 		a, b := &rs[i], &rs[j]
@@ -347,7 +397,69 @@ func topologyLink(r *protocol.RunnerInfo, byID map[protocol.RunnerID]*protocol.R
 	case l.Relay == RelayNone && r.Cid.TransportLen > 0:
 		l.Transport = string(r.Cid.Transport)
 	}
+	if l.Relay != RelayNone {
+		l.Addr = topologyAddr(string(r.LinkTarget))
+	} else if r.Cid.IpAddrLen > 0 {
+		l.Addr = topologyAddr(RunnerCIDStr(r.Cid))
+	}
 	return l
+}
+
+// topologyAddr is the host of an address as a cid ("ws:192.0.2.1:80-7") or a
+// dial record ("udp:host:1-*", "wss://host/path") writes it, "" for none. For
+// vsock it is the VM's context id.
+func topologyAddr(s string) string {
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil {
+			return ""
+		}
+		return u.Hostname()
+	}
+	_, addr, _ := strings.Cut(s, ":")
+	if i := strings.LastIndexByte(addr, '-'); i >= 0 {
+		addr = addr[:i]
+	}
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		addr = host
+	}
+	// A dual-stack listener sees an IPv4 peer as ::ffff:192.0.2.1.
+	if ip, err := netip.ParseAddr(addr); err == nil {
+		return ip.Unmap().String()
+	}
+	return addr
+}
+
+// topologyClients groups the clients' connections by address, both in order.
+func topologyClients(conns []protocol.ConnInfo) []TopologyClientAddr {
+	by := map[string][]TopologyClient{}
+	for i := range conns {
+		ci := &conns[i]
+		switch ci.Role {
+		case protocol.ConnRole_Cli, protocol.ConnRole_Tui, protocol.ConnRole_Webui, protocol.ConnRole_Credential:
+		default:
+			continue
+		}
+		c := TopologyClient{CID: string(ci.Cid), Role: strings.ToLower(ci.Role.String()), ConnectedAt: ci.ConnectedAt}
+		c.Transport, _, _ = strings.Cut(c.CID, ":")
+		if ci.PrincipalTask.Id != ([16]byte{}) {
+			c.PrincipalTask = hex.EncodeToString(ci.PrincipalTask.Id[:])
+		}
+		addr := topologyAddr(c.CID)
+		by[addr] = append(by[addr], c)
+	}
+	out := make([]TopologyClientAddr, 0, len(by))
+	for addr, cs := range by {
+		sort.Slice(cs, func(i, j int) bool {
+			if cs[i].ConnectedAt != cs[j].ConnectedAt {
+				return cs[i].ConnectedAt < cs[j].ConnectedAt
+			}
+			return cs[i].CID < cs[j].CID
+		})
+		out = append(out, TopologyClientAddr{Addr: addr, Conns: cs})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Addr < out[j].Addr })
+	return out
 }
 
 func topologyHostname(h string) string {
@@ -455,9 +567,9 @@ func placeTopologyMachines(machines []*TopologyMachine, byKey map[string]*Topolo
 }
 
 // TopologyLine is one line of the text form. Key names what the line is about:
-// a machine's Key, a runner's or a task's id; "" for text.
+// a machine's Key, a runner's or a task's id, a client's cid; "" for text.
 type TopologyLine struct {
-	Kind string // server | machine | runner | agents | task | more | note
+	Kind string // server | machine | runner | agents | task | more | client | note
 	Key  string
 	Text string
 }
@@ -470,7 +582,7 @@ const TopologyTaskRows = 5
 // machine → runner → task. A machine with one runner carries it on its own
 // line. rows says how many of a runner's tasks to list (nil: all); the rest are
 // counted on a "more" line whose Key is the runner. The key of the unplaced
-// tasks, which have no runner line, is "".
+// tasks, which have no runner line, is "". The clients follow the tree.
 func TopologyLines(top Topology, rows func(runnerID string) int) []TopologyLine {
 	var out []TopologyLine
 	add := func(kind, key, gutter, format string, args ...any) {
@@ -526,7 +638,11 @@ func TopologyLines(top Topology, rows func(runnerID string) int) []TopologyLine 
 					add(l.Kind, l.Key, TreePrefix(sub), "%s", l.Text)
 				}
 			}
-			head := fmt.Sprintf("%s %s [%s] %d/%d", m.Link.Arrow(), topologyHostname(m.Hostname), m.Goos, m.ActiveTasks, m.MaxTasks)
+			head := fmt.Sprintf("%s %s [%s]", m.Link.Arrow(), topologyHostname(m.Hostname), m.Goos)
+			if m.SameLink {
+				head += " " + m.Link.AddrText()
+			}
+			head += fmt.Sprintf(" %d/%d", m.ActiveTasks, m.MaxTasks)
 			if len(m.Runners) > 1 {
 				head += fmt.Sprintf("  %d runners", len(m.Runners))
 			}
@@ -546,7 +662,7 @@ func TopologyLines(top Topology, rows func(runnerID string) int) []TopologyLine 
 					rAt := append(append([]bool(nil), at...), j == len(m.Runners)-1 && kids == 0)
 					text := fmt.Sprintf("runner %s %d/%d %s", shortHex(r.ID), r.ActiveTasks, r.MaxTasks, strings.ToLower(r.Status))
 					if !m.SameLink {
-						text = r.Link.Arrow() + " " + text
+						text = r.Link.Arrow() + " " + text + " " + r.Link.AddrText()
 						if n := r.Link.RelayNote(); n != "" {
 							text += "  (" + n + ")"
 						}
@@ -567,6 +683,26 @@ func TopologyLines(top Topology, rows func(runnerID string) int) []TopologyLine 
 			add(l.Kind, l.Key, TreePrefix([]bool{i == len(lines)-1}), "%s", l.Text)
 		}
 	}
+
+	total := 0
+	for _, a := range top.Clients {
+		total += len(a.Conns)
+	}
+	if top.ClientsErr != "" {
+		add("note", "", "", "clients: %s", top.ClientsErr)
+	} else {
+		add("note", "", "", "client connections in the list: %d", total)
+	}
+	for _, a := range top.Clients {
+		for _, c := range a.Conns {
+			total--
+			text := fmt.Sprintf("%s ← %s addr=%s", c.Transport, c.Role, a.Addr)
+			if c.PrincipalTask != "" {
+				text += "  task " + shortHex(c.PrincipalTask)
+			}
+			add("client", c.CID, TreePrefix([]bool{total == 0}), "%s", text)
+		}
+	}
 	return out
 }
 
@@ -579,7 +715,7 @@ func topologyTaskText(t TopologyTask) string {
 }
 
 // TopologyLegend explains the arrows of the text form.
-const TopologyLegend = "← the runner dialed, → the server side dialed; agents of a ← runner dial the server themselves (inferred)"
+const TopologyLegend = "← the runner dialed, → the server side dialed; agents of a ← runner dial the server themselves (inferred); addr is what the server sees, or the dial record's behind a relay"
 
 // WriteTopology prints top as `harness-cli topology` shows it.
 func WriteTopology(w io.Writer, top Topology) {

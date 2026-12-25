@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -66,7 +67,7 @@ func (m *TopologyModal) selectable(i int) bool {
 		return false
 	}
 	switch m.lines[i].Kind {
-	case "machine", "runner", "task", "more":
+	case "machine", "runner", "task", "more", "client":
 		return true
 	}
 	return false
@@ -155,15 +156,34 @@ func (m TopologyModal) View() string {
 
 func (a *App) buildTopology() cli.Topology {
 	return cli.BuildTopology(cli.TopologyInput{Runners: a.runnersSnapshot, RunnersWithheld: a.runnersWithheld,
-		RunnersLimited: a.runnersLimited, Tasks: a.auditTasks()})
+		RunnersLimited: a.runnersLimited, Tasks: a.auditTasks(), Conns: a.connsModal.rowConns, ConnsErr: a.connsErr})
 }
 
+// errConnsUnread stands for the connections until a snapshot of them arrives.
+var errConnsUnread = errors.New("not read yet")
+
 // openTopology draws the listing held now; the snapshot and the task events
-// redraw it (refreshTasksTable).
+// redraw it (refreshTasksTable). The connections are the conns modal's rows,
+// which the conns.status events keep current from a snapshot on.
 func (a *App) openTopology() tea.Cmd {
 	a.topology.SetSize(a.width, a.overlayHeight())
 	a.topology.Open(a.buildTopology())
-	return nil
+	return a.readTopologyConns()
+}
+
+func (a *App) readTopologyConns() tea.Cmd {
+	if a.client == nil {
+		return nil
+	}
+	return DoConnSnapshot(a.client)
+}
+
+// redrawTopology is for a change of the connections; a listing's goes through
+// refreshTasksTable.
+func (a *App) redrawTopology() {
+	if a.topology.IsOpen() {
+		a.topology.Set(a.buildTopology())
+	}
 }
 
 func (a *App) onTopology(tea.KeyMsg) (tea.Cmd, bool) { return a.openTopology(), true }
@@ -193,6 +213,11 @@ func (a *App) inTopology(msg tea.KeyMsg) tea.Cmd {
 			a.topology.Close()
 			a.selectTask(key)
 			a.setFocus(focusTasks)
+		case "client":
+			a.topology.Close()
+			cmd, _ := a.onConns(tea.KeyMsg{})
+			a.connsModal.SelectCID(key)
+			return cmd
 		case "machine", "runner":
 			a.topology.Close()
 			a.runners.SelectID(topologyRunnerOf(a.topology.top, kind, key))
