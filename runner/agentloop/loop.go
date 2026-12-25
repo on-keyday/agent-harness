@@ -67,6 +67,7 @@ type Opts struct {
 	transport  http.RoundTripper
 	backoff    func(int) time.Duration
 	deadline   time.Duration // of every tool call
+	recordWait time.Duration // 0 = recordWait
 }
 
 type loop struct {
@@ -118,7 +119,12 @@ func Run(ctx context.Context, o Opts) (int, error) {
 	var rec *recorder
 	var past *history
 	if o.ResumeConversation {
-		if rec, past, err = resumeRecorder(o.TaskID, cfg.Model, warn); err != nil {
+		wait := o.recordWait
+		if wait == 0 {
+			wait = recordWait
+		}
+		lock := func(f *os.File) error { return waitLockRecord(ctx, f, wait, o.ErrOut) }
+		if rec, past, err = resumeRecorder(o.TaskID, cfg.Model, warn, lock); err != nil {
 			return refuse(fmt.Errorf("resume the conversation: %w", err))
 		}
 	} else if rec, err = newRecorder(o.TaskID, warn); err != nil {

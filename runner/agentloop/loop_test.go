@@ -50,6 +50,15 @@ func TestMain(m *testing.M) {
 		_ = ServeTools(context.Background(), os.Stdin, os.Stdout)
 		os.Exit(0)
 	}
+	if mode == "lingers" { // a container that is gone once the test says so
+		_ = ServeTools(context.Background(), os.Stdin, os.Stdout)
+		for {
+			if _, err := os.Stat("leave"); err == nil {
+				os.Exit(0)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	if mode == "chatter" {
 		for {
 			if _, err := fmt.Println(strings.Repeat("x", 1000)); err != nil {
@@ -207,6 +216,7 @@ type session struct {
 	code   int
 	err    error
 	cancel context.CancelFunc
+	errOut *errLog
 }
 
 type sessionOpts struct {
@@ -218,11 +228,12 @@ type sessionOpts struct {
 	deadline time.Duration // of a tool call
 	inbox    string        // what the stub harness-cli answers an inbox read with, once
 	resume   *session      // go on with this one's conversation, in its worktree
+	wait     time.Duration // for the one before to leave it; 0 = recordWait
 }
 
 func startSession(t *testing.T, f *fakeProvider, o sessionOpts) *session {
 	t.Helper()
-	s := &session{t: t, dir: t.TempDir(), home: t.TempDir(), events: make(chan streamagent.Msg, 4096), done: make(chan struct{})}
+	s := &session{t: t, dir: t.TempDir(), home: t.TempDir(), events: make(chan streamagent.Msg, 4096), done: make(chan struct{}), errOut: &errLog{t: t}}
 	if o.resume != nil {
 		s.dir, s.home = o.resume.dir, o.resume.home
 	}
@@ -249,7 +260,8 @@ func startSession(t *testing.T, f *fakeProvider, o sessionOpts) *session {
 	inbox := filepath.Join(s.home, "inbox")
 	must(t, os.WriteFile(inbox, []byte(o.inbox), 0o644))
 	cli := filepath.Join(s.home, "harness-cli")
-	must(t, os.WriteFile(cli, []byte(fmt.Sprintf(`#!/bin/sh
+	if o.resume == nil { // it is there, and one that still runs may be executing it
+		must(t, os.WriteFile(cli, []byte(fmt.Sprintf(`#!/bin/sh
 echo "$*" >>%[1]q
 case "$1 $2" in
 "agent inbox") cat %[2]q; : >%[2]q ;;
@@ -259,6 +271,7 @@ case "$1 $2" in
   echo '{"ok":true,"delivered_to":1}' ;;
 esac
 `, s.cliLog, inbox)), 0o755))
+	}
 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -280,8 +293,8 @@ esac
 	}()
 	go func() {
 		s.code, s.err = Run(ctx, Opts{Argv: argv, Dir: s.dir, Prompt: o.prompt, ResumeConversation: o.resume != nil, ConfigPath: cfgPath, TaskID: "00112233",
-			Out: outW, In: inR, ErrOut: testWriter{t}, harnessCLI: cli, transport: f.Client().Transport,
-			backoff: func(int) time.Duration { return time.Millisecond }, deadline: o.deadline})
+			Out: outW, In: inR, ErrOut: s.errOut, harnessCLI: cli, transport: f.Client().Transport,
+			backoff: func(int) time.Duration { return time.Millisecond }, deadline: o.deadline, recordWait: o.wait})
 		outW.Close()
 		close(s.done)
 	}()
@@ -289,9 +302,25 @@ esac
 	return s
 }
 
-type testWriter struct{ t *testing.T }
+// errLog logs what a session writes to its stderr, and keeps it.
+type errLog struct {
+	t   *testing.T
+	mu  sync.Mutex
+	buf strings.Builder
+}
 
-func (w testWriter) Write(b []byte) (int, error) { w.t.Logf("stderr: %s", b); return len(b), nil }
+func (w *errLog) Write(b []byte) (int, error) {
+	w.t.Logf("stderr: %s", b)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(b)
+}
+
+func (w *errLog) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
 
 func must(t *testing.T, err error) {
 	t.Helper()

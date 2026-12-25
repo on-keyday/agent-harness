@@ -4,6 +4,7 @@ package agentloop
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,10 +15,24 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/agentrecord"
 	"github.com/on-keyday/agent-harness/runner/streamagent"
 )
+
+const (
+	// recordWait is how long a resume waits for the process before it to leave
+	// the conversation. When a runner stops or loses its connection the server
+	// ends its tasks at once, and another runner on the machine, or the same one
+	// reconnected, can start the resume while the runner still gives the old
+	// process its 2s between SIGTERM and SIGKILL. The rest is margin, for one
+	// whose runner died and which ends by itself.
+	recordWait = 10 * time.Second
+	recordPoll = 50 * time.Millisecond
+)
+
+var errRecordInUse = errors.New("another process is still in this conversation")
 
 const noResultNote = "no result: the session ended before this was answered; it may have run, in whole or in part"
 
@@ -30,8 +45,9 @@ type history struct {
 }
 
 // resumeRecorder opens the newest record of this task that holds a conversation
-// and goes on writing to it, so one file is one conversation.
-func resumeRecorder(taskID, model string, warn func(error)) (*recorder, *history, error) {
+// and goes on writing to it, so one file is one conversation. lock takes the
+// record's lock.
+func resumeRecorder(taskID, model string, warn func(error), lock func(*os.File) error) (*recorder, *history, error) {
 	if !usableTaskID(taskID) {
 		return nil, nil, errors.New("no task id, so no conversation to resume")
 	}
@@ -51,7 +67,7 @@ func resumeRecorder(taskID, model string, warn func(error)) (*recorder, *history
 		if err != nil {
 			return nil, nil, err
 		}
-		h, torn, err := readHistory(f, model)
+		h, torn, err := readHistory(f, model, lock)
 		if err != nil || h == nil {
 			_ = f.Close()
 			if err != nil {
@@ -72,8 +88,8 @@ func resumeRecorder(taskID, model string, warn func(error)) (*recorder, *history
 
 // readHistory locks f and reads the conversation in it; nil when there is none.
 // torn says that its last line was cut off.
-func readHistory(f *os.File, model string) (h *history, torn bool, err error) {
-	if err := lockRecord(f); err != nil {
+func readHistory(f *os.File, model string, lock func(*os.File) error) (h *history, torn bool, err error) {
+	if err := lock(f); err != nil {
 		return nil, false, err
 	}
 	h = &history{}
@@ -129,7 +145,25 @@ func readHistory(f *os.File, model string) (h *history, torn bool, err error) {
 func lockRecord(f *os.File) error {
 	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return errors.New("another process is still in this conversation")
+		return errRecordInUse
+	}
+	return err
+}
+
+// waitLockRecord is lockRecord that gives the process holding f up to wait to
+// leave.
+func waitLockRecord(ctx context.Context, f *os.File, wait time.Duration, say io.Writer) error {
+	err := lockRecord(f)
+	if !errors.Is(err, errRecordInUse) {
+		return err
+	}
+	fmt.Fprintf(say, "harness-agent: another process is still in this conversation; waiting up to %v for it to leave\n", wait)
+	for over := time.Now().Add(wait); errors.Is(err, errRecordInUse) && time.Now().Before(over); err = lockRecord(f) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(recordPoll):
+		}
 	}
 	return err
 }

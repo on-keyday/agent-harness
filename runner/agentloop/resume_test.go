@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/streamagent"
 	"github.com/on-keyday/agent-harness/runner/transcript"
@@ -20,10 +21,32 @@ func (s *session) records() []string {
 	return logs
 }
 
+// end waits for Run to return, not only for the exit line, which comes before
+// the record is let go: after an ordinary end the harness resumes nothing before
+// the process is gone. TestResumeWaitsForTheOneBeforeToLeave has the other ends.
 func (s *session) end() *streamagent.Exit {
 	s.t.Helper()
 	must(s.t, s.in.Finish(streamagent.Finish{}))
-	return s.exit()
+	x := s.exit()
+	<-s.done
+	return x
+}
+
+const waitingNote = "waiting up to"
+
+// untilWaiting returns once s waits for the one before it to leave.
+func (s *session) untilWaiting() {
+	s.t.Helper()
+	timeout := time.After(30 * time.Second)
+	for !strings.Contains(s.errOut.String(), waitingNote) {
+		select {
+		case <-s.done:
+			s.t.Fatalf("it ended without waiting: %v", s.err)
+		case <-timeout:
+			s.t.Fatal("it never waited")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
 
 func contents(t *testing.T, body []byte) (roles []string, all string) {
@@ -193,6 +216,43 @@ func TestResumeKeepsRefusedImagesOut(t *testing.T) {
 	}
 }
 
+// A task can be resumed while the process before it is still ending.
+func TestResumeWaitsForTheOneBeforeToLeave(t *testing.T) {
+	f := newFakeProvider(t, say("first answer"))
+	before := startSession(t, f, sessionOpts{child: "lingers", prompt: "first question"})
+	before.turnEnd()
+	must(t, before.in.Finish(streamagent.Finish{}))
+
+	f = newFakeProvider(t, say("second answer"))
+	s := startSession(t, f, sessionOpts{resume: before, prompt: "second question", wait: time.Minute})
+	s.untilWaiting()
+	must(t, os.WriteFile(filepath.Join(before.dir, "leave"), nil, 0o600))
+	if e := s.turnEnd(); e.IsError {
+		t.Fatalf("%+v %s", e, dump(s.seen))
+	}
+	if _, all := contents(t, f.requests()[0]); !strings.Contains(all, "first answer") || !strings.Contains(all, "second question") {
+		t.Errorf("sent %s", all)
+	}
+	if x := before.exit(); x.Code != 0 {
+		t.Errorf("the one before: %+v", x)
+	}
+	if n := len(s.records()); n != 1 {
+		t.Errorf("%d records", n)
+	}
+}
+
+func TestResumeStoppedWhileItWaits(t *testing.T) {
+	f := newFakeProvider(t, say("one"))
+	live := startSession(t, f, sessionOpts{prompt: "go"})
+	live.turnEnd()
+	s := startSession(t, f, sessionOpts{resume: live, prompt: "go", wait: time.Hour})
+	s.untilWaiting()
+	s.cancel()
+	if x := s.exit(); x.Code != 1 || !strings.Contains(x.Err, "context canceled") {
+		t.Errorf("%+v", x)
+	}
+}
+
 func TestResumeRefusals(t *testing.T) {
 	refused := func(s *session, f *fakeProvider, want string) {
 		t.Helper()
@@ -204,9 +264,13 @@ func TestResumeRefusals(t *testing.T) {
 	live := startSession(t, f, sessionOpts{prompt: "remember this"})
 	live.turnEnd()
 
-	// While it runs, nobody else writes to it.
+	// While it runs, nobody else writes to it; the wait ends in the refusal.
 	f2 := newFakeProvider(t, say("never"))
-	refused(startSession(t, f2, sessionOpts{resume: live, prompt: "go"}), f2, "still in this conversation")
+	second := startSession(t, f2, sessionOpts{resume: live, prompt: "go", wait: 300 * time.Millisecond})
+	refused(second, f2, "still in this conversation")
+	if !strings.Contains(second.errOut.String(), waitingNote) {
+		t.Error("refused without a wait")
+	}
 	live.end()
 
 	// Another task's conversation is not this one's.

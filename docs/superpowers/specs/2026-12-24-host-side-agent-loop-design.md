@@ -202,7 +202,10 @@ as well, and enter the conversation as data from the repository.
 **Resume** (operator, 2026-12-24; ahead of the rest of step 2). The session's record
 is what is resumed: the newest one of the task in which something was said. The
 loop locks it, reads it and appends to it, so one file is one conversation and a
-second process is refused.
+second process is refused. It is refused after a wait of up to 10 s, which it says
+on stderr: when a runner stops or loses its connection, the task can be resumed
+on the same machine up to 2 s before its last process is gone, or longer when the
+runner itself died.
 
 - Messages go back as they were sent, images included. The system message is
   written anew (network and model may differ), and a note tells the model that the
