@@ -264,8 +264,11 @@ func TestForwardListAndKillFollowThePlace(t *testing.T) {
 				return &resp
 			}
 			if other, ok := ids[!host]; ok {
-				if r := kill(other); r.Kind != protocol.TaskControlKind_PermissionDenied || r.PermissionDenied().RequiredCap != authority.ForwardCap(dir, !host) {
+				if r := kill(other).KillPortForward(); r == nil || r.Status != protocol.KillPortForwardStatus_NoSuchForward {
 					t.Fatalf("%v: killing the other place's forward: %+v", dir, r)
+				}
+				if _, ok := e.h.pforwards().get(other); !ok {
+					t.Fatalf("%v: the refused kill removed the other place's forward", dir)
 				}
 			}
 			if r := kill(ids[host]).KillPortForward(); r == nil || r.Status != protocol.KillPortForwardStatus_Ok {

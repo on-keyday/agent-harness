@@ -489,22 +489,21 @@ func TestVisiblePortForwards_SubtreeGatingAndTaskFilter(t *testing.T) {
 	}
 }
 
-// TestKillPortForward_InvisibleForwardNoSuchForward proves the enumeration-
-// oracle fix below dispatch: through RequireForward (forwardPermit), whose
-// refusal gives killPortForward the zero permit (as opposed to
-// TestDirectionGate/kill_invisible_forward_no_such_forward_not_denied in
-// capabilities_test.go, which proves it at the Handle() dispatch level): a
-// forward that exists but belongs to a task outside the caller's subtree
-// answers no_such_forward, identical to an unknown id, and — the point of
-// asserting on the registry afterward — is NOT removed. A caller who cannot
-// see a forward must not be able to kill it via a lucky guess.
-func TestKillPortForward_InvisibleForwardNoSuchForward(t *testing.T) {
+// A forward of a task outside the caller's range answers no_such_forward,
+// identical to an unknown id, and is NOT removed: through RequireForward
+// (forwardPermit), whose refusal gives killPortForward the zero permit.
+// TestDirectionGate (kill_out_of_range_…) pins the same at the Handle() dispatch level.
+func TestKillPortForward_OutOfRangeNoSuchForward(t *testing.T) {
 	h := &TaskHandler{Tasks: NewTaskStore(), Registry: NewRegistry()}
 	recordOperator(h, objproto.ConnectionID{})
 	ownHex := addRunningTask(t, h, 0x61, "runner-1")
 	otherHex := addRunningTask(t, h, 0x62, "runner-1")
 	var ownTID protocol.TaskID
 	copyHexToID(t, ownHex, &ownTID)
+	if _, ok := h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), ownHex, GrantUpdate{Caps: true, Scope: true,
+		To: authority.Grant{Caps: protocol.Capability_ForwardLocal, Scope: authority.DefaultScope()}}, AuthorityWrite{}); !ok {
+		t.Fatal("SetCaps: caller task not found")
+	}
 
 	callerCID := tcid("confined-conn-kill")
 	h.recordIdentity(callerCID, h.connGenOf(callerCID), gate.TaskIdentity(ownTID, [32]byte{}))
@@ -514,10 +513,10 @@ func TestKillPortForward_InvisibleForwardNoSuchForward(t *testing.T) {
 	id := h.pforwards().add(pf)
 
 	if st := h.killPortForward(forwardPermit(pOf(h, callerCID), id), id); st != protocol.KillPortForwardStatus_NoSuchForward {
-		t.Fatalf("invisible forward: status = %v, want no_such_forward", st)
+		t.Fatalf("forward out of range: status = %v, want no_such_forward", st)
 	}
 	if _, ok := h.pforwards().get(id); !ok {
-		t.Fatal("invisible forward must NOT be removed by a caller who cannot see it")
+		t.Fatal("a refused kill removed the forward")
 	}
 }
 

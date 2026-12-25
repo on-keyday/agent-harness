@@ -23,7 +23,8 @@ stdout=… stderr=… last=… taps=N`, zeros included — so whether bytes are 
 needs no tap. A
 tap reads the exec's payload at the server, from any client — including an exec
 the ssh gateway started for a remote editor. It needs the `exec_tap` capability
-(a task's `exec_run` does not imply it), shows only what crosses after it opens,
+(a task's `exec_run` does not imply it) over the exec's task, which the caller
+need not see in `ls`, shows only what crosses after it opens,
 and is visible as `taps=N` on `exec ls` to whoever may list that exec (below). It ends by itself when the
 exec does, with a last line saying how.
 

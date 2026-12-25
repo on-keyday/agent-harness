@@ -26,6 +26,9 @@ DECIDED = {
     # Pillar B's B-D2, amended 2026-12-20: a no-worktree task's sessions need
     # transcript_read alone, no longer exec_run as well.
     "transcript-shared/transcript-read-alone": ("B-D2", "hidden", "listed"),
+    # Grant conditions spec, amendment 2026-12-25: a forward out of the bit's
+    # range, a bit not held included, answers as an id that names nothing.
+    "forward-kill/missing-bit": ("conditions 2026-12-25", "permission_denied", "no_such_forward"),
 }
 
 

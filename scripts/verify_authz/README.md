@@ -230,27 +230,33 @@ partial/failed run do not mean that the whole suite passed.
   it, unwarned. Negative control (2026-12-25; the run stops at its first
   failure): with `Granter.rangeInside` always true,
   `range/caps-set-unwritten-refused` fails.
-- What widening only a child's visibility makes usable (`kept-visibility`,
-  current revision only, in the default groups). It records what the server
-  does; whether that should be refused or warned of is not decided
-  (2026-12-25), and a decision changes the `-allowed` cases here. The operator
+- What a child's visibility decides for a bit it holds (`kept-visibility`,
+  current revision only, in the default groups). The operator
   gave the child `forward_tap`, `exec_tap`, `forward_local`, `reparent` and
   `exec_resize` over `subtree` with a visibility of `none`; the actor holds and
-  may delegate none of them. Before the write, and after the same scope written
-  again, the child is refused the taps, `forward kill`, `set-parent` and a
-  resize on its own child. After a wider visibility rank, a `vis-ids:` or an
-  `exec_view=ids:` (the actor may grant that bit), each by `caps set` and by a
-  resume, the taps carry real bytes and the kill and `set-parent` succeed; the
-  resize succeeds only by the `exec_view` route. No answer warns. A task the
-  child then sees but the operator's range does not hold stays refused. A
-  range above the actor's `delegate-scope` cannot be written again; written
-  narrower, with the visibility widened, the narrowing is warned of and the bits
-  become usable. Negative controls (2026-12-25; each run stops at its first
-  failure): without the visibility check of the forward tap, the exec tap,
-  `forward kill` or `set-parent`, the `before/*-refused` case of that operation
-  fails; without the forward tap's range check,
-  `outside-range-forward-tap-refused` fails; with `RefuseWidened` refusing a
-  wider visibility rank, `rank/what-if-allowed` fails.
+  may delegate none of them. For the two taps and `forward kill` it decides
+  nothing (2026-12-25): on the child's own child the taps carry real bytes and
+  the kill succeeds before any write, after the same scope written again, and
+  after a wider visibility rank, a `vis-ids:` or an `exec_view=ids:` (the actor
+  may grant that bit), each by `caps set` and by a resume. A forward and an exec
+  outside the operator's range, on a task the wider rank lets the child see too,
+  are refused each time with the same exit code and message as an id that names
+  nothing, and are in neither `forward ls` nor `exec ls`. A tap already open
+  ends when the operator takes the task out of that bit's range, and stays open
+  when the same scope is written again. `set-parent` still
+  needs the visibility, which is recorded here and not decided: refused before,
+  allowed after any of the three. A resize succeeds only by the `exec_view`
+  route, since it happens inside an attach. No answer warns. A range above the
+  actor's `delegate-scope` cannot be written again; written narrower, with the
+  visibility widened, the narrowing is warned of.
+  Negative controls (2026-12-25; each run stops at its first failure): with the
+  range check of either tap removed, its `before/outside-range-*` case fails,
+  the bytes having been read; with `forward kill` answering a forward out of
+  range `outside_condition`, or its range check removed (the same answer), the
+  comparison with an id that names nothing fails; with the visibility asked
+  again by either tap or the kill, its `before/*-allowed` case fails; with
+  `IsNarrowing` not comparing a bit's range, the open forward tap stays open and
+  its case fails.
 - The notifications a task is sent (`notify-view`, current revision only, in
   the default groups): the actor, a child of it, a stranger and the operator
   each send one, and the operator's `await-progress --notify` fires for the

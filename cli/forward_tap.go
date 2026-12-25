@@ -51,7 +51,7 @@ func (c *Client) OpenForwardTap(ctx context.Context, forwardID uint64, opts Forw
 	switch r.Status {
 	case protocol.OpenForwardTapStatus_Ok:
 	case protocol.OpenForwardTapStatus_NoSuchForward:
-		return nil, fmt.Errorf("forward tap: no such forward %d (unknown, or not visible to you)", forwardID)
+		return nil, fmt.Errorf("forward tap: no such forward %d (unknown, or outside your forward_tap scope)", forwardID)
 	default:
 		return nil, fmt.Errorf("forward tap: server error (status=%v)", r.Status)
 	}

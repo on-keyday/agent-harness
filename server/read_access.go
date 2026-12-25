@@ -506,19 +506,22 @@ func (h *TaskHandler) ownRunner(p gate.Principal, t TaskEntry) (RunnerEntry, boo
 	return h.Registry.GetByIdentity(cur.AssignedTo)
 }
 
-// visibleForward is forward id when its task is in the caller's visible set.
-func (h *TaskHandler) visibleForward(p gate.Principal, id uint64) (*portForward, bool) {
+// tappableForward is forward id when its task is in the scope of the caller's
+// forward_tap. What the caller sees of tasks is not asked (operator,
+// 2026-12-25). An id outside that scope is false like an unknown one: ids come
+// from a dense next++ counter, so the two must not be told apart.
+func (h *TaskHandler) tappableForward(p gate.Principal, id uint64) (*portForward, bool) {
 	pf, ok := h.pforwards().get(id)
-	if !ok || !p.Visibility().Has(pf.taskIDHex) {
+	if !ok || !p.InScope(requiredCentral(protocol.TaskControlKind_OpenForwardTap), pf.taskIDHex) {
 		return nil, false
 	}
 	return pf, true
 }
 
-// visibleExec is exec id when its task is in the caller's visible set.
-func (h *TaskHandler) visibleExec(p gate.Principal, id uint64) (*execRun, bool) {
+// tappableExec is tappableForward for an exec and exec_tap.
+func (h *TaskHandler) tappableExec(p gate.Principal, id uint64) (*execRun, bool) {
 	e, ok := h.execs().get(id)
-	if !ok || !p.Visibility().Has(e.taskIDHex) {
+	if !ok || !p.InScope(requiredCentral(protocol.TaskControlKind_OpenExecTap), e.taskIDHex) {
 		return nil, false
 	}
 	return e, true

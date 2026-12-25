@@ -888,7 +888,17 @@ link names none, so every service bound to all addresses on either host becomes
 reachable from the other. Neither port-forward bit implies it, and it implies
 neither. `exec_tap` reads the payload crossing an
 exec (`exec tap`) — its stdin as well as its output; `exec_run` does not imply
-it, and the byte counts on `exec ls` need neither. `exec_resize` and `exec_run` sit BESIDE
+it, and the byte counts on `exec ls` need neither. **What you may tap or stop
+follows the scope of that bit, not what `ls` shows you**: `forward tap`, `exec
+tap`, `forward kill` and `exec kill` take an id whose task is in the scope of
+`forward_tap`, `exec_tap`, or the bit of its own direction and place, seen or
+not. So a worker given `--scope none --scope-for forward_tap=subtree` reads its
+children's forwards though its `ls` does not list them, and a narrower
+visibility takes nothing away: narrow the bit's scope. `no such forward` / `no
+such exec` means ended, unknown, outside that scope, or (for a kill) a bit you
+lack, or (for `exec kill`) outside your bit's condition — the answer does not say which, and such a kill puts no caps request on
+the list, so check `whoami` and ask with `caps request`.
+`exec_resize` and `exec_run` sit BESIDE
 the three attach caps rather than inside their ranking — resizing is availability and running a command in the
 worktree touches no session at all, so neither is implied by being allowed to
 type. `exec_run` runs the command where the task's own agent runs (inside its

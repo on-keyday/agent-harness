@@ -723,21 +723,33 @@ or over the granter's own id, up to the granter's own scope and
   `board_send`, `notify` and the rest of `authority.UnscopedCaps`. A scope
   written for one changes nothing it reaches, so it is neither refused nor
   warned of. The set was in `cli/verb`, which now reads it from `authority`.
-- **Each bit is compared by its own range only** (this spec). A few gates also
-  ask something else: a tap, `forward kill` and `caps set-parent` find their
-  target by visibility, a resize happens inside a view attach. Widening
-  visibility, or an `exec_view` the granter may grant, can therefore make usable
-  a range the operator already gave the other bit, never one it did not.
-  **Observed 2026-12-25, and NOT DECIDED** whether to refuse it, warn of it or
-  keep it: with `forward_tap` over `subtree` and a visibility of `none`, a
-  child is refused a tap on its own child's forward; after its parent, holding
-  no `forward_tap`, writes a wider visibility rank, a `vis-ids:` or an
-  `exec_view=ids:`, by `caps set` or a resume, the tap reads the forward's bytes,
-  and neither verb nor `caps what-if` warns. For the operations that look among
-  visible tasks, only a range given as a rank can be unusable this way: an id a
-  grant names is always visible. `forward ls` shows
-  the row, its id included, before the write too. The `kept-visibility` group of
-  `scripts/verify_authz` records it for the five bits.
+- **Each bit is compared by its own range only** (this spec).
+- **`forward tap`, `exec tap` and `forward kill` ask only the range of their own
+  bit, and its condition** (operator, 2026-12-25). They also asked that the
+  caller see the task, so a `forward_tap` over `subtree` under a visibility of
+  `none` was refused, and a granter holding no `forward_tap` made it usable by
+  writing a wider visibility, with no warning. Now such a grant works from the
+  start and a visibility changes nothing about it. This replaces the visibility
+  gate of the `forward tap` (2026-08-29) and `exec tap` (2026-10-09) designs and
+  "visibility first" of `KillPortForward` in the cap-need table (2026-11-22).
+  - A target out of that range, or a bit not held, answers what an id that
+    names nothing answers: ids are consecutive, so another answer would list the
+    live ones. For `forward kill` this replaces a `permission denied` naming the
+    bit, which a caller got for a forward of a task it saw; such a refusal is
+    therefore no longer put on the caps-request list. The taps' own bits are
+    checked before the id is looked up, so lacking one is still `permission
+    denied`, whatever the id.
+  - A forward in range but outside the bit's condition still answers
+    `outside_condition`.
+  - The cost: a grant already recorded with a range wider than its holder's
+    visibility becomes usable when the server is updated, with nothing written.
+- **Two operations still ask more than their bit's range.** `caps set-parent`
+  finds its target among the tasks the caller sees, so widening a child's
+  visibility can make a `reparent` the operator gave it usable, over the range
+  given and no further: observed 2026-12-25, not decided. A resize happens
+  inside an attach, so `exec_resize` reaches a session only where an attach bit
+  does too, and that is the specification. The `kept-visibility` group of
+  `scripts/verify_authz` checks all five.
 - The operator is refused and warned of nothing. A cascade only narrows, so it
   is warned of and never refused below the target.
 

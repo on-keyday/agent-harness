@@ -24,38 +24,46 @@ func wantVerdict(t *testing.T, name string, got Verdict, kind VerdictKind, repor
 	}
 }
 
-// RequireForward keeps KillPortForward's order: visibility, then the bit and
-// its scope with the condition left out, then the condition.
-func TestRequireForwardOrder(t *testing.T) {
+// RequireForward reads the bit and its scope with the condition left out, then
+// the condition. What the caller sees of tasks changes no answer: each is asked
+// under a visibility of none and of every task.
+func TestRequireForwardIsTheBitsRange(t *testing.T) {
 	f, _, c, g, u := family()
 	f.forwards[1] = ForwardFacts{ID: 1, TaskHex: hexOf(u), Direction: protocol.PortForwardDirection_Remote, BindPort: 9000}
 	f.forwards[2] = ForwardFacts{ID: 2, TaskHex: hexOf(g), Direction: protocol.PortForwardDirection_Remote, BindPort: 9000}
 	p := Resolve(f, TaskIdentity(c, noKey))
+	over := func(cond *authority.Condition) []authority.ScopeOverride {
+		return []authority.ScopeOverride{{Caps: protocol.Capability_ForwardRemote, Base: protocol.ScopeBase_Subtree, Cond: cond}}
+	}
+	for _, vis := range []protocol.ScopeBase{protocol.ScopeBase_None, protocol.ScopeBase_Global} {
+		scope := func(cond *authority.Condition) authority.Scope {
+			return authority.Scope{Base: protocol.ScopeBase_None, VisBase: vis, VisBasePresent: true, Overrides: over(cond)}
+		}
+		ask := func(what string, id uint64, want VerdictKind) Permit[ForwardDirection] {
+			t.Helper()
+			pm, v := p.RequireForward(id)
+			wantVerdict(t, "visibility "+vis.String()+", "+what, v, want, 0)
+			return pm
+		}
 
-	// Invisible and without the bit: not found, never denied (no oracle).
-	withCaps(f, c, protocol.Capability_Cancel)
-	_, v := p.RequireForward(1)
-	wantVerdict(t, "invisible, bit missing", v, NotFound, 0)
-	_, v = p.RequireForward(99)
-	wantVerdict(t, "unknown id", v, NotFound, 0)
+		withCaps(f, c, protocol.Capability_Cancel)
+		f.setScope(c, scope(nil))
+		if p.Visible(hexOf(u)) != (vis == protocol.ScopeBase_Global) || p.Visible(hexOf(g)) != (vis == protocol.ScopeBase_Global) {
+			t.Fatalf("test setup: visibility %v does not decide what the caller sees", vis)
+		}
+		ask("bit missing", 2, NotFound)
 
-	// Visible, bit missing: denied naming the direction's bit.
-	_, v = p.RequireForward(2)
-	wantVerdict(t, "visible, bit missing", v, Denied, protocol.Capability_ForwardRemote)
+		withCaps(f, c, protocol.Capability_ForwardRemote)
+		ask("out of range", 1, NotFound)
+		ask("unknown id", 99, NotFound)
+		if pm := ask("in range", 2, Allowed); !pm.Covers(hexOf(g), 2) || pm.Covers(hexOf(g), 1) {
+			t.Error("the permit does not cover exactly forward 2 of g")
+		}
 
-	// The bit, its port outside the condition.
-	withCaps(f, c, protocol.Capability_ForwardRemote)
-	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{{
-		Caps: protocol.Capability_ForwardRemote, Base: protocol.ScopeBase_Subtree, Cond: portRange(t, 8000, 8010)}}})
-	_, v = p.RequireForward(2)
-	wantVerdict(t, "port outside the condition", v, OutsideCondition, 0)
-
-	// Inside: a permit for that forward only.
-	f.setScope(c, authority.Scope{Base: protocol.ScopeBase_Subtree})
-	pm, v := p.RequireForward(2)
-	wantVerdict(t, "allowed", v, Allowed, 0)
-	if !pm.Covers(hexOf(g), 2) || pm.Covers(hexOf(g), 1) {
-		t.Error("the permit does not cover exactly forward 2 of g")
+		// The condition is told apart only inside the range.
+		f.setScope(c, scope(portRange(t, 8000, 8010)))
+		ask("in range, port outside the condition", 2, OutsideCondition)
+		ask("out of range, port outside the condition", 1, NotFound)
 	}
 }
 

@@ -442,16 +442,12 @@ func TestDirectionGate(t *testing.T) {
 		assertPermissionDenied(t, conn, 17, protocol.Capability_ForwardLocal)
 	})
 
-	// Case 8: kill a Local forward the caller CAN see (it is the caller's own
-	// task), without ForwardLocal → denied (RequiredCap=ForwardLocal).
-	// KillPortForward's request carries only a forward_id, not a direction, so
-	// the gate cannot live in authority.CentralCap like every other kind's: the dispatch
-	// case looks the id up in the registry FIRST to learn its direction, resolves
-	// visibility, and only THEN gates on the direction cap — visibility must be
-	// checked before the capability, or a missing-cap denial for an out-of-subtree
-	// id becomes an enumeration oracle (see case 11). This case pins the
-	// "visible but under-capped" half of that split.
-	t.Run("kill_local_no_cap_denied", func(t *testing.T) {
+	// Cases 8 and 9: kill a forward of the caller's OWN task without the bit of
+	// its direction → no_such_forward, the answer an unknown id gets, and the
+	// forward stays. KillPortForward's request carries only a forward_id, so the
+	// bit is known only after the registry lookup; a PermissionDenied naming it
+	// would say the id is live (see case 11).
+	t.Run("kill_local_no_cap_no_such_forward", func(t *testing.T) {
 		h, conn := makeAgentConn(t, protocol.Capability_FileRead) // has FileRead only
 		ownTID := h.lookupPrincipal(conn.ConnectionID())
 		ownHex := hex.EncodeToString(ownTID.Id[:])
@@ -461,12 +457,10 @@ func TestDirectionGate(t *testing.T) {
 		}
 		req.SetKillPortForward(protocol.KillPortForwardRequest{ForwardId: id})
 		h.Handle(conn, encodeTaskControlRequest(t, req))
-		assertPermissionDenied(t, conn, 18, protocol.Capability_ForwardLocal)
+		assertNoSuchForwardKept(t, h, conn, id)
 	})
 
-	// Case 9: kill a Remote forward the caller CAN see, with only ForwardLocal →
-	// denied (RequiredCap=ForwardRemote).
-	t.Run("kill_remote_only_local_denied", func(t *testing.T) {
+	t.Run("kill_remote_only_local_no_such_forward", func(t *testing.T) {
 		h, conn := makeAgentConn(t, protocol.Capability_ForwardLocal) // has ForwardLocal but not ForwardRemote
 		ownTID := h.lookupPrincipal(conn.ConnectionID())
 		ownHex := hex.EncodeToString(ownTID.Id[:])
@@ -476,7 +470,7 @@ func TestDirectionGate(t *testing.T) {
 		}
 		req.SetKillPortForward(protocol.KillPortForwardRequest{ForwardId: id})
 		h.Handle(conn, encodeTaskControlRequest(t, req))
-		assertPermissionDenied(t, conn, 19, protocol.Capability_ForwardRemote)
+		assertNoSuchForwardKept(t, h, conn, id)
 	})
 
 	// A link needs forward_link and nothing else. Holding both port-forward
@@ -497,7 +491,7 @@ func TestDirectionGate(t *testing.T) {
 		assertNotPermissionDenied(t, conn)
 	})
 	// Kill needs the bit create needs.
-	t.Run("kill_link_with_both_forward_bits_denied", func(t *testing.T) {
+	t.Run("kill_link_with_both_forward_bits_no_such_forward", func(t *testing.T) {
 		h, conn := makeAgentConn(t, protocol.Capability_ForwardLocal|protocol.Capability_ForwardRemote)
 		ownTID := h.lookupPrincipal(conn.ConnectionID())
 		ownHex := hex.EncodeToString(ownTID.Id[:])
@@ -506,7 +500,7 @@ func TestDirectionGate(t *testing.T) {
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_KillPortForward, RequestId: 62}}
 		req.SetKillPortForward(protocol.KillPortForwardRequest{ForwardId: id})
 		h.Handle(conn, encodeTaskControlRequest(t, req))
-		assertPermissionDenied(t, conn, 62, protocol.Capability_ForwardLink)
+		assertNoSuchForwardKept(t, h, conn, id)
 	})
 
 	// Case 10: kill a Local forward the caller can see, WITH ForwardLocal →
@@ -532,31 +526,36 @@ func TestDirectionGate(t *testing.T) {
 		}
 	})
 
-	// Case 11: kill a forward OUTSIDE the caller's subtree, with NEITHER
-	// direction cap → no_such_forward, NOT PermissionDenied. This is the
+	// Case 11: kill a forward OUTSIDE the caller's subtree, without the bit and
+	// with it → no_such_forward, NOT PermissionDenied. This is the
 	// enumeration-oracle guard itself: forward ids come from a dense next++
-	// counter, so a PermissionDenied carrying the direction bit would let a
-	// confined caller tell "exists, not mine" apart from "doesn't exist" and
-	// learn which ids are live. Visibility must therefore be resolved before
-	// the capability check ever runs.
-	t.Run("kill_invisible_forward_no_such_forward_not_denied", func(t *testing.T) {
-		h, conn := makeAgentConn(t, protocol.Capability_None) // no caps at all
-		id := h.pforwards().add(&portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: "deadbeefdeadbeefdeadbeefdeadbeef"})
-		req := &protocol.TaskControlRequest{
-			Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_KillPortForward, RequestId: 21},
-		}
-		req.SetKillPortForward(protocol.KillPortForwardRequest{ForwardId: id})
-		h.Handle(conn, encodeTaskControlRequest(t, req))
-		assertNotPermissionDenied(t, conn)
-		resp := lastTaskControlResponse(t, conn)
-		if resp.Kind != protocol.TaskControlKind_KillPortForward {
-			t.Fatalf("expected KillPortForward response, got %v", resp.Kind)
-		}
-		kr := resp.KillPortForward()
-		if kr == nil || kr.Status != protocol.KillPortForwardStatus_NoSuchForward {
-			t.Fatalf("status = %+v, want no_such_forward", kr)
-		}
-	})
+	// counter, so a distinguishable answer would let a confined caller learn
+	// which ids are live.
+	for name, caps := range map[string]protocol.Capability{"no_cap": protocol.Capability_None, "with_cap": protocol.Capability_ForwardLocal} {
+		t.Run("kill_out_of_range_no_such_forward_"+name, func(t *testing.T) {
+			h, conn := makeAgentConn(t, caps)
+			id := h.pforwards().add(&portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: "deadbeefdeadbeefdeadbeefdeadbeef"})
+			req := &protocol.TaskControlRequest{
+				Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_KillPortForward, RequestId: 21},
+			}
+			req.SetKillPortForward(protocol.KillPortForwardRequest{ForwardId: id})
+			h.Handle(conn, encodeTaskControlRequest(t, req))
+			assertNoSuchForwardKept(t, h, conn, id)
+		})
+	}
+}
+
+// assertNoSuchForwardKept: the last answer is KillPortForward's
+// no_such_forward and forward id is still registered.
+func assertNoSuchForwardKept(t *testing.T, h *TaskHandler, conn *fakeConn, id uint64) {
+	t.Helper()
+	resp := lastTaskControlResponse(t, conn)
+	if kr := resp.KillPortForward(); kr == nil || kr.Status != protocol.KillPortForwardStatus_NoSuchForward {
+		t.Errorf("answer %+v, want no_such_forward", resp)
+	}
+	if _, ok := h.pforwards().get(id); !ok {
+		t.Error("the refused kill removed the forward")
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -313,7 +313,17 @@ finally:
                     for caps, scope, suffix in (("none", "global", "missing-bit"),
                                                  (cap, "ids:" + actor, "outside-scope")):
                         grant(caps, scope)
-                        check(kind + "-kill/" + suffix, [kind, "kill", obj])
+                        if kind == "forward" and suffix == "missing-bit":
+                            # Decided after the baseline (run_all.DECIDED): the
+                            # answer no longer says that the id is live.
+                            before = state()
+                            r = request(kind, "kill", obj)
+                            text = r["out"] + r["err"]
+                            assert r["code"] != 0 and state() == before, r
+                            observe("forward-kill/missing-bit", "permission_denied" if "permission denied" in text
+                                    else "no_such_forward" if "no such forward" in text else text)
+                        else:
+                            check(kind + "-kill/" + suffix, [kind, "kill", obj])
                         key = "forward_id" if kind == "forward" else "exec_id"
                         assert any(str(e[key]) == obj for e in objects(kind))
                     grant(cap)

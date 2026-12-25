@@ -42,10 +42,10 @@ func TestOpenForwardTapUnknownIDIsNoSuchForward(t *testing.T) {
 	}
 }
 
-// An id belonging to a task the caller cannot see answers exactly what an
+// An id belonging to a task outside the caller's range answers exactly what an
 // unknown id answers. Forward ids come from a dense next++ counter, so a
 // distinguishable refusal would be an enumeration oracle.
-func TestOpenForwardTapInvisibleForwardIsNotAnOracle(t *testing.T) {
+func TestOpenForwardTapOutOfRangeIsNotAnOracle(t *testing.T) {
 	h, _, c, _, u := scopeFixture(t)
 	pf := registerTapTestForward(t, h, u) // owned by a task outside c's subtree
 	cid := bindPrincipal(t, h, c)
@@ -53,7 +53,7 @@ func TestOpenForwardTapInvisibleForwardIsNotAnOracle(t *testing.T) {
 
 	got := h.handleOpenForwardTap(conn, &protocol.OpenForwardTapRequest{ForwardId: pf.forwardID}, pOf(h, cid))
 	if got.Status != protocol.OpenForwardTapStatus_NoSuchForward {
-		t.Fatalf("an invisible forward must answer no_such_forward, got %v", got.Status)
+		t.Fatalf("a forward out of range must answer no_such_forward, got %v", got.Status)
 	}
 	if pf.tapCount() != 0 {
 		t.Fatal("a refused tap was still attached")
@@ -61,9 +61,8 @@ func TestOpenForwardTapInvisibleForwardIsNotAnOracle(t *testing.T) {
 }
 
 // Visible through the visibility axis, but the ACTION scope for forward_tap
-// does not contain the task: still refused. This is the distinction
-// kill_port_forward draws, and the reason the bit is classified as resolved by
-// name rather than as naming no task.
+// does not contain the task: still refused. The reverse, in scope and not
+// visible, is TestTapsAndForwardKillDoNotAskVisibility's.
 func TestOpenForwardTapRefusesOutOfActionScope(t *testing.T) {
 	h, _, c, _, u := scopeFixture(t)
 	pf := registerTapTestForward(t, h, u)

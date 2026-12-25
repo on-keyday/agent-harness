@@ -1211,9 +1211,10 @@ enum TaskControlKind:
     open_forward_tap        # appended (keeps existing ordinals stable): attach
                             # to one port forward and receive the bytes crossing
                             # it, live, as ForwardTapRecord. Requires
-                            # forward_tap AND that the forward is visible to the
-                            # caller. Nothing is recorded server-side — a tap
-                            # sees only what crosses after it opens.
+                            # forward_tap with the forward's task in its scope
+                            # (not that the caller sees the task). Nothing is
+                            # recorded server-side — a tap sees only what
+                            # crosses after it opens.
     restore_tasks           # appended (keeps existing ordinals stable): put back
                             # task records a prune forgot, replayed from the
                             # server's own WAL. Requires prune -- the same bit
@@ -7132,12 +7133,13 @@ format PortForwardListResultBody:
 enum KillPortForwardStatus:
     :u8
     ok              = "ok"
-    no_such_forward = "no_such_forward"   # unknown id OR not visible to the caller
-                                          # (an invisible id must not become an
-                                          # existence oracle for a confined agent)
+    no_such_forward = "no_such_forward"   # unknown id OR not one the caller's
+                                          # forward bits reach (a missing bit
+                                          # included): one answer, so the id
+                                          # space is not an existence oracle
     internal_error  = "internal_error"
-    # The forward is visible and the caller's bit reaches its task, but the
-    # registration's port is outside the bit's PortRange grant condition, as
+    # The caller's bit reaches the forward's task, but the registration's
+    # port is outside the bit's PortRange grant condition, as
     # OpenPortForwardStatus.outside_condition. Appended.
     outside_condition = "outside_condition"
 
@@ -7194,9 +7196,9 @@ enum ForwardTapFilter:
 enum OpenForwardTapStatus:
     :u8
     ok
-    no_such_forward   # unknown id OR not visible to the caller — the same
-                      # deliberate conflation kill_port_forward makes, so an
-                      # invisible id cannot become an existence oracle
+    no_such_forward   # unknown id OR outside the caller's forward_tap scope —
+                      # the same deliberate conflation kill_port_forward makes,
+                      # so the id space is not an existence oracle
     internal_error
     # There is no `denied` member: required_cap is checked BEFORE dispatch and
     # answers with a different response KIND (permission_denied), so this
@@ -8286,9 +8288,9 @@ format OpenExecTapRequest:
 enum OpenExecTapStatus:
     :u8
     ok
-    no_such_exec      # unknown id, not visible to the caller, OR outside its
-                      # scope — deliberately one answer, so the id space is not
-                      # an existence oracle
+    no_such_exec      # unknown id OR outside the caller's exec_tap scope —
+                      # deliberately one answer, so the id space is not an
+                      # existence oracle
     internal_error
     # No `denied`: a capability failure is answered before dispatch with a
     # PermissionDenied response, so nothing could set it here.

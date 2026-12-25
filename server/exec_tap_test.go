@@ -59,14 +59,14 @@ func TestOpenExecTapNeedsExecTapCap(t *testing.T) {
 	}
 }
 
-// Unknown, zero, invisible and out-of-scope ids all answer no_such_exec and
+// Unknown, zero and out-of-scope ids all answer no_such_exec and
 // leave no stream and no tap behind.
 func TestOpenExecTapRefusalsAreOneAnswer(t *testing.T) {
 	h, _, c, _, u := scopeFixture(t)
 	e := registerTapTestExec(t, h, u) // owned by a task outside c's subtree
 	cid := bindPrincipal(t, h, c)
 
-	for name, id := range map[string]uint64{"unknown": 999, "zero": 0, "invisible": e.execID} {
+	for name, id := range map[string]uint64{"unknown": 999, "zero": 0, "out of scope": e.execID} {
 		conn := tapConn(objproto.MustParseConnectionID("ws:127.0.0.1:9980-1"))
 		got := h.handleOpenExecTap(conn, &protocol.OpenExecTapRequest{ExecId: id}, pOf(h, cid))
 		if got.Status != protocol.OpenExecTapStatus_NoSuchExec || got.StreamId != 0 {

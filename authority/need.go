@@ -283,12 +283,12 @@ var centralCap = map[protocol.TaskControlKind]protocol.Capability{
 	// OpenForwardTap sits in this map, and NOT inline like KillPortForward's,
 	// because it is direction-INDEPENDENT: reading the payload of a -R forward
 	// is the same power as reading a -L one, so the bit is known without the
-	// registry lookup. The visibility and scope halves still happen in the
-	// handler, which is where the target becomes known.
+	// registry lookup. The scope half happens in the handler, which is where
+	// the target becomes known.
 	protocol.TaskControlKind_OpenForwardTap: protocol.Capability_ForwardTap,
 	// OpenExecTap: direction-independent like OpenForwardTap — reading an
 	// exec's stdin is the same power as reading its stdout — so the bit is
-	// known before the registry lookup. Visibility and scope are in the handler.
+	// known before the registry lookup. Its scope is checked in the handler.
 	protocol.TaskControlKind_OpenExecTap: protocol.Capability_ExecTap,
 	// set_parent: the bit is the central gate's; the reach is the handler's
 	// (gate.Principal.RequireReparent): the operator, or a task only inside
@@ -527,7 +527,7 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 		n.Later = append(n.Later, scheduleBinding)
 	case protocol.TaskControlKind_KillPortForward:
 		// The bit is ForwardCap of the forward's direction and place, known after the
-		// registry lookup; the refusal names that bit.
+		// registry lookup. Never PermissionDenied, as ExecRunKill below.
 		n.Later = append(n.Later, Later{ID: LaterForwardDirection, What: "forward direction", Possible: ForwardPortCaps |
 			protocol.Capability_ForwardLink})
 	case protocol.TaskControlKind_ExecRunKill:

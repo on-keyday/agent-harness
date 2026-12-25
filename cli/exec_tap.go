@@ -45,7 +45,7 @@ func (c *Client) OpenExecTap(ctx context.Context, execID uint64, opts ExecTapOpt
 	switch r.Status {
 	case protocol.OpenExecTapStatus_Ok:
 	case protocol.OpenExecTapStatus_NoSuchExec:
-		return nil, fmt.Errorf("exec tap: no such exec %d (unknown, ended, or not visible to you)", execID)
+		return nil, fmt.Errorf("exec tap: no such exec %d (unknown, ended, or outside your exec_tap scope)", execID)
 	default:
 		return nil, fmt.Errorf("exec tap: server error (status=%v)", r.Status)
 	}

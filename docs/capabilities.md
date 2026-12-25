@@ -173,6 +173,24 @@ and prompt of the newest pruned tasks in `prune`'s scope: `--scope none
 --scope-for prune=global` shows them whosever they were, though `ls` shows its
 holder no other task.
 
+`forward tap`, `exec tap`, `forward kill` and `exec kill` name a forward or an
+exec, not a task, and go by the same rule as those listings: what decides is
+the scope of the bit (`forward_tap`; `exec_tap`; the forward's or the exec's own
+direction and place), and its condition, not whether the caller sees the task.
+An id outside that scope answers as one that names nothing, *no such forward* /
+*no such exec*, and so does a kill without the bit; a tap without its bit is
+`permission denied` whatever the id. A forward in scope but outside the bit's
+condition is refused as that; an exec there is *no such exec*.
+Until 2026-12-25 the two taps and `forward kill` also needed the task to be
+visible: **a bit granted before then over more tasks than its holder sees
+(`--scope none --scope-for forward_tap=subtree`) becomes usable once the server
+is updated**, with no new grant. `caps audit --all --cap forward_tap` (or
+`exec_tap`, or a forward bit) lists the holders and their scope; `--all` adds
+the ended tasks, which keep the grant when resumed.
+
+`exec_resize` is the other way round: a resize happens inside an attach, so it
+needs an attach bit over the session as well.
+
 Both halves are editable from every surface: `--scope` on the CLI and on the
 TUI and WebUI command lines takes the whole grammar, and the **WebUI spawn form / re-grant
 dialog** and the **TUI `a` picker** each carry a visibility rank row

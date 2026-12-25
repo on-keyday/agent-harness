@@ -70,22 +70,23 @@ func forwardFactsObject(f ForwardFacts) authority.Object {
 }
 
 // RequireForward is KillPortForward's check of the forward it names.
-// Visibility FIRST, then the capability: denying on a missing bit for a
-// forward the caller cannot see would answer "exists, but not yours" — and
-// with ids coming from a dense next++ counter, that is exactly the
-// enumeration oracle the no_such_forward rule exists to close. The bit's
-// scope is checked with its condition left out (a forward VISIBLE through
-// the visibility rank may still belong to a task outside the ACTION scope,
-// and the two are deliberately different sets), then the condition against
-// the registration's host and port (grant conditions C14).
+// What the caller sees of tasks is not asked (operator, 2026-12-25): the
+// range of the bit decides, as it does for a row of `forward ls`.
+//
+// Out of that range answers NotFound, a missing bit included, as RequireExec
+// does: ids come from a dense next++ counter, so any other answer would say
+// "exists, but not yours" and enumerate them. The range is checked with the
+// bit's condition left out, then the condition against the registration's host
+// and port (grant conditions C14), so a forward outside the condition on a
+// task in reach is answered as that.
 func (p Principal) RequireForward(id uint64) (Permit[ForwardDirection], Verdict) {
 	f, ok := p.f.ForwardOf(id)
-	if !ok || !p.Visible(f.TaskHex) {
+	if !ok {
 		return Permit[ForwardDirection]{}, notFound()
 	}
 	need := authority.ForwardCap(f.Direction, f.Host)
 	if !p.Has(need) || !p.InScopeIgnoringCondition(need, f.TaskHex) {
-		return Permit[ForwardDirection]{}, denied(need)
+		return Permit[ForwardDirection]{}, notFound()
 	}
 	if !p.AuthorizeObject(need, f.TaskHex, forwardFactsObject(f)) {
 		return Permit[ForwardDirection]{}, outsideCondition()

@@ -170,9 +170,9 @@ var RawStoreAccess = map[string][]string{
 	"TaskStore.restoreProgress":     {"progress_snapshot.go:loadProgressSnapshot"},
 	"TaskStore.tasks":               {"taskstore_reach.go:HasChild", "taskstore_reach.go:Len", "taskstore_reach.go:entry"},
 	"execRegistry.countForTask":     {"read_access.go:execCountFor"},
-	"execRegistry.get":              {"gate_facts.go:ExecOf", "read_access.go:execRegistered", "read_access.go:visibleExec"},
+	"execRegistry.get":              {"gate_facts.go:ExecOf", "read_access.go:execRegistered", "read_access.go:tappableExec"},
 	"execRegistry.list":             {"exec_run.go:DropExecRunsForConn", "exec_run.go:DropExecRunsForRunner", "exec_run.go:visibleExecRuns", "forward_events.go:sweepExecStats"},
-	"portForwardRegistry.get":       {"forward_datagram.go:relayForwardDatagram", "gate_facts.go:ForwardOf", "port_forward.go:handleForwardSetupResult", "port_forward.go:handleRemoteForwardConn", "port_forward_list.go:handleForwardEnded", "port_forward_list.go:killPortForward", "read_access.go:forwardForOpen", "read_access.go:forwardRegistered", "read_access.go:visibleForward", "telemetry.go:fillEndpointDrops"},
+	"portForwardRegistry.get":       {"forward_datagram.go:relayForwardDatagram", "gate_facts.go:ForwardOf", "port_forward.go:handleForwardSetupResult", "port_forward.go:handleRemoteForwardConn", "port_forward_list.go:handleForwardEnded", "port_forward_list.go:killPortForward", "read_access.go:forwardForOpen", "read_access.go:forwardRegistered", "read_access.go:tappableForward", "telemetry.go:fillEndpointDrops"},
 	"portForwardRegistry.list":      {"forward_events.go:runStatsSweeper", "forward_events.go:sweepForwardStats", "port_forward_list.go:DropPortForwardsForConn", "port_forward_list.go:DropRunnerStateForwards", "port_forward_list.go:reapTaskPortForwards", "port_forward_list.go:visiblePortForwards"},
 	"portForwardRegistry.snapshot":  {"server.go:DumpTrsfState"},
 }

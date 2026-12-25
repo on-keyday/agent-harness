@@ -10,26 +10,18 @@ import (
 // handleOpenExecTap attaches a tap to one exec and answers with the stream its
 // records arrive on.
 //
-// The three gates of handleOpenForwardTap, in the same order and for the same
-// reasons:
+// The two gates of handleOpenForwardTap, for the same reasons:
 //
 //  1. Holding exec_tap — checked before dispatch off authority.CentralCap, answered with
 //     PermissionDenied rather than a status here.
-//  2. Visibility — an id the caller cannot see answers no_such_exec, the same
-//     answer an unknown id gets. Exec ids come from a dense next++ counter, so a
-//     distinguishable refusal would be an enumeration oracle.
-//  3. Scope — an exec visible through a global visibility rank may still belong
-//     to a task outside the caller's ACTION scope. inScope rather than
-//     authorize: the hasCap half has already run in (1).
+//  2. Its scope (tappableExec) — an exec of a task outside it answers
+//     no_such_exec, the same answer an unknown id gets.
 func (h *TaskHandler) handleOpenExecTap(conn ConnHandle, req *protocol.OpenExecTapRequest, p gate.Principal) protocol.OpenExecTapResponse {
 	errResp := func(s protocol.OpenExecTapStatus) protocol.OpenExecTapResponse {
 		return protocol.OpenExecTapResponse{Status: s}
 	}
-	e, ok := h.visibleExec(p, req.ExecId)
+	e, ok := h.tappableExec(p, req.ExecId)
 	if !ok {
-		return errResp(protocol.OpenExecTapStatus_NoSuchExec)
-	}
-	if !p.InScope(requiredCentral(protocol.TaskControlKind_OpenExecTap), e.taskIDHex) {
 		return errResp(protocol.OpenExecTapStatus_NoSuchExec)
 	}
 	if conn == nil {

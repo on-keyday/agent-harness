@@ -2009,16 +2009,15 @@ finally:
         print("PASS", "kept-condition/range/operator-widen-allowed", flush=True)
 
     def widened_visibility():
-        # What a re-grant that writes no condition and no range, only what the
-        # child SEES, makes usable. RECORDED, NOT DECIDED (2026-12-25): refusing
-        # it, warning of it or keeping it is an open question, so an allowed
-        # case here says what the server does now, not what it should do.
+        # What the child SEES decides nothing for forward_tap, exec_tap and
+        # `forward kill` (decided 2026-12-25): the range of the bit does, before
+        # and after a re-grant that widens only the visibility.
         #
         # The operator gave the child bits over its subtree that the actor
-        # neither holds nor may delegate, and a view of itself alone. forward_tap,
-        # exec_tap, `forward kill` and set-parent find their target among the
-        # tasks the child sees; a resize happens inside an attach, which needs
-        # exec_view (the one bit here the actor may grant) over the task.
+        # neither holds nor may delegate, and a view of itself alone. set-parent
+        # still finds its target among the tasks the child sees; that is
+        # recorded here, not decided. A resize happens inside an attach, which
+        # needs exec_view (the one bit here the actor may grant) over the task.
         given = "forward_tap,exec_tap,forward_local,reparent,exec_resize"
         ranges = ["--scope-for", given + "=subtree"]
 
@@ -2031,11 +2030,22 @@ finally:
                       marker if usable else None, request_fn=bounded(marker, task=kid) if marker else as_kid,
                       unchanged=not (usable and changes))
             assert usable or re.search("no such|not found|required capability|denied", r["out"] + r["err"]), (label, r)
+            return r
 
-        def child_uses(label, found, resizes, outside=False):
-            """outside: also a task the child sees by now but the operator's range does not hold."""
-            uses(label + "/forward-tap", found, ["forward", "tap", "--raw", "--dir", "from-target", forward], "forward-tap-marker")
-            uses(label + "/exec-tap", found, ["exec", "tap", "--raw", "--chan", "stdout", running], "exec-tap-marker")
+        def child_uses(label, found, resizes):
+            """found: set-parent finds the grandchild, which the child has to see for it."""
+            for name, there, not_mine, argv, marker in (
+                    ("forward-tap", forward, other_forward, ["forward", "tap", "--raw", "--dir", "from-target"], "forward-tap-marker"),
+                    ("exec-tap", running, other_running, ["exec", "tap", "--raw", "--chan", "stdout"], "exec-tap-marker"),
+                    ("forward-kill", None, other_forward, ["forward", "kill"], None)):
+                if there:
+                    uses(label + "/" + name, True, [*argv, there], marker)
+                # A task outside the operator's range, seen by the child in the
+                # rank route: refused, and as an id that names nothing is.
+                answers = [(r["code"], (r["out"] + r["err"]).replace(i, "ID")) for i, r in
+                           ((i, uses(label + "/" + which + "-" + name, False, [*argv, i], marker))
+                            for which, i in (("outside-range", not_mine), ("no-such", "987654321")))]
+                assert answers[0] == answers[1], (label, name, answers)
             uses(label + "/set-parent", found, ["caps", "set-parent", "--parent", sibling, grandchild], changes=True)
             assert c.state()[grandchild]["created_by"] == (sibling if found else kid), label
             op("caps", "set-parent", "--parent", kid, grandchild)
@@ -2046,15 +2056,16 @@ finally:
             seen = op("session", "exec", grandchild, "stty size")
             assert ((str(rows) + " 110") in seen) == resizes, (label, seen)
             with tappable_forward(grandchild) as doomed:
-                uses(label + "/forward-kill", found, ["forward", "kill", doomed])
+                uses(label + "/forward-kill", True, ["forward", "kill", doomed])
                 left = [str(json.loads(line)["forward_id"]) for line in op("forward", "ls", "--json").splitlines()]
-                assert (doomed in left) == (not found), (label, doomed, left)
-            if outside:
-                uses(label + "/outside-range-forward-tap", False,
-                     ["forward", "tap", "--raw", "--dir", "from-target", other_forward], "forward-tap-marker")
-                uses(label + "/outside-range-exec-tap", False,
-                     ["exec", "tap", "--raw", "--chan", "stdout", other_running], "exec-tap-marker")
-                uses(label + "/outside-range-forward-kill", False, ["forward", "kill", other_forward])
+                assert doomed not in left and other_forward in left, (label, doomed, left)
+
+        def lists_own_range():
+            """`exec ls` also shows the exec this very question runs in."""
+            seen = [{str(json.loads(line)[key]) for line in as_kid(verb, "ls", "--json")["out"].splitlines()}
+                    for verb, key in (("forward", "forward_id"), ("exec", "exec_id"))]
+            assert forward in seen[0] and other_forward not in seen[0], seen
+            assert running in seen[1] and other_running not in seen[1], seen
 
         def restore(rank="subtree"):
             op("caps", "set", kid, "--caps", given + ",exec_view", "--scope", "none", "--scope-for", given + "=" + rank)
@@ -2085,9 +2096,8 @@ finally:
             # nothing more and changes nothing the child can do.
             check("kept-visibility/same-scope-allowed", ["caps", "set", kid, "--scope", "none", *ranges], True)
             child_uses("same-scope", False, False)
-            # The row `forward ls` prints is read through forward_tap's range
-            # already, so the id was never hidden from this child.
-            assert forward in [str(json.loads(line)["forward_id"]) for line in as_kid("forward", "ls", "--json")["out"].splitlines()]
+            # The listings go by the same range: the one in it, not the other.
+            lists_own_range()
 
             for route, written, resizes in routes:
                 r = check("kept-visibility/" + route + "/what-if-allowed", ["caps", "what-if", kid, *written], True)
@@ -2104,7 +2114,8 @@ finally:
                     assert "warning" not in r["out"] + r["err"], (route, verb, r)
                     row = c.state()[kid]
                     assert all(row["scope_by_cap"][b] == "subtree" for b in given.split(",")), row
-                    child_uses(route + "/" + verb, True, resizes, outside=route == "rank")
+                    child_uses(route + "/" + verb, True, resizes)
+                    lists_own_range()
                     assert (target in [t["id"] for t in json.loads(as_kid("ls", "--json")["out"])["tasks"]]) == (route == "rank")
 
             # A range above the actor's delegate-scope cannot be written again,
@@ -2120,6 +2131,44 @@ finally:
                       "you cannot undo this range change yourself", unchanged=False)
             assert "visib" not in r["out"] + r["err"], r
             child_uses("range-narrowed", True, False)
+
+            # A tap already open ends when its bit's range no longer holds the
+            # task, the visibility being `none` before and after. The control:
+            # the same scope written again leaves it open.
+            for name, bit, argv, ls, key, obj in (
+                    ("forward-tap", "forward_tap", ["forward", "tap", "--json"], "forward", "forward_id", forward),
+                    ("exec-tap", "exec_tap", ["exec", "tap", "--json"], "exec", "exec_id", running)):
+                def taps():
+                    return next(e["taps"] for e in map(json.loads, op(ls, "ls", "--json").splitlines()) if str(e[key]) == obj)
+
+                def wait_taps(n):
+                    end = time.monotonic() + 10
+                    while taps() != n:
+                        assert time.monotonic() < end, (name, "taps", taps(), "want", n, said.read_bytes()[-300:] if said else "")
+                        time.sleep(.1)
+
+                said = None
+                restore()
+                wait_taps(0)
+                # Its output goes to a file: a pipe nobody reads would fill.
+                said = root / ("authz-open-" + name + ".log")
+                with said.open("wb") as out:
+                    reader = subprocess.Popen(c.cli + ["exec", kid, c.cli[0], *argv, obj], stdout=out, stderr=out)
+                try:
+                    wait_taps(1)
+                    restore()
+                    time.sleep(1)
+                    assert taps() == 1 and reader.poll() is None, (name, "closed by a write that narrows nothing")
+                    rest = ",".join(b for b in given.split(",") if b != bit)
+                    op("caps", "set", kid, "--caps", given + ",exec_view", "--scope", "none",
+                       "--scope-for", rest + "=subtree", "--scope-for", bit + "=none")
+                    wait_taps(0)
+                    reader.wait(timeout=10)
+                finally:
+                    if reader.poll() is None:
+                        reader.terminate()
+                        reader.wait(timeout=5)
+                print("PASS kept-visibility/open-" + name + "-ends-when-its-range-narrows", flush=True)
         for task in (kid, grandchild, sibling):
             op("cancel", task)
 

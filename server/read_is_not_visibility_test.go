@@ -192,3 +192,46 @@ func TestForwardLsIsOpenedByTheDirectionsBitOrTap(t *testing.T) {
 		})
 	}
 }
+
+// The other direction (operator, 2026-12-25): a task inside the bit's scope
+// that the caller does not SEE is tapped, and its forward stopped, all the same.
+func TestTapsAndForwardKillDoNotAskVisibility(t *testing.T) {
+	e := newSchedEnv(t)
+	stranger := e.running(t, protocol.RunMode_Background, "")
+	bits := protocol.Capability_ForwardTap | protocol.Capability_ExecTap | protocol.Capability_ForwardLocal
+	for _, vis := range []protocol.ScopeBase{protocol.ScopeBase_None, protocol.ScopeBase_Global} {
+		t.Run("visibility "+vis.String(), func(t *testing.T) {
+			agent, id := e.agent(t, authority.Grant{Caps: bits, Scope: authority.Scope{Base: protocol.ScopeBase_None}})
+			// In range as its child, not as an ids: entry: an id a grant names
+			// is in the visible set whatever the rank.
+			other := e.running(t, protocol.RunMode_Background, id)
+			setScope(t, e.h, id, authority.Scope{Base: protocol.ScopeBase_None, VisBase: vis, VisBasePresent: true,
+				Overrides: []authority.ScopeOverride{{Caps: bits, Base: protocol.ScopeBase_Subtree}}})
+			p := pOf(e.h, e.connIDOf(agent))
+			if p.Visibility().Has(other) != (vis == protocol.ScopeBase_Global) {
+				t.Fatal("test setup: the visibility rank does not decide whether the task is seen")
+			}
+			for task, reached := range map[string]bool{other: true, stranger: false} {
+				pf := &portForward{direction: protocol.PortForwardDirection_Local, taskIDHex: task,
+					control: newRecordingBidiStream(10), clientCxn: &fakeConn{nextStreamID: 700}}
+				fid := e.h.pforwards().add(pf)
+				run := &execRun{taskIDHex: task, argv: []string{"cat"}, control: newRecordingBidiStream(1)}
+				e.h.execs().add(run)
+
+				if _, ok := e.h.tappableForward(p, fid); ok != reached {
+					t.Errorf("forward tap: in reach = %v, want %v", ok, reached)
+				}
+				if _, ok := e.h.tappableExec(p, run.execID); ok != reached {
+					t.Errorf("exec tap: in reach = %v, want %v", ok, reached)
+				}
+				want := protocol.KillPortForwardStatus_NoSuchForward
+				if reached {
+					want = protocol.KillPortForwardStatus_Ok
+				}
+				if st := e.h.killPortForward(forwardPermit(p, fid), fid); st != want {
+					t.Errorf("forward kill: %v, want %v", st, want)
+				}
+			}
+		})
+	}
+}

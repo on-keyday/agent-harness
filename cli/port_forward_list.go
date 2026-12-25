@@ -121,7 +121,7 @@ func killStatusError(s protocol.KillPortForwardStatus, id uint64) error {
 	case protocol.KillPortForwardStatus_Ok:
 		return nil
 	case protocol.KillPortForwardStatus_NoSuchForward:
-		return fmt.Errorf("forward kill: no such forward %d", id)
+		return fmt.Errorf("forward kill: no such forward %d (unknown, or not in the scope of a forward bit you hold for its direction and place)", id)
 	case protocol.KillPortForwardStatus_OutsideCondition:
 		return fmt.Errorf("forward kill: forward %d's host and port are outside the grant condition on your forward bit (whoami: conditions=)", id)
 	}

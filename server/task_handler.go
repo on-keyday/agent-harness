@@ -854,15 +854,12 @@ func (h *TaskHandler) serveKillPortForward(c *call) {
 		slog.Error("TaskHandler: KillPortForward variant is nil")
 		return
 	}
-	// The check (visibility first, then the bit, then the condition) is
-	// RequireForward's; the kill touches only the forward it admitted (B1).
+	// The check (the bit and its scope, then the condition) is
+	// RequireForward's, which never says Denied; the kill touches only the forward it admitted (B1).
 	var killStatus protocol.KillPortForwardStatus
 	switch p, v := c.RequireForward(kr.ForwardId); v.Kind {
 	case gate.Allowed:
 		killStatus = h.killPortForward(p, kr.ForwardId)
-	case gate.Denied:
-		h.denyTaskControl(conn, req.Header.Kind, req.Header.RequestId, v.Report)
-		return
 	case gate.OutsideCondition:
 		killStatus = protocol.KillPortForwardStatus_OutsideCondition
 	default:
