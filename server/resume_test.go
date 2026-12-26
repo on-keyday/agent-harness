@@ -15,12 +15,12 @@ import (
 // returned snapshot reflects the reset state.
 func TestResumeFromTerminal(t *testing.T) {
 	tasks := NewTaskStore()
-	id := tasks.Create("/repo", "old prompt", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "runnerA", protocol.RunnerSelector{}, []string{"--A"}, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := tasks.Create("/repo", "old prompt", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "runnerA", protocol.RunnerSelector{}, []string{"--A"}, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	// Drive task through Assign + Finish to a terminal state.
 	tasks.Assign(id, testRunnerID("runnerA"), RunnerHost{}, "/wt", nil, false)
 	tasks.Finish(id, 0, nil) // Succeeded
 
-	got, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "new prompt", []string{"--B"}, protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}, "runnerB", protocol.ClientKind_Unspecified, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
+	got, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "new prompt", []string{"--B"}, protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}, "runnerB", protocol.CallerOf(protocol.CallerKind_Unspecified), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
 	if err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
@@ -55,17 +55,17 @@ func TestResumeRejectsNonTerminal(t *testing.T) {
 	tasks := NewTaskStore()
 
 	t.Run("queued", func(t *testing.T) {
-		id := tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
-		_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "x", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Unspecified, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
+		id := tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+		_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "x", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Unspecified), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
 		if err != ResumeErrNotTerminal {
 			t.Errorf("got %v, want ResumeErrNotTerminal", err)
 		}
 	})
 
 	t.Run("running", func(t *testing.T) {
-		id := tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+		id := tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 		tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "/wt", nil, false)
-		_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "x", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Unspecified, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
+		_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "x", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Unspecified), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
 		if err != ResumeErrNotTerminal {
 			t.Errorf("got %v, want ResumeErrNotTerminal", err)
 		}
@@ -74,7 +74,7 @@ func TestResumeRejectsNonTerminal(t *testing.T) {
 
 func TestResumeRejectsUnknown(t *testing.T) {
 	tasks := NewTaskStore()
-	_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "00000000000000000000000000000000", "x", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Unspecified, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
+	_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "00000000000000000000000000000000", "x", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Unspecified), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
 	if err != ResumeErrNotFound {
 		t.Errorf("got %v, want ResumeErrNotFound", err)
 	}
@@ -87,7 +87,7 @@ func TestResumeRejectsUnknown(t *testing.T) {
 // user asked for.
 func TestResumeConcurrentSingleWinner(t *testing.T) {
 	tasks := NewTaskStore()
-	id := tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "/wt", nil, false)
 	tasks.Finish(id, 0, nil)
 
@@ -103,7 +103,7 @@ func TestResumeConcurrentSingleWinner(t *testing.T) {
 	for i := 0; i < N; i++ {
 		go func() {
 			defer wg.Done()
-			_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "x", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Unspecified, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
+			_, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "x", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Unspecified), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{})
 			switch err {
 			case nil:
 				atomic.AddInt32(&successes, 1)

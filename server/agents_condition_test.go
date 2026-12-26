@@ -45,7 +45,7 @@ func startScopeOf(t *testing.T, list string, bits ...protocol.Capability) author
 // boundCaller is a task holding caps over scope, and its connection.
 func boundCaller(t *testing.T, h *TaskHandler, port string, caps protocol.Capability, scope authority.Scope) (objproto.ConnectionID, string) {
 	t.Helper()
-	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope}, "claude")
 	cid := objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")
 	recordTask(t, h, cid, id)
@@ -62,7 +62,7 @@ func agentsRunner(t *testing.T, h *TaskHandler, profiles ...string) {
 
 func openAs(h *TaskHandler, cid objproto.ConnectionID, oi *protocol.OpenInteractiveRequest, prompt string) protocol.OpenInteractiveResponse {
 	p := pOf(h, cid)
-	resp, _ := h.handleOpenInteractive(p, p.Held(), nil, oi, protocol.ClientKind_Agent, prompt)
+	resp, _ := h.handleOpenInteractive(p, p.Held(), nil, oi, protocol.CallerOf(protocol.CallerKind_Agent), prompt)
 	return resp
 }
 
@@ -152,7 +152,7 @@ func TestResumeUnderAnAgentSet(t *testing.T) {
 	h := newTestHandler(t)
 	agentsRunner(t, h, "claude", "bash")
 	ended := func(agent string, args []string) string {
-		id := h.Tasks.Create("/r", "first", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		id := h.Tasks.Create("/r", "first", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, args, authority.Grant{Scope: authority.DefaultScope()}, agent)
 		h.Tasks.Assign(id, testRunnerID("R"), RunnerHost{}, "/wt", nil, false)
 		h.Tasks.Finish(id, 0, nil)
@@ -216,7 +216,7 @@ func TestTaskStoreRefusesAStartNobodyJudged(t *testing.T) {
 	cid := objproto.MustParseConnectionID("ws:127.0.0.1:9621-1")
 	run := RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}}
 	create := func(by protocol.TaskID, agent string) error {
-		_, err := h.Tasks.CreateWithinLimits(nil, "/r", "go", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, by, "",
+		_, err := h.Tasks.CreateWithinLimits(nil, "/r", "go", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), by, "",
 			protocol.RunnerSelector{}, nil, authority.Grant{}, agent, run)
 		return err
 	}
@@ -235,7 +235,7 @@ func TestTaskStoreRefusesAStartNobodyJudged(t *testing.T) {
 
 	id := endedBG(t, h, protocol.TaskKind_Interactive)
 	resume := func(by gate.Permit[gate.ResumeTarget], agent string) error {
-		_, err := h.Tasks.Resume(gate.ResumeBy(by), nil, id, "go", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Agent,
+		_, err := h.Tasks.Resume(gate.ResumeBy(by), nil, id, "go", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Agent),
 			GrantUpdate{}, protocol.TaskKind_Interactive, agent, taskIDFromHex(creator), false, run)
 		return err
 	}
@@ -258,7 +258,7 @@ func TestTaskStoreRefusesAStartNobodyJudged(t *testing.T) {
 func TestAgentSetOnResumeLeavesRegrantReach(t *testing.T) {
 	h := newTestHandler(t)
 	cid, id := boundCaller(t, h, "9631", agResume, startScopeOf(t, "bash", agResume))
-	kid := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, taskIDFromHex(id), "",
+	kid := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), taskIDFromHex(id), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "claude")
 	if !pOf(h, cid).ResumeTargetAllowed(false, kid) {
 		t.Error("a condition on which agent is started took away the reach over the child")
@@ -340,7 +340,7 @@ func TestScheduleUnderAnAgentSet(t *testing.T) {
 // also under a name no runner offers: the task is made and waits.
 func TestTimerFiringIsNotJudgedAgain(t *testing.T) {
 	s, _ := newFireServer(t, t.TempDir())
-	creator := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	creator := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: agSpawn, Scope: startScopeOf(t, "bash", agSpawn)}, "bash")
 	s.registry.Add(&RunnerEntry{ID: tcid("R"), Identity: testRunnerID("R"), Hostname: "h", AllowedRoots: []string{"/repo"},
 		AgentProfiles: []string{"bash"}, MaxTasks: 4, ActiveTasks: map[string]struct{}{}, ConnectedAt: time.Now(), LastTaskActivity: time.Now(), Conn: stubConn{}})
@@ -363,13 +363,13 @@ func TestTimerFiringIsNotJudgedAgain(t *testing.T) {
 // a refusal leaves the issue open with no task.
 func TestIssueDecideUnderAnAgentSet(t *testing.T) {
 	s := newIssueServer(t, t.TempDir())
-	decider := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	decider := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: agSpawn | agResume, Scope: startScopeOf(t, "claude+args:-v", agSpawn, agResume)}, "claude")
 	cid := objproto.MustParseConnectionID("ws:127.0.0.1:9641-1")
 	recordTask(t, s.taskHandler, cid, decider)
 	p := pOf(s.taskHandler, cid)
 	input := func(task string) IssueDecideInput {
-		in := IssueDecideInput{Proposal: -1, Text: "go", DeciderKind: protocol.ClientKind_Agent, Decider: taskIDFromHex(decider), Task: task}
+		in := IssueDecideInput{Proposal: -1, Text: "go", DeciderCaller: protocol.CallerOf(protocol.CallerKind_Agent), Decider: taskIDFromHex(decider), Task: task}
 		var ok bool
 		if task == "" {
 			in.Permit, ok = gate.FromDecision(p, authority.Grant{}, false)

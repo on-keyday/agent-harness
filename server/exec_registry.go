@@ -39,10 +39,10 @@ type execRun struct {
 	control   trsf.SendStream
 	// data is the client's end of the exec's data stream, for
 	// DropExecRunsForRunner to close; the splice owns it otherwise.
-	data       trsf.BidirectionalStream
-	clientCID  objproto.ConnectionID
-	clientGen  uint64 // the connection generation that started it
-	clientKind protocol.ClientKind
+	data      trsf.BidirectionalStream
+	clientCID objproto.ConnectionID
+	clientGen uint64 // the connection generation that started it
+	caller    protocol.Caller
 	// pty: the exec runs under a terminal (ExecRunRequest.pty). Fixed at open;
 	// the listing reports it so a row whose stderr stays 0 says why.
 	pty bool

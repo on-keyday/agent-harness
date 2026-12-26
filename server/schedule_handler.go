@@ -1014,13 +1014,13 @@ func (h *TaskHandler) scheduleEditChecked(state gate.Permit[gate.ScheduleState],
 		}
 		next.NextAt = n
 	}
-	next.EditedAt, next.EditedBy, next.EditedByKind = now, actorHex(who.Principal), h.lookupClientKind(who.cid)
+	next.EditedAt, next.EditedBy, next.EditedByCaller = now, actorHex(who.Principal), h.lookupCaller(who.cid)
 
 	apply := func(sc *Schedule) error {
 		sc.Cron, sc.TZ, sc.Repo, sc.Agent, sc.Selector = next.Cron, next.TZ, next.Repo, next.Agent, next.Selector
 		sc.Prompt, sc.ExtraArgs, sc.ResumeConversation = next.Prompt, next.ExtraArgs, next.ResumeConversation
 		sc.Kind, sc.Run, sc.Grant = next.Kind, next.Run, next.Grant
-		sc.EditedAt, sc.EditedBy, sc.EditedByKind = next.EditedAt, next.EditedBy, next.EditedByKind
+		sc.EditedAt, sc.EditedBy, sc.EditedByCaller = next.EditedAt, next.EditedBy, next.EditedByCaller
 		if d.timeChange {
 			sc.NextAt = next.NextAt
 		}
@@ -1239,7 +1239,7 @@ func historyEntryWire(e HistoryEntry) protocol.ScheduleHistoryEntry {
 	w := protocol.ScheduleHistoryEntry{
 		Outcome: e.Outcome, DueAt: unixNano(e.DueAt), At: unixNano(e.At),
 		QueuedAt: unixNano(e.QueuedAt), StartedAt: unixNano(e.StartedAt), EndedAt: unixNano(e.EndedAt),
-		EndReason: e.EndReason, ByKind: e.ByKind, By: taskIDFromHex(e.By),
+		EndReason: e.EndReason, ByCaller: e.ByCaller, By: taskIDFromHex(e.By),
 	}
 	w.SetMessage([]byte(e.Message))
 	return w
@@ -1299,7 +1299,7 @@ func (h *TaskHandler) scheduleDetail(who caller, id protocol.ScheduleID) (*proto
 		Scope: sc.Grant.Scope.ToWire(), DelegateScope: sc.Grant.DelegateScope.ToWire(),
 		SpawnDepth: sc.Grant.SpawnDepth, MaxDescendants: sc.Grant.MaxDescendants,
 		Creator: taskIDFromHex(sc.Creator), CreatedAt: unixNano(sc.CreatedAt), EditedAt: unixNano(sc.EditedAt),
-		EditedByKind: sc.EditedByKind, EditedBy: taskIDFromHex(sc.EditedBy),
+		EditedByCaller: sc.EditedByCaller, EditedBy: taskIDFromHex(sc.EditedBy),
 	}
 	d.SetResumeConversation(sc.ResumeConversation)
 	d.Kind = sc.runKind()
@@ -1345,7 +1345,7 @@ func scheduleSelfHex(sc Schedule) string {
 //
 // p is S-D15's unbind permit for taskHex (RequireUnbind); without it nothing
 // is unbound.
-func (h *TaskHandler) unbindSchedule(p gate.Permit[gate.ScheduleBinding], taskHex string, by protocol.ClientKind, actor protocol.TaskID) {
+func (h *TaskHandler) unbindSchedule(p gate.Permit[gate.ScheduleBinding], taskHex string, by protocol.Caller, actor protocol.TaskID) {
 	if !p.Covers(taskHex, 0) {
 		slog.Error("schedule unbind without a permit covering the task", "task", taskHex)
 		return
@@ -1369,7 +1369,7 @@ func (h *TaskHandler) unbindSchedule(p gate.Permit[gate.ScheduleBinding], taskHe
 				return false
 			}
 			sc.State, sc.TaskID = protocol.ScheduleTaskState_Unbound, ""
-			sc.appendHistory(HistoryEntry{Outcome: protocol.ScheduleOutcome_Unbound, At: at, TaskID: taskHex, ByKind: by, By: by16})
+			sc.appendHistory(HistoryEntry{Outcome: protocol.ScheduleOutcome_Unbound, At: at, TaskID: taskHex, ByCaller: by, By: by16})
 			return true
 		})
 		if err != nil {

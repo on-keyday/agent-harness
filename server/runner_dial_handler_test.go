@@ -148,7 +148,7 @@ func TestRunnerDialCapabilities(t *testing.T) {
 	f.enroll(t, op, k, "")
 	// A task holding runner_enroll but not runner_admin is refused.
 	agent := keyVerbConn(f.h)
-	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_RunnerEnroll}, "")
 	f.h.recordIdentity(agent.ConnectionID(), f.h.connGenOf(agent.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	r := protocol.RunnerDialAddRequest{}

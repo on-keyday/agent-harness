@@ -19,7 +19,7 @@ import (
 func TestCredentialEndAfterRekeyKeepsTheNewHolder(t *testing.T) {
 	s := credentialBoardServer(t)
 	id, tid, _ := credentialOnBoard(t, s, authority.Grant{Caps: protocol.Capability_FileRead}, 9640)
-	target := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	target := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	runnerConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9649-1")}
 	newGrant := [16]byte{0x4e}
 

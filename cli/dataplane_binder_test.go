@@ -23,8 +23,8 @@ func TestDataPlaneHelloCarriesNoGrantID(t *testing.T) {
 	if err := req.DecodeExact(data[1:]); err != nil {
 		t.Fatal(err)
 	}
-	if req.Role != protocol.AuthRole_Client || req.ClientHello() == nil || req.ClientHello().Kind != protocol.ClientKind_DataPlane {
-		t.Fatalf("role=%v hello=%+v", req.Role, req.ClientHello())
+	if req.Role != protocol.AuthRole_DataPlane || req.DataPlaneInfo() == nil {
+		t.Fatalf("role=%v info=%+v", req.Role, req.DataPlaneInfo())
 	}
 	want, _ := connauth.ComputePSKBinder(grant[:], tr)
 	if !bytes.Equal(req.Binder, want) {

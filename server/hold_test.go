@@ -42,7 +42,7 @@ func replayInto(t *testing.T, path string) *TaskStore {
 
 func runningTask(t *testing.T, s *TaskStore, runner protocol.RunnerID) string {
 	t.Helper()
-	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -498,7 +498,7 @@ func TestHoldAndReadoptPublishTheSettledStatus(t *testing.T) {
 			s, _ := storeWithWAL(t)
 			var rid protocol.RunnerID
 			rid.Id[0] = 0xab
-			id := s.Create("/repo", "p", tc.kind, protocol.ClientKind_Unspecified,
+			id := s.Create("/repo", "p", tc.kind, protocol.CallerOf(protocol.CallerKind_Unspecified),
 				protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 				"")
 
@@ -548,7 +548,7 @@ func TestReadoptLeavesASessionDetached(t *testing.T) {
 	srv := &Server{tasks: store, registry: NewRegistry(), cfg: Config{Logger: slog.Default(), DataDir: t.TempDir()}}
 	var rid protocol.RunnerID
 	rid.Id[0] = 0xaa
-	id := store.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	id := store.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 

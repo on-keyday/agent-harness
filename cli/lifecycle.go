@@ -36,7 +36,7 @@ func (c *Client) LifecycleSet(ctx context.Context, st protocol.LifecycleState, r
 // LifecycleSet (package-level) dials an agent connection for one call — the
 // short-lived harness-cli a hook runs.
 func LifecycleSet(ctx context.Context, peerCID objproto.ConnectionID, st protocol.LifecycleState, reportedAt int64) (*protocol.LifecycleSetResponse, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}

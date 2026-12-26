@@ -20,7 +20,7 @@ import (
 // server still considers active (Queued/Running/Detached) are skipped with
 // a warning unless force is set.
 func classifyForLocalPrune(ctx context.Context, peerCID objproto.ConnectionID, taskIDs []string, force bool, out io.Writer) ([]string, error) {
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}

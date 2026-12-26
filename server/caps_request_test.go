@@ -141,7 +141,7 @@ func TestPermissionDeniedIsRecorded(t *testing.T) {
 	h.CapsRequests = NewCapsRequestStore()
 	const targetHex = "ee000000000000000000000000000000"
 	pidHex := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_BoardPeer, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{targetHex}}},
 		"")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9703-1")}

@@ -42,7 +42,7 @@ func drainFG(h *TaskHandler, sel protocol.RunnerSelector, agent string) protocol
 	req.SetRepoPath([]byte("/r"))
 	req.SetAgentProfile([]byte(agent))
 	p := pOf(h, objproto.ConnectionID{})
-	resp, _ := h.handleOpenInteractive(p, p.Held(), nil, req, protocol.ClientKind_Cli, "")
+	resp, _ := h.handleOpenInteractive(p, p.Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 	return resp
 }
 
@@ -110,7 +110,7 @@ func TestDrainedRunnerRefusesAResume(t *testing.T) {
 	fg := resumeReq(id, &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive, Selector: hostSel(t, "host-A")})
 	fg.SetRunModeSet(true)
 	p := pOf(h, objproto.ConnectionID{})
-	if r, _ := h.handleOpenInteractive(p, p.Held(), nil, fg, protocol.ClientKind_Cli, ""); r.Status != protocol.OpenInteractiveStatus_RunnerDraining {
+	if r, _ := h.handleOpenInteractive(p, p.Held(), nil, fg, protocol.OperatorOn(protocol.ClientSurface_Cli), ""); r.Status != protocol.OpenInteractiveStatus_RunnerDraining {
 		t.Fatalf("foreground: %v %q", r.Status, r.ErrorMsg)
 	}
 	bg := resumeReq(id, bgOpen("claude"))
@@ -462,7 +462,7 @@ func TestRunnerDrainReach(t *testing.T) {
 	drained := func() bool { g, _ := f.n.reg.Get(e.ID); return g.Draining }
 
 	other := keyVerbConn(f.h)
-	id := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
+	id := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_RunnerAdmin | protocol.Capability_RunnerMaint | protocol.Capability_RunnerView, Scope: authority.Scope{Base: protocol.ScopeBase_Global}}, "")
 	recordTask(t, f.h, other.ConnectionID(), id)
 	if r := drainVerb(t, f.h, other, e.Identity.Hex(), false); r.Kind != protocol.TaskControlKind_PermissionDenied || drained() {

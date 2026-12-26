@@ -57,7 +57,7 @@ func TestPtyResolvedPerMode(t *testing.T) {
 			if c.pty != nil {
 				withPty(oi, *c.pty)
 			}
-			resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.ClientKind_Cli, "p")
+			resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), "p")
 			if resp.Status != protocol.OpenInteractiveStatus_Ok {
 				t.Fatalf("status %v %q", resp.Status, resp.ErrorMsg)
 			}
@@ -81,7 +81,7 @@ func TestPtyWithStreamRefused(t *testing.T) {
 	fg := withPty(detachedOpen(40, 120), true)
 	fg.SetAgentProfile([]byte("claude"))
 	fg.Kind = protocol.TaskKind_Stream
-	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.ClientKind_Cli, "p"); resp.Status != protocol.OpenInteractiveStatus_PtyStream {
+	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.OperatorOn(protocol.ClientSurface_Cli), "p"); resp.Status != protocol.OpenInteractiveStatus_PtyStream {
 		t.Fatalf("foreground: %v", resp.Status)
 	}
 	bg := withPty(bgOpen("claude"), true)
@@ -128,7 +128,7 @@ func TestPtyChoiceSurvivesReplay(t *testing.T) {
 	}
 	store := NewTaskStore()
 	store.SetWAL(w)
-	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "claude",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}, NoPTY: true})
 	if err != nil {
@@ -149,7 +149,7 @@ func TestPtyChoiceSurvivesReplay(t *testing.T) {
 // recordedNoPTY creates a finished task on /r whose last run had no PTY.
 func recordedNoPTY(t *testing.T, h *TaskHandler, on string) string {
 	t.Helper()
-	id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.DefaultScope()},
 		"claude", RunSpec{Mode: protocol.RunMode_Foreground, NoPTY: true})
 	if err != nil {
@@ -202,7 +202,7 @@ func TestPlainResumeTakesModeDefault(t *testing.T) {
 	oi.SetInitialRows(40)
 	oi.SetInitialCols(120)
 	oi.SetAgentProfile([]byte("claude"))
-	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.ClientKind_Cli, ""); resp.Status != protocol.OpenInteractiveStatus_Ok {
+	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), ""); resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("status %v %q", resp.Status, resp.ErrorMsg)
 	}
 	if oer := sentOpenExec(t, rc); oer.NoPty() {
@@ -215,7 +215,7 @@ func TestPlainResumeTakesModeDefault(t *testing.T) {
 func TestListAndEventsCarryNoPTY(t *testing.T) {
 	h := newTestHandler(t)
 	mk := func(noPTY bool) string {
-		id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+		id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "claude",
 			RunSpec{Mode: protocol.RunMode_Foreground, NoPTY: noPTY})
 		if err != nil {
@@ -239,7 +239,7 @@ func TestListAndEventsCarryNoPTY(t *testing.T) {
 
 	s := New(Config{})
 	getEvents := captureTaskEvents(s, topics.TasksStatus())
-	id, err := s.tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id, err := s.tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "claude",
 		RunSpec{Mode: protocol.RunMode_Foreground, NoPTY: true})
 	if err != nil {
@@ -369,7 +369,7 @@ func TestSessionStartGivesTheMuxItsPipeMode(t *testing.T) {
 			rc.nextBidi = newFakeStream(t) // a stream that stays open, so the mux outlives the open
 			oi := withPty(detachedOpen(40, 120), !noPTY)
 			oi.SetAgentProfile([]byte("claude"))
-			resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.ClientKind_Cli, "p")
+			resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), "p")
 			if resp.Status != protocol.OpenInteractiveStatus_Ok {
 				t.Fatalf("status %v %q", resp.Status, resp.ErrorMsg)
 			}

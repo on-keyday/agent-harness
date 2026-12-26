@@ -297,7 +297,7 @@ func RetractedByLabel(m BoardMessage) string {
 
 // BoardTopics lists every topic currently held in the board with aggregate
 // metadata (last seq, last publish time, message count). Requires the caller
-// to hold Capability_BoardObserve; operator connections (ClientKind_Cli with no
+// to hold Capability_BoardObserve; operator connections (role=operator, no
 // principal task) hold Capability_All and pass this gate unconditionally.
 func (c *Client) BoardTopics(ctx context.Context) ([]BoardTopicRow, error) {
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_BoardTopics}}
@@ -559,7 +559,7 @@ func ClearContactsLabel(taskIDHex, topic string, removed int, found bool) string
 // BoardContactsClear is a package-level fresh-dial wrapper for
 // (*Client).BoardContactsClear.
 func BoardContactsClear(ctx context.Context, peerCID objproto.ConnectionID, taskIDHex, topic string) (int, bool, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, false, err
 	}
@@ -571,7 +571,7 @@ func BoardContactsClear(ctx context.Context, peerCID objproto.ConnectionID, task
 // calls (*Client).BoardTopics, and closes the connection. Suitable for
 // short-lived CLI processes; long-lived consumers should hold a *Client.
 func BoardTopics(ctx context.Context, peerCID objproto.ConnectionID) ([]BoardTopicRow, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}
@@ -581,7 +581,7 @@ func BoardTopics(ctx context.Context, peerCID objproto.ConnectionID) ([]BoardTop
 
 // BoardRead is a package-level fresh-dial wrapper for (*Client).BoardRead.
 func BoardRead(ctx context.Context, peerCID objproto.ConnectionID, topic string) ([]BoardMessage, bool, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, false, err
 	}
@@ -591,7 +591,7 @@ func BoardRead(ctx context.Context, peerCID objproto.ConnectionID, topic string)
 
 // BoardReadPage is a package-level fresh-dial wrapper for (*Client).BoardReadPage.
 func BoardReadPage(ctx context.Context, peerCID objproto.ConnectionID, topic string, beforeSeq uint64, limit uint16) ([]BoardMessage, bool, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, false, err
 	}
@@ -601,7 +601,7 @@ func BoardReadPage(ctx context.Context, peerCID objproto.ConnectionID, topic str
 
 // BoardRetain is a package-level fresh-dial wrapper for (*Client).BoardRetain.
 func BoardRetain(ctx context.Context, peerCID objproto.ConnectionID, topic string, ttl time.Duration, forever, clear bool) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -625,7 +625,7 @@ func BoardMembership(ctx context.Context, peerCID objproto.ConnectionID, taskHex
 	if _, err := membershipTask(taskHex, op); err != nil {
 		return err
 	}
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -636,7 +636,7 @@ func BoardMembership(ctx context.Context, peerCID objproto.ConnectionID, taskHex
 // BoardSubscribers is a package-level fresh-dial wrapper for
 // (*Client).BoardSubscribers.
 func BoardSubscribers(ctx context.Context, peerCID objproto.ConnectionID, topic string) ([]BoardSubscriberRow, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}
@@ -646,7 +646,7 @@ func BoardSubscribers(ctx context.Context, peerCID objproto.ConnectionID, topic 
 
 // BoardPurge is a package-level fresh-dial wrapper for (*Client).BoardPurge.
 func BoardPurge(ctx context.Context, peerCID objproto.ConnectionID, topic string, seq uint64) (int, bool, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, false, err
 	}
@@ -656,7 +656,7 @@ func BoardPurge(ctx context.Context, peerCID objproto.ConnectionID, topic string
 
 // BoardRetract is a package-level fresh-dial wrapper for (*Client).BoardRetract.
 func BoardRetract(ctx context.Context, peerCID objproto.ConnectionID, topic string, seq uint64) (bool, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return false, err
 	}
@@ -757,7 +757,7 @@ func (c *Client) BoardWake(ctx context.Context, topic string) (int, error) {
 
 // BoardSend is a package-level fresh-dial wrapper for (*Client).BoardSend.
 func BoardSend(ctx context.Context, peerCID objproto.ConnectionID, p BoardSendParams, payload []byte) (BoardSendResult, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return BoardSendResult{}, err
 	}
@@ -767,7 +767,7 @@ func BoardSend(ctx context.Context, peerCID objproto.ConnectionID, p BoardSendPa
 
 // BoardWake is a package-level fresh-dial wrapper for (*Client).BoardWake.
 func BoardWake(ctx context.Context, peerCID objproto.ConnectionID, topic string) (int, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, err
 	}

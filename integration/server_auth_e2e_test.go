@@ -68,7 +68,7 @@ func TestServerAuthE2E_PinnedClientAcceptsRealServer(t *testing.T) {
 	t.Setenv(connauth.ServerPubKeyEnv, hex.EncodeToString(pub))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("pinned client vs genuine server: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestServerAuthE2E_PinnedClientRefusesImpostor(t *testing.T) {
 	t.Setenv(connauth.ServerPubKeyEnv, hex.EncodeToString(pub))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err == nil {
 		c.Close()
 		t.Fatal("pinned client connected to an impostor")
@@ -101,7 +101,7 @@ func TestServerAuthE2E_UnpinnedClientConnects(t *testing.T) {
 	t.Setenv(connauth.ServerPubKeyEnv, "")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("unpinned client: %v", err)
 	}

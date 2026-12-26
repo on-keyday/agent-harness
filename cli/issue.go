@@ -1265,11 +1265,11 @@ func IssueListGroupedJSON(out io.Writer, groups []verb.IssueGroup, by verb.Issue
 
 // issueWho is who wrote a proposal, decision or history entry: the operator,
 // or a task by its first 8 hex.
-func issueWho(kind protocol.ClientKind, by protocol.TaskID) string {
+func issueWho(c protocol.Caller, by protocol.TaskID) string {
 	if by == (protocol.TaskID{}) {
-		return originStr(kind)
+		return c.Label()
 	}
-	return originStr(kind) + ":" + hex.EncodeToString(by.Id[:4])
+	return c.Label() + ":" + hex.EncodeToString(by.Id[:4])
 }
 
 // IssueDetailText is `issue show`: the body under a label that says whose
@@ -1297,7 +1297,7 @@ func IssueDetailText(d protocol.IssueDetail, now time.Time) string {
 		b.WriteString("(none)\n")
 	}
 	for i, p := range d.Proposals {
-		fmt.Fprintf(&b, "[%d] %s  (by %s)\n", i, issueSafe(string(p.Text), true), issueWho(p.ByKind, p.By))
+		fmt.Fprintf(&b, "[%d] %s  (by %s)\n", i, issueSafe(string(p.Text), true), issueWho(p.ByCaller, p.By))
 	}
 	if line := IssueDecisionLine(d, now); line != "" {
 		b.WriteString(line + "\n")
@@ -1327,7 +1327,7 @@ func IssueDecisionLine(d protocol.IssueDetail, now time.Time) string {
 	if dec.Proposal != 255 {
 		pick = fmt.Sprintf("proposal [%d]", dec.Proposal)
 	}
-	line := fmt.Sprintf("decision: %s by %s %s", pick, issueWho(dec.ByKind, dec.By), issueAgo(dec.At, now))
+	line := fmt.Sprintf("decision: %s by %s %s", pick, issueWho(dec.ByCaller, dec.By), issueAgo(dec.At, now))
 	line += issueRunLabel(dec.Agent, dec.AgentArgs)
 	if len(dec.Text) > 0 {
 		line += fmt.Sprintf(": %s", oneLine(string(dec.Text)))
@@ -1350,7 +1350,7 @@ func issueRunLabel(agent []byte, args protocol.AgentArgs) string {
 func IssueHistoryLines(d protocol.IssueDetail, now time.Time) []string {
 	var out []string
 	for _, h := range d.History {
-		line := fmt.Sprintf("  %s  %s  by %s", issueAgo(h.At, now), EnumWireName(h.Kind.String()), issueWho(h.ByKind, h.By))
+		line := fmt.Sprintf("  %s  %s  by %s", issueAgo(h.At, now), EnumWireName(h.Kind.String()), issueWho(h.ByCaller, h.By))
 		if h.TaskId != (protocol.TaskID{}) {
 			line += "  task=" + hex.EncodeToString(h.TaskId.Id[:4])
 		}
@@ -1364,7 +1364,7 @@ func IssueHistoryLines(d protocol.IssueDetail, now time.Time) []string {
 }
 
 // IssueProposalBy is who wrote proposal p, as `issue show` words it.
-func IssueProposalBy(p protocol.IssueProposal) string { return issueWho(p.ByKind, p.By) }
+func IssueProposalBy(p protocol.IssueProposal) string { return issueWho(p.ByCaller, p.By) }
 
 func orOperator(t protocol.TaskID) string {
 	if t == (protocol.TaskID{}) {
@@ -1374,9 +1374,10 @@ func orOperator(t protocol.TaskID) string {
 }
 
 type issueProposalJSON struct {
-	Text   string `json:"text"`
-	ByKind string `json:"by_kind"`
-	By     string `json:"by,omitempty"`
+	Text      string `json:"text"`
+	ByKind    string `json:"by_kind"`
+	BySurface string `json:"by_surface"`
+	By        string `json:"by,omitempty"`
 }
 
 // Agent / AgentArgs: what the decision's run was started with; agent is ""
@@ -1385,6 +1386,7 @@ type issueDecisionJSON struct {
 	Proposal  *int     `json:"proposal"`
 	Text      string   `json:"text,omitempty"`
 	ByKind    string   `json:"by_kind"`
+	BySurface string   `json:"by_surface"`
 	By        string   `json:"by,omitempty"`
 	At        string   `json:"at"`
 	Agent     string   `json:"agent"`
@@ -1392,12 +1394,13 @@ type issueDecisionJSON struct {
 }
 
 type issueHistoryJSON struct {
-	Kind    string `json:"kind"`
-	At      string `json:"at"`
-	ByKind  string `json:"by_kind"`
-	By      string `json:"by,omitempty"`
-	TaskID  string `json:"task_id,omitempty"`
-	Message string `json:"message,omitempty"`
+	Kind      string `json:"kind"`
+	At        string `json:"at"`
+	ByKind    string `json:"by_kind"`
+	BySurface string `json:"by_surface"`
+	By        string `json:"by,omitempty"`
+	TaskID    string `json:"task_id,omitempty"`
+	Message   string `json:"message,omitempty"`
 	// Agent / AgentArgs: a run's `decided` entry's; "" and [] on every other.
 	Agent     string   `json:"agent"`
 	AgentArgs []string `json:"agent_args"`
@@ -1420,10 +1423,10 @@ func IssueDetailJSON(out io.Writer, d protocol.IssueDetail, _ time.Time) error {
 	j := issueDetailJSON{issueRowJSON: newIssueRowJSON(d.Row), Agent: string(d.Agent), AgentArgs: nonNilArgs(d.AgentArgs.AsStrings()), Archived: d.Archived(), Body: string(d.Body),
 		Proposals: []issueProposalJSON{}, Tasks: []string{}, History: []issueHistoryJSON{}}
 	for _, p := range d.Proposals {
-		j.Proposals = append(j.Proposals, issueProposalJSON{Text: string(p.Text), ByKind: originStr(p.ByKind), By: taskHexOrEmpty(p.By)})
+		j.Proposals = append(j.Proposals, issueProposalJSON{Text: string(p.Text), ByKind: callerKindJSON(p.ByCaller), BySurface: p.ByCaller.Surface.Word(), By: taskHexOrEmpty(p.By)})
 	}
 	if dec := d.Decision(); dec != nil {
-		dj := &issueDecisionJSON{Text: string(dec.Text), ByKind: originStr(dec.ByKind), By: taskHexOrEmpty(dec.By), At: rfc3339(dec.At),
+		dj := &issueDecisionJSON{Text: string(dec.Text), ByKind: callerKindJSON(dec.ByCaller), BySurface: dec.ByCaller.Surface.Word(), By: taskHexOrEmpty(dec.By), At: rfc3339(dec.At),
 			Agent: string(dec.Agent), AgentArgs: nonNilArgs(dec.AgentArgs.AsStrings())}
 		if dec.Proposal != 255 {
 			n := int(dec.Proposal)
@@ -1435,7 +1438,7 @@ func IssueDetailJSON(out io.Writer, d protocol.IssueDetail, _ time.Time) error {
 		j.Tasks = append(j.Tasks, hex.EncodeToString(t.Id[:]))
 	}
 	for _, h := range d.History {
-		j.History = append(j.History, issueHistoryJSON{Kind: EnumWireName(h.Kind.String()), At: rfc3339(h.At), ByKind: originStr(h.ByKind),
+		j.History = append(j.History, issueHistoryJSON{Kind: EnumWireName(h.Kind.String()), At: rfc3339(h.At), ByKind: callerKindJSON(h.ByCaller), BySurface: h.ByCaller.Surface.Word(),
 			By: taskHexOrEmpty(h.By), TaskID: taskHexOrEmpty(h.TaskId), Message: string(h.Message),
 			Agent: string(h.Agent), AgentArgs: nonNilArgs(h.AgentArgs.AsStrings())})
 	}

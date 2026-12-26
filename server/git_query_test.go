@@ -20,7 +20,7 @@ func newGitQueryHandler() *TaskHandler {
 func seedGitTask(t *testing.T, h *TaskHandler, finish bool) protocol.TaskID {
 	t.Helper()
 	id := h.Tasks.Create("/srv/repo", "prompt", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{},
+		protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{},
 		nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 
 		"")

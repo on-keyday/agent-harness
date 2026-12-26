@@ -102,7 +102,7 @@ func TestNotificationsJoinNeedsNotifyViewNotVisibilityOrBoardObserve(t *testing.
 
 	join := func(t *testing.T, label string, g authority.Grant) bool {
 		t.Helper()
-		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, g, "claude")
 		cid := tcid(label)
 		recordTask(t, h, cid, id)

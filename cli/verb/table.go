@@ -3205,10 +3205,9 @@ var Verbs = []VerbSpec{
 	{
 		Path: []string{"caps", "request"}, CmdlineSurfaces: CLI,
 		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CapsRequest, protocol.TaskControlKind_CapsRequestDecide},
-		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: "a task asks for itself: the TUI and the WebUI speak as the operator, who holds every bit and is answered `operator`"}},
 		Notes: []string{
 			"from inside a task: ask the operator for capability bits this task lacks, with a reason. Recorded as pending, one entry per bit; nothing is granted until the operator (or a task that could `caps set` you) approves. Bits you hold are dropped",
-			"every permission_denied this task receives is already on the same list, as the weakest bit that would have let it through; use this to add a reason, or to ask before trying",
+			"every permission_denied this task receives is already on the same list, as the weakest bit that would have let it through (except a credential's on the WebUI, where opening a page asks for everything it shows); use this to add a reason, or to ask before trying",
 			"bounds: at most 8 pending bits per task; a bit the operator rejected stays rejected for 30 days (asking again is counted, not shown again), an approved one is kept 90 days; after that a refusal asks again",
 			"--withdraw takes back this task's own PENDING request for the bits named (all pending ones with --caps all); a decided one cannot be withdrawn",
 		},
@@ -5193,14 +5192,13 @@ func agentSendFlags(withTimeout bool) []Flag {
 }
 
 // agentAsTask is the agent family's Impossible on TUI and WebUI. The server
-// gives a board identity to an agent hello carrying a task ticket
-// (server/agent_handler.go establishAgentIdentity) or to a credential
-// handshake, and records a TUI or WebUI hello as the operator
-// (server/gate_facts.go), so each of these requests is refused or answered
+// gives a board identity to an agent handshake carrying a task ticket or to
+// a credential handshake (server/agent_handler.go establishAgentIdentity),
+// and a TUI or WebUI is the operator unless a credential was loaded, so each of these requests is refused or answered
 // empty there. `agent topics` and `agent purge` are not on it: they send the
 // operator face's own requests.
-const agentAsTask = "it acts as the calling task on the board, and a TUI or WebUI connection is the operator, " +
-	"which has no task: the server gives a board identity only to an agent hello carrying a task ticket " +
+const agentAsTask = "it acts as the calling task on the board, and a TUI or WebUI connection is the operator unless it was given a credential, " +
+	"which has no task: the server gives a board identity only to an agent handshake carrying a task ticket " +
 	"or to a credential handshake"
 
 // agentCommonFlags is the one flag every agent verb carries. --server-cid is

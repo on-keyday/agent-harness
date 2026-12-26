@@ -20,7 +20,7 @@ import (
 func TestBoardMembershipCLI(t *testing.T) {
 	srv, peerCID := startOperatorServerE2E(t)
 	newTask := func() string {
-		id := srv.Tasks().Create("repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+		id := srv.Tasks().Create("repo", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "bash")
 		srv.Board().Attach(protocol.RunnerID{}, hexTask(t, id), "h", "bash")
 		return id

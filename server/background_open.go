@@ -33,7 +33,7 @@ type backgroundOpen struct {
 	view      gate.RunnerView // the opener's, for what a refusal may name
 	req       *protocol.OpenInteractiveRequest
 	kind      protocol.TaskKind // resolved kind (exact resume may adopt recorded Oneshot)
-	origin    protocol.ClientKind
+	origin    protocol.Caller
 	creator   protocol.TaskID
 	grant     GrantUpdate
 	resumeHex string // "" = a create

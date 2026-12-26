@@ -116,7 +116,6 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			},
 			Handle: h.serveAttachSession,
 		},
-		protocol.TaskControlKind_ClientHello:  {Target: gate.Own(), Handle: h.serveClientHello},
 		protocol.TaskControlKind_Notify:       {Target: gate.Own(), Handle: h.serveNotify},
 		protocol.TaskControlKind_BoardTopics:  {Target: gate.Topic(), Handle: h.serveBoardTopics},
 		protocol.TaskControlKind_BoardPurge:   {Target: gate.Topic(), Handle: h.serveBoardPurge},
@@ -361,7 +360,9 @@ func discardThen(conn ConnHandle, req *protocol.TaskControlRequest, done func())
 func (h *TaskHandler) gateRouter() *gate.Router[ConnHandle] {
 	h.router.once.Do(func() {
 		h.router.router = gate.NewRouter(gate.Facts(gateFacts{h}), h.routes(), discardThen)
-		h.router.router.OnDenied(h.recordDenial)
+		h.router.router.OnDenied(func(conn ConnHandle, id gate.Identity, kind protocol.TaskControlKind, bit protocol.Capability) protocol.Capability {
+			return h.recordDenial(conn.ConnectionID(), id, kind, bit)
+		})
 	})
 	return h.router.router
 }

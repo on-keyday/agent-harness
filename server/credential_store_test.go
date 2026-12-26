@@ -23,7 +23,7 @@ func credKey(b byte) [32]byte {
 
 func mustCreateCredential(t *testing.T, s *TaskStore, creator protocol.TaskID, caps protocol.Capability, pub [32]byte, expiresAt time.Time) string {
 	t.Helper()
-	id, err := s.CreateCredential(creator, protocol.ClientKind_Cli, authority.Grant{Caps: caps}, pub, expiresAt, "nightly")
+	id, err := s.CreateCredential(creator, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: caps}, pub, expiresAt, "nightly")
 	if err != nil {
 		t.Fatalf("CreateCredential: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestCreateCredentialIsActiveAndNotQueued(t *testing.T) {
 
 func TestCreateCredentialMasksIssueAndScheduleEdit(t *testing.T) {
 	s := NewTaskStore()
-	id, err := s.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli,
+	id, err := s.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		authority.Grant{Caps: protocol.Capability_All, DelegateCaps: protocol.Capability_All},
 		credKey(1), time.Now().Add(time.Hour), "")
 	if err != nil {

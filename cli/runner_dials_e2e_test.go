@@ -17,7 +17,7 @@ func TestRunnerDialAndKickRoundTrip(t *testing.T) {
 	_, peerCID := startOperatorServerE2E(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}

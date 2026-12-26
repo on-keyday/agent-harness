@@ -16,7 +16,7 @@ import (
 func TestListCarriesTheServerBuildWithTheRunners(t *testing.T) {
 	h := newTestHandler(t)
 	h.ServerRevision, h.ServerDirty = "0123456789abcdef0123456789abcdef01234567", true
-	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
 	aTID := hexToTaskID(t, aHex)

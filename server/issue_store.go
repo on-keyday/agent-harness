@@ -145,9 +145,9 @@ func (i *Issue) newestFor(taskID string, run uint32) bool {
 // IssueProposal is one approach on an issue; By is the proposing task's hex id,
 // "" = the operator.
 type IssueProposal struct {
-	Text   string
-	ByKind protocol.ClientKind
-	By     string
+	Text     string
+	ByCaller protocol.Caller
+	By       string
 }
 
 // IssueDecision is the operator's answer. Proposal is an index into
@@ -160,7 +160,7 @@ type IssueDecision struct {
 	Proposal  int
 	Text      string
 	Deliver   protocol.IssueDeliver
-	ByKind    protocol.ClientKind
+	ByCaller  protocol.Caller
 	By        string
 	At        time.Time
 	Agent     string
@@ -173,7 +173,7 @@ type IssueDecision struct {
 type IssueHistoryEntry struct {
 	Kind      protocol.IssueHistoryKind
 	At        time.Time
-	ByKind    protocol.ClientKind
+	ByCaller  protocol.Caller
 	By        string
 	TaskID    string // the task the entry is about, "" = none
 	Message   string
@@ -865,9 +865,10 @@ type issueFileJSON struct {
 }
 
 type issueProposalJSON struct {
-	Text   string              `json:"text"`
-	ByKind protocol.ClientKind `json:"by_kind"`
-	By     string              `json:"by"`
+	Text      string `json:"text"`
+	ByKind    uint8  `json:"by_kind"`
+	BySurface uint8  `json:"by_surface"`
+	By        string `json:"by"`
 }
 
 // Agent / AgentArgs: absent in a file written before decide --agent; read as
@@ -877,10 +878,11 @@ type issueDecisionJSON struct {
 	Text     string `json:"text"`
 	// Deliver is stored by name; absent (a file written before it existed) reads
 	// as none, which is what such a decision asked of its task.
-	Deliver string              `json:"deliver"`
-	ByKind  protocol.ClientKind `json:"by_kind"`
-	By      string              `json:"by"`
-	At      time.Time           `json:"at"`
+	Deliver   string    `json:"deliver"`
+	ByKind    uint8     `json:"by_kind"`
+	BySurface uint8     `json:"by_surface"`
+	By        string    `json:"by"`
+	At        time.Time `json:"at"`
 	// Agent / AgentArgs: absent in a file written before decide --agent; read
 	// as empty (the run's agent was not recorded).
 	Agent     string   `json:"agent,omitempty"`
@@ -888,14 +890,15 @@ type issueDecisionJSON struct {
 }
 
 type issueHistoryJSON struct {
-	Kind      string              `json:"kind"`
-	At        time.Time           `json:"at"`
-	ByKind    protocol.ClientKind `json:"by_kind"`
-	By        string              `json:"by"`
-	TaskID    string              `json:"task_id"`
-	Message   string              `json:"message"`
-	Agent     string              `json:"agent,omitempty"`
-	AgentArgs []string            `json:"agent_args,omitempty"`
+	Kind      string    `json:"kind"`
+	At        time.Time `json:"at"`
+	ByKind    uint8     `json:"by_kind"`
+	BySurface uint8     `json:"by_surface"`
+	By        string    `json:"by"`
+	TaskID    string    `json:"task_id"`
+	Message   string    `json:"message"`
+	Agent     string    `json:"agent,omitempty"`
+	AgentArgs []string  `json:"agent_args,omitempty"`
 }
 
 type issueJSON struct {
@@ -970,15 +973,15 @@ func (i Issue) toJSON() issueJSON {
 		TaskIDs: i.TaskIDs, TaskRuns: i.TaskRuns, CreatedAt: utc(i.CreatedAt), EditedAt: utc(i.EditedAt),
 	}
 	for _, p := range i.Proposals {
-		j.Proposals = append(j.Proposals, issueProposalJSON{Text: p.Text, ByKind: p.ByKind, By: p.By})
+		j.Proposals = append(j.Proposals, issueProposalJSON{Text: p.Text, ByKind: uint8(p.ByCaller.Kind), BySurface: uint8(p.ByCaller.Surface), By: p.By})
 	}
 	if d := i.Decision; d != nil {
 		j.Decision = &issueDecisionJSON{Proposal: d.Proposal, Text: d.Text, Deliver: issueDeliverNames[d.Deliver],
-			ByKind: d.ByKind, By: d.By, At: utc(d.At), Agent: d.Agent, AgentArgs: d.AgentArgs}
+			ByKind: uint8(d.ByCaller.Kind), BySurface: uint8(d.ByCaller.Surface), By: d.By, At: utc(d.At), Agent: d.Agent, AgentArgs: d.AgentArgs}
 	}
 	for _, e := range i.History {
 		j.History = append(j.History, issueHistoryJSON{Kind: issueHistoryKindNames[e.Kind], At: utc(e.At),
-			ByKind: e.ByKind, By: e.By, TaskID: e.TaskID, Message: e.Message, Agent: e.Agent, AgentArgs: e.AgentArgs})
+			ByKind: uint8(e.ByCaller.Kind), BySurface: uint8(e.ByCaller.Surface), By: e.By, TaskID: e.TaskID, Message: e.Message, Agent: e.Agent, AgentArgs: e.AgentArgs})
 	}
 	return j
 }
@@ -1003,7 +1006,7 @@ func (j issueJSON) issue() (Issue, error) {
 		return Issue{}, fmt.Errorf("task_runs has %d entries, task_ids %d", len(i.TaskRuns), len(i.TaskIDs))
 	}
 	for _, p := range j.Proposals {
-		i.Proposals = append(i.Proposals, IssueProposal{Text: p.Text, ByKind: p.ByKind, By: p.By})
+		i.Proposals = append(i.Proposals, IssueProposal{Text: p.Text, ByCaller: storedCaller(p.ByKind, p.BySurface), By: p.By})
 	}
 	if d := j.Decision; d != nil {
 		deliver := protocol.IssueDeliver_None
@@ -1012,7 +1015,7 @@ func (j issueJSON) issue() (Issue, error) {
 				return Issue{}, fmt.Errorf("unknown deliver %q", d.Deliver)
 			}
 		}
-		i.Decision = &IssueDecision{Proposal: d.Proposal, Text: d.Text, Deliver: deliver, ByKind: d.ByKind, By: d.By, At: d.At,
+		i.Decision = &IssueDecision{Proposal: d.Proposal, Text: d.Text, Deliver: deliver, ByCaller: storedCaller(d.ByKind, d.BySurface), By: d.By, At: d.At,
 			Agent: d.Agent, AgentArgs: d.AgentArgs}
 	}
 	for _, e := range j.History {
@@ -1020,7 +1023,7 @@ func (j issueJSON) issue() (Issue, error) {
 		if !ok {
 			return Issue{}, fmt.Errorf("unknown history kind %q", e.Kind)
 		}
-		i.History = append(i.History, IssueHistoryEntry{Kind: kind, At: e.At, ByKind: e.ByKind, By: e.By, TaskID: e.TaskID, Message: e.Message,
+		i.History = append(i.History, IssueHistoryEntry{Kind: kind, At: e.At, ByCaller: storedCaller(e.ByKind, e.BySurface), By: e.By, TaskID: e.TaskID, Message: e.Message,
 			Agent: e.Agent, AgentArgs: e.AgentArgs})
 	}
 	return i, nil

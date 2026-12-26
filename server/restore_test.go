@@ -41,7 +41,7 @@ func walStore(t *testing.T) (*TaskStore, func() []WALEvent, string) {
 // was reachable by typing the bare verb.
 func TestRestoreBringsBackAPrunedTask(t *testing.T) {
 	s, events, _ := walStore(t)
-	id := s.Create("/repo", "the prompt", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.Create("/repo", "the prompt", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, []string{"--flag"}, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.DefaultScope()},
 
 		"codex")
@@ -96,7 +96,7 @@ func TestRestoreBringsBackAPrunedTask(t *testing.T) {
 // A restore must never overwrite a live task with an older snapshot of it.
 func TestRestoreLeavesALiveTaskAlone(t *testing.T) {
 	s, events, _ := walStore(t)
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()},
 		"")
 
@@ -136,7 +136,7 @@ func TestRestoreRefusesAnIDTheWALNeverSaw(t *testing.T) {
 // restart replays the whole file in order.
 func TestRestoreSurvivesAReplayOfTheWholeWAL(t *testing.T) {
 	s, events, _ := walStore(t)
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()},
 		"")
 
@@ -161,15 +161,15 @@ func TestRestoreSurvivesAReplayOfTheWholeWAL(t *testing.T) {
 // accident -- could not learn it.
 func TestRestorableListsWhatAPruneForgot(t *testing.T) {
 	s, events, _ := walStore(t)
-	a := s.Create("/repo", "first", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	a := s.Create("/repo", "first", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()},
 		"")
 
-	b := s.Create("/repo", "second", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	b := s.Create("/repo", "second", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()},
 		"")
 
-	live := s.Create("/repo", "still here", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	live := s.Create("/repo", "still here", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()},
 		"")
 

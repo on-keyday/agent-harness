@@ -158,8 +158,13 @@ type TopologyMachine struct {
 
 // TopologyClient is one operator's or credential's connection to the server.
 type TopologyClient struct {
-	CID       string `json:"cid"`
-	Role      string `json:"role"` // cli | tui | webui | credential
+	CID  string `json:"cid"`
+	Role string `json:"role"` // cli | tui | webui | credential
+	// Surface is the program it is (cli | tui | webui), which the role of a
+	// credential does not say; "" when it did not say.
+	Surface string `json:"surface"`
+	// Label is the two in one, as `conns` shows it (credential/webui).
+	Label     string `json:"label"`
 	Transport string `json:"transport"`
 	// PrincipalTask is the credential's task, "" for an operator's connection.
 	PrincipalTask string `json:"principal_task"`
@@ -440,7 +445,7 @@ func topologyClients(conns []protocol.ConnInfo) []TopologyClientAddr {
 		default:
 			continue
 		}
-		c := TopologyClient{CID: string(ci.Cid), Role: strings.ToLower(ci.Role.String()), ConnectedAt: ci.ConnectedAt}
+		c := TopologyClient{CID: string(ci.Cid), Role: ci.Role.Word(), Surface: ci.Surface.Word(), Label: ci.RoleLabel(), ConnectedAt: ci.ConnectedAt}
 		c.Transport, _, _ = strings.Cut(c.CID, ":")
 		if ci.PrincipalTask.Id != ([16]byte{}) {
 			c.PrincipalTask = hex.EncodeToString(ci.PrincipalTask.Id[:])
@@ -696,7 +701,7 @@ func TopologyLines(top Topology, rows func(runnerID string) int) []TopologyLine 
 	for _, a := range top.Clients {
 		for _, c := range a.Conns {
 			total--
-			text := fmt.Sprintf("%s ← %s addr=%s", c.Transport, c.Role, a.Addr)
+			text := fmt.Sprintf("%s ← %s addr=%s", c.Transport, c.Label, a.Addr)
 			if c.PrincipalTask != "" {
 				text += "  task " + shortHex(c.PrincipalTask)
 			}

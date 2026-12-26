@@ -17,8 +17,8 @@ import (
 )
 
 // clearAgentEnv unsets the harness agent identity env vars for the duration
-// of t. Integration tests that connect as operators (ClientKind_Cli) must call
-// this: buildMergedClientHello auto-upgrades to Agent when all three identity
+// of t. Integration tests that connect as operators must call
+// this: the handshake is the agent's when all three identity
 // vars are set, which causes capability denials when the test server has no
 // matching task entry. It also clears the server-targeting vars so a test run
 // from inside a live harness task dials the in-test server (passed explicitly)
@@ -96,7 +96,7 @@ func TestFileTransferE2E(t *testing.T) {
 	}
 
 	// Open a CLI client. File ops do not require SayHello.
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -275,7 +275,7 @@ func TestFileDirTransferE2E(t *testing.T) {
 		t.Fatalf("worktree did not appear: %v", err)
 	}
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

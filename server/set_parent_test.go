@@ -47,7 +47,7 @@ func TestSetParentWithoutTheBitIsDenied(t *testing.T) {
 func TestSetParentByTask(t *testing.T) {
 	h, p, c, g, u := scopeFixture(t)
 	// p -> c -> g, and u is a stranger. Add d under p, a sibling of c.
-	d := h.Tasks.Create("/r", "d", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	d := h.Tasks.Create("/r", "d", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		hexToTaskID(t, p), "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_All &^ protocol.Capability_BoardObserve}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9920-1")}
@@ -189,7 +189,7 @@ func TestSetParentSwap(t *testing.T) {
 
 	// A sibling of g under c must not move.
 	sib := h.Tasks.Create("/r", "sib", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, hexToTaskID(t, c), "", protocol.RunnerSelector{},
+		protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, c), "", protocol.RunnerSelector{},
 		nil, authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}},
 
 		"")

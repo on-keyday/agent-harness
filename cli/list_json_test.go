@@ -37,7 +37,7 @@ func TestRenderListJSON(t *testing.T) {
 	task.Id.Id = [16]byte{1, 2, 3}
 	task.Status = protocol.TaskStatus_Running
 	task.Kind = protocol.TaskKind_Oneshot
-	task.OriginKind = protocol.ClientKind_Cli
+	task.Origin = protocol.OperatorOn(protocol.ClientSurface_Cli)
 	task.CreatorTaskId.Id = [16]byte{9, 9}
 	task.Capabilities = protocol.Capability_Spawn
 	task.RepoPath = []uint8("/repo")

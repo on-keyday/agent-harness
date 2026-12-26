@@ -247,8 +247,8 @@ func (a *App) openInfluence(id string, focus protocol.Capability) tea.Cmd {
 // listingComplete reports whether this TUI's listing is everything: an agent's
 // or a credential's holds only what it may see.
 func listingComplete() bool {
-	kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Tui)
-	return kind != protocol.ClientKind_Agent && kind != protocol.ClientKind_Credential
+	kind, _ := connauth.EffectiveCaller()
+	return !kind.ActsAsTask()
 }
 
 // onFinishedAll is H: every finished task in the list, or the newest

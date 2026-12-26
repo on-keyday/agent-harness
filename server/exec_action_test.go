@@ -194,7 +194,7 @@ func TestActionRunOnTargetOutOfScopeIsNotFound(t *testing.T) {
 	e := newExecActEnv(t)
 	a := e.define(t, "a", nil, "true")
 	e.grantOnly(t, a)
-	other := e.h.Tasks.Create("/r", "o", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	other := e.h.Tasks.Create("/r", "o", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	recv := &fakeRecv{data: invoke(a)}
 	c := gcConn{fakeConn: e.conn, streams: map[trsf.StreamID]trsf.ReceiveStream{execBodyStreamID: recv}}

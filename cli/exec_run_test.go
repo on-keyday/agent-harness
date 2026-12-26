@@ -58,7 +58,7 @@ func TestExecRunInfoJSONLineCarriesTheFullRow(t *testing.T) {
 		ExecId:        4,
 		StartedUnixMs: 1700000000000,
 		Argv:          buildExecArgv([]string{"sh", "-c", "echo hi"}),
-		OriginKind:    protocol.ClientKind_Cli,
+		Origin:        protocol.OperatorOn(protocol.ClientSurface_Cli),
 	}
 	e.TaskId.Id = [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
 	e.SetOriginCid([]byte("ws:127.0.0.1:8539-3"))

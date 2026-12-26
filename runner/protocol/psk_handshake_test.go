@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// TestPskAuthRequestClientRoleRoundTrip encodes a client-role PskAuthRequest
-// (64-byte binder + ClientHello kind=agent + AgentInfo) and decodes it, then
+// TestPskAuthRequestAgentRoleRoundTrip encodes an agent-role PskAuthRequest
+// (64-byte binder + AgentAuth) and decodes it, then
 // asserts all fields survive the round-trip.
-func TestPskAuthRequestClientRoleRoundTrip(t *testing.T) {
+func TestPskAuthRequestAgentRoleRoundTrip(t *testing.T) {
 	binder := make([]byte, 64)
 	for i := range binder {
 		binder[i] = byte(i)
@@ -19,16 +19,13 @@ func TestPskAuthRequestClientRoleRoundTrip(t *testing.T) {
 	copy(agentInfo.TaskId.Id[:], []byte("task0123456789ab"))
 	agentInfo.SetHostname([]byte("myhost"))
 
-	hello := ClientHello{Kind: ClientKind_Agent}
-	hello.SetAgentInfo(agentInfo)
-
 	var orig PskAuthRequest
-	orig.Role = AuthRole_Client
+	orig.Role = AuthRole_Agent
 	if !orig.SetBinder(binder) {
 		t.Fatal("SetBinder returned false")
 	}
-	if !orig.SetClientHello(hello) {
-		t.Fatal("SetClientHello returned false")
+	if !orig.SetAgentAuth(AgentAuth{Surface: ClientSurface_Webui, Info: agentInfo}) {
+		t.Fatal("SetAgentAuth returned false")
 	}
 
 	buf, err := orig.Append(nil)
@@ -45,8 +42,8 @@ func TestPskAuthRequestClientRoleRoundTrip(t *testing.T) {
 		t.Fatalf("remaining bytes after Decode: %d", len(remain))
 	}
 
-	if got.Role != AuthRole_Client {
-		t.Errorf("Role: got %v, want AuthRole_Client", got.Role)
+	if got.Role != AuthRole_Agent {
+		t.Errorf("Role: got %v, want AuthRole_Agent", got.Role)
 	}
 	if !bytes.Equal(got.Binder, binder) {
 		t.Errorf("Binder mismatch")
@@ -55,17 +52,14 @@ func TestPskAuthRequestClientRoleRoundTrip(t *testing.T) {
 		t.Errorf("BinderLen: got %d, want %d", got.BinderLen, len(binder))
 	}
 
-	ch := got.ClientHello()
-	if ch == nil {
-		t.Fatal("ClientHello() returned nil")
+	aa := got.AgentAuth()
+	if aa == nil {
+		t.Fatal("AgentAuth() returned nil")
 	}
-	if ch.Kind != ClientKind_Agent {
-		t.Errorf("ClientHello.Kind: got %v, want ClientKind_Agent", ch.Kind)
+	if aa.Surface != ClientSurface_Webui {
+		t.Errorf("Surface: got %v, want webui", aa.Surface)
 	}
-	ai := ch.AgentInfo()
-	if ai == nil {
-		t.Fatal("AgentInfo() returned nil")
-	}
+	ai := &aa.Info
 	if ai.RunnerId != agentInfo.RunnerId || ai.TaskId != agentInfo.TaskId {
 		t.Errorf("AgentInfo ids: got %s/%x want %s/%x", ai.RunnerId.Hex(), ai.TaskId.Id, agentInfo.RunnerId.Hex(), agentInfo.TaskId.Id)
 	}
@@ -73,9 +67,9 @@ func TestPskAuthRequestClientRoleRoundTrip(t *testing.T) {
 		t.Errorf("Hostname: got %q, want %q", ai.Hostname, "myhost")
 	}
 
-	// RunnerAuth() must return nil for client role
+	// RunnerAuth() must return nil for agent role
 	if got.RunnerAuth() != nil {
-		t.Errorf("RunnerAuth() should be nil for client role")
+		t.Errorf("RunnerAuth() should be nil for agent role")
 	}
 }
 
@@ -150,24 +144,22 @@ func TestPskAuthRequestRunnerRoleRoundTrip(t *testing.T) {
 		t.Errorf("RunnerHello.Hostname: got %q", ga.Hello.Hostname)
 	}
 
-	// ClientHello() must return nil for runner role
-	if got.ClientHello() != nil {
-		t.Errorf("ClientHello() should be nil for runner role")
+	// The other roles' arms must return nil for runner role
+	if got.OperatorAuth() != nil || got.AgentAuth() != nil {
+		t.Errorf("a client role's arm is set for runner role")
 	}
 }
 
 // TestPskAuthRequestNoPskRoundTrip tests binder_len=0 (no-PSK / dev mode).
 func TestPskAuthRequestNoPskRoundTrip(t *testing.T) {
-	hello := ClientHello{Kind: ClientKind_Cli}
-
 	var orig PskAuthRequest
-	orig.Role = AuthRole_Client
+	orig.Role = AuthRole_Operator
 	// leave binder empty (SetBinder with nil/empty is valid: binder_len == 0)
 	if !orig.SetBinder(nil) {
 		t.Fatal("SetBinder(nil) returned false")
 	}
-	if !orig.SetClientHello(hello) {
-		t.Fatal("SetClientHello returned false")
+	if !orig.SetOperatorAuth(OperatorAuth{Surface: ClientSurface_Cli}) {
+		t.Fatal("SetOperatorAuth returned false")
 	}
 
 	buf, err := orig.Append(nil)
@@ -190,23 +182,19 @@ func TestPskAuthRequestNoPskRoundTrip(t *testing.T) {
 	if len(got.Binder) != 0 {
 		t.Errorf("Binder: got %d bytes, want 0", len(got.Binder))
 	}
-	if got.Role != AuthRole_Client {
-		t.Errorf("Role: got %v, want AuthRole_Client", got.Role)
+	if got.Role != AuthRole_Operator {
+		t.Errorf("Role: got %v, want AuthRole_Operator", got.Role)
 	}
-	ch := got.ClientHello()
-	if ch == nil {
-		t.Fatal("ClientHello() returned nil")
-	}
-	if ch.Kind != ClientKind_Cli {
-		t.Errorf("ClientHello.Kind: got %v, want ClientKind_Cli", ch.Kind)
+	if a := got.OperatorAuth(); a == nil || a.Surface != ClientSurface_Cli {
+		t.Errorf("OperatorAuth: got %+v, want the cli", a)
 	}
 }
 
-// The retired roles (0 = client_legacy, 1 = runner_legacy) have no arm: a
+// The retired roles (0 = client_legacy, 1 = runner_legacy, 2 = client) have no arm: a
 // request an old binary sends does not decode, which the server's gate turns
 // into no_identity.
 func TestPskAuthRequestRetiredRolesDoNotDecode(t *testing.T) {
-	for _, role := range []byte{0, 1} {
+	for _, role := range []byte{0, 1, 2} {
 		// binder_len=0, the role, then a byte of what used to be its hello.
 		var got PskAuthRequest
 		if err := got.DecodeExact([]byte{0x00, 0x00, role, 0x01}); err == nil {

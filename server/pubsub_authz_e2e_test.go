@@ -74,7 +74,7 @@ func startPubsubAuthzServer(t *testing.T, opts ...func(*Config)) (context.Contex
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	victim := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	victim := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	return ctx, &pubsubAuthzServer{s: s, cid: objproto.MustParseConnectionID("ws:" + addr + "-1"), victim: victim, runnerPriv: runnerPriv}
 }
 
@@ -85,7 +85,7 @@ func (e *pubsubAuthzServer) dialOperator(ctx context.Context, t *testing.T) *cli
 	t.Setenv("HARNESS_RUNNER_ID", "")
 	t.Setenv("HARNESS_AUTH_TICKET", "")
 	t.Setenv("HARNESS_OPERATOR_PSK", "pubsub-authz-operator")
-	c, err := cli.Dial(ctx, e.cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, e.cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,14 +104,14 @@ func (e *pubsubAuthzServer) dialAgent(ctx context.Context, t *testing.T, label s
 func (e *pubsubAuthzServer) dialAgentTask(ctx context.Context, t *testing.T, label string, g authority.Grant) (*cli.Client, string) {
 	t.Helper()
 	identity := testRunnerID(label)
-	id := e.s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	id := e.s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
 	ticket := [16]byte{7}
 	boardRegisterTask(e.s.Board, identity, id, ticket, "", agentboard.NewConversation)
 	t.Setenv("HARNESS_OPERATOR_PSK", "")
 	t.Setenv("HARNESS_RUNNER_ID", identity.Hex())
 	t.Setenv("HARNESS_TASK_ID", id)
 	t.Setenv("HARNESS_AUTH_TICKET", hex.EncodeToString(ticket[:]))
-	c, err := cli.Dial(ctx, e.cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, e.cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}

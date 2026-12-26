@@ -92,7 +92,7 @@ func TestLsJSONRendersACredential(t *testing.T) {
 func TestWhoAmIRendersACredential(t *testing.T) {
 	var r protocol.WhoAmIResponse
 	r.PrincipalTaskId.Id[0] = 0xc7
-	r.PrincipalKind = protocol.ClientKind_Credential
+	r.Caller.Kind = protocol.CallerKind_Credential
 	r.CredentialExpiresAt = uint64(time.Date(2026, 12, 1, 3, 4, 5, 0, time.UTC).UnixNano())
 	var out bytes.Buffer
 	if err := WriteWhoAmI(&out, r, false); err != nil {
@@ -114,7 +114,7 @@ func TestWhoAmIRendersACredential(t *testing.T) {
 		t.Errorf("json = %v", j)
 	}
 	// An agent's whoami is unchanged: no credential words.
-	r.PrincipalKind = protocol.ClientKind_Agent
+	r.Caller.Kind = protocol.CallerKind_Agent
 	out.Reset()
 	WriteWhoAmI(&out, r, false)
 	if strings.Contains(out.String(), "kind=credential") {

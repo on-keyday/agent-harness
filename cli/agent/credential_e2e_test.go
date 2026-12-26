@@ -35,7 +35,7 @@ func TestAgentVerbsRunUnderCredential(t *testing.T) {
 	var k [32]byte
 	copy(k[:], pub)
 	idB := hex.EncodeToString(tidB.Id[:])
-	idHex, err := srv.Tasks().CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{
+	idHex, err := srv.Tasks().CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{
 		Caps:  protocol.Capability_BoardPeer,
 		Scope: authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{idB}},
 	}, k, time.Now().Add(time.Hour), "ci")

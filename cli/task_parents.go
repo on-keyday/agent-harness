@@ -101,7 +101,7 @@ func (c *Client) ListParents(ctx context.Context, out io.Writer, o ListParentsOp
 
 // ListParents is the package-level fresh-dial wrapper for (*Client).ListParents.
 func ListParents(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer, o ListParentsOpts, finished uint32) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

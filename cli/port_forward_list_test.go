@@ -86,10 +86,10 @@ func TestPortForwardInfoJSONLine(t *testing.T) {
 	fi.BindPort = 9000
 	fi.SetTargetHost([]byte("svc"))
 	fi.TargetPort = 80
-	fi.OriginKind = protocol.ClientKind_Cli
+	fi.Origin = protocol.OperatorOn(protocol.ClientSurface_Cli)
 	fi.SetOriginCid([]byte("ws:127.0.0.1:1-a"))
 	line := PortForwardInfoJSONLine(&fi)
-	for _, want := range []string{`"forward_id":3`, `"dir":"-L"`, `"origin_kind":"cli"`, `"origin_cid":"ws:127.0.0.1:1-a"`} {
+	for _, want := range []string{`"forward_id":3`, `"dir":"-L"`, `"origin_kind":"operator"`, `"origin_surface":"cli"`, `"origin_cid":"ws:127.0.0.1:1-a"`} {
 		if !strings.Contains(line, want) {
 			t.Errorf("JSON line %q missing %q", line, want)
 		}

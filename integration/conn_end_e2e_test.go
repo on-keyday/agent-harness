@@ -154,7 +154,7 @@ func issueTaskCredential(t *testing.T, s *server.Server, g authority.Grant) (str
 	}
 	var k [32]byte
 	copy(k[:], pub)
-	id, err := s.Tasks().CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, g, k, time.Now().Add(time.Hour), "conn-end")
+	id, err := s.Tasks().CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), g, k, time.Now().Add(time.Hour), "conn-end")
 	if err != nil {
 		t.Fatal(err)
 	}

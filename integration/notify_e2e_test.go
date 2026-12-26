@@ -147,7 +147,7 @@ func TestNotifyLiveReplayE2E(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 
 	// Client A: send a notification before client B subscribes (backlog test).
-	clientA, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	clientA, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial A: %v", err)
 	}
@@ -160,7 +160,7 @@ func TestNotifyLiveReplayE2E(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// Client B: subscribe to notifications. Ring backlog should arrive first.
-	clientB, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	clientB, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial B: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestNotifyLongTextE2E(t *testing.T) {
 	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	watcher, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	watcher, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial watcher: %v", err)
 	}

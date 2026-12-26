@@ -11,7 +11,7 @@ import (
 // says from=issue.
 func TestTaskRowNamesItsIssue(t *testing.T) {
 	var ti protocol.TaskInfo
-	ti.OriginKind = protocol.ClientKind_Issue
+	ti.Origin = protocol.CallerOf(protocol.CallerKind_Issue)
 	ti.SetIssuePresent(true)
 	ti.SetIssueId(protocol.IssueID{Id: [16]byte{0xab, 0xcd, 0xef, 0x01, 0x23}})
 	if got := TaskIssueHex(&ti); got != "abcdef0123"+strings.Repeat("0", 22) {

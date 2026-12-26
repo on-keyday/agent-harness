@@ -314,7 +314,7 @@ func RunnerUpdateWith(ctx context.Context, c *Client, prefix string, force bool)
 
 // Short-lived forms for the harness-cli binary: dial, ask, close.
 func RunnerDialAdd(ctx context.Context, server objproto.ConnectionID, candidates []string, keyPrefix, label, viaRecord string) (protocol.RunnerDialStatus, uint32, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, 0, fmt.Errorf("dial server: %w", err)
 	}
@@ -323,7 +323,7 @@ func RunnerDialAdd(ctx context.Context, server objproto.ConnectionID, candidates
 }
 
 func RunnerDialList(ctx context.Context, server objproto.ConnectionID) ([]RunnerDialRow, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, fmt.Errorf("dial server: %w", err)
 	}
@@ -332,7 +332,7 @@ func RunnerDialList(ctx context.Context, server objproto.ConnectionID) ([]Runner
 }
 
 func RunnerDialRemove(ctx context.Context, server objproto.ConnectionID, id uint32) (protocol.RunnerDialStatus, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, fmt.Errorf("dial server: %w", err)
 	}
@@ -341,7 +341,7 @@ func RunnerDialRemove(ctx context.Context, server objproto.ConnectionID, id uint
 }
 
 func RunnerUpdate(ctx context.Context, server objproto.ConnectionID, prefix string, force bool) (protocol.RunnerUpdateStatus, RunnerUpdateResult, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, RunnerUpdateResult{}, fmt.Errorf("dial server: %w", err)
 	}
@@ -350,7 +350,7 @@ func RunnerUpdate(ctx context.Context, server objproto.ConnectionID, prefix stri
 }
 
 func RunnerDrain(ctx context.Context, server objproto.ConnectionID, prefix string, off bool) (protocol.RunnerDrainResponse, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return protocol.RunnerDrainResponse{}, fmt.Errorf("dial server: %w", err)
 	}
@@ -359,7 +359,7 @@ func RunnerDrain(ctx context.Context, server objproto.ConnectionID, prefix strin
 }
 
 func RunnerKick(ctx context.Context, server objproto.ConnectionID, prefix string, force bool) (protocol.RunnerKickStatus, RunnerKickResult, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, RunnerKickResult{}, fmt.Errorf("dial server: %w", err)
 	}

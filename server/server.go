@@ -541,8 +541,9 @@ func New(cfg Config) *Server {
 		OnTaskControl:   s.taskHandler.Handle,
 		// The reverse direction: a peer answering something this server asked
 		// it. See server/telemetry.go.
-		OnTelemetryResponse:  s.deliverTelemetryResponse,
-		RecordClientIdentity: s.taskHandler.RecordClientIdentity,
+		OnTelemetryResponse:    s.deliverTelemetryResponse,
+		RecordOperatorIdentity: s.taskHandler.RecordOperatorIdentity,
+		RecordAgentIdentity:    s.taskHandler.RecordAgentIdentity,
 		// The credential handshake's principal (credential-tasks D4, D6).
 		RecordCredentialIdentity: s.taskHandler.RecordCredentialIdentity,
 		Registry:                 s.registry,
@@ -1722,17 +1723,10 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 				cancel()
 			}
 			if accepted != nil {
-				// Auth succeeded: re-dispatch the embedded hello to the normal
-				// handlers so they record identity (clientKinds/principals for
-				// client role; Registry.Add for runner role). We re-encode the
-				// embedded hello as the normal wire form the handlers already consume:
-				//   client → [0x41]+TaskControlRequest{Header: TaskControlRequestHeader{Kind:ClientHello},...}
-				//   runner → [0x43]+RunnerMessage{Kind:Hello,...}
-				// Then call s.dispatcher.Dispatch so the same code path runs as
-				// if the hello had arrived on the wire in the old two-RTT form.
-				// Reused code: TaskHandler.Handle (task_handler.go:148) and
-				// RunnerHandler.Handle (runner_handler.go:64) — both are invoked
-				// via d.OnTaskControl / d.OnRunnerControl in Dispatch (dispatch.go:58).
+				// Auth succeeded: record who the peer proved to be
+				// (pskDispatchIdentity). A runner's hello is re-encoded as
+				// [0x43]+RunnerMessage{Kind:Hello,...} and dispatched, so
+				// RunnerHandler.Handle registers it.
 				s.recordAuth(session.ConnectionID(), gate.RunnerKey())
 				if !pskDispatchIdentity(s.dispatcher, wrapped, accepted, gate.CredentialKey()) {
 					// Before the close: a message pipelined behind the
@@ -1788,7 +1782,7 @@ func (s *Server) RegisteredRunners() []RunnerEntry {
 }
 
 // ConnList builds a point-in-time snapshot of all live objproto connections,
-// joined with the client-identity map (ClientKind → ConnRole + principal task)
+// joined with the client-identity map (Caller → ConnRole + principal task)
 // and the runner registry (CID → ConnRole_Runner).
 //
 // v is the caller's connView (connViewOf): which rows connInfoFor shows it.
@@ -1852,12 +1846,13 @@ func (s *Server) connInfoFor(sc streamingConn, v connView) *protocol.ConnInfo {
 
 	// Derive role + principal from identity map and runner registry.
 	var role protocol.ConnRole
+	var surface protocol.ClientSurface
 	var principal protocol.TaskID
 	var principalRunner protocol.RunnerID
 	var identified bool
 	runnerKey := []byte(sc.authKey)
 
-	// Check runner registry first (runner conns may not have a ClientHello).
+	// Check runner registry first (a runner conn is in no client map).
 	if entry, ok := s.registry.GetByConnectionID(cid); ok {
 		role = protocol.ConnRole_Runner
 		identified = true
@@ -1874,17 +1869,18 @@ func (s *Server) connInfoFor(sc streamingConn, v connView) *protocol.ConnInfo {
 		// runner's connection either way, so its row follows the runner view.
 		role = protocol.ConnRole_Runner
 	} else if s.taskHandler != nil {
-		kind := s.taskHandler.lookupClientKind(cid)
+		caller := s.taskHandler.lookupCaller(cid)
+		surface = caller.Surface
 		// The mapping is shared with the client that reports about itself, so
 		// one connection cannot be given two roles by the two ends.
-		role = protocol.ConnRoleForClientKind(kind)
+		role = protocol.ConnRoleForCaller(caller)
 		// Unspecified means the handshake has not completed, which is the only
 		// thing "not identified" means here.
 		identified = role != protocol.ConnRole_Unspecified
 		// A credential connection has a principal task as an agent's does
 		// (credential-tasks D6), so its row names it and confined callers see
 		// it exactly when they see that task.
-		if kind == protocol.ClientKind_Agent || kind == protocol.ClientKind_Credential {
+		if caller.Kind.ActsAsTask() {
 			principal = s.taskHandler.lookupPrincipal(cid)
 		}
 	}
@@ -1907,6 +1903,7 @@ func (s *Server) connInfoFor(sc streamingConn, v connView) *protocol.ConnInfo {
 
 	info := &protocol.ConnInfo{
 		Role:            role,
+		Surface:         surface,
 		ConnectedAt:     uint64(sc.connectedSince.UnixNano()),
 		PrincipalTask:   principal,
 		PrincipalRunner: principalRunner,

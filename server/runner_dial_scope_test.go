@@ -20,7 +20,7 @@ import (
 // dialAdmin is a task principal holding runner_admin with scope.
 func dialAdmin(t *testing.T, h *TaskHandler, scope authority.Scope) *fakeConn {
 	t.Helper()
-	id := h.Tasks.Create("r", "dialer", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	id := h.Tasks.Create("r", "dialer", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_RunnerAdmin, Scope: scope}, "")
 	conn := keyVerbConn(h)

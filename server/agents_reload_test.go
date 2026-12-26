@@ -68,7 +68,7 @@ func TestOpenOfARemovedAgentNamesIt(t *testing.T) {
 		req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 		req.SetRepoPath([]byte("/x/repo"))
 		req.SetAgentProfile([]byte(agent))
-		resp, _ := r.h.handleOpenInteractive(p, p.Held(), nil, req, protocol.ClientKind_Unspecified, "")
+		resp, _ := r.h.handleOpenInteractive(p, p.Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 		return resp
 	}
 	r.send(t, runnerAgentsMsg("claude", []string{"claude", "codex"}, false, ""))
@@ -108,7 +108,7 @@ func TestProfileUnavailableTextBounds(t *testing.T) {
 // taskView is the runner view of a task's principal, which is shown no runner.
 func taskView(t *testing.T, h *TaskHandler) gate.RunnerView {
 	t.Helper()
-	id := h.Tasks.Create("/x/repo", "A", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	id := h.Tasks.Create("/x/repo", "A", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
 	cid := objproto.MustParseConnectionID("ws:127.0.0.1:9811-1")
 	h.recordIdentity(cid, h.connGenOf(cid), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))

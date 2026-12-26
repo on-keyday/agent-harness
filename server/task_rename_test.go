@@ -92,7 +92,7 @@ func TestRenameNameRules(t *testing.T) {
 // Review Focus 5: a rename survives a restart.
 func TestRenameSurvivesReplay(t *testing.T) {
 	s, path := storeWithWAL(t)
-	id := s.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	id := s.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	if !s.SetName(gate.TestPermit[gate.Regrant]("", 0), id, "renamed") {
 		t.Fatal("SetName: no such task")

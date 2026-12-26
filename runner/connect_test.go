@@ -317,9 +317,9 @@ func TestRunnerMergedHandshakeEncodesRoleRunner(t *testing.T) {
 	if string(rh.Hostname) != "test-runner" {
 		t.Errorf("RunnerHello.Hostname: got %q, want %q", string(rh.Hostname), "test-runner")
 	}
-	// ClientHello must be nil for runner role.
-	if req.ClientHello() != nil {
-		t.Error("ClientHello() should be nil for runner role")
+	// The other roles' arms must be nil.
+	if req.OperatorAuth() != nil || req.AgentAuth() != nil {
+		t.Error("a client role's arm is set for runner role")
 	}
 }
 

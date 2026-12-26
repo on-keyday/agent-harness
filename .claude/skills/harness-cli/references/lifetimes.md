@@ -52,7 +52,7 @@ the first alone settles whether you are a later incarnation:
 
 - **The task** — the harness will tell you. `harness-cli ls --json`, your own
   row: a non-empty **`resumed_by`** means this task has been resumed (the value
-  is the surface that did it). **`created_at`** is when the id was minted while
+  is who did it: `operator`, `agent`, `schedule`, …). **`created_at`** is when the id was minted while
   **`started_at`** is refreshed on every (re)assignment, so a large gap between
   them says the same thing independently. Checked 2026-08-09 against 28 live
   tasks: the 26 with `resumed_by` set all showed week-to-month gaps, the 2

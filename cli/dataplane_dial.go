@@ -180,20 +180,18 @@ func (c *Client) dialDataPlane(ctx context.Context, t dataPlaneTarget) (*peer.Co
 }
 
 // buildDataPlaneHello is the one message a data-plane connection opens with:
-// role=client, kind=data_plane naming only the task, and a binder keyed by the
+// role=data_plane naming only the task, and a binder keyed by the
 // grant id over THIS connection's transcript. The grant itself never goes on
 // the wire, so a peer that terminates the handshake learns nothing it could
 // redeem on a connection of its own.
 func buildDataPlaneHello(transcript []byte, t dataPlaneTarget) ([]byte, error) {
-	req := protocol.PskAuthRequest{Role: protocol.AuthRole_Client}
+	req := protocol.PskAuthRequest{Role: protocol.AuthRole_DataPlane}
 	binder, err := connauth.ComputePSKBinder(t.GrantID[:], transcript)
 	if err != nil {
 		return nil, fmt.Errorf("file: compute binder: %w", err)
 	}
 	req.SetBinder(binder)
-	hello := protocol.ClientHello{Kind: protocol.ClientKind_DataPlane}
-	hello.SetDataPlaneInfo(protocol.DataPlaneInfo{TaskId: t.TaskID})
-	req.SetClientHello(hello)
+	req.SetDataPlaneInfo(protocol.DataPlaneInfo{TaskId: t.TaskID})
 	payload, err := req.Append([]byte{byte(appwire.AppKind_PskAuth)})
 	if err != nil {
 		return nil, fmt.Errorf("file: encode data plane hello: %w", err)

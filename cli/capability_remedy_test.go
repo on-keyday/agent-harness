@@ -24,7 +24,7 @@ const remedyFixtureHex = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
 // because `caps set --caps` writes the whole set.
 func TestCapabilityDeniedTellsAnAgentWhomToAskAndWhatTheyRun(t *testing.T) {
 	pd := &protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_Notify, RequiredCap: protocol.Capability_Notify}
-	msg := newCapabilityDeniedError(pd, protocol.ClientKind_Agent, remedyFixtureTask()).Error()
+	msg := newCapabilityDeniedError(pd, protocol.CallerKind_Agent, remedyFixtureTask()).Error()
 	for _, want := range []string{
 		"permission denied: Notify requires capability notify. ",
 		"harness-cli agent send --topic chat.operator",
@@ -44,7 +44,7 @@ func TestCapabilityDeniedTellsAnAgentWhomToAskAndWhatTheyRun(t *testing.T) {
 // it gets the operator's command, not the board message.
 func TestCapabilityDeniedTellsACredentialTheOperatorsCommand(t *testing.T) {
 	pd := &protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_OpenInteractive, RequiredCap: protocol.Capability_Spawn}
-	msg := newCapabilityDeniedError(pd, protocol.ClientKind_Credential, remedyFixtureTask()).Error()
+	msg := newCapabilityDeniedError(pd, protocol.CallerKind_Credential, remedyFixtureTask()).Error()
 	if !strings.Contains(msg, "harness-cli caps set "+remedyFixtureHex+" --caps <current caps>,spawn") {
 		t.Errorf("Error() = %q, want the caps set line naming the credential", msg)
 	}
@@ -57,7 +57,7 @@ func TestCapabilityDeniedTellsACredentialTheOperatorsCommand(t *testing.T) {
 // set line there would point the wrong way. The bare refusal stays as it was.
 func TestCapabilityDeniedAddsNothingForTheOperator(t *testing.T) {
 	pd := &protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_OpenInteractive, RequiredCap: protocol.Capability_Spawn}
-	for _, k := range []protocol.ClientKind{protocol.ClientKind_Cli, protocol.ClientKind_Tui, protocol.ClientKind_Webui} {
+	for _, k := range []protocol.CallerKind{protocol.CallerKind_Operator, protocol.CallerKind_Unspecified} {
 		e := newCapabilityDeniedError(pd, k, protocol.TaskID{})
 		if got, want := e.Error(), "permission denied: OpenInteractive requires capability spawn"; got != want {
 			t.Errorf("%v: Error() = %q, want %q", k, got, want)
@@ -73,7 +73,7 @@ func TestCapabilityDeniedRemedyForAMaskOffersAChoice(t *testing.T) {
 		RequestedKind: protocol.TaskControlKind_AttachSession,
 		RequiredCap:   protocol.Capability_ExecView | protocol.Capability_ExecCowrite | protocol.Capability_ExecControl,
 	}
-	msg := newCapabilityDeniedError(pd, protocol.ClientKind_Agent, remedyFixtureTask()).Error()
+	msg := newCapabilityDeniedError(pd, protocol.CallerKind_Agent, remedyFixtureTask()).Error()
 	if !strings.Contains(msg, "--caps <current caps>,<one of exec_view|exec_cowrite|exec_control>") {
 		t.Errorf("Error() = %q, want the alternatives offered as one choice", msg)
 	}
@@ -87,7 +87,7 @@ func TestCapabilityDeniedSaysTheRefusalWasRecorded(t *testing.T) {
 	pd := &protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_AttachSession,
 		RequiredCap: protocol.Capability_ExecView | protocol.Capability_ExecCowrite | protocol.Capability_ExecControl,
 		RecordedCap: protocol.Capability_ExecView}
-	msg := newCapabilityDeniedError(pd, protocol.ClientKind_Agent, remedyFixtureTask()).Error()
+	msg := newCapabilityDeniedError(pd, protocol.CallerKind_Agent, remedyFixtureTask()).Error()
 	for _, want := range []string{
 		"pending caps request for exec_view",
 		"harness-cli caps request --caps exec_view --reason",
@@ -113,7 +113,7 @@ func TestCapabilityDeniedPointsASpawnDenialAtResumeFirst(t *testing.T) {
 		"recorded":   spawn,
 		"unrecorded": {RequestedKind: protocol.TaskControlKind_IssueDecide, RequiredCap: protocol.Capability_Spawn},
 	} {
-		msg := newCapabilityDeniedError(pd, protocol.ClientKind_Agent, remedyFixtureTask()).Error()
+		msg := newCapabilityDeniedError(pd, protocol.CallerKind_Agent, remedyFixtureTask()).Error()
 		for _, want := range []string{"resume it instead", "issue decide --task <id>", "needs resume, not spawn"} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("%s: Error() = %q\nmissing %q", name, msg, want)
@@ -121,10 +121,10 @@ func TestCapabilityDeniedPointsASpawnDenialAtResumeFirst(t *testing.T) {
 		}
 	}
 	notify := &protocol.PermissionDeniedResponse{RequestedKind: protocol.TaskControlKind_Notify, RequiredCap: protocol.Capability_Notify}
-	if msg := newCapabilityDeniedError(notify, protocol.ClientKind_Agent, remedyFixtureTask()).Error(); strings.Contains(msg, "resume it instead") {
+	if msg := newCapabilityDeniedError(notify, protocol.CallerKind_Agent, remedyFixtureTask()).Error(); strings.Contains(msg, "resume it instead") {
 		t.Errorf("a notify denial mentions resuming: %q", msg)
 	}
-	if msg := newCapabilityDeniedError(spawn, protocol.ClientKind_Cli, protocol.TaskID{}).Error(); strings.Contains(msg, "resume it instead") {
+	if msg := newCapabilityDeniedError(spawn, protocol.CallerKind_Operator, protocol.TaskID{}).Error(); strings.Contains(msg, "resume it instead") {
 		t.Errorf("the operator was told to resume: %q", msg)
 	}
 }

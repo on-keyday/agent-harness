@@ -22,7 +22,7 @@ func TestHandshakeWithNoAnswerEndsWithItsCause(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	err := SendMergedHandshake(ctx, func([]byte) error { return nil }, nil, []byte("transcript"),
-		protocol.ClientKind_Cli, nil, make(chan PskAuthReply))
+		protocol.ClientSurface_Cli, nil, make(chan PskAuthReply))
 	if !errors.Is(err, ErrHandshakeNoAnswer) {
 		t.Fatalf("err = %v, want ErrHandshakeNoAnswer", err)
 	}

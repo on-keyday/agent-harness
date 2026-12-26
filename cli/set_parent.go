@@ -78,7 +78,7 @@ func SetParentWith(ctx context.Context, c taskControlClient, opts SetParentOpts)
 // SetParent dials the server, applies the change and closes. Short-lived
 // callers (the harness-cli binary) use this form.
 func SetParent(ctx context.Context, serverCID objproto.ConnectionID, opts SetParentOpts) (SetParentResult, error) {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return SetParentResult{}, fmt.Errorf("dial server: %w", err)
 	}

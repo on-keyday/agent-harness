@@ -314,7 +314,7 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 		actErr = &runnerDrainingError{msg}
 	} else if act.creates {
 		actErr = s.tasks.CreateWithinLimitsID(fire, act.taskID, sc.Repo, sc.Prompt, sc.runKind(),
-			protocol.ClientKind_Schedule, act.creatorTID, sc.Selector, sc.ExtraArgs, sc.Agent, run)
+			protocol.CallerOf(protocol.CallerKind_Schedule), act.creatorTID, sc.Selector, sc.ExtraArgs, sc.Agent, run)
 		if actErr == nil {
 			s.tasks.SetResumeConversation(act.taskID, sc.ResumeConversation)
 		}
@@ -324,7 +324,7 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 		// it is tighter than the stored one.
 		u := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true,
 			SpawnDepth: true, MaxDescendants: true, TightenLimits: true, To: fire.Grant()}
-		_, actErr = s.tasks.Resume(fire, fire, act.taskID, sc.Prompt, sc.ExtraArgs, sc.Selector, "", protocol.ClientKind_Schedule,
+		_, actErr = s.tasks.Resume(fire, fire, act.taskID, sc.Prompt, sc.ExtraArgs, sc.Selector, "", protocol.CallerOf(protocol.CallerKind_Schedule),
 			u, sc.runKind(), sc.Agent, act.creatorTID, sc.ResumeConversation, run)
 	}
 	queuedAt := s.sched.now()
@@ -471,7 +471,7 @@ func (s *Server) startSchedules() {
 //
 //   - assigned: started_at on the entry of that run.
 //   - ended: ended_at and the end reason on the entry of that run.
-//   - queued by a resume whose ResumedByKind is not schedule: a resumed_by
+//   - queued by a resume whose ResumedBy is not schedule: a resumed_by
 //     entry. Its wait is not the schedule's, so no later event completes it.
 //
 // An event whose entry was evicted from the last historyMax matches nothing.
@@ -511,10 +511,10 @@ func (s *Server) scheduleTaskEvent(ev protocol.TaskStatusEvent) {
 			return
 		}
 		t, ok := s.tasks.Get(tid)
-		if !ok || t.ResumedByKind == protocol.ClientKind_Schedule {
+		if !ok || t.ResumedBy.Kind == protocol.CallerKind_Schedule {
 			return
 		}
-		by := t.ResumedByKind
+		by := t.ResumedBy
 		f = func(sc *Schedule) bool {
 			if sc.State != protocol.ScheduleTaskState_Bound || sc.TaskID != tid {
 				return false
@@ -525,7 +525,7 @@ func (s *Server) scheduleTaskEvent(ev protocol.TaskStatusEvent) {
 				}
 			}
 			sc.appendHistory(HistoryEntry{Outcome: protocol.ScheduleOutcome_ResumedBy, At: at, TaskID: tid,
-				ExpectRun: ev.Run, ByKind: by})
+				ExpectRun: ev.Run, ByCaller: by})
 			return true
 		}
 	}

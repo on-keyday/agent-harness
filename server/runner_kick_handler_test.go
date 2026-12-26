@@ -135,7 +135,7 @@ func TestKickNeedsRunnerEnroll(t *testing.T) {
 	f := newKickFixture(t)
 	e := f.addRunner(t, "ws:127.0.0.1:9603-1", "victim")
 	agent := keyVerbConn(f.h)
-	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_RunnerAdmin}, "")
 	f.h.recordIdentity(agent.ConnectionID(), f.h.connGenOf(agent.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	r := protocol.RunnerKickRequest{}

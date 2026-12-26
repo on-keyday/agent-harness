@@ -38,7 +38,7 @@ func TestOpenPinnedToRunnerWithoutTheRepoSaysSo(t *testing.T) {
 	req.SetRepoPath([]byte("/x/repo"))
 
 	p := pOf(h, objproto.ConnectionID{})
-	resp, _ := h.handleOpenInteractive(p, p.Held(), nil, req, protocol.ClientKind_Unspecified, "")
+	resp, _ := h.handleOpenInteractive(p, p.Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_PinnedLacksRoot {
 		t.Fatalf("status=%v want PinnedLacksRoot", resp.Status)
 	}
@@ -49,7 +49,7 @@ func TestOpenPinnedToRunnerWithoutTheRepoSaysSo(t *testing.T) {
 
 	// A host no runner has stays pinned_not_found.
 	req.Selector = hostSel(t, "raspi")
-	if resp, _ := h.handleOpenInteractive(p, p.Held(), nil, req, protocol.ClientKind_Unspecified, ""); resp.Status != protocol.OpenInteractiveStatus_PinnedNotFound {
+	if resp, _ := h.handleOpenInteractive(p, p.Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), ""); resp.Status != protocol.OpenInteractiveStatus_PinnedNotFound {
 		t.Fatalf("absent host: status=%v want PinnedNotFound", resp.Status)
 	}
 }
@@ -59,7 +59,7 @@ func TestOpenPinnedToRunnerWithoutTheRepoSaysSo(t *testing.T) {
 func TestLacksRootRefusalHidesRootsFromAConfinedCaller(t *testing.T) {
 	h := newTestHandler(t)
 	cloudVM(h)
-	aHex := h.Tasks.Create("/x/repo", "A", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	aHex := h.Tasks.Create("/x/repo", "A", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
 	cid := objproto.MustParseConnectionID("ws:127.0.0.1:9811-1")
 	h.recordIdentity(cid, h.connGenOf(cid), gate.TaskIdentity(hexToTaskID(t, aHex), [32]byte{}))

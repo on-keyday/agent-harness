@@ -34,18 +34,17 @@ func (e *operatorE2E) Tasks() *server.TaskStore { return e.tasks }
 
 // startOperatorServerE2E starts an in-process server with a Board on a free
 // port. It returns (wrapper, dialableCID) where the CID is suitable for
-// Dial(ctx, peerCID, protocol.ClientKind_Cli). Both the server and board
+// Dial(ctx, peerCID, protocol.ClientSurface_Cli). Both the server and board
 // are stopped via t.Cleanup.
 //
 // This helper also clears the harness agent env vars (HARNESS_RUNNER_ID,
 // HARNESS_TASK_ID, HARNESS_AUTH_TICKET) for the duration of the test via
 // t.Setenv. Inside a harness-spawned task those vars are set, which causes
-// cli.buildMergedClientHello to upgrade the connection kind to Agent instead
-// of Cli — breaking the operator path this test exercises.
+// the handshake to connect as the agent instead of the operator — breaking the operator path this test exercises.
 func startOperatorServerE2E(t *testing.T) (*operatorE2E, objproto.ConnectionID) {
 	t.Helper()
 
-	// Suppress agent-context env so buildMergedClientHello sends ClientKind_Cli.
+	// Suppress agent-context env so the handshake is the operator's.
 	t.Setenv("HARNESS_RUNNER_ID", "")
 	t.Setenv("HARNESS_TASK_ID", "")
 	t.Setenv("HARNESS_AUTH_TICKET", "")
@@ -108,7 +107,7 @@ func TestClientBoard_TopicsReadPurge(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +159,7 @@ func TestClientBoard_ZeroLengthPayload(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +211,7 @@ func TestClientBoard_Subscribers(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +258,7 @@ func TestClientBoard_Retract(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -234,9 +234,9 @@ func TestIssueKindsHaveUnionArms(t *testing.T) {
 	}
 }
 
-func TestIssueClientKindAndEvent(t *testing.T) {
-	if ClientKind_Issue == ClientKind_Schedule || ClientKind_Issue == ClientKind_Credential {
-		t.Fatal("ClientKind.issue collides with an existing kind")
+func TestIssueCallerKindAndEvent(t *testing.T) {
+	if CallerKind_Issue == CallerKind_Schedule || CallerKind_Issue == CallerKind_Credential {
+		t.Fatal("CallerKind.issue collides with an existing kind")
 	}
 	var id IssueID
 	copy(id.Id[:], "0123456789abcdef")

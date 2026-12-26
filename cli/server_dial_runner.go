@@ -54,7 +54,7 @@ func ParseDialVia(s string) (protocol.RunnerID, error) {
 }
 
 func ServerDialRunner(ctx context.Context, serverCID objproto.ConnectionID, targetCID objproto.ConnectionID, via protocol.RunnerID) (protocol.DialRunnerResponse, error) {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return protocol.DialRunnerResponse{}, fmt.Errorf("dial server: %w", err)
 	}

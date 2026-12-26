@@ -46,7 +46,7 @@ func TestReplacedCredentialKeyHoldsNothingThroughRouter(t *testing.T) {
 	_, oldPub := newCredentialKey(t)
 	id, tid := issueCredential(t, h.Tasks, authority.Grant{Caps: protocol.Capability_All &^ CredentialMaskedCaps,
 		Scope: authority.Scope{Base: protocol.ScopeBase_Global}}, oldPub, time.Now().Add(time.Hour))
-	other := h.Tasks.Create("/r", "o", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	other := h.Tasks.Create("/r", "o", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "claude")
 	conn := recordCredentialConn(t, h, tid, oldPub, 9861)
 	conn.autoSendStreams = true

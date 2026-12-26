@@ -128,7 +128,7 @@ func TestForwardsModalApplySnapshot(t *testing.T) {
 	a.BindPort = 8080
 	a.SetTargetHost([]byte("svc"))
 	a.TargetPort = 80
-	a.OriginKind = protocol.ClientKind_Tui
+	a.Origin = protocol.OperatorOn(protocol.ClientSurface_Tui)
 	a.SetOriginCid([]byte("ws:10.0.0.1:1-1"))
 	b.ForwardId = 2
 	b.Direction = protocol.PortForwardDirection_Remote
@@ -136,7 +136,7 @@ func TestForwardsModalApplySnapshot(t *testing.T) {
 	b.BindPort = 6001
 	b.SetTargetHost([]byte("localhost"))
 	b.TargetPort = 6000
-	b.OriginKind = protocol.ClientKind_Cli
+	b.Origin = protocol.OperatorOn(protocol.ClientSurface_Cli)
 	b.SetOriginCid([]byte("ws:10.0.0.2:2-2"))
 	m.ApplySnapshot([]protocol.PortForwardInfo{a, b})
 	m.Open()

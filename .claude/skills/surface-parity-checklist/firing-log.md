@@ -30,6 +30,20 @@ so: skipping the walk is itself a datum about when the trigger fails to fire.
 
 ## Entries
 
+### 2026-12-26 — who a client is (`CallerKind`) and which program (`ClientSurface`) are two fields
+
+done:    11, 12 (`from_surface`, `resumed_by_surface` beside the kinds), 13 (`surface=`, text and JSON),
+         16 (the From column cuts `credential/cli` to `credent…`; the detail popup has it whole), 17, 20,
+         23 (`origin`, `roleLabel`), 28 (old WAL, issue and schedule records read as before), 29 (a refusal
+         on the WebUI says how to ask, not that it was recorded), 32 (`Caller.Label`), 33, 35
+         (credentials, capabilities, schedules, issues, architecture), 36 (lifetimes), 37 (three specs),
+         39 (dummy harness: CLI, TUI and both WebUI pages, each as the operator and as a credential;
+         an agent's CLI; file push on splice and forwarded).
+omitted: a screen for `caps request` on the TUI and WebUI (now in `screenGaps`: a credential there could
+         use one); the TUI's refusals of a credential are still recorded, and opening it files `issue_view`.
+n/a:     the rest (no new flag, verb, capability or launch change).
+missed:  none known.
+
 ### 2026-12-26 — `topology`: addresses and clients; the WebUI connects by `#cred=`
 
 done:    1 (no new flag; notes and `Sends` on the `topology` row), 23 (the wasm

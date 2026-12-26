@@ -190,7 +190,7 @@ def _binary_is_executable(path: Path) -> bool:
 # HARNESS_OPERATOR_PSK from the environment on purpose.
 _OPERATOR_SECRET_EXACT = frozenset({
     "HARNESS_OPERATOR_PSK", "HARNESS_OPERATOR_PSK_FILE",
-    # A loaded credential outranks an agent's own identity (cli.EffectiveClientKind).
+    # A loaded credential outranks an agent's own identity (cli.EffectiveCaller).
     "HARNESS_CREDENTIAL", "HARNESS_CREDENTIAL_FILE",
 })
 _DROP_FOR_BIN = {"agent-runner": _OPERATOR_SECRET_EXACT}

@@ -109,8 +109,8 @@ func rowHasPattern(row agentboard.SubscriberRow, pattern string) bool {
 // agent gets.
 func TestCredentialBoardSendWithinPeerScope(t *testing.T) {
 	s := credentialBoardServer(t)
-	a := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-	b := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	a := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	b := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	_, _, conn := credentialOnBoard(t, s, authority.Grant{
 		Caps:  protocol.Capability_BoardPeer,
 		Scope: authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{a}},
@@ -302,17 +302,16 @@ func TestCredentialBoardRefusedAfterRotation(t *testing.T) {
 }
 
 // agentOnBoard records an agent connection for a fresh task holding g, as the
-// merged hello records one: its ticket registered, its ClientHello accepted.
+// merged hello records one: its ticket registered, its handshake accepted.
 func agentOnBoard(t *testing.T, s *Server, g authority.Grant, port int) (protocol.TaskID, *fakeConn) {
 	t.Helper()
-	id := s.Tasks().Create("repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "bash")
+	id := s.Tasks().Create("repo", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "bash")
 	tid := taskIDFromHex(id)
 	rid := testRunnerID(fmt.Sprintf("agent-%d", port))
 	boardRegisterTask(s.Board, rid, id, [16]byte{9}, "bash", agentboard.NewConversation)
 	conn := &fakeConn{id: objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:%d-1", port)), autoSendStreams: true}
-	hello := &protocol.ClientHello{Kind: protocol.ClientKind_Agent}
-	hello.SetAgentInfo(protocol.AgentInfo{TaskId: tid, RunnerId: rid})
-	if st := s.taskHandler.RecordClientIdentity(conn.id, conn, hello); st != protocol.ClientHelloStatus_Ok {
+	auth := &protocol.AgentAuth{Surface: protocol.ClientSurface_Cli, Info: protocol.AgentInfo{TaskId: tid, RunnerId: rid}}
+	if st := s.taskHandler.RecordAgentIdentity(conn.id, conn, auth); st != protocol.ClientHelloStatus_Ok {
 		t.Fatalf("agent hello: %v", st)
 	}
 	return tid, conn
@@ -374,7 +373,7 @@ func TestCredentialSenderRendersAsCredential(t *testing.T) {
 
 	// Unnamed: the 8-hex id stands in for the name.
 	_, pub := newCredentialKey(t)
-	id, err := s.Tasks().CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{}, pub, time.Now().Add(time.Hour), "")
+	id, err := s.Tasks().CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{}, pub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +455,9 @@ func TestRekeyRaceNewKeyGetsAFreshBoardState(t *testing.T) {
 	newConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9472-1"), autoSendStreams: true}
 	accepted := make(chan protocol.ClientHelloStatus, 1)
 	s.taskHandler.afterCredentialRekeyStore = func() {
-		go func() { accepted <- s.taskHandler.RecordCredentialIdentity(newConn.id, newConn, tid, newPub) }()
+		go func() {
+			accepted <- s.taskHandler.RecordCredentialIdentity(newConn.id, newConn, tid, protocol.ClientSurface_Cli, newPub)
+		}()
 		// Give the acceptance every chance to finish inside the window; with
 		// credentialMu it cannot, and the re-key goes on after the wait.
 		select {

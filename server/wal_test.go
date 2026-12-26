@@ -147,14 +147,14 @@ func TestWALEventJSONRoundTripCopiesEveryField(t *testing.T) {
 	hn.SetName([]byte("host1"))
 	sel.SetHostname(hn)
 	in := WALEvent{
-		Type:          "task_created",
-		TaskID:        "00112233445566778899aabbccddeeff",
-		RunnerID:      "ws:127.0.0.1:8539-1",
-		RepoPath:      "/repo",
-		Prompt:        "do it",
-		Kind:          uint8(protocol.TaskKind_Interactive),
-		OriginKind:    uint8(protocol.ClientKind_Tui),
-		ResumedByKind: uint8(protocol.ClientKind_Cli),
+		Type:       "task_created",
+		TaskID:     "00112233445566778899aabbccddeeff",
+		RunnerID:   "ws:127.0.0.1:8539-1",
+		RepoPath:   "/repo",
+		Prompt:     "do it",
+		Kind:       uint8(protocol.TaskKind_Interactive),
+		OriginKind: uint8(protocol.CallerKind_Operator), OriginSurface: uint8(protocol.ClientSurface_Tui),
+		ResumedByKind: uint8(protocol.CallerKind_Agent), ResumedBySurface: uint8(protocol.ClientSurface_Cli),
 		CreatorTaskID: "ffeeddccbbaa99887766554433221100",
 		Capabilities:  uint64(protocol.Capability_Spawn),
 		ScopeBase:     uint8(protocol.ScopeBase_None),

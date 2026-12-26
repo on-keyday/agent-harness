@@ -61,7 +61,7 @@ func TestThreadLifecycle_RetractThenPurge(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}

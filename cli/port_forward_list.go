@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -92,7 +91,7 @@ func (c *Client) PortForwardListWith(ctx context.Context, q ForwardListQuery) ([
 // PortForwardList opens a fresh Client, lists, and closes it. For short-lived
 // harness-cli invocations only — TUI/WebUI hold a *Client and call the With form.
 func PortForwardList(ctx context.Context, peerCID objproto.ConnectionID, q ForwardListQuery) ([]protocol.PortForwardInfo, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +129,7 @@ func killStatusError(s protocol.KillPortForwardStatus, id uint64) error {
 
 // KillPortForward is the short-lived-CLI form of KillPortForwardWith.
 func KillPortForward(ctx context.Context, peerCID objproto.ConnectionID, id uint64) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -289,6 +288,7 @@ type portForwardJSON struct {
 	TargetPort     uint16 `json:"target_port"`
 	ClientEndpoint string `json:"client_endpoint"`
 	OriginKind     string `json:"origin_kind"`
+	OriginSurface  string `json:"origin_surface"`
 	OriginCid      string `json:"origin_cid"`
 	// What this forward carries and how. On EVERY row: a consumer scripting
 	// against JSON reads a key's absence as a different shape, not as a
@@ -396,7 +396,8 @@ func PortForwardInfoJSONLine(fi *protocol.PortForwardInfo) string {
 		TargetHost:     string(fi.TargetHost),
 		TargetPort:     fi.TargetPort,
 		ClientEndpoint: clientEndpointJSON(fi.ClientEndpoint),
-		OriginKind:     strings.ToLower(fi.OriginKind.String()),
+		OriginKind:     fi.Origin.Kind.Word(),
+		OriginSurface:  fi.Origin.Surface.Word(),
 		OriginCid:      string(fi.OriginCid),
 
 		// The schema's own string tags ("tcp"/"udp", "splice"/…), which are the
@@ -421,13 +422,13 @@ func PortForwardInfoJSONLine(fi *protocol.PortForwardInfo) string {
 	return string(b)
 }
 
-// PortForwardOrigin renders "kind cid" for the ORIGIN column, e.g.
+// PortForwardOrigin renders "caller cid" for the ORIGIN column, e.g.
 // "cli ws:…-ab". Exported so every operator surface (harness-cli's `forward
 // ls`, the TUI's forwards modal) renders "origin" identically — the CID half
 // is what actually distinguishes two forwards with an identical spec started
 // by different clients, which is the whole point of a shared registry.
 func PortForwardOrigin(fi *protocol.PortForwardInfo) string {
-	return strings.ToLower(fi.OriginKind.String()) + " " + string(fi.OriginCid)
+	return fi.Origin.Label() + " " + string(fi.OriginCid)
 }
 
 // ForwardHostSuffix ends a workspace `forward` value whose runner end is on the

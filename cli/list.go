@@ -478,8 +478,8 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 		suffix += fmt.Sprintf("  err=%q", string(t.ErrorMessage))
 	}
 	resumedBy := ""
-	if t.ResumedByKind != protocol.ClientKind_Unspecified {
-		resumedBy = "  resumed_by=" + originStr(t.ResumedByKind)
+	if t.ResumedBy.Kind != protocol.CallerKind_Unspecified {
+		resumedBy = "  resumed_by=" + t.ResumedBy.Label()
 	}
 	// The schedule this task is bound to (pillar S). Gated on the binding
 	// existing, never on its value. An id8 like by=: the full id is in
@@ -618,7 +618,7 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 		taskStatusStr(t.Status),
 		KindLabel(&t),
 		string(t.RepoPath),
-		originStr(t.OriginKind),
+		t.Origin.Label(),
 		agent,
 		resumedBy,
 		sched,
@@ -887,6 +887,15 @@ func RunnerGOOSStr(goos []byte) string {
 	return string(goos)
 }
 
+// callerKindJSON is who a caller is for a JSON row, "-" when not recorded; its
+// program is a key of its own beside it.
+func callerKindJSON(c protocol.Caller) string {
+	if w := c.Kind.Word(); w != "" {
+		return w
+	}
+	return "-"
+}
+
 // taskJSON is the JSON shape of a task row in `ls --json`. Fields mirror the
 // text renderer, plus the raw wire timestamps/idle counters (created_at,
 // started_at, ended_at, last_output_at, output_idle_ms) that scripts want but
@@ -898,8 +907,13 @@ type taskJSON struct {
 	Status string `json:"status"`
 	Kind   string `json:"kind"`
 	Repo   string `json:"repo"`
-	From   string `json:"from"`
-	Agent  string `json:"agent,omitempty"`
+	// From is who submitted it (operator, agent, credential, schedule, issue;
+	// "-" when not recorded), FromSurface through which program (cli, tui,
+	// webui; "" when it has none or it was not recorded). The text row's from=
+	// is the two in one.
+	From        string `json:"from"`
+	FromSurface string `json:"from_surface"`
+	Agent       string `json:"agent,omitempty"`
 	// AssignedTo is the IDENTITY of the runner process this task ran on, "-"
 	// when it has not been assigned. The TUI's detail popup has printed it as
 	// "assigned to:" all along, so this is the scriptable form of a value the
@@ -915,6 +929,8 @@ type taskJSON struct {
 	// is a real answer here, and an absent key would read as "unknown".
 	SkillsInjected bool   `json:"skills_injected"`
 	ResumedBy      string `json:"resumed_by,omitempty"`
+	// ResumedBySurface is to resumed_by what from_surface is to from.
+	ResumedBySurface string `json:"resumed_by_surface,omitempty"`
 	// ScheduleID is the schedule the task is bound to (32 hex), absent while
 	// it is bound to none: the binding is what is absent, not a zero value.
 	ScheduleID string `json:"schedule_id,omitempty"`
@@ -1186,10 +1202,6 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 			skills = r.SkillsInjected()
 		}
 	}
-	resumedBy := ""
-	if t.ResumedByKind != protocol.ClientKind_Unspecified {
-		resumedBy = originStr(t.ResumedByKind)
-	}
 	activity := ""
 	if t.LastOutputAt > 0 {
 		activity = ActivityStr(t.OutputIdleMs)
@@ -1209,11 +1221,13 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 		Status:               taskStatusJSON(t.Status),
 		Kind:                 taskKindJSON(t.Kind),
 		Repo:                 string(t.RepoPath),
-		From:                 originStr(t.OriginKind),
+		From:                 callerKindJSON(t.Origin),
+		FromSurface:          t.Origin.Surface.Word(),
 		Agent:                agent,
 		AssignedTo:           taskIDStr(t.AssignedTo.Id[:]),
 		SkillsInjected:       skills,
-		ResumedBy:            resumedBy,
+		ResumedBy:            t.ResumedBy.Kind.Word(),
+		ResumedBySurface:     t.ResumedBy.Surface.Word(),
 		Activity:             activity,
 		Viewers:              t.Viewers,
 		Cowriters:            t.Cowriters,
@@ -1468,21 +1482,11 @@ func agentProfilesStr(profiles []protocol.AgentProfileName, bin string) string {
 	return "agent=" + strings.Join(names, ",")
 }
 
-// originStr formats a ClientKind for the `from=` column. Unspecified renders
-// as "-" so a row visibly shows "no recorded origin" rather than the
-// confusingly literal "unspecified" / "Unspecified" enum name.
-func originStr(k protocol.ClientKind) string {
-	if k == protocol.ClientKind_Unspecified {
-		return "-"
-	}
-	return strings.ToLower(k.String())
-}
-
 // List (package-level) is a thin wrapper that opens a fresh Client per call.
 // Suitable for short-lived CLI processes (harness-cli). Long-lived consumers
 // should hold a *Client and call (*Client).List instead.
 func List(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer, finished uint32) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -1494,7 +1498,7 @@ func List(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer, fin
 // snapshot as one JSON object, and closes. Mirrors List for short-lived CLI use.
 // ListTree is a package-level fresh-dial wrapper for (*Client).ListTree.
 func ListTree(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer, finished uint32) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -1503,7 +1507,7 @@ func ListTree(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer,
 }
 
 func ListJSON(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer, finished uint32) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -1512,7 +1516,7 @@ func ListJSON(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer,
 }
 
 func ListOrdered(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer, o TaskOrder, asJSON bool, finished uint32) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -1523,7 +1527,7 @@ func ListOrdered(ctx context.Context, peerCID objproto.ConnectionID, out io.Writ
 // SessionListJSON is the package-level wrapper for `session ls`: opens a fresh
 // Client, writes interactive sessions as JSON Lines, and closes.
 func SessionListJSON(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

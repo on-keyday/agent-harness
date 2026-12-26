@@ -85,7 +85,7 @@ func roundTripWithFake(ctx context.Context, c taskControlClient, kind protocol.T
 		req.Header.Kind != protocol.TaskControlKind_PermissionDenied {
 		pd := resp.PermissionDenied()
 		if pd != nil {
-			return nil, newCapabilityDeniedError(pd, protocol.ClientKind_Cli, protocol.TaskID{})
+			return nil, newCapabilityDeniedError(pd, protocol.CallerKind_Operator, protocol.TaskID{})
 		}
 	}
 	return resp, nil

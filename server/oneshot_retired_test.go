@@ -22,7 +22,7 @@ func TestReplayHandlesOneshotSessions(t *testing.T) {
 	s := NewTaskStore()
 	s.SetWAL(w)
 	mk := func() string {
-		id, err := s.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+		id, err := s.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "", RunSpec{})
 		if err != nil {
 			t.Fatal(err)
@@ -68,6 +68,8 @@ func TestRetiredKindsGetNoAnswer(t *testing.T) {
 	for _, kind := range []protocol.TaskControlKind{
 		protocol.TaskControlKind_RetiredSubmit,
 		protocol.TaskControlKind_RetiredGetTaskLog,
+		// client_hello: who a client is comes from its handshake and nothing else.
+		protocol.TaskControlKind_RetiredClientHello,
 	} {
 		h := newTestHandler(t)
 		conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9180-1"), nextStreamID: 100}

@@ -178,7 +178,7 @@ func schedDetail() protocol.ScheduleDetail {
 	d.Creator = schedTaskID(0x11)
 	d.CreatedAt = nsOf(schedNow.Add(-48 * time.Hour))
 	d.EditedAt = nsOf(schedNow.Add(-time.Hour))
-	d.EditedByKind = protocol.ClientKind_Agent
+	d.EditedByCaller = protocol.CallerOf(protocol.CallerKind_Agent)
 	d.EditedBy = schedTaskID(0x22)
 	d.SetRecordSet(true)
 	d.SetPtySet(true)
@@ -189,7 +189,7 @@ func schedDetail() protocol.ScheduleDetail {
 	fired.EndedAt = nsOf(queued.Add(20 * time.Minute))
 	fired.EndReason = protocol.EndReason_Deadline
 	resumed := histEntry(protocol.ScheduleOutcome_ResumedBy, schedNow.Add(-2*time.Hour))
-	resumed.ByKind = protocol.ClientKind_Cli
+	resumed.ByCaller = protocol.OperatorOn(protocol.ClientSurface_Cli)
 	unbound := histEntry(protocol.ScheduleOutcome_SkippedRefused, schedNow.Add(-3*time.Hour))
 	unbound.SetMessage([]byte("spawn limit reached"))
 	d.SetHistory([]protocol.ScheduleHistoryEntry{fired, resumed, unbound})
@@ -222,7 +222,7 @@ func TestScheduleDetailTextShowsEverythingItHas(t *testing.T) {
 func TestScheduleDetailTextOperatorCreatorAndNeverEdited(t *testing.T) {
 	d := schedDetail()
 	d.Creator = protocol.TaskID{}
-	d.EditedAt, d.EditedByKind, d.EditedBy = 0, protocol.ClientKind_Unspecified, protocol.TaskID{}
+	d.EditedAt, d.EditedByCaller, d.EditedBy = 0, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}
 	d.SetHistory(nil)
 	got := ScheduleDetailText(d, schedNow)
 	for _, want := range []string{"creator: operator", "edited: never", "waits: n=0", "history: none yet"} {
@@ -575,13 +575,13 @@ func TestLsShowsSchedule(t *testing.T) {
 	var bound protocol.TaskInfo
 	bound.Id.Id = [16]byte{1}
 	bound.Status = protocol.TaskStatus_Running
-	bound.OriginKind = protocol.ClientKind_Schedule
+	bound.Origin = protocol.CallerOf(protocol.CallerKind_Schedule)
 	bound.SetSchedulePresent(true)
 	bound.SetScheduleId(schedID(0xab))
 	var plain protocol.TaskInfo
 	plain.Id.Id = [16]byte{2}
 	plain.Status = protocol.TaskStatus_Running
-	plain.OriginKind = protocol.ClientKind_Cli
+	plain.Origin = protocol.OperatorOn(protocol.ClientSurface_Cli)
 	lr.Tasks = []protocol.TaskInfo{bound, plain}
 
 	var text bytes.Buffer

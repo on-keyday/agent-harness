@@ -88,7 +88,7 @@ the last 50:
 | `skipped_no_task` | the schedule has no task (it was unbound); `schedule edit --task` binds one |
 | `skipped_task_gone` | the task was pruned; `restore` brings it back and the next firing runs |
 | `skipped_refused` | the resume or the creation was refused (spawn limit, …); the message is kept, and a refused first creation is tried again at the next firing |
-| `resumed_by` | the task was resumed by someone other than the schedule (the resumer's client kind is kept) |
+| `resumed_by` | the task was resumed by someone other than the schedule (who, and from which program, is kept) |
 | `unbound` | a foreground resume / `session mode … foreground` took the task away; who and when |
 | `pending` / `lost` | see below |
 

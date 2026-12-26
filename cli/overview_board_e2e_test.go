@@ -37,7 +37,7 @@ func TestOverviewWithoutBoardObserveFilesNoCapsRequest(t *testing.T) {
 	dial := func(ctx context.Context, secret string) *cli.Client {
 		t.Helper()
 		t.Setenv(connauth.CredentialEnv, secret)
-		c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+		c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 		if err != nil {
 			t.Fatalf("dial: %v", err)
 		}

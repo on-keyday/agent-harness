@@ -70,7 +70,7 @@ func decideInput(t *testing.T, s *Server, proposal int, text string) IssueDecide
 	if !ok {
 		t.Fatal("the operator could not mint an IssueStart")
 	}
-	return IssueDecideInput{Proposal: proposal, Text: text, Permit: permit, DeciderKind: protocol.ClientKind_Webui}
+	return IssueDecideInput{Proposal: proposal, Text: text, Permit: permit, DeciderCaller: protocol.OperatorOn(protocol.ClientSurface_Webui)}
 }
 
 func historyKinds(i Issue) []protocol.IssueHistoryKind {
@@ -99,7 +99,7 @@ func TestDecideStartsBackgroundTask(t *testing.T) {
 	id := putIssue(t, s, Issue{Proposals: []IssueProposal{{Text: "retry the flaky step"}}})
 	decider := terminalTask(t, s) // a task deciding is the creator of the started one
 	in := decideInput(t, s, 0, "and add a regression test")
-	in.Decider, in.DeciderKind = taskIDFromHex(decider), protocol.ClientKind_Agent
+	in.Decider, in.DeciderCaller = taskIDFromHex(decider), protocol.CallerOf(protocol.CallerKind_Agent)
 	in.Deadline = 30 * time.Minute
 
 	taskHex, st, msg := s.decideIssue(id, in)
@@ -110,11 +110,11 @@ func TestDecideStartsBackgroundTask(t *testing.T) {
 	if !ok {
 		t.Fatal("no task was created")
 	}
-	if task.OriginKind != protocol.ClientKind_Issue || hexID(task.CreatorTaskID) != decider ||
+	if task.Origin.Kind != protocol.CallerKind_Issue || hexID(task.CreatorTaskID) != decider ||
 		task.RunMode != protocol.RunMode_Background || task.Cond.Deadline != 30*time.Minute ||
 		task.Kind != protocol.TaskKind_Interactive || task.RepoPath != "/repo" || task.AgentProfile != "claude" {
 		t.Errorf("task = origin %v creator %s mode %v deadline %v kind %v repo %q agent %q",
-			task.OriginKind, hexID(task.CreatorTaskID), task.RunMode, task.Cond.Deadline, task.Kind, task.RepoPath, task.AgentProfile)
+			task.Origin, hexID(task.CreatorTaskID), task.RunMode, task.Cond.Deadline, task.Kind, task.RepoPath, task.AgentProfile)
 	}
 	if !strings.Contains(task.Prompt, "retry the flaky step") || !strings.Contains(task.Prompt, "and add a regression test") {
 		t.Errorf("the prompt lacks the decision:\n%s", task.Prompt)
@@ -125,7 +125,7 @@ func TestDecideStartsBackgroundTask(t *testing.T) {
 		t.Errorf("issue after decide = %+v", i)
 	}
 	wantKinds(t, i, protocol.IssueHistoryKind_Decided, protocol.IssueHistoryKind_Started)
-	wantDecider(t, i, decider, protocol.ClientKind_Agent)
+	wantDecider(t, i, decider, protocol.CallerOf(protocol.CallerKind_Agent))
 
 	// With no deadline asked for, the default applies.
 	id2 := putIssue(t, s, Issue{})
@@ -140,15 +140,15 @@ func TestDecideStartsBackgroundTask(t *testing.T) {
 
 // wantDecider checks that the decision and its `decided` history entry both
 // name the deciding task (hex, "" = the operator) and its client kind.
-func wantDecider(t *testing.T, i Issue, by string, kind protocol.ClientKind) {
+func wantDecider(t *testing.T, i Issue, by string, kind protocol.Caller) {
 	t.Helper()
-	if d := i.Decision; d == nil || d.By != by || d.ByKind != kind {
+	if d := i.Decision; d == nil || d.By != by || d.ByCaller != kind {
 		t.Errorf("decision = %+v, want by %q kind %v", i.Decision, by, kind)
 	}
 	for _, h := range i.History {
 		if h.Kind == protocol.IssueHistoryKind_Decided {
-			if h.By != by || h.ByKind != kind {
-				t.Errorf("decided entry by %q kind %v, want %q kind %v", h.By, h.ByKind, by, kind)
+			if h.By != by || h.ByCaller != kind {
+				t.Errorf("decided entry by %q kind %v, want %q kind %v", h.By, h.ByCaller, by, kind)
 			}
 			return
 		}
@@ -196,7 +196,7 @@ func TestDecideRefusedStaysOpen(t *testing.T) {
 	id := putIssue(t, s, Issue{})
 	in := decideInput(t, s, -1, "go")
 	// A decider whose spawn depth is 0 may create no tasks.
-	parent := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "",
+	parent := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope(), SpawnDepth: authority.LimitOf(0)}, "claude")
 	in.Decider = taskIDFromHex(parent)
 
@@ -279,7 +279,7 @@ func TestSettleAndReconcileEndedWhileDown(t *testing.T) {
 		"cancelled": protocol.IssueCloseReason_TaskCancelled,
 	} {
 		s := newIssueServer(t, t.TempDir())
-		task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+		task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Issue), protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 		switch status {
 		case "succeeded":
@@ -316,7 +316,7 @@ func issueReasonOf(t *testing.T, st protocol.TaskStatus) protocol.IssueCloseReas
 
 func TestSettleAndReconcileAliveStaysRunning(t *testing.T) {
 	s := newIssueServer(t, t.TempDir())
-	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Issue), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 	id := runningIssue(t, s, task)
 	s.startIssues()
@@ -511,7 +511,7 @@ func TestIssuePromptTemplate(t *testing.T) {
 // the final status of the FIRST run when it arrives.
 func TestIssueTaskEventTakesTheFinalStatusAfterACancel(t *testing.T) {
 	s := newIssueServer(t, t.TempDir())
-	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Issue), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 	s.tasks.Assign(task, protocol.RunnerID{}, RunnerHost{}, "", nil, false)
 	id := runningIssue(t, s, task)
@@ -626,7 +626,7 @@ func TestIssueRunEndSection(t *testing.T) {
 // A task cancelled before it ever started has no runner report to wait for.
 func TestIssueTaskEventClosesOnCancelOfANeverStartedTask(t *testing.T) {
 	s := newIssueServer(t, t.TempDir())
-	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Issue), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 	id := runningIssue(t, s, task)
 	s.tasks.Cancel(task, protocol.EndReason_Cancelled, protocol.TaskID{})

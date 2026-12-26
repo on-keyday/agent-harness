@@ -155,7 +155,7 @@ function tasksOnRunner(tasks, conn) {
 // actually sees still could not answer "which slot is that". Surface-parity
 // item 34a — carry it to the sibling in the same walk.
 function connTooltip(conn) {
-  const lines = [`${conn.role || "unspecified"}  ${conn.cid || "?"}`];
+  const lines = [`${conn.roleLabel || conn.role || "unspecified"}  ${conn.cid || "?"}`];
   if (conn.principalRunner) lines.push(`runner: ${conn.principalRunner}`);
   if (conn.principalTask && conn.principalTask !== "0".repeat(32)) {
     lines.push(`task: ${conn.principalTask}`);
@@ -1068,7 +1068,7 @@ function renderConnList(conns, tasks) {
       // Role badge
       const badge = document.createElement("span");
       badge.className = `conn-role-badge role-${conn.role || "unspecified"}`;
-      badge.textContent = conn.role || "?";
+      badge.textContent = conn.roleLabel || conn.role || "?";
       row.appendChild(badge);
 
       // Unidentified badge

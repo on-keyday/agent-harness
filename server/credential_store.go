@@ -114,7 +114,7 @@ func credentialKeyFromWAL(taskID, h string) [32]byte {
 // operator) holding g minus CredentialMaskedCaps, active from now until
 // expiresAt, with no repo, prompt or runner. It is a creation like a spawn, so
 // the spawn limits apply.
-func (s *TaskStore) CreateCredential(creator protocol.TaskID, origin protocol.ClientKind, g authority.Grant, pub [32]byte, expiresAt time.Time, name string) (string, error) {
+func (s *TaskStore) CreateCredential(creator protocol.TaskID, origin protocol.Caller, g authority.Grant, pub [32]byte, expiresAt time.Time, name string) (string, error) {
 	g.Caps &^= CredentialMaskedCaps
 	g.DelegateCaps &^= CredentialMaskedCaps
 	id := newTaskID()

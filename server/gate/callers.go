@@ -10,7 +10,8 @@ package gate
 // IdentityCallers may call OperatorIdentity / TaskIdentity / RunnerIdentity:
 // the handshake functions that record who a connection authenticated as.
 var IdentityCallers = []string{
-	"gate_facts.go:RecordClientIdentity",
+	"gate_facts.go:RecordOperatorIdentity",
+	"gate_facts.go:RecordAgentIdentity",
 	"gate_facts.go:RecordCredentialIdentity",
 	"gate_facts.go:RecordRunnerIdentity",
 }

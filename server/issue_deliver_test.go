@@ -143,7 +143,7 @@ func TestDeliveryCheckAfterACancel(t *testing.T) {
 func TestDeliveryCheckAtServerStart(t *testing.T) {
 	s := newIssueServer(t, t.TempDir())
 	installDelivery(s, &fakeDelivery{dirty: []string{"a.go"}})
-	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+	task := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Issue), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 	s.tasks.Finish(task, 0, nil)
 	id := deliveryIssue(t, s, task, protocol.IssueDeliver_Commit)
@@ -300,7 +300,7 @@ func TestDeliveryCheckDoesNotBlockTheHook(t *testing.T) {
 
 	s2 := newIssueServer(t, t.TempDir())
 	s2.iss.deliveryDirty = s.iss.deliveryDirty
-	t2 := s2.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+	t2 := s2.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Issue), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 	s2.tasks.Finish(t2, 0, nil)
 	deliveryIssue(t, s2, t2, protocol.IssueDeliver_Commit)

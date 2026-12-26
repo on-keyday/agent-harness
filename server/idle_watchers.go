@@ -40,9 +40,9 @@ type idleWatcher struct {
 	// board/notify sinks outlive the arming connection. A fire resolves it
 	// again (gate.RequireWatcherFire, D20); its Task() is the attribution, zero
 	// for the operator.
-	requester  gate.Identity
-	clientCID  objproto.ConnectionID
-	clientKind protocol.ClientKind
+	requester gate.Identity
+	clientCID objproto.ConnectionID
+	caller    protocol.Caller
 	// stop ends the SessionMux goroutine early. Closed only by the path that
 	// won the remove, so it is closed at most once.
 	stop chan struct{}
@@ -158,7 +158,7 @@ func idleWatcherInfo(w *idleWatcher) protocol.AwaitIdleWatcherInfo {
 		ThresholdMs: uint32(w.threshold / time.Millisecond),
 		ArmedUnixMs: uint64(w.armedAt.UnixMilli()),
 		Requester:   w.requester.Task(),
-		OriginKind:  w.clientKind,
+		Origin:      w.caller,
 		Condition:   w.condition,
 		Signal:      w.signal,
 	}

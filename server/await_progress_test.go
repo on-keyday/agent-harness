@@ -123,7 +123,7 @@ func TestAwaitProgress_EndedWhileArmed(t *testing.T) {
 // Unlike await-idle, no live session is needed: a oneshot task reports too.
 func TestAwaitProgress_OneshotNoMux(t *testing.T) {
 	h := newTestHandler(t)
-	tHex := h.Tasks.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	tHex := h.Tasks.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -137,7 +137,7 @@ func TestAwaitProgress_OneshotNoMux(t *testing.T) {
 
 func TestAwaitProgress_NotVisible(t *testing.T) {
 	f := newProgressFixture(t)
-	other := f.h.Tasks.Create("/repo", "stranger", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	other := f.h.Tasks.Create("/repo", "stranger", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 

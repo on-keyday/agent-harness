@@ -283,7 +283,7 @@ func TestAgentCLI_E2E_DeliveredMessageCarriesSenderProfile(t *testing.T) {
 	ridB := mkRidE2E([4]byte{5, 6, 7, 8}, 9011, 2)
 
 	taskHexA := srv.Tasks().Create("/repo", "p", protocol.TaskKind_Interactive,
-		protocol.ClientKind_Cli, protocol.TaskID{}, ridA.Hex(), protocol.RunnerSelector{},
+		protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, ridA.Hex(), protocol.RunnerSelector{},
 		nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 
 		"codex")

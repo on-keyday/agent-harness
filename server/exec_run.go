@@ -208,18 +208,18 @@ func (h *TaskHandler) openExecRun(p gate.Permit[gate.Condition], conn ConnHandle
 	}
 
 	e := &execRun{
-		taskIDHex:  taskIDHex,
-		runnerID:   task.AssignedTo,
-		runnerCID:  runner.ID.String(),
-		argv:       execArgvStrings(body.Argv),
-		control:    ctrlStream,
-		data:       dataStream,
-		clientCID:  conn.ConnectionID(),
-		clientGen:  h.connGenFor(conn),
-		clientKind: h.lookupClientKind(conn.ConnectionID()),
-		pty:        req.Pty(),
-		host:       req.Host(),
-		action:     act,
+		taskIDHex: taskIDHex,
+		runnerID:  task.AssignedTo,
+		runnerCID: runner.ID.String(),
+		argv:      execArgvStrings(body.Argv),
+		control:   ctrlStream,
+		data:      dataStream,
+		clientCID: conn.ConnectionID(),
+		clientGen: h.connGenFor(conn),
+		caller:    h.lookupCaller(conn.ConnectionID()),
+		pty:       req.Pty(),
+		host:      req.Host(),
+		action:    act,
 	}
 	execID := h.execs().add(e)
 	if execID == 0 {
@@ -500,7 +500,7 @@ func execRunInfo(e *execRun) protocol.ExecRunInfo {
 	info := protocol.ExecRunInfo{
 		ExecId:        e.execID,
 		StartedUnixMs: uint64(e.startedAt.UnixMilli()),
-		OriginKind:    e.clientKind,
+		Origin:        e.caller,
 	}
 	if raw, err := hex.DecodeString(e.taskIDHex); err == nil && len(raw) == 16 {
 		copy(info.TaskId.Id[:], raw)

@@ -127,7 +127,7 @@ func main() {
 		enabled := *persist && !*noPersist
 		err := connauth.PersistLoop(ctx,
 			func(dialCtx context.Context) (connauth.PersistHandle, error) {
-				c, err := cli.DialWith(dialCtx, endpoint, peerCID, protocol.ClientKind_Tui)
+				c, err := cli.DialWith(dialCtx, endpoint, peerCID, protocol.ClientSurface_Tui)
 				if err != nil {
 					return nil, err
 				}

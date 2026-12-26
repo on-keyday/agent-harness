@@ -248,7 +248,7 @@ func RunBoardAction(ctx context.Context, cid objproto.ConnectionID, ba verb.Boar
 		// ONE dialed client for every request this verb makes (the messages,
 		// the delivery marks, the flush check). The package-level helpers dial
 		// per call, which turned one board read into a handshake per request.
-		c, derr := Dial(ctx, cid, protocol.ClientKind_Cli)
+		c, derr := Dial(ctx, cid, protocol.ClientSurface_Cli)
 		if derr != nil {
 			return derr
 		}
@@ -467,7 +467,7 @@ func RunBoardAction(ctx context.Context, cid objproto.ConnectionID, ba verb.Boar
 		// BoardPurge helpers used by the two cases above dial per call, which
 		// is right for a verb that touches one message and wrong here: a
 		// conversation is tens of them, so that would be tens of handshakes.
-		c, derr := Dial(ctx, cid, protocol.ClientKind_Cli)
+		c, derr := Dial(ctx, cid, protocol.ClientSurface_Cli)
 		if derr != nil {
 			return derr
 		}

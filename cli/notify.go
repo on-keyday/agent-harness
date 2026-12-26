@@ -109,7 +109,7 @@ func (c *Client) NotifyTo(ctx context.Context, level, title, text string, stderr
 // Notify (package-level) opens a fresh Client per call — for short-lived
 // harness-cli. Long-lived consumers should hold a *Client and call the method.
 func Notify(ctx context.Context, peerCID objproto.ConnectionID, level, title, text string, stderr io.Writer) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

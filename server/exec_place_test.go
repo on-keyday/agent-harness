@@ -193,7 +193,7 @@ func TestActionEditOfAHostActionNeedsExecHost(t *testing.T) {
 		t.Helper()
 		scope := authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: []authority.ScopeOverride{
 			{Caps: protocol.Capability_ExecHost, Base: protocol.ScopeBase_Subtree, Cond: actionCond(id)}}}
-		e.h.Tasks.Create("/r", "h", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, e.editor), "",
+		e.h.Tasks.Create("/r", "h", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, e.editor), "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ExecRun | protocol.Capability_ExecHost, Scope: scope}, "")
 	}
 

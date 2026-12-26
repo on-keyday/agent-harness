@@ -18,7 +18,7 @@ import (
 // scopedEnroller is a task principal holding runner_enroll with scope.
 func scopedEnroller(t *testing.T, h *TaskHandler, scope authority.Scope) *fakeConn {
 	t.Helper()
-	id := h.Tasks.Create("r", "ctl", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	id := h.Tasks.Create("r", "ctl", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_RunnerEnroll, Scope: scope}, "")
 	conn := keyVerbConn(h)
@@ -29,7 +29,7 @@ func scopedEnroller(t *testing.T, h *TaskHandler, scope authority.Scope) *fakeCo
 // plainTask creates a task nothing special holds, returning its id.
 func boundTarget(t *testing.T, h *TaskHandler) protocol.TaskID {
 	t.Helper()
-	return hexToTaskID(t, h.Tasks.Create("r", "work", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	return hexToTaskID(t, h.Tasks.Create("r", "work", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, ""))
 }
 

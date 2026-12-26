@@ -71,11 +71,13 @@ http(s)://<server>/static/next/index.html#cred=<task-id>:<seed>
 malformed one ends the connection with an error rather than falling back to the
 operator. The header shows the credential's id while connected. The page shows
 and does what the credential's caps and scope allow; every other screen says
-which capability it lacks. Each such refusal is also recorded as a pending caps
-request of the credential, as for any task, so opening those screens adds to the
-operator's list (権限). The link holds the secret, as a `#psk=` link does: it stays
-in the browser's history, and whoever has it is the credential until it expires
-or is revoked.
+which capability it lacks. Those refusals are not recorded as pending caps
+requests, whether a screen or a button caused them: a page asks for everything
+it shows. The same credential's refusals from `harness-cli` are recorded, as any
+task's are, and `harness-cli caps request` with the credential asks for a bit by
+name. The link holds the secret, as a `#psk=` link does: it stays in the
+browser's history, and whoever has it is the credential until it expires or is
+revoked.
 
 **Firing a schedule.** `schedule run` of a schedule bound to task T needs
 `schedule_run` with T in its scope and `resume` or `resume_exact` over T (see
@@ -83,7 +85,8 @@ or is revoked.
 `ids:T` can fire it and can do nothing else to it: it cannot edit or rebind it.
 A schedule with no task stays operator-only to fire. The firing is recorded as
 `run_now` in `schedule show`; a direct `resume_exact` of T by the credential
-records `resumed_by=credential`.
+records `resumed_by=credential/cli` (who, then the program it used; `ls --json`
+has them as `resumed_by` and `resumed_by_surface`).
 
 **Listing, revoking, re-keying.**
 

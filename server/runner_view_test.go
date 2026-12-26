@@ -31,7 +31,7 @@ type runnerViewCaller struct {
 func runnerViewCallers(t *testing.T, h *TaskHandler, port string, extra protocol.Capability) []runnerViewCaller {
 	t.Helper()
 	task := func(n string, caps protocol.Capability, scope authority.Scope) objproto.ConnectionID {
-		id := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+		id := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps | extra, Scope: scope}, "")
 		cid := objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-" + n)
 		h.recordIdentity(cid, h.connGenOf(cid), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
@@ -74,7 +74,7 @@ func TestConnRowsOfRunnersFollowRunnerView(t *testing.T) {
 	s.registry.Add(&RunnerEntry{ID: runnerCID, Identity: testRunnerID("R"), Hostname: "runner-host", AllowedRoots: []string{"/repo"},
 		MaxTasks: 1, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 	cliCID := addActiveConn(s, "ws:127.0.0.1:9310-2", now)
-	s.taskHandler.clientKinds = map[objproto.ConnectionID]protocol.ClientKind{cliCID: protocol.ClientKind_Cli}
+	s.taskHandler.callers = map[objproto.ConnectionID]protocol.Caller{cliCID: protocol.OperatorOn(protocol.ClientSurface_Cli)}
 
 	var sc, cli streamingConn
 	s.activeConnsMu.Lock()
@@ -163,7 +163,7 @@ func TestProfileAmbiguityWithoutRunnerView(t *testing.T) {
 		r.SetDetached(true)
 		r.SetAgentProfile([]byte(agent))
 		p := pOf(h, cid)
-		return h.handleOpenInteractive(p, p.Held(), &fakeConn{id: cid, nextSendStreamID: 10}, &r, protocol.ClientKind_Agent, "")
+		return h.handleOpenInteractive(p, p.Held(), &fakeConn{id: cid, nextSendStreamID: 10}, &r, protocol.CallerOf(protocol.CallerKind_Agent), "")
 	}
 	for _, c := range runnerViewCallers(t, h, "9350", 0) {
 		resp, body := open(c.cid, "")

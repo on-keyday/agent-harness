@@ -24,9 +24,9 @@ func portScope(t *testing.T, lo, hi uint16) authority.Scope {
 func keptConditionEnv(t *testing.T) (h *TaskHandler, caller *fakeConn, op *fakeConn, child string) {
 	t.Helper()
 	h = newTestHandler(t)
-	p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Resume}, "")
-	child = h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, p), "",
+	child = h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, p), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ForwardLocal, Scope: portScope(t, 20, 30)}, "claude")
 	return h, taskCaller(t, h, p, protocol.Capability_None), gcOpConn(h, 9790), child
 }
@@ -113,7 +113,7 @@ func TestResumeAgainstTheKeptCondition(t *testing.T) {
 				oi.SetOverrides(c.scope.OverridesToWire())
 				conds := c.scope.ConditionsToWire()
 				p := pOf(h, conn.ConnectionID())
-				r, _ := h.handleOpenInteractiveWith(p, p.Held(), conn, oi, protocol.ClientKind_Agent, prompt,
+				r, _ := h.handleOpenInteractiveWith(p, p.Held(), conn, oi, protocol.CallerOf(protocol.CallerKind_Agent), prompt,
 					protocol.GrantConditions{ConditionsLen: uint8(len(conds)), Conditions: conds})
 				if r.Status != c.status || !strings.Contains(string(r.ErrorMsg), c.message) || (c.message == "") != (len(r.ErrorMsg) == 0) {
 					t.Errorf("%v (%s), want %v with %q", r.Status, r.ErrorMsg, c.status, c.message)
@@ -128,7 +128,7 @@ func TestResumeAgainstTheKeptCondition(t *testing.T) {
 func TestSetCapsCascadeWarnsOfTheKeptCondition(t *testing.T) {
 	h, caller, op, child := keptConditionEnv(t)
 	for i := 0; i < 2; i++ {
-		h.Tasks.Create("/r", "g", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, child), "",
+		h.Tasks.Create("/r", "g", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, child), "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ForwardLocal, Scope: portScope(t, 20, 25)}, "claude")
 	}
 	send := func(conn *fakeConn, port uint16) string {
@@ -228,7 +228,7 @@ func TestRegrantAgainstTheKeptRangeOnTheServer(t *testing.T) {
 			oi.Scope = c.now.ToWire()
 			oi.SetOverrides(c.now.OverridesToWire())
 			p := pOf(h, conn.ConnectionID())
-			r, _ := h.handleOpenInteractiveWith(p, p.Held(), conn, oi, protocol.ClientKind_Agent, "p", protocol.GrantConditions{})
+			r, _ := h.handleOpenInteractiveWith(p, p.Held(), conn, oi, protocol.CallerOf(protocol.CallerKind_Agent), "p", protocol.GrantConditions{})
 			if r.Status != protocol.OpenInteractiveStatus_Ok && r.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted {
 				t.Errorf("status %v", r.Status)
 			}

@@ -70,7 +70,7 @@ func TestAwaitIdleE2E(t *testing.T) {
 	})
 	time.Sleep(400 * time.Millisecond)
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

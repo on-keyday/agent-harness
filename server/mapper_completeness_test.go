@@ -120,8 +120,8 @@ func populatedTaskEntry(now time.Time) TaskEntry {
 		RepoPath:      "/repo",
 		Prompt:        "do it",
 		Kind:          protocol.TaskKind_Interactive,
-		OriginKind:    protocol.ClientKind_Tui,
-		ResumedByKind: protocol.ClientKind_Cli,
+		Origin:        protocol.OperatorOn(protocol.ClientSurface_Tui),
+		ResumedBy:     protocol.OperatorOn(protocol.ClientSurface_Cli),
 		CreatorTaskID: protocol.TaskID{Id: [16]byte{1}},
 		Capabilities:  protocol.Capability_All,
 		// Non-default on purpose: the default scope is the ZERO TaskScope, so a
@@ -204,7 +204,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp11342": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp11424": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",
@@ -342,7 +342,7 @@ func TestPortForwardInfoMapsEveryField(t *testing.T) {
 		taskIDHex:  "00112233445566778899aabbccddeeff",
 		runnerID:   testRunnerID("ws:127.0.0.1:8539-1"),
 		clientCID:  objproto.MustParseConnectionID("ws:127.0.0.1:9-1"),
-		clientKind: protocol.ClientKind_Cli,
+		caller:     protocol.OperatorOn(protocol.ClientSurface_Cli),
 		bindAddr:   "127.0.0.1",
 		bindPort:   8080,
 		targetHost: "db.internal",
@@ -425,7 +425,7 @@ func TestWhoamiResponseMapsEveryField(t *testing.T) {
 	h, _, c, _, _ := scopeFixture(t)
 	// A grandchild: non-zero principal AND non-zero creator.
 	_, pub := newCredentialKey(t)
-	child, err := h.Tasks.CreateCredential(hexToTaskID(t, c), protocol.ClientKind_Agent, authority.Grant{Caps: protocol.Capability_Spawn | protocol.Capability_ExecRun | protocol.Capability_FileWrite, Scope: authority.Scope{
+	child, err := h.Tasks.CreateCredential(hexToTaskID(t, c), protocol.CallerOf(protocol.CallerKind_Agent), authority.Grant{Caps: protocol.Capability_Spawn | protocol.Capability_ExecRun | protocol.Capability_FileWrite, Scope: authority.Scope{
 		Base: protocol.ScopeBase_None,
 
 		VisBase: protocol.ScopeBase_Global, VisBasePresent: true, ExcludeSelf: true,
@@ -448,11 +448,11 @@ func TestWhoamiResponseMapsEveryField(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One task under the principal, so descendants and the room are non-zero.
-	h.Tasks.Create("/r", "ggc", protocol.TaskKind_Oneshot, protocol.ClientKind_Credential,
+	h.Tasks.Create("/r", "ggc", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Credential),
 		hexToTaskID(t, child), "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9960-1")}
-	if st := h.RecordCredentialIdentity(conn.ConnectionID(), conn, hexToTaskID(t, child), pub); st != protocol.ClientHelloStatus_Ok {
+	if st := h.RecordCredentialIdentity(conn.ConnectionID(), conn, hexToTaskID(t, child), protocol.ClientSurface_Cli, pub); st != protocol.ClientHelloStatus_Ok {
 		t.Fatalf("RecordCredentialIdentity: %v", st)
 	}
 	// The server's build, which a test binary does not carry: `go test` stamps
@@ -489,13 +489,13 @@ func TestWhoamiResponseMapsEveryField(t *testing.T) {
 // site round-trips as zero and every surface shows a default.
 func TestExecRunInfoMapsEveryField(t *testing.T) {
 	e := &execRun{
-		execID:     4,
-		taskIDHex:  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		argv:       []string{"cat"},
-		clientCID:  objproto.MustParseConnectionID("ws:127.0.0.1:1-1"),
-		clientKind: protocol.ClientKind_Tui,
-		pty:        true,
-		action:     &execAction{id: [16]byte{1}, revision: 2, name: "deploy"},
+		execID:    4,
+		taskIDHex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		argv:      []string{"cat"},
+		clientCID: objproto.MustParseConnectionID("ws:127.0.0.1:1-1"),
+		caller:    protocol.OperatorOn(protocol.ClientSurface_Tui),
+		pty:       true,
+		action:    &execAction{id: [16]byte{1}, revision: 2, name: "deploy"},
 	}
 	e.startedAt = time.Now()
 	// Counters are atomics a literal cannot fill: drive them through the

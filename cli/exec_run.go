@@ -374,7 +374,7 @@ func (c *Client) ExecRunListWith(ctx context.Context, taskFilter string) ([]prot
 
 // ExecRunList is the short-lived-CLI form of ExecRunListWith.
 func ExecRunList(ctx context.Context, peerCID objproto.ConnectionID, taskFilter string) ([]protocol.ExecRunInfo, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}
@@ -408,7 +408,7 @@ func (c *Client) ExecRunKillWith(ctx context.Context, id uint64) error {
 
 // ExecRunKill is the short-lived-CLI form of ExecRunKillWith.
 func ExecRunKill(ctx context.Context, peerCID objproto.ConnectionID, id uint64) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -521,7 +521,7 @@ func ExecRunArgvString(a protocol.ExecArgv) string {
 // differently — would disagree with `exec ls` about what an origin is. The CLI
 // table, the TUI modal and the WebUI row all call this.
 func ExecRunOrigin(e *protocol.ExecRunInfo) string {
-	return e.OriginKind.String() + " " + string(e.OriginCid)
+	return e.Origin.Label() + " " + string(e.OriginCid)
 }
 
 // ExecRunInfoLines renders the listing as a human-readable table.
@@ -621,6 +621,7 @@ func ExecRunInfoJSONLine(e *protocol.ExecRunInfo) string {
 		StartedUnixMs      uint64   `json:"started_unix_ms"`
 		Argv               []string `json:"argv"`
 		OriginKind         string   `json:"origin_kind"`
+		OriginSurface      string   `json:"origin_surface"`
 		OriginCID          string   `json:"origin_cid"`
 		StdinBytes         uint64   `json:"stdin_bytes"`
 		StdoutBytes        uint64   `json:"stdout_bytes"`
@@ -639,7 +640,8 @@ func ExecRunInfoJSONLine(e *protocol.ExecRunInfo) string {
 		TaskID:             hex.EncodeToString(e.TaskId.Id[:]),
 		StartedUnixMs:      e.StartedUnixMs,
 		Argv:               ExecArgvStrings(e.Argv),
-		OriginKind:         e.OriginKind.String(),
+		OriginKind:         e.Origin.Kind.Word(),
+		OriginSurface:      e.Origin.Surface.Word(),
 		OriginCID:          string(e.OriginCid),
 		StdinBytes:         e.StdinBytes,
 		StdoutBytes:        e.StdoutBytes,

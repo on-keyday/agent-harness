@@ -121,7 +121,7 @@ func newReadFixture(t *testing.T, recorded RunnerHost, present ...RunnerHost) *r
 	for i, rh := range present {
 		f.runners = append(f.runners, addReadRunner(t, h.Registry, "new"+string(rune('a'+i)), rh, "94"+string(rune('0'+i))+"0"))
 	}
-	f.taskHex = h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	f.taskHex = h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	h.Tasks.Assign(f.taskHex, testRunnerID("old"), recorded, "/r/.harness-worktrees/"+f.taskHex, nil, false)
 	f.tid = hexToTaskID(t, f.taskHex)
@@ -336,7 +336,7 @@ func TestAssignedHostReplaysFromWAL(t *testing.T) {
 	}
 	s := NewTaskStore()
 	s.SetWAL(w)
-	id := s.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id := s.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	s.Assign(id, testRunnerID("old"), host, "/wt", nil, false)
 	if err := w.Close(); err != nil {
@@ -455,7 +455,7 @@ func newUnrecordedFixture(t *testing.T, worktreeDir func(taskHex string) string,
 		f.runners = append(f.runners, addRootRunner(t, h.Registry, "new"+string(rune('a'+i)), rh, "95"+string(rune('0'+i))+"0",
 			[]string{"/r"}, []protocol.TaskWorkMode{workMode(false, true)}, nil))
 	}
-	f.taskHex = h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	f.taskHex = h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	h.Tasks.Assign(f.taskHex, testRunnerID("old"), RunnerHost{}, worktreeDir(f.taskHex), nil, false)
 	f.tid = hexToTaskID(t, f.taskHex)
@@ -546,7 +546,7 @@ func TestReadsForATaskWithNoRecordedHost(t *testing.T) {
 	t.Run("a queued task names no runner and is read by none", func(t *testing.T) {
 		h := newTestHandler(t)
 		addRootRunner(t, h.Registry, "newa", host, "9560", []string{"/r"}, []protocol.TaskWorkMode{workMode(false, true)}, nil)
-		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 		task, _ := h.Tasks.Get(id)
 		if _, a := readRunnersOf(h, admittedPermit(hexToTaskID(t, id)), task); a != ReadOffline {

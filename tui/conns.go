@@ -133,7 +133,7 @@ type ConnsModal struct {
 func identityColumns() []table.Column {
 	return []table.Column{
 		{Title: "CID", Width: 30},
-		{Title: "Role", Width: 11},
+		{Title: "Role", Width: 16},
 		{Title: "Principal", Width: 9},
 		{Title: "Runner", Width: 9},
 		{Title: "Age", Width: 8},
@@ -545,7 +545,7 @@ func (m *ConnsModal) rebuildRows() {
 // Principal.
 func connInfoToRow(ci *protocol.ConnInfo) table.Row {
 	cid := string(ci.Cid)
-	role := strings.ToLower(ci.Role.String())
+	role := ci.RoleLabel()
 	principal := cli.PrincipalShort(ci.PrincipalTask.Id[:])
 	runner := cli.PrincipalShort(ci.PrincipalRunner.Id[:])
 	age := cli.ConnAge(ci.ConnectedAt)

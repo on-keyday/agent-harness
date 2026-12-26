@@ -110,7 +110,7 @@ func ServerMaintWith(ctx context.Context, c *Client, name string, force bool) (p
 // RunnerMaint and ServerMaint are the short-lived forms for the harness-cli
 // binary: dial, ask, close.
 func RunnerMaint(ctx context.Context, server objproto.ConnectionID, prefix, name string, force bool) (protocol.MaintStatus, MaintResult, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, MaintResult{}, fmt.Errorf("dial server: %w", err)
 	}
@@ -119,7 +119,7 @@ func RunnerMaint(ctx context.Context, server objproto.ConnectionID, prefix, name
 }
 
 func ServerMaint(ctx context.Context, server objproto.ConnectionID, name string, force bool) (protocol.MaintStatus, MaintResult, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, MaintResult{}, fmt.Errorf("dial server: %w", err)
 	}

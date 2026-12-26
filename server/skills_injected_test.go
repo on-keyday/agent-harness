@@ -10,7 +10,7 @@ import (
 
 func newTaskForSkills(t *testing.T, s *TaskStore) string {
 	t.Helper()
-	return s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Tui,
+	return s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Tui),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()},
 
 		"claude")

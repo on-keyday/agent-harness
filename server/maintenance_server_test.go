@@ -299,7 +299,7 @@ func TestListCarriesServerMaintenance(t *testing.T) {
 // (runner_view), not to one without it; and not at all without a data dir.
 func TestListGatesServerMaintenanceWithTheRunners(t *testing.T) {
 	h := newTestHandler(t)
-	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
 	aTID := hexToTaskID(t, aHex)
@@ -350,7 +350,7 @@ func TestServerMaintListsOnlyTasksTheCallerSees(t *testing.T) {
 	r := newServerMaintRig(t, "rev1")
 	r.config(t, serverOps)
 	r.add(t, "ws:127.0.0.1:9990-1", "lab", r.newKey(t, "lab"), nil, "00112233445566778899aabbccddeeff")
-	aHex := r.h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aHex := r.h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_ServerMaint, Scope: authority.Scope{}}, "")
 	c := &fakeConn{id: tcid("ws:127.0.0.1:9991-1"), autoSendStreams: true}

@@ -57,9 +57,9 @@ func (h *TaskHandler) handleWhoami(c *call) {
 		MaxDescendants:  maxDesc,
 		Descendants:     descendants,
 		SpawnRoom:       room,
-		// The kind of THIS connection, so a script can tell a credential
-		// from an agent: both have a principal task.
-		PrincipalKind:       h.lookupClientKind(cid),
+		// Who THIS connection acts for, so a script can tell a credential
+		// from an agent (both have a principal task), and its program.
+		Caller:              h.lookupCaller(cid),
 		CredentialExpiresAt: credExpires,
 	}
 	if pid.Id != ([16]byte{}) {

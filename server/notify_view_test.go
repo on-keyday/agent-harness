@@ -67,7 +67,7 @@ func TestNotifications_FilteredByNotifyViewScope(t *testing.T) {
 	s := New(Config{})
 	h := s.taskHandler
 	create := func(creator protocol.TaskID, g authority.Grant) string {
-		return h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, creator, "",
+		return h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), creator, "",
 			protocol.RunnerSelector{}, nil, g, "claude")
 	}
 	subtree := authority.Scope{Base: protocol.ScopeBase_Subtree}

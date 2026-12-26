@@ -61,14 +61,13 @@ type Dispatcher struct {
 	// server/telemetry.go for why one exists.
 	OnTelemetryResponse func(from ConnHandle, payload []byte)
 
-	// RecordClientIdentity records the client kind / principal for the given
-	// connection WITHOUT sending a wire response. Called by pskDispatchIdentity
-	// for the client role so the merged-PSK gate does not emit a redundant
-	// TaskControlResponse{ClientHello} on top of the gate's PskAuthResponse.
-	// Wired by Server.New to s.taskHandler.RecordClientIdentity.
-	// When nil, pskDispatchIdentity falls back to the re-dispatch path (old
-	// behaviour, still correct for tests that do not wire this field).
-	RecordClientIdentity func(cid objproto.ConnectionID, conn ConnHandle, hello *protocol.ClientHello) protocol.ClientHelloStatus
+	// RecordOperatorIdentity and RecordAgentIdentity record who a role=operator
+	// or role=agent connection is, once the gate accepted it. They send no wire
+	// response: the gate's PskAuthResponse is the handshake's answer. Wired by
+	// Server.New to s.taskHandler. When nil, pskDispatchIdentity refuses the
+	// connection.
+	RecordOperatorIdentity func(cid objproto.ConnectionID, conn ConnHandle, surface protocol.ClientSurface)
+	RecordAgentIdentity    func(cid objproto.ConnectionID, conn ConnHandle, auth *protocol.AgentAuth) protocol.ClientHelloStatus
 
 	// RecordCredentialIdentity records a role=credential connection's
 	// principal: the credential task the gate verified, bound to the public
@@ -76,7 +75,7 @@ type Dispatcher struct {
 	// s.taskHandler.RecordCredentialIdentity. When nil, pskDispatchIdentity
 	// refuses the connection — there is no other path that records a
 	// credential's principal, and one recorded as none would be the operator.
-	RecordCredentialIdentity func(cid objproto.ConnectionID, conn ConnHandle, tid protocol.TaskID, pub [32]byte) protocol.ClientHelloStatus
+	RecordCredentialIdentity func(cid objproto.ConnectionID, conn ConnHandle, tid protocol.TaskID, surface protocol.ClientSurface, pub [32]byte) protocol.ClientHelloStatus
 
 	// Registry and Tasks are used by OnCancel.
 	Registry *Registry

@@ -509,7 +509,9 @@ notice either. Every `permission denied` a task receives is put on the
 server's **caps-request list** as the weakest bit that would have let the
 request through — for an attach in view mode that is `exec_view`, not the
 `exec_view|exec_cowrite|exec_control` the refusal names — and the refusal
-itself says so. A task may also ask ahead, with a reason:
+itself says so. The exception is a [credential](credentials.md) using the
+WebUI: a page asks for everything it shows, so its refusals are not recorded.
+A task may also ask ahead, with a reason:
 
 ```bash
 harness-cli caps request --caps file_read --reason "read the worker's build log"   # from inside a task

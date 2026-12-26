@@ -38,7 +38,7 @@ func runExecAction(ctx context.Context, cid objproto.ConnectionID, run verb.Exec
 		return errors.New("exec -t: stdin is not a terminal")
 	}
 
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

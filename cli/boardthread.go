@@ -412,7 +412,7 @@ func CollectThreadsWith(ctx context.Context, c *Client, f ThreadFilter) ([]Threa
 // CollectThreads is CollectThreadsWith for a caller that has no client to
 // reuse: it dials, collects and closes.
 func CollectThreads(ctx context.Context, peerCID objproto.ConnectionID, f ThreadFilter) ([]ThreadRow, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}

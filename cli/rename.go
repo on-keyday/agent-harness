@@ -57,7 +57,7 @@ func TaskRenameWith(ctx context.Context, c taskControlClient, taskID, name strin
 
 // TaskRenameOut dials, renames and closes (the harness-cli binary).
 func TaskRenameOut(ctx context.Context, serverCID objproto.ConnectionID, taskID, name string, out io.Writer) error {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return fmt.Errorf("dial server: %w", err)
 	}

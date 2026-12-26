@@ -79,7 +79,7 @@ func TestAgentUnsubscribeOverTaskControl(t *testing.T) {
 
 // TestAgentSubscribeWithoutBoardIdentityIsNotAPermissionError pins the choice
 // boardState exists to make. A connection that never completed an agent
-// ClientHello has no subscription set; that is not a missing capability, and
+// handshake has no subscription set; that is not a missing capability, and
 // reporting one would send an operator looking for a --caps to grant.
 func TestAgentSubscribeWithoutBoardIdentityIsNotAPermissionError(t *testing.T) {
 	h, conn, _ := newAgentTaskHandler(t)

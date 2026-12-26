@@ -19,7 +19,7 @@ import (
 // Exercise handleConnection itself: a helper-only check would miss a role gate
 // that was implemented but never applied to real incoming traffic.
 func TestConnectionRolesE2E(t *testing.T) {
-	for _, mode := range []string{"agent report", "client hello", "runner task control", "runner hello"} {
+	for _, mode := range []string{"agent report", "runner task control", "runner hello"} {
 		t.Run(mode, func(t *testing.T) {
 			for _, key := range []string{"HARNESS_TASK_ID", "HARNESS_RUNNER_ID", "HARNESS_AUTH_TICKET", "HARNESS_PROXY_VIA_RUNNER", "HARNESS_PSK", "HARNESS_PSK_FILE", "HARNESS_OPERATOR_PSK", "HARNESS_OPERATOR_PSK_FILE", "HARNESS_SERVER_CID", "HARNESS_WS_PATH", connauth.ServerPubKeyEnv, connauth.ServerPubKeyFileEnv} {
 				t.Setenv(key, "")
@@ -58,23 +58,19 @@ func TestConnectionRolesE2E(t *testing.T) {
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
-			victim := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+			victim := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 			var wire []byte
 			var conn objproto.Connection
 			var peerDone <-chan struct{}
-			if mode == "agent report" || mode == "client hello" {
-				if mode == "agent report" {
-					identity := testRunnerID("role-agent")
-					id := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-					ticket := [16]byte{1}
-					boardRegisterTask(s.Board, identity, id, ticket, "", agentboard.NewConversation)
-					t.Setenv("HARNESS_RUNNER_ID", identity.Hex())
-					t.Setenv("HARNESS_TASK_ID", id)
-					t.Setenv("HARNESS_AUTH_TICKET", hex.EncodeToString(ticket[:]))
-				} else {
-					t.Setenv("HARNESS_OPERATOR_PSK", "role-test-operator")
-				}
-				c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+			if mode == "agent report" {
+				identity := testRunnerID("role-agent")
+				id := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+				ticket := [16]byte{1}
+				boardRegisterTask(s.Board, identity, id, ticket, "", agentboard.NewConversation)
+				t.Setenv("HARNESS_RUNNER_ID", identity.Hex())
+				t.Setenv("HARNESS_TASK_ID", id)
+				t.Setenv("HARNESS_AUTH_TICKET", hex.EncodeToString(ticket[:]))
+				c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -84,15 +80,9 @@ func TestConnectionRolesE2E(t *testing.T) {
 				}
 				conn = c.Conn()
 				peerDone = c.Peer().Done()
-				if mode == "agent report" {
-					msg := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_TaskFinished}
-					msg.SetTaskFinished(protocol.TaskFinished{TaskId: taskIDFromHex(victim)})
-					wire = msg.MustAppend([]byte{byte(appwire.AppKind_RunnerControl)})
-				} else {
-					msg := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ClientHello}}
-					msg.SetClientHello(protocol.ClientHello{Kind: protocol.ClientKind_Cli})
-					wire = msg.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-				}
+				msg := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_TaskFinished}
+				msg.SetTaskFinished(protocol.TaskFinished{TaskId: taskIDFromHex(victim)})
+				wire = msg.MustAppend([]byte{byte(appwire.AppKind_RunnerControl)})
 			} else {
 				pc, err := cli.DialPeerConn(ctx, cid)
 				if err != nil {

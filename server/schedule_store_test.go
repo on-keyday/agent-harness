@@ -46,13 +46,13 @@ func fullSchedule(t *testing.T, id string, n int) Schedule {
 			SpawnDepth:     authority.LimitOf(3),
 			MaxDescendants: authority.LimitOf(7),
 		},
-		Creator: strings.Repeat("45", 16), CreatedAt: base, EditedAt: base.Add(time.Minute), EditedBy: "operator", EditedByKind: protocol.ClientKind_Tui,
+		Creator: strings.Repeat("45", 16), CreatedAt: base, EditedAt: base.Add(time.Minute), EditedBy: "operator", EditedByCaller: protocol.OperatorOn(protocol.ClientSurface_Tui),
 		NextAt: base.Add(2 * time.Minute),
 		History: []HistoryEntry{{
 			Outcome: protocol.ScheduleOutcome_ResumedBy, DueAt: base, At: base.Add(time.Second), ExpectRun: 4,
 			TaskID: strings.Repeat("ab", 16), QueuedAt: base.Add(2 * time.Second), StartedAt: base.Add(3 * time.Second),
 			EndedAt: base.Add(4 * time.Second), EndReason: protocol.EndReason_Deadline,
-			ByKind: protocol.ClientKind_Webui, By: "someone", Message: "m", Creates: true,
+			ByCaller: protocol.OperatorOn(protocol.ClientSurface_Webui), By: "someone", Message: "m", Creates: true,
 		}},
 	}
 	return s
@@ -507,12 +507,12 @@ func TestScheduleFileFixtureV1(t *testing.T) {
 					Cond: &authority.Condition{Kind: protocol.ConditionKind_ActionSet, Actions: [][16]byte{{10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10}}}}}},
 			SpawnDepth: authority.LimitOf(3), MaxDescendants: authority.LimitOf(7),
 		},
-		Creator: cid("45"), CreatedAt: base, EditedAt: base.Add(time.Minute), EditedBy: "operator", EditedByKind: protocol.ClientKind_Tui, NextAt: base.Add(2 * time.Minute),
+		Creator: cid("45"), CreatedAt: base, EditedAt: base.Add(time.Minute), EditedBy: "operator", EditedByCaller: protocol.OperatorOn(protocol.ClientSurface_Tui), NextAt: base.Add(2 * time.Minute),
 		History: []HistoryEntry{{
 			Outcome: protocol.ScheduleOutcome_ResumedBy, DueAt: base, At: base.Add(time.Second), ExpectRun: 4,
 			TaskID: cid("ab"), QueuedAt: base.Add(2 * time.Second), StartedAt: base.Add(3 * time.Second),
 			EndedAt: base.Add(4 * time.Second), EndReason: protocol.EndReason_Deadline,
-			ByKind: protocol.ClientKind_Webui, By: "someone", Message: "m", Creates: true,
+			ByCaller: protocol.OperatorOn(protocol.ClientSurface_Webui), By: "someone", Message: "m", Creates: true,
 		}},
 	}
 	if !reflect.DeepEqual(got, want) {

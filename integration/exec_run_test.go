@@ -439,7 +439,7 @@ func TestExecRunE2E(t *testing.T) {
 	// fails if the identity is forgotten after the drop instead of before it
 	// (authz gate P2a, Review Focus 1).
 	t.Run("an_exec_ends_with_its_clients_connection", func(t *testing.T) {
-		leaver, err := cli.Dial(context.Background(), serverCID, protocol.ClientKind_Cli)
+		leaver, err := cli.Dial(context.Background(), serverCID, protocol.ClientSurface_Cli)
 		if err != nil {
 			t.Fatalf("dial: %v", err)
 		}

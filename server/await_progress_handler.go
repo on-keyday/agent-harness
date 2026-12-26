@@ -69,13 +69,13 @@ func (h *TaskHandler) handleAwaitProgress(conn ConnHandle, p gate.Principal, tar
 
 	requester := h.identityOf(connID)
 	w := &idleWatcher{
-		taskIDHex:  taskIDHex,
-		condition:  protocol.AwaitCondition_Progress,
-		sink:       ap.Sink,
-		topic:      topic,
-		requester:  requester,
-		clientCID:  connID,
-		clientKind: h.lookupClientKind(connID),
+		taskIDHex: taskIDHex,
+		condition: protocol.AwaitCondition_Progress,
+		sink:      ap.Sink,
+		topic:     topic,
+		requester: requester,
+		clientCID: connID,
+		caller:    h.lookupCaller(connID),
 		// Nothing runs on it — there is no mux goroutine — but kill and
 		// teardown close it, so it must exist.
 		stop: make(chan struct{}),

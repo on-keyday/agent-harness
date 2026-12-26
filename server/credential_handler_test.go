@@ -30,22 +30,22 @@ func credTestConn() *fakeConn {
 // whose principal it is.
 func credAgent(t *testing.T, h *TaskHandler, g authority.Grant) (*fakeConn, string) {
 	t.Helper()
-	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, g, "claude")
 	conn := credTestConn()
 	cid := conn.ConnectionID()
-	h.clientKindsMu.Lock()
-	if h.clientKinds == nil {
-		h.clientKinds = map[objproto.ConnectionID]protocol.ClientKind{}
+	h.callersMu.Lock()
+	if h.callers == nil {
+		h.callers = map[objproto.ConnectionID]protocol.Caller{}
 	}
-	h.clientKinds[cid] = protocol.ClientKind_Agent
-	h.clientKindsMu.Unlock()
+	h.callers[cid] = protocol.CallerOf(protocol.CallerKind_Agent)
+	h.callersMu.Unlock()
 	h.recordIdentity(cid, h.connGenOf(cid), gate.TaskIdentity(taskIDFromHex(id), [32]byte{}))
 	return conn, id
 }
 
 func plainTask(h *TaskHandler) string {
-	return h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	return h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "claude")
 }
 
@@ -168,8 +168,8 @@ func TestCredentialIssueAttenuatesToIssuer(t *testing.T) {
 	if rec.Capabilities != want || hex.EncodeToString(rec.CreatorTaskID.Id[:]) != agentID {
 		t.Fatalf("caps %v creator %x, want %v under the issuer", rec.Capabilities, rec.CreatorTaskID.Id, want)
 	}
-	if rec.OriginKind != protocol.ClientKind_Agent {
-		t.Fatalf("origin kind %v, want agent", rec.OriginKind)
+	if rec.Origin.Kind != protocol.CallerKind_Agent {
+		t.Fatalf("origin kind %v, want agent", rec.Origin)
 	}
 	if len(rec.Scope.IDs) != 1 || rec.Scope.IDs[0] != target {
 		t.Fatalf("scope %v, want the issuer's target", rec.Scope)
@@ -295,7 +295,7 @@ func TestCredentialIssueBadPubkey(t *testing.T) {
 // less than the credential holds).
 func credUnder(t *testing.T, h *TaskHandler, creatorHex string, g authority.Grant, pub [32]byte) string {
 	t.Helper()
-	id, err := h.Tasks.CreateCredential(taskIDFromHex(creatorHex), protocol.ClientKind_Agent, g, pub, time.Now().Add(time.Hour), "")
+	id, err := h.Tasks.CreateCredential(taskIDFromHex(creatorHex), protocol.CallerOf(protocol.CallerKind_Agent), g, pub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestCredentialRekeyByNonAncestorRefused(t *testing.T) {
 	r, resp := issue(t, h, op, issueRequest(pub, ttlMs(time.Hour), bits, authority.Scope{Base: protocol.ScopeBase_Subtree}))
 	wantCredStatus(t, "operator issue", r, resp, protocol.CredentialStatus_Ok)
 	cred := hex.EncodeToString(r.TaskId.Id[:])
-	child := h.Tasks.Create("/r", "d", protocol.TaskKind_Interactive, protocol.ClientKind_Credential, taskIDFromHex(cred), "",
+	child := h.Tasks.Create("/r", "d", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Credential), taskIDFromHex(cred), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "claude")
 
 	g, gID := credAgent(t, h, authority.Grant{Caps: protocol.Capability_CredentialIssue | bits,
@@ -446,7 +446,7 @@ func TestCredentialRekeyByNonAncestorRefused(t *testing.T) {
 	}
 	// The key the caller would hold proves nothing, so D stays out of its reach.
 	stray := credTestConn()
-	if st := h.RecordCredentialIdentity(stray.ConnectionID(), stray, taskIDFromHex(cred), newPub); st == protocol.ClientHelloStatus_Ok {
+	if st := h.RecordCredentialIdentity(stray.ConnectionID(), stray, taskIDFromHex(cred), protocol.ClientSurface_Cli, newPub); st == protocol.ClientHelloStatus_Ok {
 		t.Fatal("the caller's key authenticates as the credential")
 	}
 	for _, bit := range []protocol.Capability{protocol.Capability_Cancel, protocol.Capability_FileRead} {
@@ -532,11 +532,11 @@ func TestCredentialRekeyRefusesWiderRank(t *testing.T) {
 func TestResumePathsRefuseCredential(t *testing.T) {
 	h := newTestHandler(t)
 	_, pub := newCredentialKey(t)
-	live, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "")
+	live, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "")
+	revoked, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +554,7 @@ func TestResumePathsRefuseCredential(t *testing.T) {
 	for _, id := range []string{live, revoked} {
 		fg := foregroundResume(id)
 		fg.SetDetached(false)
-		resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.ClientKind_Cli, "")
+		resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 		wantRefusal("foreground open", id, resp)
 		wantRefusal("detached foreground open", id, openBG(h, foregroundResume(id), ""))
 		wantRefusal("background open", id, openBG(h, resumeReq(id, bgOpen("claude")), "go"))
@@ -565,7 +565,7 @@ func TestResumePathsRefuseCredential(t *testing.T) {
 
 	// The store refuses on its own: a path that reaches Resume without the
 	// handler's check must not overwrite the kind and queue it for a runner.
-	_, err = h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), revoked, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
+	_, err = h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), revoked, "p", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{},
 		protocol.TaskKind_Interactive, "claude", protocol.TaskID{}, false, RunSpec{Mode: protocol.RunMode_Background})
 	if err != ResumeErrCredential {
 		t.Fatalf("store Resume of a credential: %v, want ResumeErrCredential", err)
@@ -579,7 +579,7 @@ func TestScheduleBindRefusesCredential(t *testing.T) {
 	e := newSchedEnv(t)
 	e.addCandidate("claude")
 	_, pub := newCredentialKey(t)
-	cred, err := e.h.Tasks.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "")
+	cred, err := e.h.Tasks.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -663,7 +663,7 @@ func TestSpawnFromCredentialCarriesNoMaskedBit(t *testing.T) {
 func TestControlSeatOfReplacedCredentialKey(t *testing.T) {
 	h := newTestHandler(t)
 	_, oldPub := newCredentialKey(t)
-	cred, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{Caps: protocol.Capability_Spawn | protocol.Capability_ExecControl,
+	cred, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: protocol.Capability_Spawn | protocol.Capability_ExecControl,
 		Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}, oldPub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
@@ -687,7 +687,7 @@ func TestControlSeatOfReplacedCredentialKey(t *testing.T) {
 func TestWhoamiReportsCredential(t *testing.T) {
 	h := newTestHandler(t)
 	_, pub := newCredentialKey(t)
-	cred, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "")
+	cred, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -706,20 +706,20 @@ func TestWhoamiReportsCredential(t *testing.T) {
 	conn := recordCredentialConn(t, h, taskIDFromHex(cred), pub, 9530)
 	rec, _ := h.Tasks.Get(cred)
 	w := whoami(conn)
-	if w.PrincipalKind != protocol.ClientKind_Credential || w.CredentialExpiresAt != uint64(rec.ExpiresAt.UnixNano()) ||
+	if w.Caller.Kind != protocol.CallerKind_Credential || w.CredentialExpiresAt != uint64(rec.ExpiresAt.UnixNano()) ||
 		hex.EncodeToString(w.PrincipalTaskId.Id[:]) != cred {
-		t.Fatalf("credential whoami: kind %v expiry %d principal %x", w.PrincipalKind, w.CredentialExpiresAt, w.PrincipalTaskId.Id)
+		t.Fatalf("credential whoami: kind %v expiry %d principal %x", w.Caller.Kind, w.CredentialExpiresAt, w.PrincipalTaskId.Id)
 	}
 	agent, _ := credAgent(t, h, authority.Grant{Caps: protocol.Capability_FileRead})
-	if w := whoami(agent); w.PrincipalKind != protocol.ClientKind_Agent || w.CredentialExpiresAt != 0 {
-		t.Fatalf("agent whoami: kind %v expiry %d", w.PrincipalKind, w.CredentialExpiresAt)
+	if w := whoami(agent); w.Caller.Kind != protocol.CallerKind_Agent || w.CredentialExpiresAt != 0 {
+		t.Fatalf("agent whoami: kind %v expiry %d", w.Caller.Kind, w.CredentialExpiresAt)
 	}
 }
 
 func TestListCarriesCredentialFields(t *testing.T) {
 	h := newTestHandler(t)
 	_, pub := newCredentialKey(t)
-	cred, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "nightly")
+	cred, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: protocol.Capability_ScheduleRun}, pub, time.Now().Add(time.Hour), "nightly")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -759,7 +759,7 @@ func TestCredentialFiresBoundScheduleEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, e := startPubsubAuthzServer(t, func(c *Config) { c.Schedules = st })
-	target, err := e.s.Tasks().CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	target, err := e.s.Tasks().CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -817,16 +817,16 @@ func TestCredentialFiresBoundScheduleEndToEnd(t *testing.T) {
 	if r := resp.OpenInteractive(); r == nil || r.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("credential resume_exact of the bound task answered %v %+v", resp.Kind, resp.OpenInteractive())
 	}
-	if rec, _ := e.s.Tasks().Get(target); rec.ResumedByKind != protocol.ClientKind_Credential {
-		t.Fatalf("resumed_by_kind %v, want credential", rec.ResumedByKind)
+	if rec, _ := e.s.Tasks().Get(target); rec.ResumedBy.Kind != protocol.CallerKind_Credential {
+		t.Fatalf("resumed_by_kind %v, want credential", rec.ResumedBy)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		got, _ := st.Get(sc.ID)
 		var kinds []string
 		for _, h := range got.History {
-			kinds = append(kinds, scheduleOutcomeName(h.Outcome)+"/"+h.ByKind.String())
-			if h.Outcome == protocol.ScheduleOutcome_ResumedBy && h.ByKind == protocol.ClientKind_Credential {
+			kinds = append(kinds, scheduleOutcomeName(h.Outcome)+"/"+h.ByCaller.Label())
+			if h.Outcome == protocol.ScheduleOutcome_ResumedBy && h.ByCaller.Kind == protocol.CallerKind_Credential {
 				return
 			}
 		}

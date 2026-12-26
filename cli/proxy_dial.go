@@ -166,7 +166,7 @@ func dialViaProxyAttempt(ctx context.Context, ep objproto.Endpoint, proxyCID obj
 		"end_to_end_cid", newConn.ConnectionID().String())
 
 	// Wrap the new objproto.Connection in a peer.Conn ready for PSK +
-	// ClientHello. The old localConn is auto-closed via the
+	// handshake. The old localConn is auto-closed via the
 	// proxyConnection field in handshakeInfo when newConn closes.
 	return peer.WrapAcceptedConn(ctx, newConn, peer.DialConfig{
 		Logger:       slog.Default(),

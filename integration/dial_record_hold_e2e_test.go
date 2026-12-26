@@ -79,7 +79,7 @@ func TestDialRecordReadoptsHeldTaskAcrossDeliberateRestart(t *testing.T) {
 	}
 	eventually(t, func() bool { return registered(s1) }, 15*time.Second, 100*time.Millisecond, "the record connects the runner")
 
-	c1, err := cli.Dial(context.Background(), serverCID, protocol.ClientKind_Cli)
+	c1, err := cli.Dial(context.Background(), serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestDialRecordReadoptsHeldTaskAcrossDeliberateRestart(t *testing.T) {
 	}()
 	eventually(t, func() bool { return registered(s2) }, 15*time.Second, 100*time.Millisecond,
 		"the restarted server dials the record")
-	c2, err := cli.Dial(context.Background(), serverCID, protocol.ClientKind_Cli)
+	c2, err := cli.Dial(context.Background(), serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -95,14 +95,15 @@ type WALEvent struct {
 	// schema renames. 0 (oneshot) is the default for legacy WAL entries
 	// that pre-date this field.
 	Kind uint8 `json:"kind,omitempty"`
-	// OriginKind records which kind of client (cli / tui / webui) submitted
-	// the task. Encoded as the numeric protocol.ClientKind. Legacy WAL
-	// entries that pre-date this field default to 0 (Unspecified) on
-	// replay, which is the intended sentinel for "unknown origin".
-	OriginKind uint8 `json:"origin_kind,omitempty"`
-	// ResumedByKind records the ClientKind of the most recent resumer.
-	// Written on task_resumed events; legacy entries default to 0 (Unspecified).
-	ResumedByKind uint8 `json:"resumed_by_kind,omitempty"`
+	// OriginKind and OriginSurface are the protocol.Caller that submitted the
+	// task, as numbers; storedCaller reads them, entries from before the
+	// surface was kept included. 0 is "unknown origin".
+	OriginKind    uint8 `json:"origin_kind,omitempty"`
+	OriginSurface uint8 `json:"origin_surface,omitempty"`
+	// ResumedByKind and ResumedBySurface are the most recent resumer, written
+	// on task_resumed events and read as the origin is.
+	ResumedByKind    uint8 `json:"resumed_by_kind,omitempty"`
+	ResumedBySurface uint8 `json:"resumed_by_surface,omitempty"`
 	// CreatorTaskID is the hex-encoded task id of the agent principal that
 	// created this task. Empty for operator-created tasks.
 	// Written on task_created events; legacy entries default to "" (zero).
@@ -267,21 +268,23 @@ type WALEvent struct {
 // MarshalJSON / UnmarshalJSON to add the base64 selector field alongside
 // the other plain JSON fields.
 type walEventJSON struct {
-	Type           string   `json:"type"`
-	TaskID         string   `json:"task_id,omitempty"`
-	RunnerID       string   `json:"runner_id,omitempty"`
-	RunnerKey      string   `json:"runner_key,omitempty"`
-	RunnerHostname string   `json:"runner_hostname,omitempty"`
-	RunnerIsolated bool     `json:"runner_isolated,omitempty"`
-	RepoPath       string   `json:"repo_path,omitempty"`
-	Prompt         string   `json:"prompt,omitempty"`
-	Kind           uint8    `json:"kind,omitempty"`
-	OriginKind     uint8    `json:"origin_kind,omitempty"`
-	ResumedByKind  uint8    `json:"resumed_by_kind,omitempty"`
-	CreatorTaskID  string   `json:"creator_task_id,omitempty"`
-	Capabilities   uint64   `json:"capabilities,omitempty"`
-	ScopeBase      uint8    `json:"scope_base,omitempty"`
-	ScopeIDs       []string `json:"scope_ids,omitempty"`
+	Type             string   `json:"type"`
+	TaskID           string   `json:"task_id,omitempty"`
+	RunnerID         string   `json:"runner_id,omitempty"`
+	RunnerKey        string   `json:"runner_key,omitempty"`
+	RunnerHostname   string   `json:"runner_hostname,omitempty"`
+	RunnerIsolated   bool     `json:"runner_isolated,omitempty"`
+	RepoPath         string   `json:"repo_path,omitempty"`
+	Prompt           string   `json:"prompt,omitempty"`
+	Kind             uint8    `json:"kind,omitempty"`
+	OriginKind       uint8    `json:"origin_kind,omitempty"`
+	OriginSurface    uint8    `json:"origin_surface,omitempty"`
+	ResumedByKind    uint8    `json:"resumed_by_kind,omitempty"`
+	ResumedBySurface uint8    `json:"resumed_by_surface,omitempty"`
+	CreatorTaskID    string   `json:"creator_task_id,omitempty"`
+	Capabilities     uint64   `json:"capabilities,omitempty"`
+	ScopeBase        uint8    `json:"scope_base,omitempty"`
+	ScopeIDs         []string `json:"scope_ids,omitempty"`
 	// Mirrors of the axes on WALEvent. This shadow struct is the reason
 	// TestWALEventJSONRoundTripCopiesEveryField exists: a field added to
 	// WALEvent and forgotten here is dropped on persistence, silently.
@@ -351,21 +354,23 @@ type walEventJSON struct {
 // of the fields to the plain walEventJSON struct.
 func (e WALEvent) MarshalJSON() ([]byte, error) {
 	j := walEventJSON{
-		Type:           e.Type,
-		TaskID:         e.TaskID,
-		RunnerID:       e.RunnerID,
-		RunnerKey:      e.RunnerKey,
-		RunnerHostname: e.RunnerHostname,
-		RunnerIsolated: e.RunnerIsolated,
-		RepoPath:       e.RepoPath,
-		Prompt:         e.Prompt,
-		Kind:           e.Kind,
-		OriginKind:     e.OriginKind,
-		ResumedByKind:  e.ResumedByKind,
-		CreatorTaskID:  e.CreatorTaskID,
-		Capabilities:   e.Capabilities,
-		ScopeBase:      e.ScopeBase,
-		ScopeIDs:       e.ScopeIDs,
+		Type:             e.Type,
+		TaskID:           e.TaskID,
+		RunnerID:         e.RunnerID,
+		RunnerKey:        e.RunnerKey,
+		RunnerHostname:   e.RunnerHostname,
+		RunnerIsolated:   e.RunnerIsolated,
+		RepoPath:         e.RepoPath,
+		Prompt:           e.Prompt,
+		Kind:             e.Kind,
+		OriginKind:       e.OriginKind,
+		ResumedByKind:    e.ResumedByKind,
+		OriginSurface:    e.OriginSurface,
+		ResumedBySurface: e.ResumedBySurface,
+		CreatorTaskID:    e.CreatorTaskID,
+		Capabilities:     e.Capabilities,
+		ScopeBase:        e.ScopeBase,
+		ScopeIDs:         e.ScopeIDs,
 
 		ScopeVisBase:        e.ScopeVisBase,
 		ScopeVisBasePresent: e.ScopeVisBasePresent,
@@ -450,6 +455,7 @@ func (e *WALEvent) UnmarshalJSON(b []byte) error {
 	e.Kind = j.Kind
 	e.OriginKind = j.OriginKind
 	e.ResumedByKind = j.ResumedByKind
+	e.OriginSurface, e.ResumedBySurface = j.OriginSurface, j.ResumedBySurface
 	e.CreatorTaskID = j.CreatorTaskID
 	e.Capabilities = j.Capabilities
 	e.ScopeBase = j.ScopeBase

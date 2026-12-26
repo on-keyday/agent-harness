@@ -71,7 +71,7 @@ func (c *Client) ConnListWith(ctx context.Context) ([]protocol.ConnInfo, error) 
 // Suitable for short-lived CLI invocations (harness-cli conns). Long-lived
 // consumers (TUI, WebUI) should hold a *Client and call ConnListWith instead.
 func ConnList(ctx context.Context, peerCID objproto.ConnectionID) ([]protocol.ConnInfo, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func connHeaderLine() string {
 // widened in both at once. 9, not 8, because "PRINCIPAL" is nine characters:
 // at 8 the header overflowed its own field and every following column sat one
 // place right of the values beneath it.
-const connRowFormat = "%-30s  %-11s  %-9s  %-9s  %s"
+const connRowFormat = "%-30s  %-16s  %-9s  %-9s  %s"
 
 // connInfoTextLine renders one human-readable line for a ConnInfo.
 // Format: cid  role  principal(short)  runner(short)  age  [unident]
@@ -131,7 +131,7 @@ const connRowFormat = "%-30s  %-11s  %-9s  %-9s  %s"
 // no such link — absence, not a hidden value.
 func connInfoTextLine(ci *protocol.ConnInfo) string {
 	cid := string(ci.Cid)
-	role := strings.ToLower(ci.Role.String())
+	role := ci.RoleLabel()
 	principal := PrincipalShort(ci.PrincipalTask.Id[:])
 	runner := PrincipalShort(ci.PrincipalRunner.Id[:])
 	age := ConnAge(ci.ConnectedAt)
@@ -147,8 +147,10 @@ func connInfoTextLine(ci *protocol.ConnInfo) string {
 // JSON Lines output. Embedded by connStatusEventJSON so the conn fields are
 // shared, not re-listed (drift risk). Field names/values are unchanged.
 type connInfoJSON struct {
-	Cid           string `json:"cid"`
-	Role          string `json:"role"`
+	Cid  string `json:"cid"`
+	Role string `json:"role"`
+	// Surface is the program at the other end, "" for a runner.
+	Surface       string `json:"surface"`
 	PrincipalTask string `json:"principal_task"`
 	// PrincipalRunner is the runner PROCESS a runner conn belongs to, "-" for
 	// every other role. Always present, like every other key here: the JSON
@@ -163,7 +165,8 @@ type connInfoJSON struct {
 func newConnInfoJSON(ci *protocol.ConnInfo) connInfoJSON {
 	return connInfoJSON{
 		Cid:             string(ci.Cid),
-		Role:            strings.ToLower(ci.Role.String()),
+		Role:            ci.Role.Word(),
+		Surface:         ci.Surface.Word(),
 		PrincipalTask:   taskIDStr(ci.PrincipalTask.Id[:]),
 		PrincipalRunner: taskIDStr(ci.PrincipalRunner.Id[:]),
 		AgeSec:          connAgeSec(ci.ConnectedAt),
@@ -173,7 +176,7 @@ func newConnInfoJSON(ci *protocol.ConnInfo) connInfoJSON {
 }
 
 // connInfoJSONLine returns a JSON object (single line, no trailing newline) for
-// a ConnInfo. Fields: cid ("transport:ip:port-id"), role, principal_task (hex),
+// a ConnInfo. Fields: cid ("transport:ip:port-id"), role, surface, principal_task (hex),
 // age_sec, connected_at (unix nano), identified.
 func connInfoJSONLine(ci *protocol.ConnInfo) string {
 	b, _ := json.Marshal(newConnInfoJSON(ci))
@@ -290,7 +293,7 @@ func (c *Client) WatchConnsJSONWith(ctx context.Context, out io.Writer) error {
 // Suitable for short-lived harness-cli invocations. Long-lived consumers (TUI,
 // WebUI) should hold a *Client and call WatchConnsWith instead.
 func WatchConns(ctx context.Context, serverCID objproto.ConnectionID, out io.Writer) error {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -300,7 +303,7 @@ func WatchConns(ctx context.Context, serverCID objproto.ConnectionID, out io.Wri
 
 // WatchConnsJSON is the JSON-lines package-level variant for harness-cli --json.
 func WatchConnsJSON(ctx context.Context, serverCID objproto.ConnectionID, out io.Writer) error {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

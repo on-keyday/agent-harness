@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/agentboard"
+	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -18,7 +20,7 @@ import (
 
 func findingTask(t *testing.T, h *TaskHandler, parent protocol.TaskID, grant authority.Grant) string {
 	t.Helper()
-	return h.Tasks.Create("/repo", "private prompt", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	return h.Tasks.Create("/repo", "private prompt", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		parent, "", protocol.RunnerSelector{}, nil, grant, "")
 }
 
@@ -152,7 +154,7 @@ func TestAuthzFindingF4CandidateMetadata(t *testing.T) {
 		r.SetRepoPath([]byte("/private/repo"))
 		r.SetDetached(true)
 		p := pOf(h, cid)
-		return h.handleOpenInteractive(p, p.Held(), c, &r, protocol.ClientKind_Agent, "")
+		return h.handleOpenInteractive(p, p.Held(), c, &r, protocol.CallerOf(protocol.CallerKind_Agent), "")
 	}
 	resp, body := open()
 	if resp.Status != protocol.OpenInteractiveStatus_RunnerChoiceHidden || body != nil {
@@ -346,28 +348,47 @@ func TestStoreReachLapsedOnlyForAnEndedCredential(t *testing.T) {
 	}
 }
 
-func TestAuthzFindingF11OperatorKindsRequirePSK(t *testing.T) {
-	for _, kind := range []protocol.ClientKind{protocol.ClientKind_DataPlane, protocol.ClientKind_Unspecified} {
-		for _, valid := range []bool{false, true} {
-			g := newPSKGate()
-			g.operatorPSK = []byte("operator-only-secret")
-			key := []byte("task-ticket-is-not-operator-secret")
-			if valid {
-				key = g.operatorPSK
-			}
-			req := buildOperatorClientHello(key, testTranscript)
-			hello := protocol.ClientHello{Kind: kind}
-			if kind == protocol.ClientKind_DataPlane {
-				hello.SetDataPlaneInfo(protocol.DataPlaneInfo{})
-			}
-			req.SetClientHello(hello)
-			_, closed, accepted := g.Check(buildPskAuthData(t, req), testTranscript, func([]byte) {})
-			if valid && (closed || accepted == nil) {
-				t.Fatalf("kind=%v valid operator rejected", kind)
-			}
-			if !valid && (!closed || accepted != nil) {
-				t.Fatalf("kind=%v accepted without operator PSK", kind)
-			}
+func TestAuthzFindingF11OperatorRequiresPSK(t *testing.T) {
+	for _, valid := range []bool{false, true} {
+		g := newPSKGate()
+		g.operatorPSK = []byte("operator-only-secret")
+		key := []byte("task-ticket-is-not-operator-secret")
+		if valid {
+			key = g.operatorPSK
+		}
+		req := buildOperatorReq(key, testTranscript)
+		_, closed, accepted := g.Check(buildPskAuthData(t, req), testTranscript, func([]byte) {})
+		if valid && (closed || accepted == nil) {
+			t.Fatal("a valid operator was rejected")
+		}
+		if !valid && (!closed || accepted != nil) {
+			t.Fatal("accepted without the operator PSK")
+		}
+	}
+}
+
+// Roles this gate does not serve are refused no_identity whatever they prove:
+// data_plane is a runner's listener's, 2 is retired (it named every client and
+// said which kind inside) and does not decode.
+func TestRolesNotServedHereAreRefused(t *testing.T) {
+	psk := []byte("operator-only-secret")
+	binder, _ := connauth.ComputePSKBinder(psk, testTranscript)
+	dp := &protocol.PskAuthRequest{Role: protocol.AuthRole_DataPlane}
+	dp.SetBinder(binder)
+	dp.SetDataPlaneInfo(protocol.DataPlaneInfo{})
+	// binder_len, the binder, role 2, kind cli.
+	old := append([]byte{byte(appwire.AppKind_PskAuth), 0, byte(len(binder))}, binder...)
+	old = append(old, 2, 1)
+	for name, data := range map[string][]byte{"data_plane": buildPskAuthData(t, dp), "retired role 2": old} {
+		g := newPSKGate()
+		g.operatorPSK = psk
+		var sent []byte
+		_, closed, accepted := g.Check(data, testTranscript, func(b []byte) { sent = append(sent, b...) })
+		if !closed || accepted != nil || g.Authed() {
+			t.Fatalf("%s: accepted", name)
+		}
+		if st := parsePskResponse(t, sent); st != protocol.PskAuthStatus_NoIdentity {
+			t.Fatalf("%s: %v, want no_identity", name, st)
 		}
 	}
 }

@@ -1121,8 +1121,8 @@ func schedTriState(set, v bool, unset string) string {
 	return "off"
 }
 
-func schedByLabel(kind protocol.ClientKind, id protocol.TaskID) string {
-	s := originStr(kind)
+func schedByLabel(c protocol.Caller, id protocol.TaskID) string {
+	s := c.Label()
 	if id.Id != ([16]byte{}) {
 		s += " " + hex.EncodeToString(id.Id[:])
 	}
@@ -1226,7 +1226,7 @@ func ScheduleDetailParts(d protocol.ScheduleDetail, now time.Time) ScheduleDetai
 	if d.EditedAt == 0 {
 		line("edited: never")
 	} else {
-		line("edited: %s (%s) by %s", schedTime(d.EditedAt, loc, schedMinute), schedInstant(d.EditedAt), schedByLabel(d.EditedByKind, d.EditedBy))
+		line("edited: %s (%s) by %s", schedTime(d.EditedAt, loc, schedMinute), schedInstant(d.EditedAt), schedByLabel(d.EditedByCaller, d.EditedBy))
 	}
 	p := ScheduleDetailPartsOf{Head: head, HistoryTitle: "history: none yet"}
 	n, median, max := WaitStats(d.History)
@@ -1272,7 +1272,7 @@ func scheduleHistoryLine(e protocol.ScheduleHistoryEntry, loc *time.Location) st
 		schedBoth(e.DueAt, loc, schedSecond), schedBoth(e.QueuedAt, loc, schedSecond),
 		schedBoth(e.StartedAt, loc, schedSecond), schedBoth(e.EndedAt, loc, schedSecond), end)
 	if e.Outcome == protocol.ScheduleOutcome_ResumedBy || e.Outcome == protocol.ScheduleOutcome_Unbound {
-		by := originStr(e.ByKind)
+		by := e.ByCaller.Label()
 		if e.By.Id != ([16]byte{}) {
 			by += ":" + hex.EncodeToString(e.By.Id[:])
 		}
@@ -1295,6 +1295,7 @@ type scheduleHistoryJSON struct {
 	EndedAt   uint64 `json:"ended_at"`
 	EndReason string `json:"end_reason"`
 	ByKind    string `json:"by_kind"`
+	BySurface string `json:"by_surface"`
 	By        string `json:"by"`
 	Message   string `json:"message"`
 }
@@ -1303,7 +1304,7 @@ func newScheduleHistoryJSON(e protocol.ScheduleHistoryEntry) scheduleHistoryJSON
 	return scheduleHistoryJSON{
 		Outcome: schedOutcomeWord(e.Outcome), DueAt: e.DueAt, At: e.At,
 		QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: e.EndedAt,
-		EndReason: EnumWireName(e.EndReason.String()), ByKind: EnumWireName(e.ByKind.String()),
+		EndReason: EnumWireName(e.EndReason.String()), ByKind: EnumWireName(e.ByCaller.Kind.String()), BySurface: e.ByCaller.Surface.Word(),
 		By: taskIDHexOrEmpty(e.By.Id[:]), Message: string(e.Message),
 	}
 }
@@ -1379,19 +1380,20 @@ type scheduleDetailJSON struct {
 	ScopeByCap         map[string]string `json:"scope_by_cap"`
 	ConditionsByCap    map[string]string `json:"conditions_by_cap"`
 	// ActionOverlap is the server's action_overlap as bit names, [] when none.
-	ActionOverlap  []string              `json:"action_overlap"`
-	AgentsUnbound  []string              `json:"agents_unbound"`
-	DelegateCaps   string                `json:"delegate_caps"`
-	DelegateScope  string                `json:"delegate_scope"`
-	SpawnDepth     *uint32               `json:"spawn_depth"`
-	MaxDescendants *uint32               `json:"max_descendants"`
-	Creator        string                `json:"creator"`
-	CreatedAt      uint64                `json:"created_at"`
-	EditedAt       uint64                `json:"edited_at"`
-	EditedByKind   string                `json:"edited_by_kind"`
-	EditedBy       string                `json:"edited_by"`
-	WaitStats      scheduleWaitStatsJSON `json:"wait_stats"`
-	History        []scheduleHistoryJSON `json:"history"`
+	ActionOverlap   []string              `json:"action_overlap"`
+	AgentsUnbound   []string              `json:"agents_unbound"`
+	DelegateCaps    string                `json:"delegate_caps"`
+	DelegateScope   string                `json:"delegate_scope"`
+	SpawnDepth      *uint32               `json:"spawn_depth"`
+	MaxDescendants  *uint32               `json:"max_descendants"`
+	Creator         string                `json:"creator"`
+	CreatedAt       uint64                `json:"created_at"`
+	EditedAt        uint64                `json:"edited_at"`
+	EditedByKind    string                `json:"edited_by_kind"`
+	EditedBySurface string                `json:"edited_by_surface"`
+	EditedBy        string                `json:"edited_by"`
+	WaitStats       scheduleWaitStatsJSON `json:"wait_stats"`
+	History         []scheduleHistoryJSON `json:"history"`
 }
 
 func writeScheduleDetailJSON(w io.Writer, d protocol.ScheduleDetail, now time.Time) error {
@@ -1417,7 +1419,7 @@ func writeScheduleDetailJSON(w io.Writer, d protocol.ScheduleDetail, now time.Ti
 		SpawnDepth: LimitJSON(d.SpawnDepth), MaxDescendants: LimitJSON(d.MaxDescendants),
 		Creator:   taskIDHexOrEmpty(d.Creator.Id[:]),
 		CreatedAt: d.CreatedAt, EditedAt: d.EditedAt,
-		EditedByKind: EnumWireName(d.EditedByKind.String()), EditedBy: taskIDHexOrEmpty(d.EditedBy.Id[:]),
+		EditedByKind: EnumWireName(d.EditedByCaller.Kind.String()), EditedBySurface: d.EditedByCaller.Surface.Word(), EditedBy: taskIDHexOrEmpty(d.EditedBy.Id[:]),
 		WaitStats: scheduleWaitStatsJSON{N: n, MedianMs: median.Milliseconds(), MaxMs: max.Milliseconds()},
 		History:   []scheduleHistoryJSON{},
 	}

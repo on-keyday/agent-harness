@@ -633,7 +633,7 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	if taskSessionAlive(t.Status) {
 		fmt.Fprintf(&sb, "attached:      %s\n", attachDetail(t))
 	}
-	fmt.Fprintf(&sb, "from:          %s\n", originCell(t.OriginKind))
+	fmt.Fprintf(&sb, "from:          %s\n", t.Origin.Label())
 	// The schedule this task is bound to (pillar S): the full id, which is what
 	// `schedule show` / `edit` / `run` / `rm` take. Gated on the binding
 	// existing, never on its value, as `ls` does.
@@ -650,8 +650,8 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	if t.CreatorTaskId.Id != ([16]byte{}) {
 		fmt.Fprintf(&sb, "created by:    %s\n", hex.EncodeToString(t.CreatorTaskId.Id[:]))
 	}
-	if t.ResumedByKind != protocol.ClientKind_Unspecified {
-		fmt.Fprintf(&sb, "resumed by:    %s\n", originCell(t.ResumedByKind))
+	if t.ResumedBy.Kind != protocol.CallerKind_Unspecified {
+		fmt.Fprintf(&sb, "resumed by:    %s\n", t.ResumedBy.Label())
 	}
 	fmt.Fprintf(&sb, "caps:          %s\n", cli.CapsLabel(t.Capabilities))
 	fmt.Fprintf(&sb, "scope:         %s\n", cli.ScopeLabel(t.Scope))

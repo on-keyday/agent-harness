@@ -54,7 +54,7 @@ func captureConnEvents(s *Server) (getEvents func() []protocol.ConnStatusEvent) 
 // for a client (CLI) connection:
 //
 //   - conn_opened fires immediately after register: role Unspecified, Identified=false
-//   - conn_identified fires after RecordClientIdentity: role Cli, Identified=true
+//   - conn_identified fires after RecordOperatorIdentity: role Cli, Identified=true
 //   - conn_closed fires in the teardown defer before activeConns delete
 //   - all three events carry the same Cid string
 func TestConnEvents_OpenIdentifyClose(t *testing.T) {
@@ -103,12 +103,8 @@ func TestConnEvents_OpenIdentifyClose(t *testing.T) {
 
 	// Record client identity (CLI kind). This calls OnConnIdentified which
 	// publishes conn_identified.
-	hello := &protocol.ClientHello{Kind: protocol.ClientKind_Cli}
 	fc := &fakeConn{id: cid}
-	status := s.taskHandler.RecordClientIdentity(cid, fc, hello)
-	if status != protocol.ClientHelloStatus_Ok {
-		t.Fatalf("RecordClientIdentity: status=%v", status)
-	}
+	s.taskHandler.RecordOperatorIdentity(cid, fc, protocol.ClientSurface_Cli)
 
 	// Assert: 2 events now; event[1] = conn_identified, role=Cli, Identified=true.
 	evs = getEvents()
@@ -229,9 +225,9 @@ func TestConnEvents_SubtreeGating(t *testing.T) {
 	// Create parent task P and child task C.
 	// P must NOT have InfoGlobal so it is treated as a confined viewer.
 	var pidTask, cidTask protocol.TaskID
-	pHex := s.tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
+	pHex := s.tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
 	copyHexToID(t, pHex, &pidTask)
-	cHex := s.tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, pidTask, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
+	cHex := s.tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), pidTask, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
 	copyHexToID(t, cHex, &cidTask)
 
 	// Create a subscriber conn that identifies as agent with principal=P.
@@ -270,10 +266,10 @@ func TestConnEvents_SubtreeGating(t *testing.T) {
 	// (ii) CLI conn → NOT visible to confined subscriber P.
 	cliCIDStr := "ws:127.0.0.1:9502-2"
 	addActiveConn(s, cliCIDStr, now)
-	if s.taskHandler.clientKinds == nil {
-		s.taskHandler.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
+	if s.taskHandler.callers == nil {
+		s.taskHandler.callers = make(map[objproto.ConnectionID]protocol.Caller)
 	}
-	s.taskHandler.clientKinds[objproto.MustParseConnectionID(cliCIDStr)] = protocol.ClientKind_Cli
+	s.taskHandler.callers[objproto.MustParseConnectionID(cliCIDStr)] = protocol.OperatorOn(protocol.ClientSurface_Cli)
 	cliCID := objproto.MustParseConnectionID(cliCIDStr)
 	cliSC, _ := func() (streamingConn, bool) {
 		s.activeConnsMu.Lock()
@@ -299,7 +295,7 @@ func TestConnEvents_SubtreeGating(t *testing.T) {
 
 	// Operator / InfoGlobal viewer sees all.
 	allInfos := s.ConnList(operatorConnView)
-	// At this point we have: subscriberCID (not in activeConns; just in clientKinds),
+	// At this point we have: subscriberCID (not in activeConns; just in callers),
 	// agentCCID, cliCID. Check that global view sees both in activeConns.
 	foundAgent, foundCLI := false, false
 	for _, info := range allInfos {
@@ -346,9 +342,9 @@ func TestConnEvents_SameCIDAllThree(t *testing.T) {
 	var principalID protocol.TaskID
 	principalBytes, _ := hex.DecodeString("0102030405060708090a0b0c0d0e0f10")
 	copy(principalID.Id[:], principalBytes)
-	s.tasks.Create("/r", "t", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	s.tasks.Create("/r", "t", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	recordAgent(s, cidStr, principalID)
-	// Manually trigger OnConnIdentified (RecordClientIdentity already records via clientKinds,
+	// Manually trigger OnConnIdentified (the recorders already record via callers,
 	// but in this test we bypassed the hello path so call the hook directly).
 	if s.taskHandler.OnConnIdentified != nil {
 		s.taskHandler.OnConnIdentified(cid)
@@ -396,12 +392,12 @@ func TestConnEvents_PublishFilteredDelivery(t *testing.T) {
 	// Build a confined-caller subtree: leaf task L (no global visibility). The confined
 	// subscriber's principal is L, so it may see only agent conns in L's subtree.
 	var leafTask protocol.TaskID
-	lHex := s.tasks.Create("/r", "leaf", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
+	lHex := s.tasks.Create("/r", "leaf", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
 	copyHexToID(t, lHex, &leafTask)
 
 	// A separate unrelated task U whose agent conn is OUTSIDE L's subtree.
 	var otherTask protocol.TaskID
-	uHex := s.tasks.Create("/r", "other", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
+	uHex := s.tasks.Create("/r", "other", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
 	copyHexToID(t, uHex, &otherTask)
 
 	// --- Register the CONFINED subscriber on conns.status ---
@@ -412,7 +408,7 @@ func TestConnEvents_PublishFilteredDelivery(t *testing.T) {
 	confinedStream := subscribeConnsStatus(t, s, confinedCID)
 
 	// --- Register the OPERATOR subscriber on conns.status ---
-	// Operator = zero principal (no clientKinds/principals entry) → sees all.
+	// Operator = zero principal (no callers/principals entry) → sees all.
 	operatorCIDStr := "ws:127.0.0.1:9600-2"
 	operatorCID := objproto.MustParseConnectionID(operatorCIDStr)
 	operatorStream := subscribeConnsStatus(t, s, asOperator(s.taskHandler, operatorCID))

@@ -106,11 +106,11 @@ func TestIdleWatchers_OperatorSeesAllAgentSeesOwn(t *testing.T) {
 	h := newTestHandler(t)
 	target := "ee000000000000000000000000000000"
 	scope := authority.Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{target}}
-	aHex := h.Tasks.Create("repo", "a", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aHex := h.Tasks.Create("repo", "a", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: scope},
 		"")
 
-	bHex := h.Tasks.Create("repo", "b", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	bHex := h.Tasks.Create("repo", "b", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: scope},
 		"")
 
@@ -153,7 +153,7 @@ func TestIdleWatchers_OperatorSeesAllAgentSeesOwn(t *testing.T) {
 // watcher on it: the rest of the repo already reports that task as absent.
 func TestIdleWatchers_AgentLosesSightWhenScopeNarrows(t *testing.T) {
 	h := newTestHandler(t)
-	aHex := h.Tasks.Create("repo", "a", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aHex := h.Tasks.Create("repo", "a", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}},
 
 		"")

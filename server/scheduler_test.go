@@ -36,7 +36,7 @@ func TestSchedulerAssignsOnePair(t *testing.T) {
 	})
 
 	store := NewTaskStore()
-	taskID := queueBG(t, store, "/x", "prompt-a", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	taskID := queueBG(t, store, "/x", "prompt-a", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 
 	var captured []assignPair
 	assignFn := func(runnerID objproto.ConnectionID, tID string) error {
@@ -92,7 +92,7 @@ func TestSchedulerNoMatch(t *testing.T) {
 	})
 
 	store := NewTaskStore()
-	taskID := queueBG(t, store, "/x", "prompt-a", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	taskID := queueBG(t, store, "/x", "prompt-a", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 
 	assignFn := func(runnerID objproto.ConnectionID, tID string) error {
 		t.Fatal("assignFn must not be called when there is no repo match")
@@ -142,7 +142,7 @@ func TestSchedulerSkipsBusy(t *testing.T) {
 	})
 
 	store := NewTaskStore()
-	taskID := queueBG(t, store, "/x", "prompt-a", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	taskID := queueBG(t, store, "/x", "prompt-a", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 
 	var assigned []string
 	assignFn := func(runnerID objproto.ConnectionID, tID string) error {
@@ -176,7 +176,7 @@ func TestSchedulerBindsBeforeSending(t *testing.T) {
 	r.Identity = testRunnerID("r1")
 	reg.Add(r)
 	store := NewTaskStore()
-	queueBG(t, store, "/x", "prompt-a", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	queueBG(t, store, "/x", "prompt-a", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 
 	sent := 0
 	s := NewScheduler(reg, store, func(runnerID objproto.ConnectionID, tID string) error {
@@ -219,9 +219,9 @@ func TestSchedulerMultipleRunnersFIFO(t *testing.T) {
 	})
 
 	store := NewTaskStore()
-	taskA := queueBG(t, store, "/x", "a", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	taskB := queueBG(t, store, "/x", "b", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	taskC := queueBG(t, store, "/x", "c", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	taskA := queueBG(t, store, "/x", "a", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	taskB := queueBG(t, store, "/x", "b", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	taskC := queueBG(t, store, "/x", "c", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 
 	var assigned []assignPair
 	assignFn := func(runnerID objproto.ConnectionID, tID string) error {
@@ -308,7 +308,7 @@ func TestSchedulerHonorsSelector(t *testing.T) {
 	reg.Add(idleRunner("r2", "h2", nil))
 
 	store := NewTaskStore()
-	taskID := queueBG(t, store, "/x", "pinned", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	taskID := queueBG(t, store, "/x", "pinned", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "r2", hostnameSelector(t, "h2"), nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -337,7 +337,7 @@ func TestSchedulerHonorsAgentProfile(t *testing.T) {
 	reg.Add(idleRunner("r2", "h2", []string{"codex"}))
 
 	store := NewTaskStore()
-	taskID := queueBG(t, store, "/x", "codex task", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	taskID := queueBG(t, store, "/x", "codex task", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "r2", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"codex")
 
@@ -365,7 +365,7 @@ func TestSchedulerIdentityPinSurvivesReconnect(t *testing.T) {
 	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_ByRunnerId}
 	sel.SetRunnerId(id)
 	store := NewTaskStore()
-	taskID := queueBG(t, store, "/x", "queued", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	taskID := queueBG(t, store, "/x", "queued", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, tcid("A").String(), sel, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"claude")
 
@@ -412,7 +412,7 @@ func TestRunnerIDPinMatchesOnlyTheIdentityHolder(t *testing.T) {
 	}
 
 	store := NewTaskStore()
-	taskID := queueBG(t, store, "/x", "queued", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	taskID := queueBG(t, store, "/x", "queued", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, tcid("A2").String(), sel, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"claude")
 
@@ -435,11 +435,11 @@ func TestSchedulerPinnedTaskDoesNotBlockQueue(t *testing.T) {
 	reg.Add(idleRunner("r1", "h1", nil))
 
 	store := NewTaskStore()
-	blocked := queueBG(t, store, "/x", "pinned elsewhere", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	blocked := queueBG(t, store, "/x", "pinned elsewhere", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", hostnameSelector(t, "h-absent"), nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
-	runnable := queueBG(t, store, "/x", "any runner", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	runnable := queueBG(t, store, "/x", "any runner", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -467,7 +467,7 @@ func TestSchedulerParentRootDoesNotTakeTask(t *testing.T) {
 	broad.AllowedRoots = []string{"/a"}
 	reg.Add(broad)
 	store := NewTaskStore()
-	id := queueBG(t, store, "/a/b", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	id := queueBG(t, store, "/a/b", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 
 	sent := 0
 	NewScheduler(reg, store, func(objproto.ConnectionID, string) error { sent++; return nil }).Tick()
@@ -489,9 +489,9 @@ func TestSchedulerFillsFreeSlotsInOrder(t *testing.T) {
 	reg.Add(r)
 	store := NewTaskStore()
 	g := authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}
-	a := queueBG(t, store, "/x", "a", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
-	b := queueBG(t, store, "/x", "b", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
-	c := queueBG(t, store, "/x", "c", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	a := queueBG(t, store, "/x", "a", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	b := queueBG(t, store, "/x", "b", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	c := queueBG(t, store, "/x", "c", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
 
 	var order []string
 	NewScheduler(reg, store, func(_ objproto.ConnectionID, id string) error { order = append(order, id); return nil }).Tick()
@@ -522,7 +522,7 @@ func TestSchedulerSkipsDisplacedConnection(t *testing.T) {
 	reg.Add(cur) // takeover; "A" is not torn down yet
 
 	store := NewTaskStore()
-	queueBG(t, store, "/x", "queued", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	queueBG(t, store, "/x", "queued", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 
 	var captured []assignPair
 	NewScheduler(reg, store, func(r objproto.ConnectionID, tID string) error {
@@ -545,8 +545,8 @@ func TestSchedulerSkipsTaskCancelledMidWalk(t *testing.T) {
 	reg.Add(r)
 	store := NewTaskStore()
 	g := authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}
-	a := queueBG(t, store, "/x", "a", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
-	b := queueBG(t, store, "/x", "b", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	a := queueBG(t, store, "/x", "a", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	b := queueBG(t, store, "/x", "b", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
 
 	var sent []string
 	NewScheduler(reg, store, func(_ objproto.ConnectionID, tID string) error {
@@ -571,7 +571,7 @@ func TestSchedulerSkipsTaskCancelledMidWalk(t *testing.T) {
 // createBGAt queues a background interactive task on repo /x.
 func createBGAt(t *testing.T, store *TaskStore) string {
 	t.Helper()
-	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/x", "triage", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/x", "triage", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -586,8 +586,8 @@ func TestTickSkipsForegroundSessions(t *testing.T) {
 	reg := NewRegistry()
 	reg.Add(idleRunner("r1", "h1", nil))
 	store := NewTaskStore()
-	store.Create("/x", "", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-	store.Create("/x", "", protocol.TaskKind_Stream, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	store.Create("/x", "", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	store.Create("/x", "", protocol.TaskKind_Stream, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	calls := 0
 	s := NewScheduler(reg, store, func(objproto.ConnectionID, string) error { calls++; return nil })
 	s.Tick()
@@ -666,7 +666,7 @@ func TestTickNeverPlacesCancelledQueuedBackground(t *testing.T) {
 
 // queueBG queues a background interactive task, as Create would a task of
 // kind, for the placement tests: since A3 only background sessions are placed.
-func queueBG(t *testing.T, store *TaskStore, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creator protocol.TaskID, bound string, sel protocol.RunnerSelector, extra []string, g authority.Grant, profile string) string {
+func queueBG(t *testing.T, store *TaskStore, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creator protocol.TaskID, bound string, sel protocol.RunnerSelector, extra []string, g authority.Grant, profile string) string {
 	t.Helper()
 	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), repo, prompt, kind, origin, creator, bound, sel, extra, g, profile,
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})

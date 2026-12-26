@@ -126,7 +126,7 @@ func encodeTaskInfo(t *testing.T, info protocol.TaskInfo) []byte {
 // parentRowPinSHA256 is the sha256 of the encoded reference parent row of
 // populatedParentRow. It changes only when the fixture or the TaskInfo
 // encoding changes, never when the redaction is reimplemented.
-const parentRowPinSHA256 = "ea2d07c9bbeb0d9cfc7b6474d7c73f8d5e0469811b3c2a17c1e1676507eaef1b"
+const parentRowPinSHA256 = "eed11b93e92f5490bf8ea02bf05624d72a67990fdc6a97467dde373ba27e4a7d"
 
 // TestParentRowMatchesClearListReference: the parent row the list handler
 // emits is the reference's, byte for byte, on a row with everything set.

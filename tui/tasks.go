@@ -205,7 +205,7 @@ func flatCols() []table.Column {
 	return []table.Column{
 		{Title: "Status", Width: 9},
 		{Title: "ID", Width: 12},
-		{Title: "From", Width: 6},
+		{Title: "From", Width: 9},
 		{Title: "Agent", Width: 14},
 		{Title: "Act", Width: 10},
 		{Title: "Repo", Width: 28},
@@ -237,7 +237,7 @@ func treeCols() []table.Column {
 	return []table.Column{
 		{Title: "Status", Width: 9},
 		{Title: "ID (by creator)", Width: 28},
-		{Title: "From", Width: 6},
+		{Title: "From", Width: 9},
 		{Title: "Agent", Width: 14},
 		{Title: "Act", Width: 10},
 		{Title: "Repo", Width: 18},
@@ -541,7 +541,7 @@ func (m *TasksModel) rebuild() {
 		row := table.Row{
 			taskStatusStr(t.Status),
 			idCell,
-			originCell(t.OriginKind),
+			t.Origin.Label(),
 			agent,
 		}
 		if m.showsObs() {
@@ -760,16 +760,6 @@ func (m *TasksModel) headerLines(v string) string {
 		lines[k] = h + strings.Repeat(" ", max(0, w-runewidth.StringWidth(h)))
 	}
 	return strings.Join(lines, "\n")
-}
-
-// originCell renders the From column as lowercase "cli" / "tui" / "webui",
-// or "-" when no ClientHello has attributed the task. Mirrors cli.originStr
-// so cli ls and the TUI agree on display.
-func originCell(k protocol.ClientKind) string {
-	if k == protocol.ClientKind_Unspecified {
-		return "-"
-	}
-	return strings.ToLower(k.String())
 }
 
 // taskSessionAlive reports whether the runner's session for the task is still

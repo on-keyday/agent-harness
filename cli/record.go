@@ -420,7 +420,7 @@ func RecordSwitchWith(ctx context.Context, c *Client, taskIDHex string, on bool,
 
 // recordDial opens a fresh client for one CLI call.
 func recordDial(ctx context.Context, peerCID objproto.ConnectionID, fn func(*Client) error) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

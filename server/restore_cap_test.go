@@ -22,7 +22,7 @@ func restoreCaller(t *testing.T, h *TaskHandler, caps protocol.Capability, port 
 func restoreCallerScoped(t *testing.T, h *TaskHandler, g authority.Grant, port string) (*fakeConn, protocol.TaskID) {
 	t.Helper()
 	idHex := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, g, "")
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
@@ -178,7 +178,7 @@ func TestRestoreProceedsWithPruneCap(t *testing.T) {
 	// In the caller's own subtree: the scope filter drops a stranger's id
 	// before RestoreFn sees it, which would hide whether the CAP gate passed.
 	targetHex := h.Tasks.Create("repo", "child", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, caller, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), caller, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.DefaultScope()},
 
 		"")

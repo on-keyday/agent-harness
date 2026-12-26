@@ -186,7 +186,7 @@ func HostLogRunnerWith(ctx context.Context, c *Client, runnerPrefix string, opts
 
 // HostLogServer dials serverCID, fetches the server's process log, and closes.
 func HostLogServer(ctx context.Context, serverCID objproto.ConnectionID, opts HostLogOpts) (HostLogSnapshot, error) {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return HostLogSnapshot{}, err
 	}
@@ -196,7 +196,7 @@ func HostLogServer(ctx context.Context, serverCID objproto.ConnectionID, opts Ho
 
 // HostLogRunner dials serverCID, fetches the named runner's process log, and closes.
 func HostLogRunner(ctx context.Context, serverCID objproto.ConnectionID, runnerPrefix string, opts HostLogOpts) (HostLogSnapshot, error) {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return HostLogSnapshot{}, err
 	}

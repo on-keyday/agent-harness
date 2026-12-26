@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -77,34 +76,19 @@ func (c Credential) LogValue() slog.Value {
 
 // SendCredentialHandshake is the credential's counterpart of
 // SendMergedHandshake: PskAuthRequest{role=credential, credential_auth=
-// {task id, signature over this connection's transcript}}, then the server's
-// answer. There is no binder and no ClientHello: the credential names the
-// principal itself, and nothing else the process holds (the operator PSK, an
-// agent's ticket) is sent.
-func SendCredentialHandshake(ctx context.Context, sendFn func([]byte) error, transcript []byte, cred Credential, serverKey ed25519.PublicKey, respCh <-chan PskAuthReply) error {
+// {surface, task id, signature over this connection's transcript}}, then the
+// server's answer. There is no binder: the credential names the principal
+// itself, and nothing else the process holds (the operator PSK, an agent's
+// ticket) is sent.
+func SendCredentialHandshake(ctx context.Context, sendFn func([]byte) error, transcript []byte, cred Credential, surface protocol.ClientSurface, serverKey ed25519.PublicKey, respCh <-chan PskAuthReply) error {
 	if len(cred.Key) != ed25519.PrivateKeySize {
 		return fmt.Errorf("credential: no key")
 	}
 	req := protocol.PskAuthRequest{Role: protocol.AuthRole_Credential}
-	req.SetBinder(nil)
-	auth := protocol.CredentialAuth{TaskId: cred.TaskID}
+	auth := protocol.CredentialAuth{Surface: surface, TaskId: cred.TaskID}
 	copy(auth.Sig[:], SignCredentialAuth(cred.Key, transcript))
 	if !req.SetCredentialAuth(auth) {
 		return fmt.Errorf("psk: SetCredentialAuth failed")
 	}
-	data, err := req.Append([]byte{byte(appwire.AppKind_PskAuth)})
-	if err != nil {
-		return fmt.Errorf("psk: encode: %w", err)
-	}
-	if err := sendFn(data); err != nil {
-		return fmt.Errorf("psk: send: %w", err)
-	}
-	select {
-	case reply := <-respCh:
-		// Signature first, then status (CheckPskAuthReply): a forged
-		// rejection must not turn a retry into a fatal one.
-		return CheckPskAuthReply(reply, serverKey, transcript)
-	case <-ctx.Done():
-		return context.Cause(ctx) // no answer in time (HandshakeContext) or a drop
-	}
+	return exchangeAuth(ctx, sendFn, &req, transcript, serverKey, respCh)
 }

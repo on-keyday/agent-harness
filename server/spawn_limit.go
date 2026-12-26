@@ -85,7 +85,7 @@ func (s *TaskStore) refuseCreateStartLocked(creator protocol.TaskID, st authorit
 // rec is what may store run.Record on the new task, and may be nil when the
 // run does not record (P2b Q1(a): a creation is otherwise guarded by the
 // spawn clause and the limits checked here).
-func (s *TaskStore) CreateWithinLimits(rec gate.RecordAuth, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec) (string, error) {
+func (s *TaskStore) CreateWithinLimits(rec gate.RecordAuth, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec) (string, error) {
 	if run.Record && (rec == nil || !rec.CoversRecord("")) {
 		return "", ErrRecordUnauthorized
 	}
@@ -121,7 +121,7 @@ var ErrNoIssueStart = errors.New("no issue start authority")
 // an issue's start (gate.FromDecision). The task is created with the grant the
 // permit carries, and records only if the permit covers it. A permit that was
 // never minted refuses with the error of its kind.
-func (s *TaskStore) CreateWithinLimitsID(fire gate.TaskCreatePermit, id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creator protocol.TaskID, selector protocol.RunnerSelector, extraArgs []string, agentProfile string, run RunSpec) error {
+func (s *TaskStore) CreateWithinLimitsID(fire gate.TaskCreatePermit, id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creator protocol.TaskID, selector protocol.RunnerSelector, extraArgs []string, agentProfile string, run RunSpec) error {
 	if !fire.Valid() {
 		if _, issue := fire.(gate.IssueStart); issue {
 			return ErrNoIssueStart
@@ -134,7 +134,7 @@ func (s *TaskStore) CreateWithinLimitsID(fire gate.TaskCreatePermit, id, repo, p
 	return s.createWithinLimits(id, repo, prompt, kind, origin, creator, "", selector, extraArgs, fire.Grant(), agentProfile, run, nil, fire.StartAdmitted())
 }
 
-func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields, startAdmitted bool) error {
+func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields, startAdmitted bool) error {
 	s.mu.Lock()
 	if _, taken := s.tasks[id]; taken {
 		s.mu.Unlock()

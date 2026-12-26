@@ -52,7 +52,7 @@ func TestCallerCaps(t *testing.T) {
 	// Agent principal whose task exists → that task's stored caps.
 	parentCaps := protocol.Capability_FileRead | protocol.Capability_Spawn
 	agentTaskIDHex := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: parentCaps, Scope: authority.Scope{}},
 
 		"")
@@ -97,7 +97,7 @@ func TestSpawnAttenuation(t *testing.T) {
 	// Create the parent task with a limited cap set (Spawn + FileRead).
 	parentCaps := protocol.Capability_Spawn | protocol.Capability_FileRead
 	parentIDHex := h.Tasks.Create("/x/repo", "parent", protocol.TaskKind_Interactive,
-		protocol.ClientKind_Cli, protocol.TaskID{}, "A",
+		protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "A",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: parentCaps, Scope: authority.Scope{},
 			// Unbounded, so this test pins caps ∩ requested alone; the bound
 			// has its own tests in delegation_spawn_test.go.
@@ -114,7 +114,7 @@ func TestSpawnAttenuation(t *testing.T) {
 		req := detachedOpen(0, 0)
 		req.SetRepoPath([]byte("/x/repo"))
 		req.RequestedCaps = requested
-		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, pOf(h, cid).Held().Caps()), nil, req, protocol.ClientKind_Cli, "")
+		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, pOf(h, cid).Held().Caps()), nil, req, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			return TaskEntry{}, resp
 		}
@@ -191,7 +191,7 @@ func TestHandleDeniesWithoutCap(t *testing.T) {
 
 	// Create the agent principal task holding NO caps.
 	parentIDHex := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 
 		"")
@@ -205,7 +205,7 @@ func TestHandleDeniesWithoutCap(t *testing.T) {
 
 	// Victim task to attempt cancelling (with full caps — irrelevant; caller's caps are what matter).
 	victimIDHex := h.Tasks.Create("repo", "v", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 
 		"")
@@ -297,7 +297,7 @@ func makeAgentConn(t *testing.T, caps protocol.Capability) (*TaskHandler, *fakeC
 	t.Helper()
 	h := newTestHandler(t)
 	parentIDHex := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: authority.Scope{}},
 
 		"")
@@ -569,19 +569,19 @@ func TestVisibleSubtree(t *testing.T) {
 	h := newTestHandler(t)
 
 	// B: has Spawn but no InfoGlobal; no parent.
-	bHex := h.Tasks.Create("r", "B", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	bHex := h.Tasks.Create("r", "B", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
 
 	bTID := hexToTaskID(t, bHex)
 
 	// C: child of B.
-	cHex := h.Tasks.Create("r", "C", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	cHex := h.Tasks.Create("r", "C", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		bTID, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
 	// D: sibling (no parent), unrelated to B.
-	dHex := h.Tasks.Create("r", "D", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	dHex := h.Tasks.Create("r", "D", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -623,17 +623,17 @@ func TestListFilteredToSubtree(t *testing.T) {
 	h := newTestHandler(t)
 
 	// Create two root tasks (operator-created).
-	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
 
-	_ = h.Tasks.Create("r", "B-root", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	_ = h.Tasks.Create("r", "B-root", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
 
 	// Create a child of A.
 	aTID := hexToTaskID(t, aHex)
-	aChildHex := h.Tasks.Create("r", "A-child", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aChildHex := h.Tasks.Create("r", "A-child", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		aTID, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -691,22 +691,22 @@ func TestListFilteredToSubtree(t *testing.T) {
 func TestListIncludesRedactedParent(t *testing.T) {
 	h := newTestHandler(t)
 
-	aHex := h.Tasks.Create("/repo/a", "grandparent prompt", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	aHex := h.Tasks.Create("/repo/a", "grandparent prompt", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"claude")
 
-	bHex := h.Tasks.Create("/repo/b", "parent prompt", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	bHex := h.Tasks.Create("/repo/b", "parent prompt", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		hexToTaskID(t, aHex), "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"claude")
 
 	bTID := hexToTaskID(t, bHex)
 	// exec_view so the access assertion below tests SCOPE rather than the cap.
-	cHex := h.Tasks.Create("/repo/c", "child prompt", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	cHex := h.Tasks.Create("/repo/c", "child prompt", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		bTID, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn | protocol.Capability_ExecView, Scope: authority.Scope{}},
 
 		"claude")
 
-	sHex := h.Tasks.Create("/repo/s", "stranger prompt", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	sHex := h.Tasks.Create("/repo/s", "stranger prompt", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -838,7 +838,7 @@ func TestListRunnersFollowRunnerView(t *testing.T) {
 		Conn:        runnerB,
 	})
 
-	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
 	aTID := hexToTaskID(t, aHex)
@@ -1057,7 +1057,7 @@ func TestResumeCapsOverride(t *testing.T) {
 	// -----------------------------------------------------------------------
 	t.Run("operator_override_replaces_caps", func(t *testing.T) {
 		h := newTestHandler(t)
-		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 			"")
 
@@ -1065,7 +1065,7 @@ func TestResumeCapsOverride(t *testing.T) {
 
 		// Operator caller: not in h.principals → callerCaps = Capability_All.
 		// override=true, requested=FileRead → intersect(All, FileRead) = FileRead.
-		if _, err := h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_All & protocol.Capability_FileRead, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+		if _, err := h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_All & protocol.Capability_FileRead, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 			t.Fatalf("Resume: %v", err)
 		}
 		e, ok := h.Tasks.Get(id)
@@ -1083,14 +1083,14 @@ func TestResumeCapsOverride(t *testing.T) {
 	t.Run("plain_resume_caps_unchanged", func(t *testing.T) {
 		h := newTestHandler(t)
 		wantCaps := protocol.Capability_Spawn | protocol.Capability_FileRead
-		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+		id := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: wantCaps, Scope: authority.Scope{}},
 			"")
 
 		markTerminalForTest(t, h, id)
 
 		// override=false → Capabilities must stay wantCaps regardless of newCaps arg.
-		if _, err := h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+		if _, err := h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 			t.Fatalf("Resume: %v", err)
 		}
 		e, ok := h.Tasks.Get(id)
@@ -1111,7 +1111,7 @@ func TestResumeCapsOverride(t *testing.T) {
 		// Create the agent task holding limited caps (Spawn + FileRead).
 		agentCaps := protocol.Capability_Spawn | protocol.Capability_FileRead
 		agentTaskIDHex := h.Tasks.Create("/r", "agent", protocol.TaskKind_Oneshot,
-			protocol.ClientKind_Agent, protocol.TaskID{}, "",
+			protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: agentCaps, Scope: authority.Scope{}},
 
 			"")
@@ -1119,7 +1119,7 @@ func TestResumeCapsOverride(t *testing.T) {
 		agentTID := hexToTaskID(t, agentTaskIDHex)
 
 		// Create the target task (original caps = All).
-		targetID := h.Tasks.Create("/r", "target", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+		targetID := h.Tasks.Create("/r", "target", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 			"")
 
@@ -1133,7 +1133,7 @@ func TestResumeCapsOverride(t *testing.T) {
 		// intersect(agentCaps, All) = agentCaps (agent cannot widen).
 		callerCaps := pOf(h, agentConnID).Held().Caps()
 		newCaps := callerCaps & protocol.Capability_All
-		if _, err := h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), targetID, "", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Agent, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: newCaps, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+		if _, err := h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), targetID, "", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Agent), GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: newCaps, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 			t.Fatalf("Resume: %v", err)
 		}
 		e, ok := h.Tasks.Get(targetID)
@@ -1148,7 +1148,7 @@ func TestResumeCapsOverride(t *testing.T) {
 		// FileWrite is NOT in agentCaps → intersect(agentCaps, FileWrite) = None.
 		markTerminalForTest(t, h, targetID)
 		newCaps2 := callerCaps & protocol.Capability_FileWrite
-		if _, err := h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), targetID, "", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Agent, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: newCaps2, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+		if _, err := h.Tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), targetID, "", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Agent), GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: newCaps2, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 			t.Fatalf("Resume2: %v", err)
 		}
 		e2, _ := h.Tasks.Get(targetID)
@@ -1182,7 +1182,7 @@ func scopeFixture(t *testing.T) (h *TaskHandler, p, c, g, u string) {
 	caps := protocol.Capability_All &^ protocol.Capability_BoardObserve
 	mk := func(prompt string, creator protocol.TaskID) string {
 		return h.Tasks.Create("/r", prompt, protocol.TaskKind_Oneshot,
-			protocol.ClientKind_Agent, creator, "", protocol.RunnerSelector{},
+			protocol.CallerOf(protocol.CallerKind_Agent), creator, "", protocol.RunnerSelector{},
 			nil, authority.Grant{Caps: caps, Scope: authority.Scope{}},
 
 			"")
@@ -1543,7 +1543,7 @@ func TestResumeKeepsOverridesUnlessScopePresent(t *testing.T) {
 		Base:      protocol.ScopeBase_Subtree,
 		Overrides: []authority.ScopeOverride{{Caps: protocol.Capability_Cancel, Base: protocol.ScopeBase_None}},
 	}
-	id := st.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := st.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: withOverride},
 
 		"")
@@ -1551,7 +1551,7 @@ func TestResumeKeepsOverridesUnlessScopePresent(t *testing.T) {
 	st.Finish(id, 0, nil)
 
 	// scopeOverride = false: the stored scope, overrides and all, is kept.
-	if _, err := st.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := st.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 	got, _ := st.Get(id)
@@ -1562,7 +1562,7 @@ func TestResumeKeepsOverridesUnlessScopePresent(t *testing.T) {
 	// scopeOverride = true with an empty list: the only way to clear them, the
 	// same shape as writing an empty ids list.
 	st.Finish(id, 0, nil)
-	if _, err := st.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p3", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{Caps: false, Scope: true, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := st.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p3", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{Caps: false, Scope: true, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 	got, _ = st.Get(id)

@@ -71,7 +71,7 @@ func runSessionStreamTurnWith(ctx context.Context, cid objproto.ConnectionID, a 
 	taskIDHex, text := a.TaskID, a.Text
 	flushMs := &a.FlushMs
 
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func runSessionStreamApproveWith(ctx context.Context, cid objproto.ConnectionID,
 		n := int(a.Suggestion)
 		resp.AcceptSuggestion = &n
 	}
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func runSessionStreamSimpleWith(ctx context.Context, cid objproto.ConnectionID, 
 	flush := time.Duration(a.FlushMs) * time.Millisecond
 	pos := []string{a.TaskID}
 
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func runSessionStreamSimpleWith(ctx context.Context, cid objproto.ConnectionID, 
 // the generated CLI dispatch.
 func runSessionStreamAttachWith(ctx context.Context, cid objproto.ConnectionID, a verb.SessionAction) error {
 	taskIDHex := a.TaskID
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func runSessionSnapshotWith(ctx context.Context, cid objproto.ConnectionID, a ve
 	style, colorOut, withoutSynth := &a.Style, &a.Color, &a.WithoutSynth
 	raw, asJSON, ansi := &a.Raw, &a.JSON, &a.ANSI
 	detect, detectAgent := &a.Detect, &a.DetectAgent
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -398,7 +398,7 @@ func runSessionNewWith(ctx context.Context, cid objproto.ConnectionID, a verb.Sp
 	// --background implies --detach (and so does a resume carrying conditions).
 	detach, x11, x11Display := a.Detach || sopts.Detached, a.X11, int(a.X11Display)
 
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -461,7 +461,7 @@ func runSessionAttachWith(ctx context.Context, cid objproto.ConnectionID, a verb
 	if a.View {
 		mode = protocol.AttachMode_View
 	}
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -504,7 +504,7 @@ func runSessionSendWith(ctx context.Context, cid objproto.ConnectionID, a verb.S
 		data = append(data, '\r')
 	}
 
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -608,7 +608,7 @@ func runSessionExecWith(ctx context.Context, cid objproto.ConnectionID, a verb.S
 	taskIDHex, cmd := a.TaskID, a.Cmd
 	timeout, jsonOut, exitOnly, raw := &a.Timeout, &a.JSON, &a.ExitOnly, &a.Raw
 
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -709,7 +709,7 @@ func runSessionAwaitIdleWith(ctx context.Context, cid objproto.ConnectionID, a v
 	if err != nil {
 		return err
 	}
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -766,7 +766,7 @@ func runSessionResizeWith(ctx context.Context, cid objproto.ConnectionID, a verb
 	if perr != nil {
 		return perr
 	}
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -800,7 +800,7 @@ func runSessionModeWith(ctx context.Context, cid objproto.ConnectionID, a verb.S
 		}
 		cond = cli.RunModeFlags{Deadline: a.Deadline, Quiet: a.QuietFor, Blocked: a.BlockedFor, TurnEnd: turnEnd}.Conditions()
 	}
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

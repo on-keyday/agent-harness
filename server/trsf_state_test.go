@@ -24,7 +24,7 @@ func trsfRequest(t *testing.T, target protocol.TrsfTarget, runner protocol.ConnI
 func trsfCaller(t *testing.T, h *TaskHandler, port string) *fakeConn {
 	t.Helper()
 	idHex := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()},
 
 		"")

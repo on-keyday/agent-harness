@@ -52,7 +52,7 @@ func retainHandler(t *testing.T, caps *protocol.Capability) (*TaskHandler, *fake
 	if caps == nil {
 		return h, conn, protocol.TaskID{}
 	}
-	idHex := h.Tasks.Create("repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	idHex := h.Tasks.Create("repo", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: *caps, Scope: authority.Scope{}},
 		"bash")
 	tid := hexToTaskID(t, idHex)

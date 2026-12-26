@@ -60,7 +60,7 @@ func TestDataPlaneGrantRecordsItsRequester(t *testing.T) {
 	_, pub := newCredentialKey(t)
 	credID, tid := issueCredential(t, tasks, authority.Grant{Caps: protocol.Capability_FileRead}, pub, time.Now().Add(time.Hour))
 	conn := recordCredentialConn(t, h, tid, pub, 9601)
-	target := taskIDFromHex(tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, ""))
+	target := taskIDFromHex(tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, ""))
 	runner := &RunnerEntry{Conn: &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9602-1")}}
 
 	var requester *string
@@ -106,7 +106,7 @@ func TestCredentialEndWithdrawsItsDataPlaneGrants(t *testing.T) {
 			s := credentialBoardServer(t)
 			_, pub := newCredentialKey(t)
 			credID, tid := issueCredential(t, s.Tasks(), authority.Grant{Caps: protocol.Capability_FileRead}, pub, time.Now().Add(time.Hour))
-			target := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+			target := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 			runnerConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9610-1")}
 			entry := &RunnerEntry{Conn: runnerConn}
 			now := uint64(time.Now().UnixMilli())

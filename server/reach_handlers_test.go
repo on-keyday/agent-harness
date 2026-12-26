@@ -18,7 +18,7 @@ func reachHandler(t *testing.T, caps protocol.Capability) (*TaskHandler, *fakeCo
 	t.Helper()
 	h, conn := newBoardTestHandler(t)
 	h.Board.SetReach(storeReach{h.Tasks})
-	idHex := h.Tasks.Create("repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	idHex := h.Tasks.Create("repo", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: authority.Scope{}},
 		"bash")
 
@@ -32,12 +32,12 @@ func reachHandler(t *testing.T, caps protocol.Capability) (*TaskHandler, *fakeCo
 
 func TestStoreReach(t *testing.T) {
 	s := NewTaskStore()
-	parentHex := s.Create("r", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	parentHex := s.Create("r", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_BoardPeer, Scope: authority.Scope{}},
 		"bash")
 
 	parent := hexToTaskID(t, parentHex)
-	childHex := s.Create("r", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, parent, "",
+	childHex := s.Create("r", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), parent, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: 0, Scope: authority.Scope{}},
 		"bash")
 
@@ -262,7 +262,7 @@ func TestBoardPeerFollowsScope(t *testing.T) {
 	h, _, st, me := reachHandler(t, protocol.Capability_BoardPeer)
 	meHex := hex.EncodeToString(me.Id[:])
 	mk := func(creator protocol.TaskID) (string, protocol.TaskID) {
-		idHex := h.Tasks.Create("repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+		idHex := h.Tasks.Create("repo", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 			creator, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: 0, Scope: authority.Scope{}},
 			"bash")
 

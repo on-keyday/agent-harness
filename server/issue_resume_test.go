@@ -26,7 +26,7 @@ func resumeDecideInput(t *testing.T, s *Server, task, text string) IssueDecideIn
 	if !ok {
 		t.Fatal("the operator could not mint a resuming IssueStart")
 	}
-	return IssueDecideInput{Proposal: -1, Text: text, Permit: permit, DeciderKind: protocol.ClientKind_Webui, Task: task}
+	return IssueDecideInput{Proposal: -1, Text: text, Permit: permit, DeciderCaller: protocol.OperatorOn(protocol.ClientSurface_Webui), Task: task}
 }
 
 func endedRunEvent(taskHex string, st protocol.TaskStatus, run uint32) protocol.TaskStatusEvent {
@@ -48,10 +48,10 @@ func TestDecideTaskResumesTheEndedTask(t *testing.T) {
 		t.Fatalf("decide --task = %q, %v, %q; want the named task", got, st, msg)
 	}
 	e, _ := s.tasks.Get(task)
-	if e.Run != 2 || e.Status != protocol.TaskStatus_Queued || e.ResumedByKind != protocol.ClientKind_Issue ||
+	if e.Run != 2 || e.Status != protocol.TaskStatus_Queued || e.ResumedBy.Kind != protocol.CallerKind_Issue ||
 		e.RunMode != protocol.RunMode_Background || e.Cond.Deadline != defaultIssueDeadline || e.ResumeConversation {
 		t.Errorf("task = run %d status %v resumed_by %v mode %v deadline %v conversation %v; want run 2, queued, by issue, background, 1h, no conversation",
-			e.Run, e.Status, e.ResumedByKind, e.RunMode, e.Cond.Deadline, e.ResumeConversation)
+			e.Run, e.Status, e.ResumedBy, e.RunMode, e.Cond.Deadline, e.ResumeConversation)
 	}
 	if !strings.Contains(e.Prompt, "carry on") || !strings.Contains(e.Prompt, "Repo: /repo") || !strings.Contains(e.Prompt, "<<<ISSUE "+id) {
 		t.Errorf("the prompt is not the decide template with the task's repo:\n%s", e.Prompt)
@@ -97,7 +97,7 @@ func TestDecideTaskCarriesResumeConversation(t *testing.T) {
 
 func TestDecideTaskRefusals(t *testing.T) {
 	s := newIssueServer(t, t.TempDir())
-	live := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	live := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Scope: authority.DefaultScope()}, "claude")
 	ended := terminalTask(t, s)
 	for _, c := range []struct {

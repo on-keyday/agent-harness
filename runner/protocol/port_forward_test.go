@@ -168,7 +168,7 @@ func TestPortForwardListBodyRoundTrip(t *testing.T) {
 	info.BindPort = 6001
 	info.SetTargetHost([]byte("localhost"))
 	info.TargetPort = 6000
-	info.OriginKind = ClientKind_Tui
+	info.Origin = OperatorOn(ClientSurface_Tui)
 	info.SetOriginCid([]byte("ws:127.0.0.1:1234-ab"))
 
 	var body PortForwardListResultBody
@@ -234,7 +234,7 @@ func TestPortForwardInfo_InProcessRoundTrip(t *testing.T) {
 		Direction:      PortForwardDirection_Local,
 		TaskId:         TaskID{Id: [16]byte{0x22}},
 		TargetPort:     6379,
-		OriginKind:     ClientKind_Webui,
+		Origin:         OperatorOn(ClientSurface_Webui),
 		ClientEndpoint: ClientEndpointKind_InProcess,
 	}
 	info.SetTargetHost([]byte("127.0.0.1"))

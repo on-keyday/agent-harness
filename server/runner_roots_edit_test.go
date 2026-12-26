@@ -118,9 +118,9 @@ func doneResult(path string) protocol.RootsEditResult {
 // removal says how many live tasks go on in that root.
 func TestRootsEditRoundTrip(t *testing.T) {
 	f := newRootsFixture(t)
-	in := f.h.Tasks.Create("/srv/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	in := f.h.Tasks.Create("/srv/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-	out := f.h.Tasks.Create("/srv/other", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	out := f.h.Tasks.Create("/srv/other", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	e := f.addEditable(t, "ws:10.0.0.1:7001-1", "0a", f.newKey(t, "gate-1"), in, out)
 

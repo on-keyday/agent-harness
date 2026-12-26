@@ -233,7 +233,7 @@ func TestHandleAwaitIdle_NotifySinkRequiresNotifyCap(t *testing.T) {
 	// Confined agent principal holding nothing at all: await_idle needs no
 	// capability, so `none` is the sharpest case for the notify-sink gate.
 	pidHex := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{"ee000000000000000000000000000000"}}},
 
 		"")

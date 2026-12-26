@@ -35,7 +35,7 @@ func newTranscriptServerFixture(t *testing.T, runnerServes bool, also ...func(*R
 		f(e)
 	}
 	h.Registry.Add(e)
-	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	h.Tasks.Assign(id, testRunnerID("R"), RunnerHost{}, "/r/.harness-worktrees/"+id, nil, false)
 	return &transcriptFixture{h: h, runner: rc, taskHex: id}
@@ -45,7 +45,7 @@ func newTranscriptServerFixture(t *testing.T, runnerServes bool, also ...func(*R
 // caps over scope.
 func (f *transcriptFixture) agentCaller(t *testing.T, caps protocol.Capability, scope authority.Scope) *fakeConn {
 	t.Helper()
-	self := f.h.Tasks.Create("/r", "me", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	self := f.h.Tasks.Create("/r", "me", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope}, "")
 	f.callerID++
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9150-" + string(rune('0'+f.callerID))), nextStreamID: 100}
@@ -122,7 +122,7 @@ func TestTranscriptOutOfScopeIsNoSuchTask(t *testing.T) {
 
 func TestTranscriptRunnerOfflineWhenUnassigned(t *testing.T) {
 	f := newTranscriptServerFixture(t, true)
-	other := f.h.Tasks.Create("/r", "q", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	other := f.h.Tasks.Create("/r", "q", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	f.taskHex = other // queued: no assigned runner
 	if st := transcriptStatus(t, f.list(t, f.operator(t))); st != protocol.TranscriptStatus_RunnerOffline {

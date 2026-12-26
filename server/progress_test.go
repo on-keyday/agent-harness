@@ -24,7 +24,7 @@ type progressFixture struct {
 func newProgressFixture(t *testing.T) *progressFixture {
 	t.Helper()
 	h := newTestHandler(t)
-	tHex := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	tHex := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -165,7 +165,7 @@ func TestSetProgress_WritesNoWALRecord(t *testing.T) {
 	}
 	s := NewTaskStore()
 	s.SetWAL(w)
-	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -187,11 +187,11 @@ func TestProgressSnapshot_CarriesAcrossRestart(t *testing.T) {
 	}
 	old := NewTaskStore()
 	old.SetWAL(w)
-	id := old.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	id := old.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
-	never := old.Create("/repo", "q", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	never := old.Create("/repo", "q", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -223,11 +223,11 @@ func TestProgressSnapshot_CarriesAcrossRestart(t *testing.T) {
 
 func TestProgressSet_RedactedOnParentHop(t *testing.T) {
 	h := newTestHandler(t)
-	pHex := h.Tasks.Create("/repo", "parent", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	pHex := h.Tasks.Create("/repo", "parent", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
-	cHex := h.Tasks.Create("/repo", "child", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	cHex := h.Tasks.Create("/repo", "child", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		hexToTaskID(t, pHex), "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -248,8 +248,8 @@ func TestProgressSet_RedactedOnParentHop(t *testing.T) {
 // store has a progress line to empty).
 func TestProgressSet_EventRedactedForParentHop(t *testing.T) {
 	s := makeEventServer(t)
-	aHex := s.tasks.Create("/r", "a", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
-	kHex := s.tasks.Create("/r", "k", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, hexToTaskID(t, aHex), "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
+	aHex := s.tasks.Create("/r", "a", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
+	kHex := s.tasks.Create("/r", "k", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, aHex), "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	const opCID, kCID = "ws:127.0.0.1:9921-1", "ws:127.0.0.1:9922-1"
 	recordAgent(s, kCID, hexToTaskID(t, kHex))
 	recordOperator(s.taskHandler, objproto.MustParseConnectionID(opCID))
@@ -288,7 +288,7 @@ func TestProgressSet_PublishesTaskProgress(t *testing.T) {
 // clock reading reaches the store first.
 func TestSetProgress_StampNeverGoesBackwards(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -314,15 +314,15 @@ func TestProgressAgeMs_FutureStampIsZero(t *testing.T) {
 // every bit).
 func TestProgressClear_Gates(t *testing.T) {
 	h := newTestHandler(t)
-	parent := h.Tasks.Create("/repo", "parent", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	parent := h.Tasks.Create("/repo", "parent", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{}},
 		"")
 
-	child := h.Tasks.Create("/repo", "child", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	child := h.Tasks.Create("/repo", "child", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		hexToTaskID(t, parent), "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
-	stranger := h.Tasks.Create("/repo", "stranger", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	stranger := h.Tasks.Create("/repo", "stranger", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 

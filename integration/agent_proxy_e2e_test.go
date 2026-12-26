@@ -22,7 +22,7 @@
 //     session-open+spawn-claude pipeline.
 //  5. cli.DialViaProxy → end-to-end *peer.Conn against the SERVER (handshake
 //     forwarded packet-by-packet by the runner; SetProxy is now in effect).
-//  6. Run the PSK + ClientHello dance on that conn and assert
+//  6. Run the agent handshake on that conn and assert
 //     ClientHelloStatus_Ok comes back.
 //
 // What this validates beyond Phase A:
@@ -70,7 +70,7 @@ func TestAgentProxyE2E(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// 1. Start the server. Board is wired in so ClientHello validation
+	// 1. Start the server. Board is wired in so ticket validation
 	//    has somewhere to look up tickets.
 	board := agentboard.New(agentboard.Config{
 		RingN:      32,
@@ -143,7 +143,7 @@ func TestAgentProxyE2E(t *testing.T) {
 
 	// 4. Inject a fake task on the runner so the proxy ceremony's HasTask
 	//    check passes, and register a matching auth_ticket on the board so
-	//    the server's ClientHello validation passes.
+	//    the server's ticket validation passes.
 	var taskID protocol.TaskID
 	if _, err := rand.Read(taskID.Id[:]); err != nil {
 		t.Fatalf("gen taskID: %v", err)
@@ -186,9 +186,8 @@ func TestAgentProxyE2E(t *testing.T) {
 	}
 	defer proxyConn.Close()
 
-	// 6. Merged PSK+ClientHello handshake on the proxied conn.
-	// The server wires RecordClientIdentity, so PskAuthResponse{Ok} is the
-	// sole handshake ACK — no TaskControlResponse{ClientHello} is emitted.
+	// 6. Agent handshake on the proxied conn.
+	// PskAuthResponse{Ok} is the sole handshake ACK.
 	pskRespCh := make(chan protocol.PskAuthResponse, 1)
 
 	proxyConn.SetOnControl(func(kind appwire.AppKind, payload []byte) {
@@ -207,7 +206,7 @@ func TestAgentProxyE2E(t *testing.T) {
 	})
 	proxyConn.Start(ctx)
 
-	// Build and send merged PskAuthRequest{role=client, binder, ClientHello}.
+	// Build and send merged PskAuthRequest{role=agent, binder, AgentAuth}.
 	// The binder is keyed by the ticket over this conn's transcript, which the
 	// rehandshake made end-to-end with the server: a binder over a transcript
 	// the runner holds would be refused bad_ticket.
@@ -218,16 +217,14 @@ func TestAgentProxyE2E(t *testing.T) {
 	info := protocol.AgentInfo{RunnerId: srvRunnerEntry.Identity, TaskId: taskID}
 	info.SetHostname([]byte("proxy-e2e-agent"))
 	{
-		req := protocol.PskAuthRequest{Role: protocol.AuthRole_Client}
+		req := protocol.PskAuthRequest{Role: protocol.AuthRole_Agent}
 		binder, err := connauth.ComputePSKBinder(ticket[:], proxyConn.Connection().GetTranscript())
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.SetBinder(binder)
-		hello := protocol.ClientHello{Kind: protocol.ClientKind_Agent}
-		hello.SetAgentInfo(info)
-		if !req.SetClientHello(hello) {
-			t.Fatal("SetClientHello failed")
+		if !req.SetAgentAuth(protocol.AgentAuth{Surface: protocol.ClientSurface_Cli, Info: info}) {
+			t.Fatal("SetAgentAuth failed")
 		}
 		data, err := req.Append([]byte{byte(appwire.AppKind_PskAuth)})
 		if err != nil {

@@ -82,7 +82,7 @@ var schedConnSeq atomic.Int32
 // agent makes a task holding g and a connection whose principal it is.
 func (e *schedEnv) agent(t *testing.T, g authority.Grant) (*fakeConn, string) {
 	t.Helper()
-	id := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	id := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, g, "claude")
 	return e.connFor(t, id), id
 }
@@ -245,7 +245,7 @@ func (e *schedEnv) seed(t *testing.T, n int, state protocol.ScheduleTaskState, t
 
 func (e *schedEnv) terminal(t *testing.T, mode protocol.RunMode, creator string) string {
 	t.Helper()
-	id, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
+	id, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), taskIDFromHex(creator), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude",
 		RunSpec{Mode: mode, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -257,7 +257,7 @@ func (e *schedEnv) terminal(t *testing.T, mode protocol.RunMode, creator string)
 
 func (e *schedEnv) running(t *testing.T, mode protocol.RunMode, creator string) string {
 	t.Helper()
-	id, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
+	id, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), taskIDFromHex(creator), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude",
 		RunSpec{Mode: mode, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -637,7 +637,7 @@ func TestForegroundResumeOfBoundTaskNeedsBitAndUnbinds(t *testing.T) {
 	e.h.Tasks.Cancel(selfTask, protocol.EndReason_Cancelled, protocol.TaskID{})
 	self := e.seed(t, 3, protocol.ScheduleTaskState_Bound, selfTask, "")
 	cidSelf := e.connIDOf(selfConn)
-	if r, _ := e.h.handleOpenInteractive(pOf(e.h, cidSelf), heldOf(e.h, cidSelf, protocol.Capability_ScheduleEdit|protocol.Capability_Resume), nil, foregroundResume(selfTask), protocol.ClientKind_Agent, ""); r.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted {
+	if r, _ := e.h.handleOpenInteractive(pOf(e.h, cidSelf), heldOf(e.h, cidSelf, protocol.Capability_ScheduleEdit|protocol.Capability_Resume), nil, foregroundResume(selfTask), protocol.CallerOf(protocol.CallerKind_Agent), ""); r.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted {
 		t.Fatalf("a bound task resuming itself to foreground: %v, want scope_not_permitted", r.Status)
 	}
 	if got := e.stored(t, self.ID); got.State != protocol.ScheduleTaskState_Bound {
@@ -645,7 +645,7 @@ func TestForegroundResumeOfBoundTaskNeedsBitAndUnbinds(t *testing.T) {
 	}
 
 	// The operator holds every bit: the resume goes through and unbinds.
-	r, _ := e.h.handleOpenInteractive(pOf(e.h, objproto.ConnectionID{}), pOf(e.h, objproto.ConnectionID{}).Held(), nil, foregroundResume(task), protocol.ClientKind_Cli, "")
+	r, _ := e.h.handleOpenInteractive(pOf(e.h, objproto.ConnectionID{}), pOf(e.h, objproto.ConnectionID{}).Held(), nil, foregroundResume(task), protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 	if r.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("operator resume: %v", r.Status)
 	}
@@ -654,7 +654,7 @@ func TestForegroundResumeOfBoundTaskNeedsBitAndUnbinds(t *testing.T) {
 		t.Fatalf("state %v, want unbound", got.State)
 	}
 	last := got.History[len(got.History)-1]
-	if last.Outcome != protocol.ScheduleOutcome_Unbound || last.ByKind != protocol.ClientKind_Cli || last.At.IsZero() {
+	if last.Outcome != protocol.ScheduleOutcome_Unbound || last.ByCaller != protocol.OperatorOn(protocol.ClientSurface_Cli) || last.At.IsZero() {
 		t.Fatalf("last history entry %+v", last)
 	}
 
@@ -678,7 +678,7 @@ func TestForegroundResumeOfUnboundTaskNeedsNoBit(t *testing.T) {
 	e := newSchedEnv(t)
 	openRunner(t, e.h)
 	task := e.terminal(t, protocol.RunMode_Background, "")
-	r, _ := e.h.handleOpenInteractive(pOf(e.h, objproto.ConnectionID{}), pOf(e.h, objproto.ConnectionID{}).Held(), nil, foregroundResume(task), protocol.ClientKind_Cli, "")
+	r, _ := e.h.handleOpenInteractive(pOf(e.h, objproto.ConnectionID{}), pOf(e.h, objproto.ConnectionID{}).Held(), nil, foregroundResume(task), protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 	if r.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("status %v", r.Status)
 	}
@@ -1026,7 +1026,7 @@ func TestListAndShowShape(t *testing.T) {
 	sc := fireTestSchedule(1, protocol.ScheduleTaskState_Bound, task)
 	sc.Prompt = "line one\nline two"
 	sc.NextAt = fireNow.Add(time.Hour)
-	sc.EditedBy, sc.EditedByKind = "", protocol.ClientKind_Webui
+	sc.EditedBy, sc.EditedByCaller = "", protocol.OperatorOn(protocol.ClientSurface_Webui)
 	sc.EditedAt = fireNow.Add(-time.Minute)
 	sc.History = []HistoryEntry{
 		{Outcome: protocol.ScheduleOutcome_Fired, DueAt: fireNow.Add(-2 * time.Hour), At: fireNow.Add(-2 * time.Hour), TaskID: task, ExpectRun: 1,
@@ -1062,7 +1062,7 @@ func TestListAndShowShape(t *testing.T) {
 	var d protocol.ScheduleDetail
 	conn.streamBody(t, r.StreamId, &d)
 	if string(d.Prompt) != "line one\nline two" || !d.ResumeConversation() || !d.Record() || d.Caps != protocol.Capability_FileRead ||
-		d.Conditions.DeadlineMs != 3600000 || d.EditedByKind != protocol.ClientKind_Webui || d.EditedAt != uint64(sc.EditedAt.UnixNano()) ||
+		d.Conditions.DeadlineMs != 3600000 || d.EditedByCaller != protocol.OperatorOn(protocol.ClientSurface_Webui) || d.EditedAt != uint64(sc.EditedAt.UnixNano()) ||
 		d.CreatedAt != uint64(sc.CreatedAt.UnixNano()) || len(d.History) != 2 || d.SpawnDepth.Value() != 2 || d.MaxDescendants.Value() != 5 {
 		t.Fatalf("detail %+v", d)
 	}
@@ -1185,7 +1185,7 @@ func TestStatusEventCarriesScheduleID(t *testing.T) {
 	s := New(Config{Schedules: st})
 	getEvents := captureTaskEvents(s, topics.TasksStatus())
 	mk := func() string {
-		return s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+		return s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 	}
 	task, other := mk(), mk()
@@ -1230,7 +1230,7 @@ func TestCreateWithTaskGrantBoundedByCreator(t *testing.T) {
 	})
 	mkTask := func(g authority.Grant) string {
 		t.Helper()
-		task, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, taskIDFromHex(creator), "",
+		task, err := e.h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), taskIDFromHex(creator), "",
 			protocol.RunnerSelector{}, nil, g, "claude",
 			RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 		if err != nil {
@@ -1435,7 +1435,7 @@ func TestBindingChangesPublishATaskEvent(t *testing.T) {
 	s.registry.Add(&RunnerEntry{ID: tcid("R"), Identity: testRunnerID("R"), Hostname: "h", AllowedRoots: []string{"/r"},
 		AgentProfiles: []string{"claude"}, MaxTasks: 2, ActiveTasks: map[string]struct{}{}, ConnectedAt: time.Now(), LastTaskActivity: time.Now(), Conn: &fakeConn{}})
 	mk := func() string {
-		id, err := s.tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		id, err := s.tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude",
 			RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 		if err != nil {
@@ -1499,7 +1499,7 @@ func TestOpenGateChecksTheBitItself(t *testing.T) {
 	conn, _ := e.agent(t, authority.Grant{Caps: protocol.Capability_Resume | protocol.Capability_ScheduleEdit,
 		Scope: authority.Scope{Base: protocol.ScopeBase_Global}})
 	cid := e.connIDOf(conn)
-	r, _ := e.h.handleOpenInteractive(pOf(e.h, cid), heldOf(e.h, cid, protocol.Capability_Resume), nil, foregroundResume(task), protocol.ClientKind_Agent, "")
+	r, _ := e.h.handleOpenInteractive(pOf(e.h, cid), heldOf(e.h, cid, protocol.Capability_Resume), nil, foregroundResume(task), protocol.CallerOf(protocol.CallerKind_Agent), "")
 	if r.Status == protocol.OpenInteractiveStatus_Ok {
 		t.Fatal("a caller without the schedule bit unbound a task")
 	}

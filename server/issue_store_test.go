@@ -49,11 +49,11 @@ func TestIssueStoreRoundTrip(t *testing.T) {
 	}
 	i := testIssue("flaky test", "https://example.invalid/1")
 	i.Filer = strings.Repeat("ab", 16)
-	i.Proposals = []IssueProposal{{Text: "retry", ByKind: protocol.ClientKind_Agent, By: i.Filer}}
-	i.Decision = &IssueDecision{Proposal: 0, Text: "go", ByKind: protocol.ClientKind_Webui, At: i.CreatedAt.Add(time.Hour)}
+	i.Proposals = []IssueProposal{{Text: "retry", ByCaller: protocol.CallerOf(protocol.CallerKind_Agent), By: i.Filer}}
+	i.Decision = &IssueDecision{Proposal: 0, Text: "go", ByCaller: protocol.OperatorOn(protocol.ClientSurface_Webui), At: i.CreatedAt.Add(time.Hour)}
 	i.State, i.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_TaskFailed
 	i.TaskIDs = []string{strings.Repeat("cd", 16)}
-	i.History = []IssueHistoryEntry{{Kind: protocol.IssueHistoryKind_Decided, At: i.CreatedAt, ByKind: protocol.ClientKind_Webui, Message: "m"}}
+	i.History = []IssueHistoryEntry{{Kind: protocol.IssueHistoryKind_Decided, At: i.CreatedAt, ByCaller: protocol.OperatorOn(protocol.ClientSurface_Webui), Message: "m"}}
 	added, err := st.Add(i)
 	if err != nil {
 		t.Fatal(err)

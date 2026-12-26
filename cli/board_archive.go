@@ -200,7 +200,7 @@ func (c *Client) BoardArchivePurge(ctx context.Context, id string, seq uint64) (
 // The package-level fresh-dial wrappers, as BoardRetain's.
 
 func BoardFlush(ctx context.Context, peerCID objproto.ConnectionID, topic string) (uint64, int, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -209,7 +209,7 @@ func BoardFlush(ctx context.Context, peerCID objproto.ConnectionID, topic string
 }
 
 func BoardArchive(ctx context.Context, peerCID objproto.ConnectionID, topic string) (BoardArchiveRow, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return BoardArchiveRow{}, err
 	}
@@ -218,7 +218,7 @@ func BoardArchive(ctx context.Context, peerCID objproto.ConnectionID, topic stri
 }
 
 func BoardArchives(ctx context.Context, peerCID objproto.ConnectionID, topic string) ([]BoardArchiveRow, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +227,7 @@ func BoardArchives(ctx context.Context, peerCID objproto.ConnectionID, topic str
 }
 
 func BoardArchiveRead(ctx context.Context, peerCID objproto.ConnectionID, id string, beforeSeq uint64, limit uint16) ([]BoardMessage, bool, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, false, err
 	}
@@ -236,7 +236,7 @@ func BoardArchiveRead(ctx context.Context, peerCID objproto.ConnectionID, id str
 }
 
 func BoardArchivePurge(ctx context.Context, peerCID objproto.ConnectionID, id string, seq uint64) (int, bool, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, false, err
 	}

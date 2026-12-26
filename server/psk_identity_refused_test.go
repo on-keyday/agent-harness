@@ -1,13 +1,15 @@
 package server
 
 import (
-	"github.com/on-keyday/agent-harness/connauth"
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // A handshake the gate accepted but whose identity was not recorded
@@ -20,7 +22,7 @@ import (
 func TestGateRefusedIdentityAdmitsNothing(t *testing.T) {
 	g := newPSKGate()
 	transcript := []byte("transcript")
-	hello := buildPskAuthData(t, buildOperatorClientHello(nil, transcript))
+	hello := buildPskAuthData(t, buildOperatorReq(nil, transcript))
 	if _, _, accepted := g.Check(hello, transcript, func([]byte) {}); accepted == nil {
 		t.Fatal("the gate refused an operator hello with no PSK configured")
 	}
@@ -45,14 +47,21 @@ func TestGateRefusedIdentityAdmitsNothing(t *testing.T) {
 	}
 }
 
-// The end-to-end falsifier: a hello the recorder refuses (a client hello
-// claiming kind=credential, which RecordClientIdentity answers not_permitted)
-// with a credential issue pipelined right behind it. Whether the receive loop
+// The end-to-end falsifier: an agent the gate accepts and the recorder refuses
+// (what a ticket revoked between the two is), with a credential issue pipelined
+// right behind it. The recorder here first records the operator, the worst a
+// connection could be left as, so a dispatched issue would succeed. Whether the receive loop
 // hands the queued message over after the close is a random select, so the
 // attempt is repeated; any one dispatch creates a credential task.
 func TestPipelinedRequestBehindRefusedIdentityIsNotDispatched(t *testing.T) {
 	ctx, e := startPubsubAuthzServer(t)
-	psk := []byte("pubsub-authz-operator")
+	rid, ticket := testRunnerID("refused"), [16]byte{7, 7}
+	id := e.s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	boardRegisterTask(e.s.Board, rid, id, ticket, "", agentboard.NewConversation)
+	e.s.dispatcher.RecordAgentIdentity = func(cid objproto.ConnectionID, conn ConnHandle, _ *protocol.AgentAuth) protocol.ClientHelloStatus {
+		e.s.taskHandler.RecordOperatorIdentity(cid, conn, protocol.ClientSurface_Cli)
+		return protocol.ClientHelloStatus_BadTicket
+	}
 	_, pub := newCredentialKey(t)
 	issue := protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialIssue}}
 	issue.SetCredentialIssue(protocol.CredentialIssueRequest{Pubkey: pub, TtlMs: uint64(time.Hour / time.Millisecond)})
@@ -66,10 +75,7 @@ func TestPipelinedRequestBehindRefusedIdentityIsNotDispatched(t *testing.T) {
 		}
 		pc.Start(ctx)
 		transcript := pc.Connection().GetTranscript()
-		req := &protocol.PskAuthRequest{Role: protocol.AuthRole_Client}
-		binder, _ := connauth.ComputePSKBinder(psk, transcript)
-		req.SetBinder(binder)
-		req.SetClientHello(protocol.ClientHello{Kind: protocol.ClientKind_Credential})
+		req := buildAgentBinderReq(ticket, transcript, rid, taskIDFromHex(id))
 		if _, _, err := pc.Connection().SendMessage(buildPskAuthData(t, req)); err != nil {
 			t.Fatal(err)
 		}

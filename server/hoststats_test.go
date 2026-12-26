@@ -87,7 +87,7 @@ func TestRunnerWithoutHostStatsListsNone(t *testing.T) {
 // and to nobody else; a server that has none yet lists none.
 func TestListCarriesServerHostStatsWithTheRunners(t *testing.T) {
 	h := newTestHandler(t)
-	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	aHex := h.Tasks.Create("r", "A", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
 	aTID := hexToTaskID(t, aHex)

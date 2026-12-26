@@ -486,3 +486,19 @@ mark. Where it departs from "The follow-up change" above:
 - **The board's ticket compare (`agentboard` `registry.Validate`) is gone.** Its
   one caller was the `client_legacy` agent check; a `role=client` agent proves
   its ticket through the binder, which reads `Ticket`.
+
+## Amendment 2026-12-26 (one role per kind of peer)
+
+- **`AuthRole` 2 (`client`) is retired**; `operator = 5`, `agent = 6` and
+  `data_plane = 7` replace it, each with an arm of its own. What each proves is
+  unchanged. A server refuses `data_plane` with `no_identity`: only a runner's
+  listener takes it. See the credential-tasks spec's amendment of the same day
+  for `CallerKind` and `ClientSurface`.
+- **No window for old clients** (operator, 2026-12-26): a `harness-cli`, TUI or
+  agent built before this cannot connect to the new server, nor a new one to an
+  old server; server and clients are updated together. The runner's arm did not
+  change, so an old runner stays registered and the server and runner hosts are
+  still updated through the harness (`server maint`, `runner maint`).
+- **A runner not yet restarted refuses the new client's data-plane hello**, so
+  `file … --route forwarded|direct` to it fails until it is. The default route
+  does not use that listener.

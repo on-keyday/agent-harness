@@ -98,7 +98,7 @@ func TestSwitchQueuedRefused(t *testing.T) {
 // cancel, scoped to its own subtree.
 func modeAgentConn(t *testing.T, h *TaskHandler, port string) (*fakeConn, string) {
 	t.Helper()
-	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Cancel, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
 	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
@@ -137,7 +137,7 @@ func TestSwitchSelfToForegroundRefused(t *testing.T) {
 
 func TestSwitchStreamRefusesQuietTurnEnd(t *testing.T) {
 	h := newTestHandler(t)
-	id := h.Tasks.Create("/r", "", protocol.TaskKind_Stream, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	id := h.Tasks.Create("/r", "", protocol.TaskKind_Stream, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "claude")
 	h.Tasks.Assign(id, testRunnerID("r1"), RunnerHost{}, "", nil, false)
 	cond := &protocol.BackgroundConditions{DeadlineMs: 1000, TurnEnd: protocol.TurnEndSignal_Quiet}

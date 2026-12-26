@@ -94,8 +94,8 @@ func (f gateFacts) RunEnded(taskHex string, run uint32) bool {
 }
 
 func (f gateFacts) ConnGeneration(cid objproto.ConnectionID) (uint64, bool) {
-	f.h.clientKindsMu.Lock()
-	defer f.h.clientKindsMu.Unlock()
+	f.h.callersMu.Lock()
+	defer f.h.callersMu.Unlock()
 	e, ok := f.h.identities[cid]
 	return e.gen, ok
 }
@@ -150,8 +150,8 @@ type identityEntry struct {
 // identityOf is who cid authenticated as; a connection whose handshake
 // recorded nothing is gate.Identity{}, which holds nothing.
 func (h *TaskHandler) identityOf(cid objproto.ConnectionID) gate.Identity {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
+	h.callersMu.Lock()
+	defer h.callersMu.Unlock()
 	return h.identities[cid].id
 }
 
@@ -164,8 +164,8 @@ func (h *TaskHandler) identityOf(cid objproto.ConnectionID) gate.Identity {
 // connection carries its own (streamingConn.ConnGen), and connGens keeps the
 // latest per id only for a handle that does not.
 func (h *TaskHandler) ConnectionStarted(cid objproto.ConnectionID) uint64 {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
+	h.callersMu.Lock()
+	defer h.callersMu.Unlock()
 	if h.connGens == nil {
 		h.connGens = make(map[objproto.ConnectionID]uint64)
 	}
@@ -177,8 +177,8 @@ func (h *TaskHandler) ConnectionStarted(cid objproto.ConnectionID) uint64 {
 // connGenOf is cid's latest generation: the fallback for a handle that does
 // not carry its own (test fakes), and for test helpers.
 func (h *TaskHandler) connGenOf(cid objproto.ConnectionID) uint64 {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
+	h.callersMu.Lock()
+	defer h.callersMu.Unlock()
 	return h.connGens[cid]
 }
 
@@ -196,8 +196,8 @@ func (h *TaskHandler) connGenFor(conn ConnHandle) uint64 {
 // ForgetIdentity drops cid's identity whatever its generation. Tests only;
 // a connection's teardown forgets its own generation (ConnectionEnded).
 func (h *TaskHandler) ForgetIdentity(cid objproto.ConnectionID) {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
+	h.callersMu.Lock()
+	defer h.callersMu.Unlock()
 	delete(h.identities, cid)
 }
 
@@ -205,8 +205,8 @@ func (h *TaskHandler) ForgetIdentity(cid objproto.ConnectionID) {
 // so an ended connection's teardown never wipes the identity of a new
 // connection that came back on the same id.
 func (h *TaskHandler) forgetIdentityGen(cid objproto.ConnectionID, gen uint64) {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
+	h.callersMu.Lock()
+	defer h.callersMu.Unlock()
 	if e, ok := h.identities[cid]; ok && e.gen == gen {
 		delete(h.identities, cid)
 	}
@@ -252,13 +252,13 @@ func (h *TaskHandler) RecordRunnerIdentity(conn ConnHandle, r protocol.RunnerID)
 }
 
 // recordIdentity is the one write of a connection's identity. Only the
-// handshake functions call it (RecordClientIdentity, RecordCredentialIdentity,
-// RecordRunnerIdentity).
+// handshake functions call it (RecordOperatorIdentity, RecordAgentIdentity,
+// RecordCredentialIdentity, RecordRunnerIdentity).
 //
 // gen is the recording connection's own generation (connGenFor).
 func (h *TaskHandler) recordIdentity(cid objproto.ConnectionID, gen uint64, id gate.Identity) {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
+	h.callersMu.Lock()
+	defer h.callersMu.Unlock()
 	if h.identities == nil {
 		h.identities = make(map[objproto.ConnectionID]identityEntry)
 	}
@@ -276,7 +276,7 @@ func actorHex(p gate.Principal) string {
 }
 
 // caller is a request's principal with the connection it arrived on, for a
-// handler that also attributes by connection (its client kind, its log
+// handler that also attributes by connection (its Caller, its log
 // lines). Only its Principal decides anything.
 type caller struct {
 	gate.Principal
@@ -285,72 +285,58 @@ type caller struct {
 
 func callerOf(c *call) caller { return caller{c.Principal, c.Conn().ConnectionID()} }
 
-// RecordClientIdentity records the client kind and (for agent connections) the
-// principal TaskID for the given connection, calling OnAgentHello when wired.
-// It does NOT send any wire response — the caller is responsible for that.
-// Returns the resulting ClientHelloStatus (Ok on success, or a failure code if
-// OnAgentHello rejected the agent ticket).
-//
-// This method is the recording-only half of the ClientHello case in Handle.
-// The standalone ClientHello path calls it then sends a TaskControlResponse.
-// The merged-PSK gate path calls it directly (no response — the gate's own
-// PskAuthResponse is the sole client handshake ack).
-func (h *TaskHandler) RecordClientIdentity(cid objproto.ConnectionID, conn ConnHandle, hello *protocol.ClientHello) protocol.ClientHelloStatus {
-	status := protocol.ClientHelloStatus_Ok
-	// S-D18: ClientKind.schedule is the server's own mark on what a schedule
-	// started (resumed_by_kind / origin_kind); no connection may claim it.
-	// ClientKind.credential is given only by the credential handshake
-	// (RecordCredentialIdentity): a hello claiming it proved no key, and would
-	// be attributed as a credential while holding no principal.
-	// ClientKind.issue is likewise the server's mark on what an issue's decision
-	// started (issue tracker D17).
-	if hello.Kind == protocol.ClientKind_Schedule || hello.Kind == protocol.ClientKind_Credential || hello.Kind == protocol.ClientKind_Issue {
-		return protocol.ClientHelloStatus_NotPermitted
+// recordCaller notes what cid is shown and recorded as. It decides nothing:
+// that is recordIdentity's.
+func (h *TaskHandler) recordCaller(cid objproto.ConnectionID, c protocol.Caller) {
+	h.callersMu.Lock()
+	defer h.callersMu.Unlock()
+	if h.callers == nil {
+		h.callers = make(map[objproto.ConnectionID]protocol.Caller)
 	}
-	if hello.Kind == protocol.ClientKind_Agent {
-		if info := hello.AgentInfo(); info != nil && h.OnAgentHello != nil {
-			status = h.OnAgentHello(conn, info)
-		}
-	}
+	h.callers[cid] = c
+}
 
-	// Record kind for task-origin attribution only on success, so a rejected
-	// agent is not attributed as kind=agent.
-	if status == protocol.ClientHelloStatus_Ok {
-		h.clientKindsMu.Lock()
-		if h.clientKinds == nil {
-			h.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
-		}
-		h.clientKinds[cid] = hello.Kind
-		h.clientKindsMu.Unlock()
-		// The handshake records who it proved, over anything the connection
-		// id held before: a peer picks part of its id, so a new connection can
-		// carry an ended one's (ForgetIdentity clears it at teardown; this is
-		// the second line). An agent acts as its task; an agent hello naming
-		// no task records nothing (only test wiring without OnAgentHello gets
-		// here) and holds nothing. Every other kind proved the operator PSK at
-		// the handshake. A hello AFTER the handshake is serveClientHello's
-		// refusal, not a re-recording.
-		switch {
-		case hello.Kind == protocol.ClientKind_Agent:
-			id := gate.Identity{}
-			if info := hello.AgentInfo(); info != nil && info.TaskId.Id != ([16]byte{}) {
-				id = gate.TaskIdentity(info.TaskId, [32]byte{})
-			}
-			h.recordIdentity(cid, h.connGenFor(conn), id)
-		default:
-			h.recordIdentity(cid, h.connGenFor(conn), gate.OperatorIdentity())
-		}
-		// Notify the server that identity is now established so it can
-		// emit a conn_identified event on conns.status.
-		if h.OnConnIdentified != nil {
-			h.OnConnIdentified(conn.ConnectionID())
+// RecordOperatorIdentity records a role=operator connection the gate accepted.
+//
+// It, RecordAgentIdentity and RecordCredentialIdentity send no wire response:
+// the gate's own PskAuthResponse is the handshake's answer.
+func (h *TaskHandler) RecordOperatorIdentity(cid objproto.ConnectionID, conn ConnHandle, surface protocol.ClientSurface) {
+	h.recordCaller(cid, protocol.OperatorOn(surface))
+	// Over anything the connection id held before: a peer picks part of its id,
+	// so a new connection can carry an ended one's (ForgetIdentity clears it at
+	// teardown; this is the second line).
+	h.recordIdentity(cid, h.connGenFor(conn), gate.OperatorIdentity())
+	// The server emits a conn_identified event on conns.status.
+	if h.OnConnIdentified != nil {
+		h.OnConnIdentified(conn.ConnectionID())
+	}
+}
+
+// RecordAgentIdentity records a role=agent connection the gate accepted: it
+// acts as its task. OnAgentHello, when wired, may still refuse it, and then
+// nothing is recorded, so a rejected agent is not attributed as one. An agent
+// naming no task (only test wiring without OnAgentHello gets here) records an
+// identity that holds nothing.
+func (h *TaskHandler) RecordAgentIdentity(cid objproto.ConnectionID, conn ConnHandle, auth *protocol.AgentAuth) protocol.ClientHelloStatus {
+	if h.OnAgentHello != nil {
+		if status := h.OnAgentHello(conn, &auth.Info); status != protocol.ClientHelloStatus_Ok {
+			return status
 		}
 	}
-	return status
+	h.recordCaller(cid, protocol.Caller{Kind: protocol.CallerKind_Agent, Surface: auth.Surface})
+	id := gate.Identity{}
+	if auth.Info.TaskId.Id != ([16]byte{}) {
+		id = gate.TaskIdentity(auth.Info.TaskId, [32]byte{})
+	}
+	h.recordIdentity(cid, h.connGenFor(conn), id)
+	if h.OnConnIdentified != nil {
+		h.OnConnIdentified(conn.ConnectionID())
+	}
+	return protocol.ClientHelloStatus_Ok
 }
 
 // RecordCredentialIdentity records a connection the gate accepted under
-// AuthRole.credential: its kind is ClientKind_Credential and its principal is
+// AuthRole.credential: its kind is CallerKind_Credential and its principal is
 // the credential task tid, exactly as an agent's is its task (D6). pub is the
 // public key the gate verified the signature against; the connection's
 // authority is bound to it (principalRecord), so it ends when the credential
@@ -370,16 +356,11 @@ func (h *TaskHandler) RecordClientIdentity(cid objproto.ConnectionID, conn ConnH
 // Only an accepted connection gets a board identity (OnCredentialHello), and
 // the re-check and that attach hold credentialMu, so no re-key or end lands
 // between them.
-func (h *TaskHandler) RecordCredentialIdentity(cid objproto.ConnectionID, conn ConnHandle, tid protocol.TaskID, pub [32]byte) protocol.ClientHelloStatus {
+func (h *TaskHandler) RecordCredentialIdentity(cid objproto.ConnectionID, conn ConnHandle, tid protocol.TaskID, surface protocol.ClientSurface, pub [32]byte) protocol.ClientHelloStatus {
 	if tid.Id == ([16]byte{}) || pub == ([32]byte{}) {
 		return protocol.ClientHelloStatus_NotPermitted
 	}
-	h.clientKindsMu.Lock()
-	if h.clientKinds == nil {
-		h.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
-	}
-	h.clientKinds[cid] = protocol.ClientKind_Credential
-	h.clientKindsMu.Unlock()
+	h.recordCaller(cid, protocol.Caller{Kind: protocol.CallerKind_Credential, Surface: surface})
 	h.recordIdentity(cid, h.connGenFor(conn), gate.TaskIdentity(tid, pub))
 
 	idHex := hex.EncodeToString(tid.Id[:])

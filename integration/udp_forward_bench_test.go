@@ -131,7 +131,7 @@ func newForwardBenchFixtureOn(b *testing.B, scheme, addr string) *forwardBenchFi
 		b.Fatalf("worktree did not appear: %v", serr)
 	}
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		cancel()
 		b.Fatalf("dial: %v", err)

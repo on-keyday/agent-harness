@@ -161,7 +161,7 @@ func TestDialManagerStartsAfterWALReplay(t *testing.T) {
 	done1 := make(chan error, 1)
 	go func() { done1 <- s1.Run(ctx1) }()
 	time.Sleep(300 * time.Millisecond)
-	id := s1.Tasks().Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s1.Tasks().Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
 	cancel1()
 	<-done1

@@ -116,10 +116,10 @@ func TestBackgroundOpenWithX11Refused(t *testing.T) {
 // longer places foreground sessions).
 func TestReplaySweepFailsQueuedForegroundSession(t *testing.T) {
 	s, path := storeWithWAL(t)
-	fg := s.Create("/r", "", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	fg := s.Create("/r", "", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	bg := createBG(t, s, protocol.TaskKind_Interactive, bgSpec(time.Hour))
-	one := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	one := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	got := replayInto(t, path)
 	if e, _ := got.Get(fg); e.Status != protocol.TaskStatus_Failed || e.EndReason != protocol.EndReason_Failed {

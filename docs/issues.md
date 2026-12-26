@@ -339,8 +339,8 @@ still need an issue bit, and such a refusal is still recorded as a caps request
 other task whose `issue_decide` reaches it: a supervisor can file an issue as the
 record of a piece of work and have its child carry it out. This grants nothing
 `session new` does not: the started task holds at most what the decider holds.
-The decision records who decided (`issue show`: `by`, `by_kind`), and the task
-it starts is created by the decider, so the decider's spawn-depth limit applies. A task a decision resumes (`decide --task`)
+The decision records who decided and from which program (`issue show`: `by`;
+`--json`: `by`, `by_kind`, `by_surface`), and the task it starts is created by the decider, so the decider's spawn-depth limit applies. A task a decision resumes (`decide --task`)
 keeps its parent.
 
 Do not put `issue_decide` in a schedule's authority unless a watcher answering

@@ -87,7 +87,7 @@ func (f *keyVerbFixture) unenroll(t *testing.T, conn *fakeConn, prefix string, f
 func TestRunnerVerbsNeedRunnerEnroll(t *testing.T) {
 	f := newKeyVerbFixture(t)
 	confined := keyVerbConn(f.h)
-	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
 	f.h.recordIdentity(confined.ConnectionID(), f.h.connGenOf(confined.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, tid), [32]byte{}))
 	for _, kind := range []protocol.TaskControlKind{protocol.TaskControlKind_RunnerEnroll, protocol.TaskControlKind_RunnerUnenroll, protocol.TaskControlKind_RunnerKeys} {
@@ -124,7 +124,7 @@ func TestRunnerEnrollRecordsEnrolledBy(t *testing.T) {
 	}
 
 	agent := keyVerbConn(f.h)
-	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	tid := f.h.Tasks.Create("r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		// Global: an unbound key needs runner_enroll at global scope (bound
 		// enrollment, C1); the scoped cases are runner_keys_scope_test.go's.

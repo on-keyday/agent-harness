@@ -44,7 +44,7 @@ func TestHostLogCapabilityGate(t *testing.T) {
 	h, _ := newHostLogFixture(t, hostlog.NewRingReader(ring), true)
 
 	// Agent without host_log is denied centrally.
-	deniedID := h.Tasks.Create("/r", "no-cap", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	deniedID := h.Tasks.Create("/r", "no-cap", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead}, "")
 	deniedConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9151-1"), nextStreamID: 200}
 	h.recordIdentity(deniedConn.ConnectionID(), h.connGenOf(deniedConn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, deniedID), [32]byte{}))
@@ -54,7 +54,7 @@ func TestHostLogCapabilityGate(t *testing.T) {
 	}
 
 	// Agent with host_log is allowed.
-	allowedID := h.Tasks.Create("/r", "with-cap", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	allowedID := h.Tasks.Create("/r", "with-cap", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_HostLog}, "")
 	allowedConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9152-1"), nextStreamID: 200}
 	h.recordIdentity(allowedConn.ConnectionID(), h.connGenOf(allowedConn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, allowedID), [32]byte{}))

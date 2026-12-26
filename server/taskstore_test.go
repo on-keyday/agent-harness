@@ -16,7 +16,7 @@ var hexRE = regexp.MustCompile(`^[0-9a-f]{32}$`)
 func TestTaskStoreCreate(t *testing.T) {
 	s := NewTaskStore()
 	before := time.Now()
-	id := s.Create("/repo", "prompt", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "prompt", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	after := time.Now()
 
 	if len(id) != 32 {
@@ -49,7 +49,7 @@ func TestTaskStoreCreate(t *testing.T) {
 // resolved agent profile on the TaskEntry.
 func TestTaskStoreCreateStoresAgentProfile(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
 
 	entry, ok := s.Get(id)
 	if !ok {
@@ -74,7 +74,7 @@ func TestTaskStoreWALReplayRestoresAgentProfile(t *testing.T) {
 
 	s := NewTaskStore()
 	s.SetWAL(wal)
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
 	if err := wal.Close(); err != nil {
 		t.Fatalf("wal.Close: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestTaskStoreWALReplayRestoresAgentProfile(t *testing.T) {
 
 func TestTaskStoreAssignAndFinish(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 
 	s.Assign(id, testRunnerID("runner-1"), RunnerHost{}, "/tmp/wt", nil, false)
 
@@ -152,7 +152,7 @@ func TestTaskStoreAssignAndFinish(t *testing.T) {
 
 func TestTaskStoreFinishNonZero(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(id, testRunnerID("r"), RunnerHost{}, "/wt", nil, false)
 	s.Finish(id, 7, nil)
 
@@ -173,7 +173,7 @@ func TestTaskStoreFinishNonZero(t *testing.T) {
 
 func TestTaskStoreCancel(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 
 	s.Cancel(id, protocol.EndReason_Cancelled, protocol.TaskID{})
 
@@ -205,7 +205,7 @@ func TestTaskStoreCancel(t *testing.T) {
 func TestTaskStoreFinishAsymmetricIdempotency(t *testing.T) {
 	t.Run("overwrites_Cancelled", func(t *testing.T) {
 		s := NewTaskStore()
-		id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+		id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 		s.Cancel(id, protocol.EndReason_Cancelled, protocol.TaskID{})
 		s.Finish(id, 0, nil)
 		entry, _ := s.Get(id)
@@ -216,7 +216,7 @@ func TestTaskStoreFinishAsymmetricIdempotency(t *testing.T) {
 
 	t.Run("noop_after_Succeeded", func(t *testing.T) {
 		s := NewTaskStore()
-		id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+		id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 		s.Finish(id, 0, nil)
 		// Late-arriving Finish with non-zero exit must NOT corrupt the real outcome.
 		s.Finish(id, 1, []byte("late"))
@@ -231,7 +231,7 @@ func TestTaskStoreFinishAsymmetricIdempotency(t *testing.T) {
 
 	t.Run("noop_after_Failed", func(t *testing.T) {
 		s := NewTaskStore()
-		id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+		id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 		s.Finish(id, 1, []byte("first"))
 		s.Finish(id, 0, nil)
 		entry, _ := s.Get(id)
@@ -256,7 +256,7 @@ func TestTaskStoreTerminalClearsIsAttached(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := NewTaskStore()
-			id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+			id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 			s.MarkAttached(id, true)
 			tc.op(s, id)
 			entry, _ := s.Get(id)
@@ -272,9 +272,9 @@ func TestTaskStoreTerminalClearsIsAttached(t *testing.T) {
 func TestTaskStoreQueuedTasksInCreationOrder(t *testing.T) {
 	s := NewTaskStore()
 	g := authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}
-	a := s.Create("/x", "a", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
-	b := s.Create("/y", "b", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
-	c := s.Create("/x", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	a := s.Create("/x", "a", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	b := s.Create("/y", "b", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
+	c := s.Create("/x", "c", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, g, "")
 	s.Assign(b, testRunnerID("r"), RunnerHost{}, "/wt", nil, false)
 
 	got := s.QueuedTasks()
@@ -291,7 +291,7 @@ func TestTaskStoreListLimit(t *testing.T) {
 	s := NewTaskStore()
 	ids := make([]string, 5)
 	for i := 0; i < 5; i++ {
-		ids[i] = s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+		ids[i] = s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	}
 
 	all := s.List(0)
@@ -323,7 +323,7 @@ func TestTaskStoreListLimit(t *testing.T) {
 // capture-then-fire-after-unlock code path.
 func TestTaskStore_PruneByIDsFiresOnPrune(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.MarkFailed(id, "done") // terminal, so prune removes it
 
 	var pruned []string
@@ -344,7 +344,7 @@ func TestTaskStore_PruneByIDsFiresOnPrune(t *testing.T) {
 // An active (non-terminal) task skipped by PruneByIDs must NOT fire OnPrune.
 func TestTaskStore_PruneSkipsActiveNoOnPrune(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	// left Queued (non-terminal)
 
 	fired := false
@@ -361,7 +361,7 @@ func TestTaskStore_PruneSkipsActiveNoOnPrune(t *testing.T) {
 
 func TestTaskStoreCancelRunning(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(id, testRunnerID("runner-x"), RunnerHost{}, "/wt", nil, false)
 	// sanity: now Running
 	if got, _ := s.Get(id); got.Status != protocol.TaskStatus_Running {
@@ -379,7 +379,7 @@ func TestTaskStoreCancelRunning(t *testing.T) {
 
 func TestTaskStoreSetWorktreeDir(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 
 	ok := s.SetWorktreeDir(id, "/new/wt")
 	if !ok {
@@ -399,7 +399,7 @@ func TestTaskStoreSetWorktreeDir(t *testing.T) {
 
 func TestTaskStoreReadIsSnapshot(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/original", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/original", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 
 	got, ok := s.Get(id)
 	if !ok {
@@ -422,7 +422,7 @@ func TestTaskStoreWALWriteAndReplay(t *testing.T) {
 
 	s := NewTaskStore()
 	s.SetWAL(wal)
-	id := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	before := time.Now()
 	s.Assign(id, testRunnerID("runner-x"), RunnerHost{}, "/tmp/wt", nil, false)
 	s.Finish(id, 0, []byte("done"))
@@ -452,8 +452,8 @@ func TestTaskStoreOnCreateFires(t *testing.T) {
 	s := NewTaskStore()
 	var got []string
 	s.OnCreate = func(id string) { got = append(got, id) }
-	a := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
-	b := s.Create("/r", "q", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	a := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	b := s.Create("/r", "q", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	if len(got) != 2 || got[0] != a || got[1] != b {
 		t.Fatalf("got %v, expected [%s, %s]", got, a, b)
 	}
@@ -480,10 +480,10 @@ func TestTaskStorePruneTerminal(t *testing.T) {
 	s := NewTaskStore()
 
 	// 1: queued (still active — must NOT be pruned)
-	idQueued := s.Create("/r", "still-queued", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	idQueued := s.Create("/r", "still-queued", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 
 	// 2: succeeded long ago (should be pruned)
-	idOldSucc := s.Create("/r", "old-success", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	idOldSucc := s.Create("/r", "old-success", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(idOldSucc, testRunnerID("runner-x"), RunnerHost{}, "/wt-1", nil, false)
 	s.Finish(idOldSucc, 0, nil)
 	oldTime := time.Now().Add(-48 * time.Hour)
@@ -491,12 +491,12 @@ func TestTaskStorePruneTerminal(t *testing.T) {
 	*s.tasks[got.ID].EndedAt = oldTime
 
 	// 3: failed recently (must NOT be pruned)
-	idRecentFail := s.Create("/r", "recent-fail", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	idRecentFail := s.Create("/r", "recent-fail", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(idRecentFail, testRunnerID("runner-x"), RunnerHost{}, "/wt-2", nil, false)
 	s.Finish(idRecentFail, 7, nil)
 
 	// 4: cancelled long ago (should be pruned)
-	idOldCancel := s.Create("/r", "old-cancel", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	idOldCancel := s.Create("/r", "old-cancel", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Cancel(idOldCancel, protocol.EndReason_Cancelled, protocol.TaskID{})
 	*s.tasks[idOldCancel].EndedAt = oldTime
 
@@ -526,16 +526,16 @@ func TestTaskStorePruneByIDs(t *testing.T) {
 	s := NewTaskStore()
 
 	// One running, one terminal, one we'll request that doesn't exist.
-	idActive := s.Create("/r", "still-running", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	idActive := s.Create("/r", "still-running", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(idActive, testRunnerID("runner-x"), RunnerHost{}, "/wt-1", nil, false)
 	// Status stays Running
 
-	idTerminal := s.Create("/r", "done", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	idTerminal := s.Create("/r", "done", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(idTerminal, testRunnerID("runner-x"), RunnerHost{}, "/wt-2", nil, false)
 	s.Finish(idTerminal, 0, nil)
 
 	// Keepalive task that shouldn't be touched.
-	idKeep := s.Create("/r", "untouched", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	idKeep := s.Create("/r", "untouched", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(idKeep, testRunnerID("runner-x"), RunnerHost{}, "/wt-3", nil, false)
 	s.Finish(idKeep, 0, nil)
 
@@ -612,7 +612,7 @@ func TestTaskStoreAddCarriesSelectorAndBoundRunner(t *testing.T) {
 	ts := NewTaskStore()
 	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_ByHostname}
 	sel.SetHostname(mustHostname(t, "host1"))
-	taskID := ts.Create("/x/repo", "hello", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified,
+	taskID := ts.Create("/x/repo", "hello", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "runner-A", sel, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -630,7 +630,7 @@ func TestTaskStoreAddCarriesSelectorAndBoundRunner(t *testing.T) {
 
 func TestTaskStoreMarkFailedTransitions(t *testing.T) {
 	ts := NewTaskStore()
-	id := ts.Create("/x", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified,
+	id := ts.Create("/x", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -647,7 +647,7 @@ func TestTaskStoreMarkFailedTransitions(t *testing.T) {
 
 func TestTaskStoreMarkFailedIdempotentOnTerminal(t *testing.T) {
 	ts := NewTaskStore()
-	id := ts.Create("/x", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified,
+	id := ts.Create("/x", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -662,7 +662,7 @@ func TestTaskStoreMarkFailedIdempotentOnTerminal(t *testing.T) {
 // createSessionTask is a helper that creates an interactive task and assigns
 // it to a runner (transitioning it to Running).
 func createSessionTask(ts *TaskStore) string {
-	id := ts.Create("/repo", "detach-test", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	id := ts.Create("/repo", "detach-test", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -695,7 +695,7 @@ func TestTaskStore_DetachedTransitions(t *testing.T) {
 
 	t.Run("SetDetached_requires_Running", func(t *testing.T) {
 		ts := NewTaskStore()
-		id := ts.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+		id := ts.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 			"")
 
@@ -809,7 +809,7 @@ func TestTaskStore_DetachedTransitions(t *testing.T) {
 
 func TestTaskStore_SetRingBufferBytes(t *testing.T) {
 	ts := NewTaskStore()
-	id := ts.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	id := ts.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -871,25 +871,25 @@ func TestTaskStore_MarkAttached(t *testing.T) {
 
 func TestResumeRecordsResumedByKind(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "runner1", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "runner1", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(id, testRunnerID("runner1"), RunnerHost{}, "/wt", nil, false)
 	s.Finish(id, 0, nil)
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "runner1", protocol.ClientKind_Agent, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "runner1", protocol.CallerOf(protocol.CallerKind_Agent), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 	got, _ := s.Get(id)
-	if got.OriginKind != protocol.ClientKind_Cli {
-		t.Fatalf("origin should stay cli, got %v", got.OriginKind)
+	if got.Origin != protocol.OperatorOn(protocol.ClientSurface_Cli) {
+		t.Fatalf("origin should stay cli, got %v", got.Origin)
 	}
-	if got.ResumedByKind != protocol.ClientKind_Agent {
-		t.Fatalf("resumed_by should be agent, got %v", got.ResumedByKind)
+	if got.ResumedBy.Kind != protocol.CallerKind_Agent {
+		t.Fatalf("resumed_by should be agent, got %v", got.ResumedBy)
 	}
 }
 
 // TestWALReplayRestoresAttribution verifies that CreatorTaskID and
-// ResumedByKind survive a full WAL persist → ReadWAL → ReplayEvents
+// ResumedBy survive a full WAL persist → ReadWAL → ReplayEvents
 // round-trip. CreatorTaskID must be non-zero and unchanged after a
-// resume; ResumedByKind must reflect the most recent resumer.
+// resume; ResumedBy must reflect the most recent resumer.
 func TestWALReplayRestoresAttribution(t *testing.T) {
 	dir := t.TempDir()
 	walPath := filepath.Join(dir, "attr.log")
@@ -909,7 +909,7 @@ func TestWALReplayRestoresAttribution(t *testing.T) {
 	// Create a task with kind=agent and a non-zero creator task id.
 	id := s.Create("/repo", "agent-prompt",
 		protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent,
+		protocol.CallerOf(protocol.CallerKind_Agent),
 		creatorID,
 		"",
 		protocol.RunnerSelector{},
@@ -921,8 +921,8 @@ func TestWALReplayRestoresAttribution(t *testing.T) {
 	s.Assign(id, testRunnerID("runner-x"), RunnerHost{}, "/wt/x", nil, false)
 	s.Finish(id, 0, nil)
 
-	// Resume with resumer kind = ClientKind_Tui.
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "agent-prompt-v2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Tui, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	// Resume with the operator on the TUI as the resumer.
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "agent-prompt-v2", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Tui), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 
@@ -950,9 +950,9 @@ func TestWALReplayRestoresAttribution(t *testing.T) {
 		t.Fatalf("CreatorTaskID mismatch: got %x, want %x", got.CreatorTaskID.Id, creatorID.Id)
 	}
 
-	// ResumedByKind must reflect the resumer set during Resume.
-	if got.ResumedByKind != protocol.ClientKind_Tui {
-		t.Fatalf("ResumedByKind=%v after replay, want Tui", got.ResumedByKind)
+	// ResumedBy must reflect the resumer set during Resume.
+	if got.ResumedBy != protocol.OperatorOn(protocol.ClientSurface_Tui) {
+		t.Fatalf("ResumedBy=%v after replay, want Tui", got.ResumedBy)
 	}
 }
 
@@ -960,20 +960,20 @@ func TestCreateRecordsCreatorTaskID(t *testing.T) {
 	s := NewTaskStore()
 	var creator protocol.TaskID
 	creator.Id = [16]byte{0xAA, 0xBB}
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, creator, "runner1", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), creator, "runner1", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	got, _ := s.Get(id)
 	if got.CreatorTaskID.Id != creator.Id {
 		t.Fatalf("creator = %x, want %x", got.CreatorTaskID.Id, creator.Id)
 	}
 	var zero protocol.TaskID
-	id2 := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, zero, "runner1", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id2 := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), zero, "runner1", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	got2, _ := s.Get(id2)
 	if got2.CreatorTaskID.Id != ([16]byte{}) {
 		t.Fatalf("operator creator should be zero, got %x", got2.CreatorTaskID.Id)
 	}
 	s.Assign(id, testRunnerID("runner1"), RunnerHost{}, "/wt", nil, false)
 	s.Finish(id, 0, nil)
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "runner1", protocol.ClientKind_Agent, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "runner1", protocol.CallerOf(protocol.CallerKind_Agent), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 	got3, _ := s.Get(id)
@@ -1044,7 +1044,7 @@ func TestTaskCapsChangedReplayEvents(t *testing.T) {
 	s.SetWAL(wal)
 
 	// Create a task with initial caps.
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}},
 		"")
 
@@ -1053,7 +1053,7 @@ func TestTaskCapsChangedReplayEvents(t *testing.T) {
 
 	// Resume with caps override to FileRead (override-to-None is also tested below).
 	newCaps := protocol.Capability_FileRead
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: newCaps, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: newCaps, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 
@@ -1125,14 +1125,14 @@ func TestResumeSwitchesKindAndReplays(t *testing.T) {
 	s := NewTaskStore()
 	s.SetWAL(wal)
 
-	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Tui,
+	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Tui),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"claude")
 
 	s.Assign(id, testRunnerID("runner-x"), RunnerHost{}, "/wt/x", nil, false)
 	s.Finish(id, 0, nil)
 
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "prompt", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "codex", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "prompt", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{Caps: false, Scope: false, To: authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "codex", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 
@@ -1175,7 +1175,7 @@ func TestResumeSwitchesKindAndReplays(t *testing.T) {
 // its store key plus the same id decoded as a wire TaskID.
 func reparentCreate(t *testing.T, s *TaskStore, creator protocol.TaskID) (string, protocol.TaskID) {
 	t.Helper()
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		creator, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 
@@ -1299,8 +1299,8 @@ func TestTaskStoreExecRunPlaceReplayAndResume(t *testing.T) {
 	}
 	s := NewTaskStore()
 	s.SetWAL(wal)
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
-	legacy := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	legacy := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	s.Assign(id, testRunnerID("runner1"), RunnerHost{}, "/wt", nil, false)
 	if !s.SetExecRunPlace(id, protocol.ExecRunPlace_Sandbox) {
 		t.Fatal("SetExecRunPlace on a known task failed")
@@ -1311,7 +1311,7 @@ func TestTaskStoreExecRunPlaceReplayAndResume(t *testing.T) {
 	// A value the store does not keep — one a later runner knows, or
 	// withheld, which only the server says — is kept as unknown, from a
 	// report and from a replayed event alike; host is the control.
-	odd := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	odd := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	for _, p := range []protocol.ExecRunPlace{protocol.ExecRunPlace_Withheld, protocol.ExecRunPlace(200)} {
 		s.SetExecRunPlace(odd, protocol.ExecRunPlace_Host)
 		s.SetExecRunPlace(odd, p)
@@ -1319,7 +1319,7 @@ func TestTaskStoreExecRunPlaceReplayAndResume(t *testing.T) {
 			t.Fatalf("a report of %d is kept as %v, want unknown", p, e.ExecRunPlace)
 		}
 	}
-	raw := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	raw := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	if err := wal.Write(WALEvent{Type: "task_exec_place", TaskID: raw, ExecRunPlace: 200, Ts: time.Now().UnixNano()}); err != nil {
 		t.Fatalf("wal.Write: %v", err)
 	}
@@ -1355,7 +1355,7 @@ func TestTaskStoreExecRunPlaceReplayAndResume(t *testing.T) {
 	if got := place(s, id); got != protocol.ExecRunPlace_Sandbox {
 		t.Fatalf("an ended task's place %v, want it kept (sandbox)", got)
 	}
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 	if got := place(s, id); got != protocol.ExecRunPlace_Unknown {

@@ -22,7 +22,7 @@ type resumeFixture struct {
 func newResumeFixture(t *testing.T, caps protocol.Capability, scope authority.Scope) *resumeFixture {
 	t.Helper()
 	h := newTestHandler(t)
-	self := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	self := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope},
 		"")
 
@@ -38,7 +38,7 @@ func (f *resumeFixture) terminalTask(t *testing.T, child bool) string {
 	if child {
 		creator = hexToTaskID(t, f.selfID)
 	}
-	id := f.h.Tasks.Create("/r", "old", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id := f.h.Tasks.Create("/r", "old", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		creator, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 

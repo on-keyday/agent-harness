@@ -123,7 +123,7 @@ func (e exitCodeError) Error() string {
 
 // dial opens the one connection a verb's body needs. Callers close it.
 func (h cliVerbs) dial() (*cli.Client, error) {
-	return cli.Dial(h.ctx, h.cid(), protocol.ClientKind_Cli)
+	return cli.Dial(h.ctx, h.cid(), protocol.ClientSurface_Cli)
 }
 
 // withClient runs fn against a dialed client, closing it afterwards. Most
@@ -379,7 +379,7 @@ func (h cliVerbs) Caps(a verb.CatalogAction) error {
 }
 
 func (h cliVerbs) Whoami(a verb.CatalogAction) error {
-	c, err := cli.Dial(h.ctx, h.cid(), protocol.ClientKind_Cli)
+	c, err := cli.Dial(h.ctx, h.cid(), protocol.ClientSurface_Cli)
 	if err != nil {
 		return fmt.Errorf("dial server: %w", err)
 	}
@@ -1064,8 +1064,8 @@ func (h cliVerbs) CapsReach(a verb.CapsReachAction) error {
 		}
 		// An agent's (or a credential's) listing is partial; the parent
 		// comparison is only made over an operator's (BuildReachReport).
-		kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Cli)
-		r, err := cli.BuildReachReport(body.Tasks, a.TaskID, focus, kind != protocol.ClientKind_Agent && kind != protocol.ClientKind_Credential)
+		kind, _ := connauth.EffectiveCaller()
+		r, err := cli.BuildReachReport(body.Tasks, a.TaskID, focus, !kind.ActsAsTask())
 		if err != nil {
 			return err
 		}
@@ -1087,8 +1087,8 @@ func (h cliVerbs) CapsWhatIf(a verb.CapsWhatIfAction) error {
 		if err != nil {
 			return err
 		}
-		kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Cli)
-		r.Partial = kind == protocol.ClientKind_Agent || kind == protocol.ClientKind_Credential
+		kind, _ := connauth.EffectiveCaller()
+		r.Partial = kind.ActsAsTask()
 		return cli.WriteWhatIf(h.stdout(), r, a.JSON)
 	})
 }
@@ -1297,7 +1297,7 @@ func (h cliVerbs) SessionStreamAnswer(a verb.SessionAction) error {
 		return err
 	}
 	ctx := h.ctx
-	c, err := cli.Dial(ctx, h.cid(), protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, h.cid(), protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

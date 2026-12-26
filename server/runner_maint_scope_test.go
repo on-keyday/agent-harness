@@ -18,7 +18,7 @@ import (
 // maintainer is a task principal holding caps with scope.
 func maintainer(t *testing.T, h *TaskHandler, caps protocol.Capability, scope authority.Scope) *fakeConn {
 	t.Helper()
-	id := h.Tasks.Create("r", "maint", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	id := h.Tasks.Create("r", "maint", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope}, "")
 	conn := keyVerbConn(h)
 	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))

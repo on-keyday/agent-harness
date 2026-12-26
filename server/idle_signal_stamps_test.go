@@ -13,7 +13,7 @@ import (
 
 func TestSetLifecycle_StampsWorkingAt(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	e, _ := s.SetLifecycle(id, protocol.LifecycleState_Working, 1, 100)
 	if e.LifecycleWorkingAt != 100 {

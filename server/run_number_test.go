@@ -13,14 +13,14 @@ import (
 
 func runNumberTask(t *testing.T, s *TaskStore) string {
 	t.Helper()
-	return s.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	return s.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 }
 
 func resumeForRun(t *testing.T, s *TaskStore, id string) {
 	t.Helper()
 	s.Finish(id, 0, nil)
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{},
 		protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}

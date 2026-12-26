@@ -82,7 +82,7 @@ func TestScopeRoundTripAndLiveSetCaps(t *testing.T) {
 	}
 	ctx, peerCID, repo := scopeEnv(t, "127.0.0.1:18561")
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestScopeGrammarErrorsReachTheClient(t *testing.T) {
 	}
 	ctx, peerCID, repo := scopeEnv(t, "127.0.0.1:18562")
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

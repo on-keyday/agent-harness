@@ -11,7 +11,7 @@ import (
 // --- server-defined actions (grant conditions spec C8, C13) ---------------
 
 func (h cliVerbs) actionPut(a verb.ActionPutAction) error {
-	c, err := cli.Dial(h.ctx, h.cid(), protocol.ClientKind_Cli)
+	c, err := cli.Dial(h.ctx, h.cid(), protocol.ClientSurface_Cli)
 	if err != nil {
 		return fmt.Errorf("dial server: %w", err)
 	}
@@ -35,7 +35,7 @@ func (h cliVerbs) ActionNew(a verb.ActionPutAction) error  { return h.actionPut(
 func (h cliVerbs) ActionEdit(a verb.ActionPutAction) error { return h.actionPut(a) }
 
 func (h cliVerbs) ActionRm(a verb.ActionRemoveAction) error {
-	c, err := cli.Dial(h.ctx, h.cid(), protocol.ClientKind_Cli)
+	c, err := cli.Dial(h.ctx, h.cid(), protocol.ClientSurface_Cli)
 	if err != nil {
 		return fmt.Errorf("dial server: %w", err)
 	}
@@ -52,7 +52,7 @@ func (h cliVerbs) ActionRm(a verb.ActionRemoveAction) error {
 }
 
 func (h cliVerbs) ActionLs(a verb.ActionListAction) error {
-	c, err := cli.Dial(h.ctx, h.cid(), protocol.ClientKind_Cli)
+	c, err := cli.Dial(h.ctx, h.cid(), protocol.ClientSurface_Cli)
 	if err != nil {
 		return fmt.Errorf("dial server: %w", err)
 	}

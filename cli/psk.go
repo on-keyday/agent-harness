@@ -30,7 +30,7 @@ func GetOperatorPSK() []byte {
 }
 
 // isAgentContext reports whether this process is an in-task agent — the same
-// signal buildMergedClientHello uses to announce kind=Agent (runner-id +
+// signal connauth.EffectiveCaller reads as an agent (runner-id +
 // task-id + auth-ticket all resolvable from the env).
 func isAgentContext() bool {
 	if _, err := cliopts.ResolveRunnerID(""); err != nil {

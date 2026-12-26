@@ -57,8 +57,8 @@ func TestIssueEditRewritesAProposalInPlace(t *testing.T) {
 	if len(i.Proposals) != 2 || i.Proposals[0].Text != "x, rewritten" || i.Proposals[1].Text != "y" {
 		t.Errorf("proposals = %+v, want [0] rewritten and [1] untouched", i.Proposals)
 	}
-	if p := i.Proposals[0]; p.By != agentID || p.ByKind != protocol.ClientKind_Agent {
-		t.Errorf("the rewritten proposal names %v:%q, want the agent that rewrote it", p.ByKind, p.By)
+	if p := i.Proposals[0]; p.By != agentID || p.ByCaller.Kind != protocol.CallerKind_Agent {
+		t.Errorf("the rewritten proposal names %v:%q, want the agent that rewrote it", p.ByCaller, p.By)
 	}
 	if !i.EditedAt.Equal(later) {
 		t.Errorf("edited_at = %v, want %v", i.EditedAt, later)

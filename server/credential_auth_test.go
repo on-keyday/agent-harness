@@ -49,7 +49,7 @@ func buildCredentialAuthReq(tid protocol.TaskID, priv ed25519.PrivateKey, transc
 // operator, holding g until expiresAt.
 func issueCredential(t *testing.T, s *TaskStore, g authority.Grant, pub [32]byte, expiresAt time.Time) (string, protocol.TaskID) {
 	t.Helper()
-	id, err := s.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, g, pub, expiresAt, "ci")
+	id, err := s.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), g, pub, expiresAt, "ci")
 	if err != nil {
 		t.Fatalf("CreateCredential: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestCredentialHandshakeAccepts(t *testing.T) {
 		t.Fatalf("whoami principal %x, want the credential %s", w.PrincipalTaskId.Id, id)
 	}
 	cid := e.serverCIDOf(ctx, t, tid)
-	if k := e.s.taskHandler.lookupClientKind(cid); k != protocol.ClientKind_Credential {
+	if k := e.s.taskHandler.lookupCaller(cid).Kind; k != protocol.CallerKind_Credential {
 		t.Errorf("client kind %v, want credential", k)
 	}
 	if rec, _ := e.s.Tasks().Get(id); rec.LastUsedAt.IsZero() {
@@ -325,7 +325,6 @@ func TestCredentialRoleAllowsMessage(t *testing.T) {
 		want bool
 	}{
 		{"task control", []byte{byte(appwire.AppKind_TaskControl), byte(protocol.TaskControlKind_Whoami)}, true},
-		{"a second client hello", []byte{byte(appwire.AppKind_TaskControl), byte(protocol.TaskControlKind_ClientHello)}, false},
 		{"pubsub", []byte{byte(appwire.AppKind_Pubsub), 0}, true},
 		{"telemetry", []byte{byte(appwire.AppKind_Telemetry), 0}, true},
 		{"runner control", []byte{byte(appwire.AppKind_RunnerControl), byte(protocol.RunnerMessageType_TaskFinished)}, false},
@@ -385,10 +384,10 @@ func TestCredentialPrincipalIsNeverZero(t *testing.T) {
 func TestRecordCredentialIdentityRefusesZero(t *testing.T) {
 	h := newTestTaskHandler(NewTaskStore())
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9300-1")}
-	if st := h.RecordCredentialIdentity(conn.id, conn, protocol.TaskID{}, credKey(1)); st == protocol.ClientHelloStatus_Ok {
+	if st := h.RecordCredentialIdentity(conn.id, conn, protocol.TaskID{}, protocol.ClientSurface_Cli, credKey(1)); st == protocol.ClientHelloStatus_Ok {
 		t.Fatal("a zero credential principal was recorded")
 	}
-	if k := h.lookupClientKind(conn.id); k == protocol.ClientKind_Credential {
+	if k := h.lookupCaller(conn.id).Kind; k == protocol.CallerKind_Credential {
 		t.Fatal("a refused credential left its kind recorded")
 	}
 	// Through the gate's dispatch, too.
@@ -413,18 +412,6 @@ func TestRecordCredentialIdentityRefusesZero(t *testing.T) {
 	}
 }
 
-func TestClientHelloClaimingCredentialKindRefused(t *testing.T) {
-	h := newTestTaskHandler(NewTaskStore())
-	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9301-1")}
-	hello := &protocol.ClientHello{Kind: protocol.ClientKind_Credential}
-	if st := h.RecordClientIdentity(conn.id, conn, hello); st != protocol.ClientHelloStatus_NotPermitted {
-		t.Fatalf("a client hello claiming credential: %v, want not_permitted", st)
-	}
-	if k := h.lookupClientKind(conn.id); k != protocol.ClientKind_Unspecified {
-		t.Fatalf("kind %v recorded for a refused hello", k)
-	}
-}
-
 // --- liveness (D8, D9, Review Focus 1) ---
 
 // recordCredentialConn records a live credential's connection on h, as the
@@ -432,7 +419,7 @@ func TestClientHelloClaimingCredentialKindRefused(t *testing.T) {
 func recordCredentialConn(t *testing.T, h *TaskHandler, tid protocol.TaskID, pub [32]byte, port int) *fakeConn {
 	t.Helper()
 	conn := &fakeConn{id: objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:%d-1", port))}
-	if st := h.RecordCredentialIdentity(conn.id, conn, tid, pub); st != protocol.ClientHelloStatus_Ok {
+	if st := h.RecordCredentialIdentity(conn.id, conn, tid, protocol.ClientSurface_Cli, pub); st != protocol.ClientHelloStatus_Ok {
 		t.Fatalf("RecordCredentialIdentity: %v", st)
 	}
 	return conn
@@ -462,10 +449,10 @@ func wantSeesNothing(t *testing.T, h *TaskHandler, cid objproto.ConnectionID) {
 func TestCredentialDeadBeforeTimerSeesNothing(t *testing.T) {
 	tasks := NewTaskStore()
 	h := newTestTaskHandler(tasks)
-	parent := tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
-	target := tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	parent := tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	target := tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	_, pub := newCredentialKey(t)
-	id, err := tasks.CreateCredential(taskIDFromHex(parent), protocol.ClientKind_Cli, authority.Grant{
+	id, err := tasks.CreateCredential(taskIDFromHex(parent), protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{
 		Caps:  protocol.Capability_Cancel,
 		Scope: authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{target}},
 	}, pub, time.Now().Add(time.Hour), "ci")
@@ -521,7 +508,7 @@ func TestMissingPrincipalRecordSeesNothing(t *testing.T) {
 	id, tid := issueCredential(t, tasks, authority.Grant{Caps: protocol.Capability_Spawn}, pub, time.Now().Add(time.Hour))
 	conn := recordCredentialConn(t, h, tid, pub, 9312)
 	// A child it spawned outlives it.
-	tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Credential, tid, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Credential), tid, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	tasks.Cancel(id, protocol.EndReason_Cancelled, protocol.TaskID{})
 	if removed, _, _ := tasks.PruneByIDs(nil, []string{id}); removed != 1 {
 		t.Fatalf("prune removed %d", removed)
@@ -532,12 +519,11 @@ func TestMissingPrincipalRecordSeesNothing(t *testing.T) {
 	agentConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9313-1")}
 	var gone protocol.TaskID
 	gone.Id[0] = 0x42
-	hello := &protocol.ClientHello{Kind: protocol.ClientKind_Agent}
-	hello.SetAgentInfo(protocol.AgentInfo{TaskId: gone, RunnerId: testRunnerID("gone")})
-	if st := h.RecordClientIdentity(agentConn.id, agentConn, hello); st != protocol.ClientHelloStatus_Ok {
+	auth := &protocol.AgentAuth{Surface: protocol.ClientSurface_Cli, Info: protocol.AgentInfo{TaskId: gone, RunnerId: testRunnerID("gone")}}
+	if st := h.RecordAgentIdentity(agentConn.id, agentConn, auth); st != protocol.ClientHelloStatus_Ok {
 		t.Fatalf("agent hello: %v", st)
 	}
-	tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, gone, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), gone, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	wantSeesNothing(t, h, agentConn.id)
 }
 
@@ -548,7 +534,7 @@ func TestMissingPrincipalRecordSeesNothing(t *testing.T) {
 func TestRotatedKeyConnectionHoldsNothing(t *testing.T) {
 	tasks := NewTaskStore()
 	h := newTestTaskHandler(tasks)
-	target := tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	target := tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	_, oldPub := newCredentialKey(t)
 	id, tid := issueCredential(t, tasks, authority.Grant{
 		Caps:  protocol.Capability_Cancel,
@@ -598,7 +584,7 @@ func TestOldKeyRecordedAfterRotationIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9322-1")}
-	if st := h.RecordCredentialIdentity(conn.id, conn, tid, oldPub); st == protocol.ClientHelloStatus_Ok {
+	if st := h.RecordCredentialIdentity(conn.id, conn, tid, protocol.ClientSurface_Cli, oldPub); st == protocol.ClientHelloStatus_Ok {
 		t.Fatal("an identity proved with the replaced key was accepted")
 	}
 	if caps := pOf(h, conn.id).Held().Caps(); caps != protocol.Capability_None {
@@ -699,7 +685,7 @@ func readUntil(ctx context.Context, t *testing.T, st pubsub.StreamReader, want, 
 
 func TestCredentialPubsubSeesOnlyVisibleTaskEvents(t *testing.T) {
 	ctx, e := startPubsubAuthzServer(t)
-	visible := e.s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	visible := e.s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	hidden := e.victim
 	priv, pub := newCredentialKey(t)
 	id, tid := issueCredential(t, e.s.Tasks(), authority.Grant{

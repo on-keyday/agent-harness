@@ -22,7 +22,7 @@ func issueClient(t *testing.T, cid objproto.ConnectionID) (*cli.Client, context.
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

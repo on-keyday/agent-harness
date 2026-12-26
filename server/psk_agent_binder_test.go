@@ -8,12 +8,10 @@ import (
 )
 
 func buildAgentBinderReq(ticket [16]byte, transcript []byte, rid protocol.RunnerID, tid protocol.TaskID) *protocol.PskAuthRequest {
-	req := &protocol.PskAuthRequest{Role: protocol.AuthRole_Client}
+	req := &protocol.PskAuthRequest{Role: protocol.AuthRole_Agent}
 	binder, _ := connauth.ComputePSKBinder(ticket[:], transcript)
 	req.SetBinder(binder)
-	hello := protocol.ClientHello{Kind: protocol.ClientKind_Agent}
-	hello.SetAgentInfo(protocol.AgentInfo{RunnerId: rid, TaskId: tid})
-	req.SetClientHello(hello)
+	req.SetAgentAuth(protocol.AgentAuth{Surface: protocol.ClientSurface_Cli, Info: protocol.AgentInfo{RunnerId: rid, TaskId: tid}})
 	return req
 }
 
@@ -36,7 +34,7 @@ func TestGateAgentBinderAccepted(t *testing.T) {
 	if accepted == nil {
 		t.Fatalf("refused: %v", parsePskResponse(t, sent))
 	}
-	if g.Role() != protocol.AuthRole_Client {
+	if g.Role() != protocol.AuthRole_Agent {
 		t.Fatalf("role=%v", g.Role())
 	}
 }
@@ -68,7 +66,7 @@ func TestGateAgentWithNoTicketForTaskIsBadTicket(t *testing.T) {
 	}
 }
 
-func TestOperatorKindsUnderRoleClientProveOperatorPSK(t *testing.T) {
+func TestRoleOperatorProvesOperatorPSK(t *testing.T) {
 	g := newPSKGate()
 	g.operatorPSK = []byte("op")
 	for _, c := range []struct {
@@ -77,10 +75,10 @@ func TestOperatorKindsUnderRoleClientProveOperatorPSK(t *testing.T) {
 	}{{"op", protocol.PskAuthStatus_Ok}, {"wrong", protocol.PskAuthStatus_BadPsk}} {
 		g := newPSKGate()
 		g.operatorPSK = []byte("op")
-		req := &protocol.PskAuthRequest{Role: protocol.AuthRole_Client}
+		req := &protocol.PskAuthRequest{Role: protocol.AuthRole_Operator}
 		b, _ := connauth.ComputePSKBinder([]byte(c.key), testTranscript)
 		req.SetBinder(b)
-		req.SetClientHello(protocol.ClientHello{Kind: protocol.ClientKind_Cli})
+		req.SetOperatorAuth(protocol.OperatorAuth{Surface: protocol.ClientSurface_Cli})
 		var sent []byte
 		g.Check(buildPskAuthData(t, req), testTranscript, func(b []byte) { sent = append(sent, b...) })
 		if st := parsePskResponse(t, sent); st != c.want {

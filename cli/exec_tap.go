@@ -76,7 +76,7 @@ func RunExecTap(ctx context.Context, c *Client, execID uint64, opts ExecTapOpts,
 
 // RunExecTapDial is the harness-cli entry point: dial, tap, stream.
 func RunExecTapDial(ctx context.Context, peerCID objproto.ConnectionID, execID uint64, opts ExecTapOpts, w io.Writer) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

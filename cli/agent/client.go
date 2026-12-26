@@ -15,8 +15,7 @@ import (
 // The agent verbs used to open their own connection (ConnectAgent) because
 // they spoke a different frame family and had to own its demux. They do not
 // any more, and no handshake is lost with it: cli.Dial runs the same merged
-// PSK+identity exchange, and buildMergedClientHello upgrades the announced
-// kind to Agent with AgentInfo whenever HARNESS_TASK_ID / HARNESS_RUNNER_ID /
+// PSK+identity exchange, and it proves the task (role=agent) whenever HARNESS_TASK_ID / HARNESS_RUNNER_ID /
 // HARNESS_AUTH_TICKET are populated — which, for a verb that only works
 // inside a task, is always.
 //
@@ -24,14 +23,14 @@ import (
 // --credential-file) replaces the agent identity here as everywhere: the same
 // Dial announces it, and --self names the credential's own task (SelfTaskID).
 //
-// ClientKind_Cli is what ConnectAgent announced too. It is the fallback the
-// hello uses when the agent env is absent, not a claim to be an operator.
+// The surface is the CLI. Who the connection acts for is the handshake's to
+// decide (connauth.EffectiveCaller).
 func connectClient(ctx context.Context, serverCID string) (*cli.Client, error) {
 	cid, err := cliopts.ResolveServerCID(serverCID)
 	if err != nil {
 		return nil, err
 	}
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, fmt.Errorf("agent dial: %w", err)
 	}

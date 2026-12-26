@@ -23,9 +23,9 @@ func delegFixture(t *testing.T, scope authority.Scope, dcaps protocol.Capability
 	t.Helper()
 	h = newTestHandler(t)
 	openRunner(t, h)
-	p = h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	p = h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: delegHeld, Scope: scope, DelegateCaps: dcaps, DelegateScope: dscope}, "")
-	r = h.Tasks.Create("/r", "r", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, p), "",
+	r = h.Tasks.Create("/r", "r", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, p), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	h.Tasks.Assign(r, testRunnerID("R"), RunnerHost{}, "/wt/r", nil, false)
 	h.Tasks.Finish(r, 0, nil)
@@ -73,7 +73,7 @@ func openReq(a delegReq) *protocol.OpenInteractiveRequest {
 
 var spawnSites = []spawnSite{
 	{"open", func(t *testing.T, h *TaskHandler, cid objproto.ConnectionID, _ string, cc protocol.Capability, a delegReq) (TaskEntry, string, bool) {
-		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, cc), nil, openReq(a), protocol.ClientKind_Agent, "")
+		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, cc), nil, openReq(a), protocol.CallerOf(protocol.CallerKind_Agent), "")
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			return TaskEntry{}, string(resp.ErrorMsg), false
 		}
@@ -82,7 +82,7 @@ var spawnSites = []spawnSite{
 	{"open resume", func(t *testing.T, h *TaskHandler, cid objproto.ConnectionID, r string, cc protocol.Capability, a delegReq) (TaskEntry, string, bool) {
 		req := openReq(a)
 		req.ResumeTaskId = hexToTaskID(t, r)
-		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, cc), nil, req, protocol.ClientKind_Agent, "")
+		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, cc), nil, req, protocol.CallerOf(protocol.CallerKind_Agent), "")
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			return TaskEntry{}, string(resp.ErrorMsg), false
 		}
@@ -272,13 +272,13 @@ func TestExactResumeRefusesBoundHalves(t *testing.T) {
 
 		// An interactive record, so the kind check passes and only the bound
 		// bit can be the mismatch.
-		ri := h.Tasks.Create("/r", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, hexToTaskID(t, p), "",
+		ri := h.Tasks.Create("/r", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, p), "",
 			protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 		h.Tasks.Finish(ri, 0, nil)
 		oreq := openReq(delegReq{dcapsPresent: tc.dcaps, dscopePresent: tc.dscop})
 		oreq.ResumeTaskId = hexToTaskID(t, ri)
 		oreq.SetResumeExact(true)
-		oresp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, delegHeld), nil, oreq, protocol.ClientKind_Agent, "")
+		oresp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, delegHeld), nil, oreq, protocol.CallerOf(protocol.CallerKind_Agent), "")
 		if oresp.Status != protocol.OpenInteractiveStatus_ResumeExactMismatch || !strings.Contains(string(oresp.ErrorMsg), tc.flag) {
 			t.Errorf("open %s: %v %q, want resume_exact_mismatch naming %s", tc.flag, oresp.Status, oresp.ErrorMsg, tc.flag)
 		}

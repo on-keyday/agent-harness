@@ -17,13 +17,13 @@ func setAgentTicketEnv(t *testing.T, ticket [16]byte) {
 	t.Setenv("HARNESS_AUTH_TICKET", hex.EncodeToString(ticket[:]))
 }
 
-func captureHandshake(t *testing.T, transcript []byte, operatorKind protocol.ClientKind) protocol.PskAuthRequest {
+func captureHandshake(t *testing.T, transcript []byte, surface protocol.ClientSurface) protocol.PskAuthRequest {
 	t.Helper()
 	var sent []byte
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_Ok}}
 	if err := connauth.SendMergedHandshake(context.Background(), func(b []byte) error { sent = b; return nil },
-		resolveBinderPSK(), transcript, operatorKind, nil, respCh); err != nil {
+		resolveBinderPSK(), transcript, surface, nil, respCh); err != nil {
 		t.Fatal(err)
 	}
 	var req protocol.PskAuthRequest
@@ -35,7 +35,7 @@ func captureHandshake(t *testing.T, transcript []byte, operatorKind protocol.Cli
 
 // The ticket proves itself through the binder and never goes on the wire, so
 // whoever terminates this handshake learns nothing it can replay elsewhere.
-func TestAgentRoleClientCarriesNoTicket(t *testing.T) {
+func TestAgentHandshakeCarriesNoTicket(t *testing.T) {
 	ticket := [16]byte{0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 	setAgentTicketEnv(t, ticket)
 	transcript := []byte("this connection")
@@ -43,7 +43,7 @@ func TestAgentRoleClientCarriesNoTicket(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_Ok}}
 	if err := connauth.SendMergedHandshake(context.Background(), func(b []byte) error { sent = b; return nil },
-		resolveBinderPSK(), transcript, protocol.ClientKind_Cli, nil, respCh); err != nil {
+		resolveBinderPSK(), transcript, protocol.ClientSurface_Cli, nil, respCh); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(sent, ticket[:]) {
@@ -53,8 +53,8 @@ func TestAgentRoleClientCarriesNoTicket(t *testing.T) {
 	if err := req.DecodeExact(sent[1:]); err != nil {
 		t.Fatal(err)
 	}
-	if req.Role != protocol.AuthRole_Client || req.ClientHello() == nil || req.ClientHello().Kind != protocol.ClientKind_Agent {
-		t.Fatalf("role=%v hello=%+v, want role=client kind=agent", req.Role, req.ClientHello())
+	if req.Role != protocol.AuthRole_Agent || req.AgentAuth() == nil || req.AgentAuth().Surface != protocol.ClientSurface_Cli {
+		t.Fatalf("role=%v auth=%+v, want role=agent on the cli", req.Role, req.AgentAuth())
 	}
 	want, _ := connauth.ComputePSKBinder(ticket[:], transcript)
 	if !bytes.Equal(req.Binder, want) {
@@ -62,15 +62,15 @@ func TestAgentRoleClientCarriesNoTicket(t *testing.T) {
 	}
 }
 
-func TestOperatorHandshakeUsesRoleClient(t *testing.T) {
+func TestOperatorHandshakeUsesRoleOperator(t *testing.T) {
 	t.Setenv("HARNESS_RUNNER_ID", "")
 	t.Setenv("HARNESS_TASK_ID", "")
 	t.Setenv("HARNESS_AUTH_TICKET", "")
 	t.Setenv(connauth.OperatorPSKEnv, "operator-secret")
 	transcript := []byte("op connection")
-	req := captureHandshake(t, transcript, protocol.ClientKind_Tui)
-	if req.Role != protocol.AuthRole_Client || req.ClientHello() == nil || req.ClientHello().Kind != protocol.ClientKind_Tui {
-		t.Fatalf("role=%v hello=%+v", req.Role, req.ClientHello())
+	req := captureHandshake(t, transcript, protocol.ClientSurface_Tui)
+	if req.Role != protocol.AuthRole_Operator || req.OperatorAuth() == nil || req.OperatorAuth().Surface != protocol.ClientSurface_Tui {
+		t.Fatalf("role=%v auth=%+v", req.Role, req.OperatorAuth())
 	}
 	want, _ := connauth.ComputePSKBinder([]byte("operator-secret"), transcript)
 	if !bytes.Equal(req.Binder, want) {

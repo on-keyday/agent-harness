@@ -57,9 +57,9 @@ func TestSessionMux_DoesNotAnswerLoadedProbe(t *testing.T) {
 
 func TestList_ProgramStatusFromLiveMux(t *testing.T) {
 	h := newTestHandler(t)
-	pHex := h.Tasks.Create("/repo", "parent", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	pHex := h.Tasks.Create("/repo", "parent", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	cHex := h.Tasks.Create("/repo", "child", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	cHex := h.Tasks.Create("/repo", "child", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		hexToTaskID(t, pHex), "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	mux, runner := liveMux(t)
 	msg := base64.StdEncoding.EncodeToString([]byte("approve Write: a.go"))
@@ -85,7 +85,7 @@ func TestList_ProgramStatusFromLiveMux(t *testing.T) {
 
 func TestTaskEvent_CarriesProgramStatus(t *testing.T) {
 	s := makeEventServer(t)
-	tHex := s.tasks.Create("/r", "a", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	tHex := s.tasks.Create("/r", "a", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	mux, runner := liveMux(t)
 	runner.QueueRead(makeWireFrame(byte(frame.FrameType_Stdout), []byte("\x1b]7501;state=working\x07")))
 	waitFor(t, func() bool { st, _, _ := mux.Program(); return st == protocol.ProgramState_Working })

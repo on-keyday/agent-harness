@@ -35,7 +35,7 @@ func TestP3PinScheduleBindingReachPrecedesTaskFacts(t *testing.T) {
 	e.seed(t, 1, protocol.ScheduleTaskState_Bound, bound, "")
 	foreground := e.running(t, protocol.RunMode_Foreground, "")
 	_, pub := newCredentialKey(t)
-	credential, err := e.h.Tasks.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, authority.Grant{}, pub, time.Now().Add(time.Hour), "")
+	credential, err := e.h.Tasks.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{}, pub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)
 	}

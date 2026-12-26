@@ -31,7 +31,7 @@ import (
 // principal, and that is what boardState answers.
 
 // boardState resolves the calling connection's agentboard identity, or nil when
-// the connection never completed an agent ClientHello.
+// the connection never completed an agent handshake.
 //
 // Every handler in this file goes through it, so "the hook is not wired" and
 // "this caller is not an agent" have ONE answer rather than ten. Both are the
@@ -53,7 +53,7 @@ func (h *TaskHandler) boardStateOf(cid objproto.ConnectionID) *agentboard.ConnSt
 	if h.BoardConnState == nil {
 		return nil
 	}
-	if h.lookupClientKind(cid) == protocol.ClientKind_Credential {
+	if h.lookupCaller(cid).Kind == protocol.CallerKind_Credential {
 		// The board's connection state is reached from every agent verb with
 		// the connection alone, so it resolves the principal itself.
 		if !gate.Resolve(gateFacts{h}, h.identityOf(cid)).Holds() {
@@ -155,7 +155,7 @@ func (h *TaskHandler) handleAgentSend(conn ConnHandle, requestID uint32, p gate.
 	streamID := r.PayloadStreamId
 	// A credential's publish says so (credential-tasks D10): it is answered
 	// like an agent's, but no process stands behind it.
-	credential := h.lookupClientKind(conn.ConnectionID()) == protocol.ClientKind_Credential
+	credential := h.lookupCaller(conn.ConnectionID()).Kind == protocol.CallerKind_Credential
 
 	go func() {
 		payload, err := readAgentPayloadStream(conn, streamID, h.Board.MaxPayload())

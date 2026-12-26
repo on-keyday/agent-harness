@@ -34,7 +34,7 @@ func reachStore(b *testing.B, n, d int) reachFixture {
 	b.Helper()
 	s := NewTaskStore()
 	create := func(creator protocol.TaskID) protocol.TaskID {
-		idHex := s.Create("repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+		idHex := s.Create("repo", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 			creator, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 			"bash")
 

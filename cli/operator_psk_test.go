@@ -18,7 +18,7 @@ func clearAgentEnv(t *testing.T) {
 }
 
 // setAgentEnv makes the process look like an in-task agent (valid runner-id +
-// task-id + auth-ticket), the same signal buildMergedClientHello keys on.
+// task-id + auth-ticket), the same signal connauth.EffectiveCaller keys on.
 func setAgentEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("HARNESS_RUNNER_ID", "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0")

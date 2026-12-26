@@ -23,12 +23,12 @@ func usageHostOf(name string) RunnerHost {
 }
 
 func usageTask(s *TaskStore) string {
-	return s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	return s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 }
 
 func resumeForUsage(t *testing.T, s *TaskStore, id string) {
 	t.Helper()
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatal(err)
 	}
 }

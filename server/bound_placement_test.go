@@ -78,9 +78,9 @@ func TestTickPlacesOtherTaskOnUnboundRunner(t *testing.T) {
 	free.MaxTasks = 1
 	reg.Add(free)
 	store := NewTaskStore()
-	u := queueBG(t, store, "/x", "U", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	u := queueBG(t, store, "/x", "U", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
-	tt := queueBG(t, store, "/x", "T", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	tt := queueBG(t, store, "/x", "T", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	bound := idleRunner("bound", "h", nil)
 	bound.Bound = boundTo(tt)
@@ -115,7 +115,7 @@ func TestForegroundOpenSkipsBoundRunner(t *testing.T) {
 			MaxTasks: 1, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}, Bound: bound})
 		req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 		req.SetRepoPath([]byte("/x/repo"))
-		resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Unspecified, "")
+		resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 		return resp.Status
 	}
 	if st := open(boundTo(taskT)); st != protocol.OpenInteractiveStatus_NoRunnerForRepo {

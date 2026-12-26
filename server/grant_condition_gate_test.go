@@ -33,9 +33,9 @@ func newCondGateEnv(t *testing.T, overrides []authority.ScopeOverride) *condGate
 	t.Helper()
 	h := newTestHandler(t)
 	caps := fwdBoth | protocol.Capability_ExecRun
-	c := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	c := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree, Overrides: overrides}}, "")
-	tg := h.Tasks.Create("/r", "t", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, c), "",
+	tg := h.Tasks.Create("/r", "t", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, c), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	h.Tasks.mu.Lock()
 	h.Tasks.tasks[tg].Status = protocol.TaskStatus_Running
@@ -92,7 +92,7 @@ func TestAuthorizeObjectRefusesAnotherPort(t *testing.T) {
 		t.Fatal("a port outside the range passed")
 	}
 	// Out of scope stays out of scope, whatever the object.
-	other := e.h.Tasks.Create("/r", "u", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	other := e.h.Tasks.Create("/r", "u", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	if pOf(e.h, e.cid).AuthorizeObject(protocol.Capability_ForwardLocal, other, authority.HostPortObject("", 8050)) {
 		t.Fatal("a target outside the scope passed")

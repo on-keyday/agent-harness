@@ -20,7 +20,7 @@ import (
 
 func pinCaller(t *testing.T, h *TaskHandler, g authority.Grant, port string) (*fakeConn, string) {
 	t.Helper()
-	id := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	id := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, g, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:" + port + "-1")}
 	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
@@ -43,7 +43,7 @@ func TestPinListFilesScopesThroughTheHeldBit(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newTestHandler(t)
-			other := h.Tasks.Create("repo", "o", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+			other := h.Tasks.Create("repo", "o", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 				protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 			h.Tasks.tasks[other].Status = protocol.TaskStatus_Running
 			conn, _ := pinCaller(t, h, authority.Grant{
@@ -90,7 +90,7 @@ func TestPinUnbindIsAskedOnlyInsideResumeReach(t *testing.T) {
 // not_found, so a refusal cannot confirm that an exec it may not see exists.
 func TestPinExecRunKillWithoutTheBitIsNotFound(t *testing.T) {
 	h := newTestHandler(t)
-	target := h.Tasks.Create("repo", "t", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	target := h.Tasks.Create("repo", "t", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	e := &execRun{taskIDHex: target, clientCID: tcid("c-pin"), control: newRecordingBidiStream(1)}
 	h.execs().add(e)

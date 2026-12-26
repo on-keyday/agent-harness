@@ -19,7 +19,7 @@ func TestRecordFlagNeedsItsAuthority(t *testing.T) {
 	before, _ := s.Get(id)
 	anyResume := gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0))
 	recorded := RunSpec{Mode: protocol.RunMode_Background, Record: true}
-	_, err := s.Resume(anyResume, nil, id, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli,
+	_, err := s.Resume(anyResume, nil, id, "p", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli),
 		GrantUpdate{}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, recorded)
 	if !errors.Is(err, ResumeErrRecordUnauthorized) {
 		t.Fatalf("a recorded resume with no record authority: err %v", err)
@@ -28,16 +28,16 @@ func TestRecordFlagNeedsItsAuthority(t *testing.T) {
 		t.Fatalf("the task changed: %v/%d → %v/%d", before.Status, before.Run, after.Status, after.Run)
 	}
 	otherTask := gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("ffff", 0))
-	if _, err := s.Resume(anyResume, otherTask, id, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli,
+	if _, err := s.Resume(anyResume, otherTask, id, "p", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli),
 		GrantUpdate{}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, recorded); !errors.Is(err, ResumeErrRecordUnauthorized) {
 		t.Fatalf("another task's record permit: err %v", err)
 	}
-	if _, err := s.CreateWithinLimits(nil, "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	if _, err := s.CreateWithinLimits(nil, "/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "", recorded); !errors.Is(err, ErrRecordUnauthorized) {
 		t.Fatalf("a recorded creation with no record authority: err %v", err)
 	}
 	// Not recording needs nothing.
-	if _, err := s.CreateWithinLimits(nil, "/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	if _, err := s.CreateWithinLimits(nil, "/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "", RunSpec{Mode: protocol.RunMode_Background}); err != nil {
 		t.Fatalf("an unrecorded creation: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestResumeWithAnotherTasksPermitChangesNothing(t *testing.T) {
 	s.Finish(t2, 0, nil)
 	before, _ := s.Get(t2)
 	forT1 := gate.ResumeBy(gate.TestPermit[gate.ResumeTarget](t1, 0))
-	if _, err := s.Resume(forT1, nil, t2, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli,
+	if _, err := s.Resume(forT1, nil, t2, "p", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli),
 		GrantUpdate{}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, RunSpec{}); !errors.Is(err, ResumeErrNotFound) {
 		t.Fatalf("T1's resume permit on T2: err %v, want ResumeErrNotFound", err)
 	}
@@ -88,7 +88,7 @@ func TestFreshAttachedOpenAttachesUnderTheBoundSeat(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newTestHandler(t)
 			openRunner(t, h)
-			opener := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+			opener := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 				protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn | protocol.Capability_ExecControl, Scope: scope}, "")
 			conn := &fakeConn{id: tcid("confined-opener-" + name), nextBidi: newFakeStream(t)}
 			recordTask(t, h, conn.ConnectionID(), opener)

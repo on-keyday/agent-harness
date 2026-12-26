@@ -64,7 +64,7 @@ func TestSSHGatewayStopsWhenTheHarnessConnectionCloses(t *testing.T) {
 	serverCID := startServer(t)
 
 	// Not dialClient: this test closes the connection itself, mid-run.
-	c, err := cli.Dial(context.Background(), serverCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(context.Background(), serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial client: %v", err)
 	}

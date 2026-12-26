@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 
 	"github.com/on-keyday/agent-harness/connauth"
-	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
 // WhatIfActor is the task a what-if from this process is made by: this
@@ -12,8 +11,8 @@ import (
 // A task's re-grant is predicted under the task-caller rule (delegated-regrant
 // spec R9), so the preview matches what caps set will answer.
 func WhatIfActor() string {
-	kind, tid := connauth.EffectiveClientKind(protocol.ClientKind_Cli)
-	if kind != protocol.ClientKind_Agent && kind != protocol.ClientKind_Credential {
+	kind, tid := connauth.EffectiveCaller()
+	if !kind.ActsAsTask() {
 		return ""
 	}
 	return hex.EncodeToString(tid.Id[:])

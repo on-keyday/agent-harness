@@ -3294,15 +3294,15 @@ const cmdlinePlaceholder = "session / file / forward / conns / ssh-gateway / ser
 // the env here: a second reading of HARNESS_* is how the header would come to
 // claim one thing while the connection is another.
 func principalLabel() string {
-	kind, tid := connauth.EffectiveClientKind(protocol.ClientKind_Tui)
-	if kind != protocol.ClientKind_Agent && kind != protocol.ClientKind_Credential {
+	kind, tid := connauth.EffectiveCaller()
+	if !kind.ActsAsTask() {
 		return "operator"
 	}
 	hexID := hex.EncodeToString(tid.Id[:])
 	if len(hexID) > 8 {
 		hexID = hexID[:8]
 	}
-	if kind == protocol.ClientKind_Credential {
+	if kind == protocol.CallerKind_Credential {
 		return "credential " + hexID
 	}
 	return "agent " + hexID

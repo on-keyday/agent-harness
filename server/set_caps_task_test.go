@@ -86,7 +86,7 @@ func TestTaskSetCapsMatchesResumeRegrant(t *testing.T) {
 // even when the caller's resume scope reaches them (Review Focus 1).
 func TestTaskSetCapsRefusesSelfAncestorSiblingNonDescendant(t *testing.T) {
 	h, p, c, _, u := scopeFixture(t)
-	s := h.Tasks.Create("/r", "s", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	s := h.Tasks.Create("/r", "s", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		hexToTaskID(t, p), "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_Cancel}, "")
 	setScope(t, h, c, authority.Scope{Base: protocol.ScopeBase_Global})
@@ -140,7 +140,7 @@ func TestTaskSetCapsCredentialMaskedCap(t *testing.T) {
 	conn := taskCaller(t, h, c, protocol.Capability_All)
 	var pub [32]byte
 	pub[0] = 9
-	cred, err := h.Tasks.CreateCredential(hexToTaskID(t, c), protocol.ClientKind_Agent,
+	cred, err := h.Tasks.CreateCredential(hexToTaskID(t, c), protocol.CallerOf(protocol.CallerKind_Agent),
 		authority.Grant{Caps: protocol.Capability_Cancel}, pub, time.Now().Add(time.Hour), "")
 	if err != nil {
 		t.Fatal(err)

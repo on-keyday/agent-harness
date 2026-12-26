@@ -185,7 +185,7 @@ func runWorkspaceServerAction(ctx context.Context, a verb.WorkspaceAction, f *wo
 	default:
 		return true, fmt.Errorf("workspace %s: --server is not an option here", a.Sub)
 	}
-	c, err := cli.Dial(ctx, cid(), protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid(), protocol.ClientSurface_Cli)
 	if err != nil {
 		return true, err
 	}

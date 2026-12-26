@@ -62,7 +62,7 @@ func sameCond(a, b *authority.Condition) bool { return a.Equal(b) }
 func TestReplayKeepsConditions(t *testing.T) {
 	s, path := provenanceStore(t)
 	scope := condScope(portsCond(t, authority.PortSpan{Lo: 8000, Hi: 8100}), actionsCond(t, 1, 2))
-	id := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	id := s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: scope}, "")
 	narrowed := condScope(portsCond(t, authority.PortSpan{Lo: 8050, Hi: 8060}), actionsCond(t, 1))
 	if _, ok := s.SetCaps(gate.TestPermit[gate.Regrant]("", 0), id, GrantUpdate{Scope: true, To: authority.Grant{Scope: narrowed}}, AuthorityWrite{}); !ok {

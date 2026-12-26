@@ -20,15 +20,13 @@ func grantFor(id byte, task byte) protocol.DataPlaneGrant {
 
 func boundDataPlaneHello(t *testing.T, grantID [16]byte, task byte, transcript []byte) []byte {
 	t.Helper()
-	req := protocol.PskAuthRequest{Role: protocol.AuthRole_Client}
+	req := protocol.PskAuthRequest{Role: protocol.AuthRole_DataPlane}
 	binder, err := connauth.ComputePSKBinder(grantID[:], transcript)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.SetBinder(binder)
-	hello := protocol.ClientHello{Kind: protocol.ClientKind_DataPlane}
-	hello.SetDataPlaneInfo(protocol.DataPlaneInfo{TaskId: protocol.TaskID{Id: [16]uint8{task}}})
-	req.SetClientHello(hello)
+	req.SetDataPlaneInfo(protocol.DataPlaneInfo{TaskId: protocol.TaskID{Id: [16]uint8{task}}})
 	return req.MustAppend([]byte{byte(appwire.AppKind_PskAuth)})
 }
 

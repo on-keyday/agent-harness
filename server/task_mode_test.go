@@ -18,7 +18,7 @@ func createForMode(t *testing.T, s *TaskStore, repo string, layout *LayoutChoice
 	if mode == protocol.RunMode_Background {
 		run.Cond = RunConditions{Deadline: time.Hour}
 	}
-	id, err := s.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), repo, "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	id, err := s.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), repo, "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "claude", run)
 	if err != nil {
 		t.Fatal(err)
@@ -271,7 +271,7 @@ func TestResumeRefusesWorktreeSwitchWithConversation(t *testing.T) {
 	s.Cancel(id, protocol.EndReason_Cancelled, protocol.TaskID{})
 	resume := func(conv bool, l *LayoutChoice) error {
 		_, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)),
-			id, "p", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Schedule, GrantUpdate{}, protocol.TaskKind_Interactive, "claude",
+			id, "p", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Schedule), GrantUpdate{}, protocol.TaskKind_Interactive, "claude",
 			protocol.TaskID{}, conv, RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}, Layout: l})
 		return err
 	}

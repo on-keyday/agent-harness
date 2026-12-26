@@ -1146,8 +1146,8 @@ func (h tuiVerbs) CapsWhatIf(v verb.CapsWhatIfAction) tea.Cmd {
 		a.cmdresult.Append(ErrorStyle.Render(err.Error()))
 		return nil
 	}
-	kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Tui)
-	r.Partial = kind == protocol.ClientKind_Agent || kind == protocol.ClientKind_Credential
+	kind, _ := connauth.EffectiveCaller()
+	r.Partial = kind.ActsAsTask()
 	var b strings.Builder
 	_ = cli.WriteWhatIf(&b, r, false)
 	for _, l := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {

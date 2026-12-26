@@ -158,7 +158,7 @@ func SetCapsWith(ctx context.Context, c taskControlClient, opts SetCapsOpts) (Se
 // SetCaps dials the server, applies the re-grant and closes. Short-lived
 // callers (the harness-cli binary) use this form.
 func SetCaps(ctx context.Context, serverCID objproto.ConnectionID, opts SetCapsOpts) (SetCapsResult, error) {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return SetCapsResult{}, fmt.Errorf("dial server: %w", err)
 	}

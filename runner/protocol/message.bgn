@@ -324,19 +324,34 @@ format RunnerHelloBody:
     agent_profiles :[agent_profiles_len]AgentProfileName
     held :HeldTasksReport
 
-# AuthRole discriminates which identity type is carried in a PskAuthRequest.
+# AuthRole is what a connection's first message proves, and so who the
+# connection acts for. Each role has its own arm in PskAuthRequest, with the
+# proof that role gives.
 #
-# 0 and 1 are retired: they were the roles every binary spoke before runner
-# enrollment (an agent sent its ticket as a value, a runner proved nothing),
-# accepted through the migration and removed by the follow-up change of
-# 2026-10-27-runner-enrollment-design.md. A request carrying one has no arm
-# below and is refused no_identity. Do not reuse the numbers.
+# 0, 1 and 2 are retired, do not reuse the numbers. 0 and 1 were the roles
+# every binary spoke before runner enrollment (2026-10-27-runner-enrollment-
+# design.md); 2 was one `client` role whose hello said by a kind field whether
+# it was an operator, an agent or a data-plane connection. A request carrying
+# one has no arm below and is refused no_identity.
 enum AuthRole:
     :u8
-    client        = 2  # ClientHello: an agent's binder is keyed by its ticket, a data-plane hello's by its grant id
     runner        = 3  # RunnerAuth: an enrolled Ed25519 key signs the transcript
     credential    = 4  # CredentialAuth: a credential task's Ed25519 key signs the
-                       # transcript (credential-tasks D4). 0 and 1 stay retired.
+                       # transcript (credential-tasks D4)
+    operator      = 5  # the binder is keyed by the operator PSK
+    agent         = 6  # AgentAuth: the binder is keyed by the task's ticket
+    data_plane    = 7  # DataPlaneInfo: the binder is keyed by the grant id. Only
+                       # a runner's data-plane listener accepts it.
+
+# ClientSurface is which program opened a connection, as that program says. It
+# is not proved, and no authorization reads it: who a connection acts for is
+# its AuthRole. It is for showing, and for deciding what is worth recording.
+enum ClientSurface:
+    :u8
+    unspecified
+    cli
+    tui
+    webui
 
 # PskAuthStatus is the outcome of the PSK + identity gate.
 # Replaces the hand-written constant in appwire/psk.go (Task 6 migrates refs).
@@ -344,8 +359,8 @@ enum PskAuthStatus:
     :u8
     ok          = 0
     bad_psk     = 1
-    bad_ticket  = 2  # binder ok but kind=agent presented an invalid auth ticket
-    no_identity = 3  # binder ok but no identity union present (fail-closed)
+    bad_ticket  = 2  # role=agent: the binder does not prove the task's ticket
+    no_identity = 3  # no arm for the role, or one that does not decode (fail-closed)
     expired       = 4  # binder ok, grant exists, but its TTL has passed
     not_permitted = 5  # binder ok, grant is live, but names a different request
                        # than the one that arrived
@@ -360,19 +375,30 @@ enum PskAuthStatus:
 
 # PskAuthRequest is the merged authentication + identity first message.
 # binder is HMAC-SHA512 over the objproto transcript (64 bytes) keyed by the
-# secret the role and kind call for: the operator PSK for operator kinds, the
-# task's ticket for kind=agent and the grant id for kind=data_plane under
-# role=client. binder_len == 0 when that secret is not configured, and always
-# for role=runner, which signs instead (RunnerAuth). On-wire: [0x45] +
-# PskAuthRequest(brgen-encoded).
+# secret the role calls for: the operator PSK for operator, the task's ticket
+# for agent, the grant id for data_plane. binder_len == 0 when that secret is
+# not configured, and always for runner and credential, which sign instead.
+# On-wire: [0x45] + PskAuthRequest(brgen-encoded).
 format PskAuthRequest:
     binder_len :u16
     binder :[binder_len]u8
     role :AuthRole
     match role:
-        AuthRole.client        => client_hello :ClientHello
         AuthRole.runner        => runner_auth :RunnerAuth
         AuthRole.credential    => credential_auth :CredentialAuth
+        AuthRole.operator      => operator_auth :OperatorAuth
+        AuthRole.agent         => agent_auth :AgentAuth
+        AuthRole.data_plane    => data_plane_info :DataPlaneInfo
+
+# OperatorAuth: the proof is the request's binder.
+format OperatorAuth:
+    surface :ClientSurface
+
+# AgentAuth names the task an in-task agent speaks for; the proof is the
+# request's binder, so the ticket never goes on the wire.
+format AgentAuth:
+    surface :ClientSurface
+    info :AgentInfo
 
 # RunnerAuth is a runner's proof of an enrolled key: key is its Ed25519 public
 # key, sig an Ed25519 signature over
@@ -388,6 +414,7 @@ format RunnerAuth:
 # D4). It carries no runner id and no hello: a credential has no runner. The
 # request's binder is empty (binder_len = 0).
 format CredentialAuth:
+    surface :ClientSurface
     task_id :TaskID
     sig :[64]u8
 
@@ -1130,7 +1157,8 @@ format RootsEdited:
 
 # retired_submit (0) and retired_get_task_log (4) were the oneshot submit and
 # the task log, retired in A3 (2026-11-13-pillar-a-run-modes-design.md F34).
-# Neither has an arm in TaskControlRequest or TaskControlResponse: an older
+# retired_client_hello was a second way to say who a connection is, which the
+# handshake alone says (AuthRole). None has an arm in TaskControlRequest or TaskControlResponse: an older
 # client's request for one does not decode, gets no answer, and the server logs
 # its kind and request id. Kept only to hold the ordinals; do not reuse them.
 enum TaskControlKind:
@@ -1141,7 +1169,7 @@ enum TaskControlKind:
     prune_tasks
     retired_get_task_log
     open_interactive
-    client_hello
+    retired_client_hello
     attach_session
     open_file_transfer
     list_files
@@ -1476,36 +1504,33 @@ enum TaskControlKind:
     # on. Gated on runner_enroll, as runner_kick is, within the same reach.
     runner_drain            # appended
 
-# ClientKind tags the kind of caller that opened a TaskControl session.
-# `agent` is an in-task harness-cli that proves its identity via agent_info;
-# operator surfaces use cli/tui/webui and carry no agent_info.
-enum ClientKind:
+# CallerKind is on whose behalf something was asked for. It is recorded (task
+# origin, issue and schedule history), so its numbers are on disk as well as on
+# the wire: 1, 2 and 3 were cli / tui / webui, each an operator on that
+# surface, and 5 was data_plane, which was never recorded. Do not reuse them;
+# server/caller_record.go reads the old records.
+enum CallerKind:
     :u8
-    unspecified
-    cli
-    tui
-    webui
-    agent
-    data_plane  # a connection opened only to carry one authorized request's
-                # bytes, redeeming a DataPlaneGrant the server pushed to the
-                # runner. Not a principal: it speaks for one request, not for
-                # a task.
-    schedule    # appended (pillar S, S-D18): a schedule's own firing. Only ever
-                # seen as resumed_by_kind / origin_kind on a task a schedule
-                # created or resumed; a ClientHello claiming it is refused.
-    credential  # appended (credential-tasks D6): a connection authenticated as
-                # a credential task (AuthRole.credential). A principal like an
-                # agent, but with no process on a runner. Also seen as
-                # origin_kind / resumed_by_kind on what such a connection did.
-    issue       # appended (issue tracker D16, D25): a task an issue's decision
-                # started. Only ever seen as origin_kind on such a task and as
-                # an actor in an issue's history; a ClientHello claiming it is
-                # refused.
+    unspecified = 0
+    agent       = 4
+    schedule    = 6   # a schedule's own firing (S-D18); never a connection
+    credential  = 7   # a connection authenticated as a credential task
+                      # (AuthRole.credential): a principal like an agent, but
+                      # with no process on a runner
+    issue       = 8   # a task an issue's decision started (issue tracker D16,
+                      # D25); never a connection
+    operator    = 9
 
-# AgentInfo names the task an in-task agent speaks for. It carries no
-# credential: under AuthRole.client the agent proves its ticket with the
-# request's binder, keyed by that ticket over this connection's transcript, so
-# the ticket never goes on the wire. hostname is length-prefixed (0 = absent).
+# Caller is who asked and through which program. The two are independent: an
+# agent may run the TUI, and a credential may be used from a script or from the
+# WebUI. surface is unspecified for schedule and issue, and in a record made
+# before it was kept.
+format Caller:
+    kind :CallerKind
+    surface :ClientSurface
+
+# AgentInfo names an in-task agent's task. hostname is length-prefixed
+# (0 = absent).
 format AgentInfo:
     runner_id :RunnerID
     task_id :TaskID
@@ -1518,13 +1543,6 @@ format AgentInfo:
 format DataPlaneInfo:
     task_id :TaskID
 
-format ClientHello:
-    kind :ClientKind
-    if kind == ClientKind.agent:
-        agent_info :AgentInfo
-    if kind == ClientKind.data_plane:
-        data_plane_info :DataPlaneInfo
-
 enum ClientHelloStatus:
     :u8
     ok = "ok"
@@ -1534,9 +1552,6 @@ enum ClientHelloStatus:
     expired        # the grant existed but its TTL has passed
     not_permitted  # the grant exists and is live, but names a different
                    # request than the one that arrived
-
-format ClientHelloResponse:
-    status :ClientHelloStatus
 
 # admin → server: dial out to this runner endpoint and complete registration.
 # Used in environments where ACL blocks runner→server outbound; server initiates
@@ -1930,12 +1945,12 @@ format TaskInfo:
     id :TaskID
     status :TaskStatus
     kind :TaskKind
-    origin_kind :ClientKind   # which kind of client submitted this task (cli / tui / webui).
-                              # Set by the server from the connection's last ClientHello.
-                              # Stays Unspecified for tasks created before any hello.
-    resumed_by_kind :ClientKind  # kind of the connection that performed the
-                              # LATEST resume; Unspecified until first resumed.
-                              # origin_kind stays the original creator.
+    origin :Caller            # who submitted this task and from which program,
+                              # as its connection's handshake said.
+                              # Unspecified when no handshake was recorded.
+    resumed_by :Caller        # who performed the LATEST resume; Unspecified
+                              # until first resumed. origin stays the original
+                              # creator.
     creator_task_id :TaskID   # task id of the AGENT principal that created this
                               # task (kind=agent connection). All-zero for
                               # operator-created tasks. Set at Create; unchanged
@@ -3757,7 +3772,7 @@ format WhoAmIResponse:
     # can tell a credential from an agent (both have a principal task), and the
     # principal's expiry in unix nanos on the SERVER clock (0 = the principal is
     # not a credential task).
-    principal_kind    :ClientKind
+    caller            :Caller   # who THIS connection acts for, and its program
     credential_expires_at :u64
     # Appended: TaskInfo.action_overlap for the principal's own grant. Inline,
     # a fixed 8 bytes.
@@ -3831,7 +3846,7 @@ format AwaitIdleWatcherInfo:
     threshold_ms   :u32               # after the server default is applied
     armed_unix_ms  :u64
     requester      :TaskID            # the arming principal; zero = operator
-    origin_kind    :ClientKind
+    origin         :Caller
     origin_cid_len :u8
     origin_cid     :[origin_cid_len]u8  # ConnectionID canonical String()
     condition      :AwaitCondition    # which edge this watcher waits for;
@@ -4122,7 +4137,6 @@ format TaskControlRequest:
         TaskControlKind.cancel => cancel :CancelTask
         TaskControlKind.prune_tasks => prune :PruneTasksRequest
         TaskControlKind.open_interactive => open_interactive :OpenInteractiveRequest
-        TaskControlKind.client_hello => client_hello :ClientHello
         TaskControlKind.attach_session => attach :AttachSessionRequest
         TaskControlKind.open_file_transfer => open_file_transfer :OpenFileTransferRequest
         TaskControlKind.list_files         => list_files         :ListFilesRequest
@@ -4368,7 +4382,6 @@ format TaskControlResponse:
         TaskControlKind.cancel => cancel :CancelStatus
         TaskControlKind.prune_tasks => prune :PruneTasksResponse
         TaskControlKind.open_interactive => open_interactive :OpenInteractiveResponse
-        TaskControlKind.client_hello => client_hello :ClientHelloResponse
         TaskControlKind.attach_session => attach :AttachSessionResponse
         TaskControlKind.open_file_transfer => open_file_transfer :OpenFileTransferResponse
         TaskControlKind.list_files         => list_files         :ListFilesResponse
@@ -5099,7 +5112,7 @@ format NotifyResponse:
 
 format NotifyEvent:
     ts          :u64
-    client_kind :ClientKind
+    client :Caller
     level  :NotifyLevel
     origin :NotifyOrigin
     if origin == NotifyOrigin.worker:
@@ -5131,7 +5144,7 @@ enum StatusEventKind:
     conn_opened       # appended: activeConns register; role likely unspecified
                       # (handshake not yet completed). Makes failed-handshake /
                       # probe / half-open conns visible.
-    conn_identified   # appended: identity established (ClientHello or RunnerHello);
+    conn_identified   # appended: identity established (the handshake was recorded);
                       # carries the now-known role.
     conn_closed       # appended: activeConns teardown.
     task_activity     # appended: a live interactive session's PTY output
@@ -5291,8 +5304,7 @@ format RunnerStatusEvent:
     runner_status :RunnerStatus
 
 # --- ConnRole: the kind of a LIVE objproto connection. Distinct from
-# ClientKind (which tags a TaskControl caller in ClientHello and never carries
-# `runner`, since a runner does RunnerHello, not ClientHello). ConnRole is
+# CallerKind, which is recorded and never carries `runner`. ConnRole is
 # derived server-side and covers every conn kind including runner + the
 # not-yet-identified state.
 enum ConnRole:
@@ -5309,7 +5321,7 @@ enum ConnRole:
                   # role always names the PEER, so a runner's own uplink is
                   # "server" and its data-plane connections are the client kinds.
     credential    # appended after server: a connection authenticated as a
-                  # credential task (ClientKind.credential, credential-tasks D6).
+                  # credential task (CallerKind.credential, credential-tasks D6).
                   # Like agent it is a principal, but it has no runner.
 
 # --- ConnInfo: one live (or just-opened/just-closed) connection. ---
@@ -5515,6 +5527,11 @@ format ConnInfo:
                                     # separate remote_addr field is needed — consumers that
                                     # want just the ip:port parse it back via ParseConnectionID.
     role :ConnRole
+    surface :ClientSurface          # the program at the other end, as it says itself.
+                                    # For cli / tui / webui the role says it too (an
+                                    # operator's connection); for an agent or a credential
+                                    # only this does. unspecified for a runner and before
+                                    # the handshake.
     principal_task :TaskID          # agent conn: its principal task id.
                                     # all-zero for cli/tui/webui/runner/unidentified.
     # runner conn: which runner PROCESS it belongs to; all-zero for every other
@@ -7084,7 +7101,7 @@ format PortForwardInfo:
     target_host_len :u16
     target_host     :[target_host_len]u8
     target_port     :u16
-    origin_kind     :ClientKind          # which surface holds it
+    origin          :Caller          # which surface holds it
     origin_cid_len  :u8
     origin_cid      :[origin_cid_len]u8  # ConnectionID canonical String(), as in ConnInfo.cid;
                                          # the only way to tell two identical specs apart
@@ -8211,7 +8228,7 @@ format ExecRunFinished:
     kind :ExecEventKind
     detail :[..]u8
 
-# ExecRunInfo is one row of `exec ls`. origin_kind/origin_cid say WHOSE it is —
+# ExecRunInfo is one row of `exec ls`. origin/origin_cid say WHOSE it is —
 # the registry is shared, so two identical argvs from different clients are
 # otherwise indistinguishable, which is the same reason PortForwardInfo carries
 # its origin.
@@ -8220,7 +8237,7 @@ format ExecRunInfo:
     task_id :TaskID
     started_unix_ms :u64
     argv :ExecArgv
-    origin_kind :ClientKind
+    origin :Caller
     origin_cid_len :u8
     origin_cid :[origin_cid_len]u8
     # Payload bytes since the exec started, per channel. Frame headers are not
@@ -8557,7 +8574,7 @@ format ScheduleHistoryEntry:
     started_at :u64
     ended_at :u64
     end_reason :EndReason
-    by_kind :ClientKind
+    by_caller :Caller
     by :TaskID
     message_len :u16
     message :[message_len]u8
@@ -8622,7 +8639,7 @@ format ScheduleDetail:
     creator :TaskID             # zero = the operator
     created_at :u64
     edited_at :u64
-    edited_by_kind :ClientKind
+    edited_by_caller :Caller
     edited_by :TaskID
     count :u8
     history :[count]ScheduleHistoryEntry
@@ -8960,7 +8977,7 @@ format IssueListBody:
 format IssueProposal:
     text_len :u16
     text :[text_len]u8
-    by_kind :ClientKind
+    by_caller :Caller
     by :TaskID              # zero = the operator
 
 # proposal is the chosen index, 255 = none (free text only). agent is the
@@ -8971,7 +8988,7 @@ format IssueDecision:
     proposal :u8
     text_len :u16
     text :[text_len]u8
-    by_kind :ClientKind
+    by_caller :Caller
     by :TaskID
     at :u64
     agent_len :u8
@@ -8984,7 +9001,7 @@ format IssueDecision:
 format IssueHistoryEntry:
     kind :IssueHistoryKind
     at :u64
-    by_kind :ClientKind
+    by_caller :Caller
     by :TaskID
     task_id :TaskID         # the task the entry is about; zero if none
     message_len :u16

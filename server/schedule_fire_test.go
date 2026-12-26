@@ -91,7 +91,7 @@ func putSchedule(t *testing.T, s *Server, sc Schedule) {
 // terminalTask is a finished (Succeeded, Run 1) task.
 func terminalTask(t *testing.T, s *Server) string {
 	t.Helper()
-	id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 	s.tasks.Finish(id, 0, nil)
 	return id
@@ -131,7 +131,7 @@ func TestFireOutcomes(t *testing.T) {
 			}},
 		{name: "busy", want: protocol.ScheduleOutcome_SkippedBusy,
 			setup: func(t *testing.T, s *Server) Schedule {
-				id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+				id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 					protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Scope: authority.DefaultScope()}, "claude")
 				return fireTestSchedule(1, protocol.ScheduleTaskState_Bound, id)
 			}},
@@ -142,8 +142,8 @@ func TestFireOutcomes(t *testing.T) {
 				if task.Run != 2 || e.ExpectRun != 2 || task.Status != protocol.TaskStatus_Queued {
 					t.Errorf("task run %d status %v, entry expect %d", task.Run, task.Status, e.ExpectRun)
 				}
-				if task.ResumedByKind != protocol.ClientKind_Schedule {
-					t.Errorf("ResumedByKind %v", task.ResumedByKind)
+				if task.ResumedBy.Kind != protocol.CallerKind_Schedule {
+					t.Errorf("ResumedBy %v", task.ResumedBy)
 				}
 				if task.Prompt != "tick" || len(task.ExtraArgs) != 1 || !task.ResumeConversation || task.RunMode != protocol.RunMode_Background {
 					t.Errorf("resume did not carry the schedule's spec: %+v", task)
@@ -161,7 +161,7 @@ func TestFireOutcomes(t *testing.T) {
 		{name: "run now", manual: true, want: protocol.ScheduleOutcome_RunNow, setup: bound},
 		{name: "manual busy", manual: true, want: protocol.ScheduleOutcome_SkippedBusy,
 			setup: func(t *testing.T, s *Server) Schedule {
-				id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+				id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 					protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Scope: authority.DefaultScope()}, "claude")
 				return fireTestSchedule(1, protocol.ScheduleTaskState_Bound, id)
 			}},
@@ -258,7 +258,7 @@ func TestFirstFiringCreatesUnderChosenID(t *testing.T) {
 	if after.State != protocol.ScheduleTaskState_Bound || after.History[0].TaskID != after.TaskID {
 		t.Fatalf("state %v, entry task %q, schedule task %q", after.State, after.History[0].TaskID, after.TaskID)
 	}
-	if task.OriginKind != protocol.ClientKind_Schedule || task.RunMode != protocol.RunMode_Background ||
+	if task.Origin.Kind != protocol.CallerKind_Schedule || task.RunMode != protocol.RunMode_Background ||
 		task.Prompt != "tick" || task.RepoPath != "/repo" || task.AgentProfile != "claude" || !task.Record ||
 		task.Capabilities != protocol.Capability_FileRead || task.SpawnDepth.Value() != 2 || task.MaxDescendants.Value() != 5 ||
 		task.Run != 1 || !task.ResumeConversation || len(task.ExtraArgs) != 1 {
@@ -272,11 +272,11 @@ func TestFirstFiringCreatesUnderChosenID(t *testing.T) {
 func TestRefusedCreationRetries(t *testing.T) {
 	s, _ := newFireServer(t, t.TempDir())
 	// A creator whose descendant limit is full: one child present, limit one.
-	p := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "",
+	p := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Scope: authority.DefaultScope(), MaxDescendants: authority.LimitOf(1)}, "claude")
 	var pid protocol.TaskID
 	copy(pid.Id[:], parseIDSlice(t, p))
-	child := s.tasks.Create("/repo", "c", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, pid, "",
+	child := s.tasks.Create("/repo", "c", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), pid, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Scope: authority.DefaultScope()}, "claude")
 
 	sc := fireTestSchedule(1, protocol.ScheduleTaskState_PendingCreate, "")
@@ -307,8 +307,8 @@ func TestRefusedCreationRetries(t *testing.T) {
 		t.Fatalf("state %v task %q", again.State, again.TaskID)
 	}
 	task, _ := s.tasks.Get(again.TaskID)
-	if task.OriginKind != protocol.ClientKind_Schedule || hexID(task.CreatorTaskID) != p {
-		t.Errorf("origin %v creator %s, want schedule and %s", task.OriginKind, hexID(task.CreatorTaskID), p)
+	if task.Origin.Kind != protocol.CallerKind_Schedule || hexID(task.CreatorTaskID) != p {
+		t.Errorf("origin %v creator %s, want schedule and %s", task.Origin, hexID(task.CreatorTaskID), p)
 	}
 }
 
@@ -387,7 +387,7 @@ func TestCrashAfterResume(t *testing.T) {
 	sc.History = []HistoryEntry{{Outcome: protocol.ScheduleOutcome_Pending, DueAt: fireNow.Add(-time.Minute), At: fireNow, ExpectRun: 2, TaskID: id}}
 	putSchedule(t, s1, sc)
 	// Step 5 happened, the outcome rewrite did not; the run was Running.
-	if _, err := s1.tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "tick", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Schedule, GrantUpdate{},
+	if _, err := s1.tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "tick", nil, protocol.RunnerSelector{}, "", protocol.CallerOf(protocol.CallerKind_Schedule), GrantUpdate{},
 		protocol.TaskKind_Interactive, "claude", protocol.TaskID{}, false, sc.Run); err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +587,7 @@ func TestResumedByRecorded(t *testing.T) {
 	sc := fireTestSchedule(1, protocol.ScheduleTaskState_Bound, id)
 	sc.NextAt = wantNextAfterFireNow
 	putSchedule(t, s, sc)
-	if _, err := s.tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "by hand", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{},
+	if _, err := s.tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "by hand", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{},
 		protocol.TaskKind_Interactive, "claude", protocol.TaskID{}, false, sc.Run); err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +596,7 @@ func TestResumedByRecorded(t *testing.T) {
 		t.Fatalf("history %+v, want one resumed_by entry", after.History)
 	}
 	e := after.History[0]
-	if e.Outcome != protocol.ScheduleOutcome_ResumedBy || e.ByKind != protocol.ClientKind_Cli || e.By != "" || e.TaskID != id || e.ExpectRun != 2 {
+	if e.Outcome != protocol.ScheduleOutcome_ResumedBy || e.ByCaller != protocol.OperatorOn(protocol.ClientSurface_Cli) || e.By != "" || e.TaskID != id || e.ExpectRun != 2 {
 		t.Fatalf("entry %+v", e)
 	}
 	if !e.QueuedAt.IsZero() || !e.StartedAt.IsZero() {

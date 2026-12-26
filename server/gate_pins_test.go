@@ -175,7 +175,7 @@ var gatePinPort = 20000
 func gatePinCaller(t *testing.T, h *TaskHandler, g authority.Grant) (*fakeConn, protocol.TaskID) {
 	t.Helper()
 	gatePinPort++
-	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	id := h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, g, "claude")
 	conn := &fakeConn{id: objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:%d-1", gatePinPort)), autoSendStreams: true}
 	recordTask(t, h, conn.ConnectionID(), id)
@@ -247,7 +247,7 @@ var taskBearingKinds = []protocol.TaskControlKind{
 func TestTaskBearingKindsAnswerOutOfReachAsToday(t *testing.T) {
 	for _, k := range taskBearingKinds {
 		h := newTestHandler(t)
-		stranger := h.Tasks.Create("/r", "s", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+		stranger := h.Tasks.Create("/r", "s", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "claude")
 		h.Tasks.tasks[stranger].Status = protocol.TaskStatus_Running
 		conn, _ := gatePinCaller(t, h, authority.Grant{Caps: protocol.Capability_All,

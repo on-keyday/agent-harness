@@ -421,7 +421,7 @@ func (h *TaskHandler) issueNew(who caller, repo, agent *string, args *[]string, 
 	if body == nil || body.Title() == nil || len(*body.Title()) == 0 {
 		return issueRefusal(protocol.IssueStatus_BadBody, "an issue needs a title")
 	}
-	kind := h.lookupClientKind(who.cid)
+	kind := h.lookupCaller(who.cid)
 	filer := actorHex(who.Principal)
 	i := Issue{Title: string(*body.Title()), Filer: filer}
 	if b := body.Body(); b != nil {
@@ -443,11 +443,11 @@ func (h *TaskHandler) issueNew(who caller, repo, agent *string, args *[]string, 
 		if len(p.Text) == 0 {
 			return issueRefusal(protocol.IssueStatus_BadBody, "a proposal is empty")
 		}
-		i.Proposals = append(i.Proposals, IssueProposal{Text: string(p.Text), ByKind: kind, By: filer})
+		i.Proposals = append(i.Proposals, IssueProposal{Text: string(p.Text), ByCaller: kind, By: filer})
 	}
 	now := ops.now()
 	i.CreatedAt, i.EditedAt = now, now
-	i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Filed, At: now, ByKind: kind, By: filer})
+	i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Filed, At: now, ByCaller: kind, By: filer})
 	added, err := ops.Store.Add(i)
 	var exists *ErrIssueKeyExists
 	switch {
@@ -534,7 +534,7 @@ func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *st
 	if proposal >= 0 && proposalText == "" {
 		return issueRefusal(protocol.IssueStatus_BadBody, "a proposal needs text: there is no removing one")
 	}
-	kind := h.lookupClientKind(who.cid)
+	kind := h.lookupCaller(who.cid)
 	by := actorHex(who.Principal)
 	now := h.Issues.now()
 	return h.issueUpdate(who, id, issueVerbEdit, func(i *Issue) *protocol.IssueResponse {
@@ -562,14 +562,14 @@ func (h *TaskHandler) issueEdit(who caller, id protocol.IssueID, repo, agent *st
 				i.AgentArgs = *args
 			}
 		}
-		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Edited, At: now, ByKind: kind, By: by}
+		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Edited, At: now, ByCaller: kind, By: by}
 		if proposal >= 0 {
 			if proposal >= len(i.Proposals) {
 				r := issueRefusal(protocol.IssueStatus_BadBody, "the issue has no proposal %d", proposal)
 				return &r
 			}
 			// The text is now the editor's words, so the proposal names them.
-			i.Proposals[proposal] = IssueProposal{Text: proposalText, ByKind: kind, By: by}
+			i.Proposals[proposal] = IssueProposal{Text: proposalText, ByCaller: kind, By: by}
 			entry.Message = fmt.Sprintf("proposal [%d] rewritten", proposal)
 		}
 		i.edited(now)
@@ -583,7 +583,7 @@ func (h *TaskHandler) issuePropose(who caller, id protocol.IssueID, body *protoc
 		return issueRefusal(protocol.IssueStatus_BadBody, "a proposal needs text")
 	}
 	text := string(*body.Text())
-	kind := h.lookupClientKind(who.cid)
+	kind := h.lookupCaller(who.cid)
 	by := actorHex(who.Principal)
 	now := h.Issues.now()
 	return h.issueUpdate(who, id, issueVerbPropose, func(i *Issue) *protocol.IssueResponse {
@@ -591,35 +591,35 @@ func (h *TaskHandler) issuePropose(who caller, id protocol.IssueID, body *protoc
 			r := issueRefusal(protocol.IssueStatus_TooLong, "proposals is %d (at most %d)", len(i.Proposals)+1, protocol.IssueProposalsMax)
 			return &r
 		}
-		i.Proposals = append(i.Proposals, IssueProposal{Text: text, ByKind: kind, By: by})
+		i.Proposals = append(i.Proposals, IssueProposal{Text: text, ByCaller: kind, By: by})
 		i.edited(now)
-		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Proposed, At: now, ByKind: kind, By: by})
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Proposed, At: now, ByCaller: kind, By: by})
 		return nil
 	})
 }
 
 // issueClose drops an open issue without starting anything.
 func (h *TaskHandler) issueClose(who caller, id protocol.IssueID) protocol.IssueResponse {
-	kind := h.lookupClientKind(who.cid)
+	kind := h.lookupCaller(who.cid)
 	by := actorHex(who.Principal)
 	now := h.Issues.now()
 	return h.issueUpdate(who, id, issueVerbClose, func(i *Issue) *protocol.IssueResponse {
 		i.State, i.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped
 		i.edited(now)
-		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Closed, At: now, ByKind: kind, By: by})
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Closed, At: now, ByCaller: kind, By: by})
 		return nil
 	})
 }
 
 func (h *TaskHandler) issueReopen(who caller, id protocol.IssueID) protocol.IssueResponse {
-	kind := h.lookupClientKind(who.cid)
+	kind := h.lookupCaller(who.cid)
 	by := actorHex(who.Principal)
 	now := h.Issues.now()
 	return h.issueUpdate(who, id, issueVerbReopen, func(i *Issue) *protocol.IssueResponse {
 		i.State, i.CloseReason = protocol.IssueState_Open, protocol.IssueCloseReason_None
 		i.edited(now)
 		i.Decision = nil
-		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Reopened, At: now, ByKind: kind, By: by})
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Reopened, At: now, ByCaller: kind, By: by})
 		return nil
 	})
 }
@@ -943,7 +943,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		}
 	}
 
-	in := IssueDecideInput{Proposal: -1, Text: text, Drop: req.Drop(), Permit: permit, Decider: who.Actor(), DeciderKind: h.lookupClientKind(who.cid),
+	in := IssueDecideInput{Proposal: -1, Text: text, Drop: req.Drop(), Permit: permit, Decider: who.Actor(), DeciderCaller: h.lookupCaller(who.cid),
 		Task: task, ResumeConversation: req.ResumeConversation(),
 		SpawnDepthNamed: req.SpawnDepthPresent(), MaxDescendantsNamed: req.MaxDescendantsPresent(),
 		Kind: &run.kind, Run: run.spec, QueueTimeoutNamed: run.queueTimeoutNamed}
@@ -1048,13 +1048,13 @@ func (h *TaskHandler) issueDetailIn(reach func(Issue) bool, id protocol.IssueID)
 	d.SetBody([]byte(i.Body))
 	var props []protocol.IssueProposal
 	for _, p := range i.Proposals {
-		w := protocol.IssueProposal{ByKind: p.ByKind, By: taskIDFromHex(p.By)}
+		w := protocol.IssueProposal{ByCaller: p.ByCaller, By: taskIDFromHex(p.By)}
 		w.SetText([]byte(p.Text))
 		props = append(props, w)
 	}
 	d.SetProposals(props)
 	if dec := i.Decision; dec != nil {
-		w := protocol.IssueDecision{Proposal: 255, ByKind: dec.ByKind, By: taskIDFromHex(dec.By), At: unixNano(dec.At)}
+		w := protocol.IssueDecision{Proposal: 255, ByCaller: dec.ByCaller, By: taskIDFromHex(dec.By), At: unixNano(dec.At)}
 		if dec.Proposal >= 0 && dec.Proposal < 255 {
 			w.Proposal = uint8(dec.Proposal)
 		}
@@ -1071,7 +1071,7 @@ func (h *TaskHandler) issueDetailIn(reach func(Issue) bool, id protocol.IssueID)
 	d.SetTaskIds(ids)
 	var hist []protocol.IssueHistoryEntry
 	for _, e := range i.History {
-		w := protocol.IssueHistoryEntry{Kind: e.Kind, At: unixNano(e.At), ByKind: e.ByKind, By: taskIDFromHex(e.By), TaskId: taskIDFromHex(e.TaskID)}
+		w := protocol.IssueHistoryEntry{Kind: e.Kind, At: unixNano(e.At), ByCaller: e.ByCaller, By: taskIDFromHex(e.By), TaskId: taskIDFromHex(e.TaskID)}
 		w.SetMessage([]byte(e.Message))
 		w.SetAgent([]byte(e.Agent))
 		w.AgentArgs = protocol.AgentArgsFromStrings(e.AgentArgs)

@@ -342,6 +342,7 @@ func TestDefinesEntryPointIsADefinitionNotAMention(t *testing.T) {
 var screenGaps = map[string]Surface{
 	"caps":                     TUI | WebUI,
 	"caps set-defaults":        TUI | WebUI,
+	"caps request":             TUI | WebUI, // buildable: a TUI or a page connected as a credential is a task that lacks bits, and its refusals name the command to run instead
 	"caps what-if":             TUI,
 	"credential bind":          TUI | WebUI, // buildable, as credential keygen
 	"credential keygen":        TUI | WebUI, // buildable: a TUI started on the host that will use the key can write the seed there, and a page can generate it in the wasm module and save it as a download

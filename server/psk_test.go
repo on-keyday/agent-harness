@@ -41,14 +41,14 @@ func buildPskAuthData(t *testing.T, req *protocol.PskAuthRequest) []byte {
 	return data
 }
 
-// buildOperatorClientHello builds a PskAuthRequest for an operator (kind=Cli, no AgentInfo).
-func buildOperatorClientHello(psk, transcript []byte) *protocol.PskAuthRequest {
-	req := &protocol.PskAuthRequest{Role: protocol.AuthRole_Client}
+// buildOperatorReq builds an operator's PskAuthRequest, from the CLI.
+func buildOperatorReq(psk, transcript []byte) *protocol.PskAuthRequest {
+	req := &protocol.PskAuthRequest{Role: protocol.AuthRole_Operator}
 	if len(psk) > 0 {
 		binder, _ := connauth.ComputePSKBinder(psk, transcript)
 		req.SetBinder(binder)
 	}
-	req.SetClientHello(protocol.ClientHello{Kind: protocol.ClientKind_Cli})
+	req.SetOperatorAuth(protocol.OperatorAuth{Surface: protocol.ClientSurface_Cli})
 	return req
 }
 
@@ -86,7 +86,7 @@ func TestPSKGate_ValidBinderOperatorClient(t *testing.T) {
 		t.Fatal("gate must not be pre-authenticated")
 	}
 
-	req := buildOperatorClientHello(psk, testTranscript)
+	req := buildOperatorReq(psk, testTranscript)
 	data := buildPskAuthData(t, req)
 
 	var sent []byte
@@ -104,8 +104,8 @@ func TestPSKGate_ValidBinderOperatorClient(t *testing.T) {
 	if accepted == nil {
 		t.Fatal("accepted: want non-nil on success")
 	}
-	if accepted.ClientHello() == nil {
-		t.Error("accepted.ClientHello(): want non-nil")
+	if accepted.OperatorAuth() == nil {
+		t.Error("accepted.OperatorAuth(): want non-nil")
 	}
 	status := parsePskResponse(t, sent)
 	if status != protocol.PskAuthStatus_Ok {
@@ -113,7 +113,7 @@ func TestPSKGate_ValidBinderOperatorClient(t *testing.T) {
 	}
 }
 
-// Operator-secret model: operator-surface connections (kind=cli/tui/webui)
+// Operator-secret model: a role=operator connection
 // must prove operatorPSK via the binder. An in-task agent does not hold it, so
 // a binder it computes over any other secret cannot authenticate as operator —
 // this closes the operator-kind escalation.
@@ -125,7 +125,7 @@ func TestPSKGate_OperatorClientRejectsAnotherSecret(t *testing.T) {
 	g.operatorPSK = operatorPSK
 
 	// Simulate an in-task agent claiming kind=Cli to be treated as operator.
-	req := buildOperatorClientHello(otherSecret, testTranscript)
+	req := buildOperatorReq(otherSecret, testTranscript)
 	data := buildPskAuthData(t, req)
 
 	var sent []byte
@@ -151,7 +151,7 @@ func TestPSKGate_OperatorClientAcceptsOperatorPSK(t *testing.T) {
 	g.operatorPSK = operatorPSK
 
 	// A real operator computes its binder with the operator secret.
-	req := buildOperatorClientHello(operatorPSK, testTranscript)
+	req := buildOperatorReq(operatorPSK, testTranscript)
 	data := buildPskAuthData(t, req)
 
 	var sent []byte
@@ -216,7 +216,7 @@ func TestPSKGate_BadBinder(t *testing.T) {
 	g.operatorPSK = psk
 
 	// Build request with binder from wrong PSK.
-	req := buildOperatorClientHello([]byte("wrong"), testTranscript)
+	req := buildOperatorReq([]byte("wrong"), testTranscript)
 	data := buildPskAuthData(t, req)
 
 	var sent []byte
@@ -244,7 +244,7 @@ func TestPSKGate_TranscriptMismatch(t *testing.T) {
 
 	// Binder computed with the correct PSK but over a different transcript
 	// (simulates what an MITM relaying the client leg would present).
-	req := buildOperatorClientHello(psk, []byte("other-leg-transcript"))
+	req := buildOperatorReq(psk, []byte("other-leg-transcript"))
 	data := buildPskAuthData(t, req)
 
 	var sent []byte
@@ -273,7 +273,7 @@ func TestPSKGate_NoPSKValidIdentity(t *testing.T) {
 	}
 
 	// Build a client hello with binder_len=0.
-	req := buildOperatorClientHello(nil, nil)
+	req := buildOperatorReq(nil, nil)
 	data := buildPskAuthData(t, req)
 
 	var sent []byte
@@ -299,14 +299,14 @@ func TestPSKGate_NoPSKNoIdentity(t *testing.T) {
 	// valid PskAuthRequest). Decode failure → gate returns no_identity + close.
 	g := newPSKGate()
 
-	// Payload: AppKind_PskAuth + binder_len=0 (2 bytes) + role=client + then
-	// nothing. The brgen decoder needs at least the ClientHello bytes after the
+	// Payload: AppKind_PskAuth + binder_len=0 (2 bytes) + role=operator + then
+	// nothing. The brgen decoder needs the OperatorAuth byte after the
 	// role, so truncation here causes decode error → NoIdentity.
 	data := []byte{
 		byte(appwire.AppKind_PskAuth),
 		0x00, 0x00, // binder_len = 0
-		byte(protocol.AuthRole_Client),
-		// no ClientHello bytes — truncated
+		byte(protocol.AuthRole_Operator),
+		// no OperatorAuth byte — truncated
 	}
 
 	var sent []byte
@@ -346,7 +346,7 @@ func TestPSKGate_RetiredRolesAreNoIdentity(t *testing.T) {
 		// [0x45] binder_len=0, role=1 (runner_legacy), RunnerHello.
 		"runner_legacy": append([]byte{byte(appwire.AppKind_PskAuth), 0x00, 0x00, 0x01}, runnerHello...),
 		// [0x45] binder_len=0, role=0 (client_legacy), ClientHelloLegacy{kind=cli}.
-		"client_legacy": {byte(appwire.AppKind_PskAuth), 0x00, 0x00, 0x00, byte(protocol.ClientKind_Cli)},
+		"client_legacy": {byte(appwire.AppKind_PskAuth), 0x00, 0x00, 0x00, 1},
 	} {
 		g := gateWithKeys(t)
 		var sent []byte
@@ -382,7 +382,7 @@ func TestPSKGate_AlreadyAuthed(t *testing.T) {
 	g.operatorPSK = psk
 
 	// First: auth it.
-	req := buildOperatorClientHello(psk, testTranscript)
+	req := buildOperatorReq(psk, testTranscript)
 	data := buildPskAuthData(t, req)
 	g.Check(data, testTranscript, func([]byte) {}) //nolint: errcheck
 
@@ -400,7 +400,7 @@ func TestPSKGate_AlreadyAuthed(t *testing.T) {
 
 // ------- Identity recording integration tests -------
 // These tests wire a Dispatcher + TaskHandler / RunnerHandler and verify that
-// pskDispatchIdentity causes clientKinds / principals / registry to be recorded.
+// pskDispatchIdentity causes callers / principals / registry to be recorded.
 
 // newTestTaskHandler builds a minimal TaskHandler (no board → nil OnAgentHello).
 func newTestTaskHandler(tasks *TaskStore) *TaskHandler {
@@ -421,37 +421,37 @@ func newTestRunnerHandler(reg *Registry) *RunnerHandler {
 	}
 }
 
-func TestPSKDispatchIdentity_OperatorClientKindsSet(t *testing.T) {
+func TestPSKDispatchIdentity_OperatorCallerSet(t *testing.T) {
 	tasks := NewTaskStore()
 	th := newTestTaskHandler(tasks)
 	reg := NewRegistry()
 	rh := newTestRunnerHandler(reg)
 
 	d := &Dispatcher{
-		OnTaskControl:        th.Handle,
-		OnRunnerControl:      rh.Handle,
-		RecordClientIdentity: th.RecordClientIdentity,
-		Registry:             reg,
-		Tasks:                tasks,
+		OnTaskControl:          th.Handle,
+		OnRunnerControl:        rh.Handle,
+		RecordOperatorIdentity: th.RecordOperatorIdentity, RecordAgentIdentity: th.RecordAgentIdentity,
+		Registry: reg,
+		Tasks:    tasks,
 	}
 
 	connIDStr := "ws:127.0.0.1:9200-1"
 	conn := &fakeConn{id: objproto.MustParseConnectionID(connIDStr)}
 
-	req := buildOperatorClientHello(nil, nil) // no PSK; binder_len=0
+	req := buildOperatorReq(nil, nil) // no PSK; binder_len=0
 	pskDispatchIdentity(d, conn, req, [32]byte{})
 
-	// TaskHandler must have recorded the ClientKind.
-	th.clientKindsMu.Lock()
-	kind := th.clientKinds[conn.ConnectionID()]
-	th.clientKindsMu.Unlock()
+	// TaskHandler must have recorded the Caller.
+	th.callersMu.Lock()
+	kind := th.callers[conn.ConnectionID()]
+	th.callersMu.Unlock()
 
-	if kind != protocol.ClientKind_Cli {
-		t.Errorf("clientKind: got %v, want Cli", kind)
+	if kind != protocol.OperatorOn(protocol.ClientSurface_Cli) {
+		t.Errorf("caller: got %+v, want the operator on the cli", kind)
 	}
 
-	// With RecordClientIdentity wired, pskDispatchIdentity must NOT emit a
-	// TaskControlResponse{ClientHello} — only the gate's PskAuthResponse is sent.
+	// pskDispatchIdentity must NOT emit a TaskControlResponse —
+	// only the gate's PskAuthResponse is sent.
 	sent := conn.Sent()
 	for _, msg := range sent {
 		if len(msg) > 0 && appwire.AppKind(msg[0]) == appwire.AppKind_TaskControl {
@@ -488,11 +488,11 @@ func TestPSKDispatchIdentity_AgentPrincipalSet(t *testing.T) {
 	rh := newTestRunnerHandler(reg)
 
 	d := &Dispatcher{
-		OnTaskControl:        th.Handle,
-		OnRunnerControl:      rh.Handle,
-		RecordClientIdentity: th.RecordClientIdentity,
-		Registry:             reg,
-		Tasks:                tasks,
+		OnTaskControl:          th.Handle,
+		OnRunnerControl:        rh.Handle,
+		RecordOperatorIdentity: th.RecordOperatorIdentity, RecordAgentIdentity: th.RecordAgentIdentity,
+		Registry: reg,
+		Tasks:    tasks,
 	}
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID(connIDStr)}
@@ -507,7 +507,7 @@ func TestPSKDispatchIdentity_AgentPrincipalSet(t *testing.T) {
 		t.Errorf("principal TaskID: got %x, want %x", principal.Id, protoTID.Id)
 	}
 
-	// With RecordClientIdentity wired, no TaskControl response must be emitted.
+	// No TaskControl response must be emitted.
 	sent := conn.Sent()
 	for _, msg := range sent {
 		if len(msg) > 0 && appwire.AppKind(msg[0]) == appwire.AppKind_TaskControl {
@@ -587,9 +587,8 @@ func TestPSKDispatchIdentity_RunnerRegistered(t *testing.T) {
 	}
 }
 
-// TestPSKDispatchIdentity_ClientReceivesNoTaskControlResponse verifies that when
-// RecordClientIdentity is wired (production path), pskDispatchIdentity does NOT send
-// any TaskControlResponse{ClientHello} to the client connection — the gate's own
+// TestPSKDispatchIdentity_ClientReceivesNoTaskControlResponse verifies that
+// pskDispatchIdentity does NOT send any TaskControlResponse to the client connection — the gate's own
 // PskAuthResponse is the sole client handshake response.
 func TestPSKDispatchIdentity_ClientReceivesNoTaskControlResponse(t *testing.T) {
 	tasks := NewTaskStore()
@@ -598,21 +597,21 @@ func TestPSKDispatchIdentity_ClientReceivesNoTaskControlResponse(t *testing.T) {
 	rh := newTestRunnerHandler(reg)
 
 	d := &Dispatcher{
-		OnTaskControl:        th.Handle,
-		OnRunnerControl:      rh.Handle,
-		RecordClientIdentity: th.RecordClientIdentity,
-		Registry:             reg,
-		Tasks:                tasks,
+		OnTaskControl:          th.Handle,
+		OnRunnerControl:        rh.Handle,
+		RecordOperatorIdentity: th.RecordOperatorIdentity, RecordAgentIdentity: th.RecordAgentIdentity,
+		Registry: reg,
+		Tasks:    tasks,
 	}
 
 	connIDStr := "ws:127.0.0.1:9210-1"
 	conn := &fakeConn{id: objproto.MustParseConnectionID(connIDStr)}
 
-	req := buildOperatorClientHello(nil, nil) // operator (kind=Cli)
+	req := buildOperatorReq(nil, nil) // operator (kind=Cli)
 	pskDispatchIdentity(d, conn, req, [32]byte{})
 
-	// The conn must have received zero messages — pskDispatchIdentity's client
-	// branch calls RecordClientIdentity (no send) and returns.
+	// The conn must have received zero messages — pskDispatchIdentity's operator
+	// case calls RecordOperatorIdentity (no send) and returns.
 	sent := conn.Sent()
 	for _, msg := range sent {
 		if len(msg) > 0 && appwire.AppKind(msg[0]) == appwire.AppKind_TaskControl {
@@ -621,11 +620,11 @@ func TestPSKDispatchIdentity_ClientReceivesNoTaskControlResponse(t *testing.T) {
 	}
 
 	// Identity must still be recorded.
-	th.clientKindsMu.Lock()
-	kind := th.clientKinds[conn.ConnectionID()]
-	th.clientKindsMu.Unlock()
-	if kind != protocol.ClientKind_Cli {
-		t.Errorf("clientKind: got %v, want Cli", kind)
+	th.callersMu.Lock()
+	kind := th.callers[conn.ConnectionID()]
+	th.callersMu.Unlock()
+	if kind != protocol.OperatorOn(protocol.ClientSurface_Cli) {
+		t.Errorf("caller: got %+v, want the operator on the cli", kind)
 	}
 }
 
@@ -706,7 +705,7 @@ func TestPSKGate_NoPSKConfig_RequiresHandshake(t *testing.T) {
 func TestPSKGate_NoPSKConfig_AcceptsHandshake(t *testing.T) {
 	g := newPSKGate()
 
-	req := buildOperatorClientHello(nil, nil) // binder_len=0
+	req := buildOperatorReq(nil, nil) // binder_len=0
 	data := buildPskAuthData(t, req)
 
 	var sent []byte
@@ -837,8 +836,8 @@ func TestPSKGate_SignsEveryStatus(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	psk := []byte("s3cr3t")
 	cases := map[protocol.PskAuthStatus][]byte{
-		protocol.PskAuthStatus_Ok:         buildPskAuthData(t, buildOperatorClientHello(psk, testTranscript)),
-		protocol.PskAuthStatus_BadPsk:     buildPskAuthData(t, buildOperatorClientHello([]byte("wrong"), testTranscript)),
+		protocol.PskAuthStatus_Ok:         buildPskAuthData(t, buildOperatorReq(psk, testTranscript)),
+		protocol.PskAuthStatus_BadPsk:     buildPskAuthData(t, buildOperatorReq([]byte("wrong"), testTranscript)),
 		protocol.PskAuthStatus_NoIdentity: {byte(appwire.AppKind_PskAuth), 0xff},
 		// No TicketFor wired: every role=client agent is refused.
 		protocol.PskAuthStatus_BadTicket: buildPskAuthData(t, buildAgentBinderReq([16]byte{}, testTranscript, protocol.RunnerID{}, protocol.TaskID{})),

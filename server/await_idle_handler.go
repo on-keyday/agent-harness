@@ -133,15 +133,15 @@ func (h *TaskHandler) handleAwaitIdle(conn ConnHandle, p gate.Principal, target 
 	requester := h.identityOf(requesterConnID)
 
 	w := &idleWatcher{
-		taskIDHex:  taskIDHex,
-		sink:       ai.Sink,
-		signal:     ai.Signal,
-		topic:      topic,
-		threshold:  threshold,
-		requester:  requester,
-		clientCID:  requesterConnID,
-		clientKind: h.lookupClientKind(requesterConnID),
-		stop:       make(chan struct{}),
+		taskIDHex: taskIDHex,
+		sink:      ai.Sink,
+		signal:    ai.Signal,
+		topic:     topic,
+		threshold: threshold,
+		requester: requester,
+		clientCID: requesterConnID,
+		caller:    h.lookupCaller(requesterConnID),
+		stop:      make(chan struct{}),
 	}
 	// Set before add publishes w: a kill from another connection may read it
 	// the moment the entry is in the registry. w.id is read at call time,

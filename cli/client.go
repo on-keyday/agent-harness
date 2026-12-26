@@ -38,7 +38,7 @@ type Client struct {
 	// The distinction is load-bearing and cost a live run to find: a TUI in a
 	// task env asks for Tui and announces Agent, so storing the argument made
 	// it report `Tui` for a connection the server lists as `agent`.
-	kind protocol.ClientKind
+	caller protocol.Caller
 
 	// self is the task an Agent or Credential connection acts as, zero for
 	// the operator. A capability denial names it in the caps set it suggests.
@@ -91,10 +91,10 @@ var ErrConnectionLost = errors.New("the connection to the server ended before th
 // kind responses are handled by peer.Conn directly (it routes them to its
 // pubsub.Client); TaskControl-kind responses land in c.dispatchControl below.
 //
-// kind is the ClientKind to announce in the merged PSK+identity handshake.
-// Operator surfaces pass protocol.ClientKind_Cli / _Tui / _Webui; the merged
-// builder auto-upgrades to Agent when the in-task env (HARNESS_RUNNER_ID /
-// HARNESS_TASK_ID / HARNESS_AUTH_TICKET) is fully populated. Identity is
+// surface is the program this is, which the handshake tells the server.
+// Operator surfaces pass protocol.OperatorOn(protocol.ClientSurface_Cli) / _Tui / _Webui; who
+// it acts for is not the caller's to say: a loaded credential, else the in-task
+// agent env, else the operator (connauth.EffectiveCaller). Identity is
 // established structurally in this first message — no separate SayHello call
 // is needed or expected after Dial returns.
 //
@@ -108,7 +108,7 @@ var ErrConnectionLost = errors.New("the connection to the server ended before th
 // DialWith and keep ONE endpoint across reconnects. See
 // peer.StartEndpointMaintenance for why that is the rule and not an
 // optimisation.
-func Dial(ctx context.Context, peerCID objproto.ConnectionID, kind protocol.ClientKind) (*Client, error) {
+func Dial(ctx context.Context, peerCID objproto.ConnectionID, surface protocol.ClientSurface) (*Client, error) {
 	serverKey, err := serverPubKeyForDial()
 	if err != nil {
 		return nil, err
@@ -120,13 +120,13 @@ func Dial(ctx context.Context, peerCID objproto.ConnectionID, kind protocol.Clie
 	if err != nil {
 		return nil, err
 	}
-	return dialOn(ctx, pc, kind, serverKey)
+	return dialOn(ctx, pc, surface, serverKey)
 }
 
 // DialWith is Dial on an endpoint the caller owns and keeps. Every reconnect
 // opens a new Connection on that ONE endpoint, which is what an endpoint is
 // for; the caller builds it once with NewProcessEndpoint.
-func DialWith(ctx context.Context, ep objproto.Endpoint, peerCID objproto.ConnectionID, kind protocol.ClientKind) (*Client, error) {
+func DialWith(ctx context.Context, ep objproto.Endpoint, peerCID objproto.ConnectionID, surface protocol.ClientSurface) (*Client, error) {
 	serverKey, err := serverPubKeyForDial()
 	if err != nil {
 		return nil, err
@@ -138,7 +138,7 @@ func DialWith(ctx context.Context, ep objproto.Endpoint, peerCID objproto.Connec
 	if err != nil {
 		return nil, err
 	}
-	return dialOn(ctx, pc, kind, serverKey)
+	return dialOn(ctx, pc, surface, serverKey)
 }
 
 // serverPubKeyForDial resolves the configured server key BEFORE any network
@@ -168,8 +168,8 @@ func credentialForDial() error {
 // dialOn is everything Dial does AFTER the connection exists: the merged
 // PSK+identity handshake and the control-handler wiring. Both entry points
 // share it, so the two cannot drift in what they authenticate.
-func dialOn(ctx context.Context, pc *peer.Conn, kind protocol.ClientKind, serverKey ed25519.PublicKey) (*Client, error) {
-	// The same decision buildMergedClientHello makes, through the same
+func dialOn(ctx context.Context, pc *peer.Conn, surface protocol.ClientSurface, serverKey ed25519.PublicKey) (*Client, error) {
+	// The same decision the handshake makes, through the same
 	// function, for the reason its own comment gives: the header cannot
 	// disagree with the handshake, and neither can this.
 	//
@@ -181,10 +181,10 @@ func dialOn(ctx context.Context, pc *peer.Conn, kind protocol.ClientKind, server
 		pc.Close()
 		return nil, &connauth.PSKAuthError{Err: cerr}
 	}
-	announced, self := connauth.EffectiveClientKind(kind)
+	kind, self := connauth.EffectiveCaller()
 	c := &Client{
 		conn:    pc,
-		kind:    announced,
+		caller:  protocol.Caller{Kind: kind, Surface: surface},
 		self:    self,
 		expect:  expectedKindsFrom(ctx),
 		pending: map[uint32]chan taskControlResult{},
@@ -218,9 +218,9 @@ func dialOn(ctx context.Context, pc *peer.Conn, kind protocol.ClientKind, server
 	if cred != nil {
 		// Never the operator binder and never an agent hello: the credential
 		// names the principal, and nothing else this process holds is sent.
-		pskErr = credentialRefusalError(*cred, connauth.SendCredentialHandshake(pskCtx, sendFn, pc.Connection().GetTranscript(), *cred, serverKey, pskRespCh))
+		pskErr = credentialRefusalError(*cred, connauth.SendCredentialHandshake(pskCtx, sendFn, pc.Connection().GetTranscript(), *cred, surface, serverKey, pskRespCh))
 	} else {
-		pskErr = connauth.SendMergedHandshake(pskCtx, sendFn, psk, pc.Connection().GetTranscript(), kind, serverKey, pskRespCh)
+		pskErr = connauth.SendMergedHandshake(pskCtx, sendFn, psk, pc.Connection().GetTranscript(), surface, serverKey, pskRespCh)
 	}
 	pskCancel()
 	if pskErr != nil {
@@ -399,7 +399,7 @@ func (c *Client) RoundTripTaskControl(ctx context.Context, req *protocol.TaskCon
 			req.Header.Kind != protocol.TaskControlKind_PermissionDenied {
 			pd := resp.PermissionDenied()
 			if pd != nil {
-				return nil, newCapabilityDeniedError(pd, c.kind, c.self)
+				return nil, newCapabilityDeniedError(pd, c.caller.Kind, c.self)
 			}
 		}
 		return resp, nil
@@ -476,7 +476,7 @@ func (c *Client) BeginTaskControl(req *protocol.TaskControlRequest) (<-chan Task
 			r.resp.Kind == protocol.TaskControlKind_PermissionDenied &&
 			req.Header.Kind != protocol.TaskControlKind_PermissionDenied {
 			if pd := r.resp.PermissionDenied(); pd != nil {
-				out <- TaskControlResult{Err: newCapabilityDeniedError(pd, c.kind, c.self)}
+				out <- TaskControlResult{Err: newCapabilityDeniedError(pd, c.caller.Kind, c.self)}
 				return
 			}
 		}

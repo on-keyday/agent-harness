@@ -23,7 +23,7 @@ func TestRun_DeliberateStopWritesProgressSnapshot(t *testing.T) {
 	ln.Close()
 	dir := t.TempDir()
 	s := New(Config{Addr: addr, DataDir: dir})
-	id := s.tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 
@@ -57,7 +57,7 @@ func TestRun_HoldPathStopWritesProgressSnapshot(t *testing.T) {
 	ln.Close()
 	dir := t.TempDir()
 	s := New(Config{Addr: addr, DataDir: dir})
-	id := s.tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}},
 		"")
 

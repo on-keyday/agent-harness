@@ -34,7 +34,7 @@ func (t clientTelemetry) TrsfStates() []protocol.TrsfConnState {
 	row := protocol.TrsfRowFrom(st)
 	// This process's own kind, not a constant: a TUI reporting itself as `cli`
 	// made the same connection read two ways depending on which end answered.
-	row.Role = protocol.ConnRoleForClientKind(t.c.kind)
+	row.Role = protocol.ConnRoleForCaller(t.c.caller)
 	row.SetCid([]byte(t.c.conn.Connection().ConnectionID().String()))
 	return []protocol.TrsfConnState{row}
 }

@@ -13,7 +13,7 @@ import (
 var boundX = "0123456789abcdef0123456789abcdef"
 
 func createWithBound(s *TaskStore, dcaps protocol.Capability, dscope authority.Scope) string {
-	return s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	return s.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, DelegateCaps: dcaps, DelegateScope: dscope}, "")
 }
 
@@ -59,7 +59,7 @@ func TestBoundSurvivesReplay(t *testing.T) {
 
 	b := createWithBound(s, protocol.Capability_FileRead, authority.Scope{})
 	s.Finish(b, 0, nil)
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), b, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{DelegateScope: true, To: authority.Grant{DelegateScope: authority.Scope{Base: protocol.ScopeBase_None, ExcludeSelf: true}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), b, "p2", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{DelegateScope: true, To: authority.Grant{DelegateScope: authority.Scope{Base: protocol.ScopeBase_None, ExcludeSelf: true}}}, protocol.TaskKind_Oneshot, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 

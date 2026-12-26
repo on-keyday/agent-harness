@@ -121,7 +121,7 @@ func TestPortForwardE2E(t *testing.T) {
 	freePort2 := portNum(t, freePort(t))
 
 	// Dial the server as a CLI client.
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -363,7 +363,7 @@ func TestRemotePortForwardE2E(t *testing.T) {
 	// A free port for the runner to listen on.
 	runnerPort := portNum(t, freePort(t))
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -688,7 +688,7 @@ func TestLocalForwardRegisterListKill(t *testing.T) {
 	t.Logf("worktree ready at %s", worktree)
 
 	// The forward client: holds the listener, like a `harness-cli forward` terminal.
-	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial forward client: %v", err)
 	}
@@ -706,7 +706,7 @@ func TestLocalForwardRegisterListKill(t *testing.T) {
 	}()
 
 	// A SECOND, independent client must be able to see and kill it.
-	observer, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	observer, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial observer: %v", err)
 	}
@@ -843,7 +843,7 @@ func TestLocalForwardKillDropsConnection(t *testing.T) {
 		}
 	}()
 
-	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial forward client: %v", err)
 	}
@@ -858,7 +858,7 @@ func TestLocalForwardKillDropsConnection(t *testing.T) {
 			func(s string) { t.Logf("forward: %s", s) }, nil)
 	}()
 
-	observer, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	observer, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial observer: %v", err)
 	}
@@ -1024,7 +1024,7 @@ func TestLocalForwardMultiSpecIndependentKill(t *testing.T) {
 	portA := reserve()
 	portB := reserve()
 
-	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial forward client: %v", err)
 	}
@@ -1040,7 +1040,7 @@ func TestLocalForwardMultiSpecIndependentKill(t *testing.T) {
 		}, func(s string) { t.Logf("forward: %s", s) }, nil)
 	}()
 
-	observer, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	observer, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial observer: %v", err)
 	}
@@ -1212,7 +1212,7 @@ func TestLocalForwardPartialFailureDeregistersStartedSpecs(t *testing.T) {
 
 	dupPort := portNum(t, freePort(t))
 
-	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	fwdClient, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial forward client: %v", err)
 	}
@@ -1243,7 +1243,7 @@ func TestLocalForwardPartialFailureDeregistersStartedSpecs(t *testing.T) {
 	}
 	t.Logf("RunForward returned expected error: %v", rfErr)
 
-	observer, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	observer, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial observer: %v", err)
 	}
@@ -1360,7 +1360,7 @@ func TestRawForwardRoundTripListKill(t *testing.T) {
 	}
 	t.Logf("worktree ready at %s", worktree)
 
-	c, err := cli.Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial forward client: %v", err)
 	}

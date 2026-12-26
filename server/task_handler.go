@@ -284,9 +284,9 @@ type TaskHandler struct {
 	// channel registered before send.
 	ViaSendEstablishRelay func(ctx context.Context, entry *RunnerEntry, req protocol.EstablishRelayRequest) (protocol.EstablishRelayResponse, error)
 
-	// OnAgentHello validates+establishes an agent principal for a kind=agent
-	// ClientHello. Implemented by Server (Validate + Board.Attach). nil => identity
-	// not established (minimal test wiring); ClientHello falls back to Ok.
+	// OnAgentHello validates+establishes an agent principal for a role=agent
+	// handshake. Implemented by Server (Validate + Board.Attach). nil => identity
+	// not established (minimal test wiring); RecordAgentIdentity then accepts.
 	OnAgentHello func(conn ConnHandle, info *protocol.AgentInfo) protocol.ClientHelloStatus
 
 	// OnCredentialHello attaches the board identity of a credential
@@ -296,7 +296,7 @@ type TaskHandler struct {
 	OnCredentialHello func(conn ConnHandle, tid protocol.TaskID)
 
 	// BoardConnState resolves the agentboard ConnState for a connection id, or
-	// nil when that connection never completed an agent ClientHello. It never
+	// nil when that connection never completed an agent handshake. It never
 	// creates anything: the gate's board facts ask it by id. Wired by
 	// Server.New; nil in tests that do not exercise an agent verb.
 	//
@@ -343,24 +343,23 @@ type TaskHandler struct {
 	RevokeDataPlaneForTask func(taskIDHex string) int
 
 	// OnConnIdentified, when non-nil, is called after a client connection's
-	// identity is successfully recorded (ClientHello accepted). It fires with
+	// identity is successfully recorded (the handshake accepted). It fires with
 	// the connection ID string so the server can emit a conn_identified event.
-	// Called outside the clientKindsMu lock. Safe to leave nil in tests.
+	// Called outside the callersMu lock. Safe to leave nil in tests.
 	OnConnIdentified func(cid objproto.ConnectionID)
 
-	// clientKinds maps connection ID → the kind of client that announced
-	// itself via ClientHello on that connection. OpenInteractive looks it up
-	// to attribute task origin (ClientKind_Cli / Tui / Webui).
-	// Entries are added on ClientHello and never explicitly removed; for
-	// individual-dogfood scale the leak is acceptable. Tasks created on a
-	// connection that never sent ClientHello get ClientKind_Unspecified
-	// (the zero value of a missing map entry).
-	clientKindsMu sync.Mutex
-	clientKinds   map[objproto.ConnectionID]protocol.ClientKind
+	// callers maps connection ID → who its handshake said it is and the
+	// program at its other end, for attribution (a task's origin, a history
+	// entry) and for the conn rows. The program is the peer's own word; no
+	// check reads it. Entries are added by the handshake and never explicitly
+	// removed; for individual-dogfood scale the leak is acceptable. A
+	// connection with none reads as the zero Caller.
+	callersMu sync.Mutex
+	callers   map[objproto.ConnectionID]protocol.Caller
 	// identities maps connection ID → who the handshake authenticated it as
 	// (recordIdentity), with the generation of the connection that recorded
 	// it. Every check resolves the caller through it; a connection with no
-	// entry holds nothing. Same lifetime as clientKinds.
+	// entry holds nothing. Same lifetime as callers.
 	identities map[objproto.ConnectionID]identityEntry
 	// connGens is each connection id's current generation: a reconnecting
 	// client comes back on the same id, and the generation tells its old
@@ -397,7 +396,7 @@ type TaskHandler struct {
 	//
 	// Lock order: credentialMu first. It is never taken while holding another
 	// lock (OnCancel runs after TaskStore releases mu; the gate dispatch holds
-	// none; RecordCredentialIdentity releases clientKindsMu before taking
+	// none; RecordCredentialIdentity releases callersMu before taking
 	// it), and under it the code takes, one at a time and each released
 	// before the next, TaskStore.mu, Server.agentConnsMu (the board attach,
 	// establishCredentialBoard) and the board's locks. None of those paths
@@ -411,12 +410,12 @@ type TaskHandler struct {
 	afterCredentialRekeyStore func()
 }
 
-// lookupClientKind returns the ClientKind associated with connID.
-// Unknown connections return ClientKind_Unspecified (zero value).
-func (h *TaskHandler) lookupClientKind(connID objproto.ConnectionID) protocol.ClientKind {
-	h.clientKindsMu.Lock()
-	defer h.clientKindsMu.Unlock()
-	return h.clientKinds[connID]
+// lookupCaller returns the Caller recorded for connID, the zero Caller for an
+// unknown connection.
+func (h *TaskHandler) lookupCaller(connID objproto.ConnectionID) protocol.Caller {
+	h.callersMu.Lock()
+	defer h.callersMu.Unlock()
+	return h.callers[connID]
 }
 
 // lookupPrincipal returns the task connID acts as: an agent's or a
@@ -433,7 +432,7 @@ func (h *TaskHandler) lookupPrincipal(connID objproto.ConnectionID) protocol.Tas
 // authority.LeastOfReport's.
 func (h *TaskHandler) denyTaskControl(conn ConnHandle, reqKind protocol.TaskControlKind, requestID uint32, required protocol.Capability) {
 	slog.Warn("capability denied", "kind", reqKind, "required_cap", required)
-	recorded := h.recordDenial(h.identityOf(conn.ConnectionID()), reqKind, authority.LeastOfReport(required))
+	recorded := h.recordDenial(conn.ConnectionID(), h.identityOf(conn.ConnectionID()), reqKind, authority.LeastOfReport(required))
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_PermissionDenied, RequestId: requestID}
 	resp.SetPermissionDenied(protocol.PermissionDeniedResponse{RequestedKind: reqKind, RequiredCap: required, RecordedCap: recorded})
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
@@ -574,7 +573,7 @@ func (h *TaskHandler) serveOpenInteractive(c *call) {
 		deny(want)
 		return
 	}
-	origin := h.lookupClientKind(cid)
+	origin := h.lookupCaller(cid)
 	// The bits the open is computed with are the ones held now, at dispatch:
 	// the prompt and grant conditions may arrive later, on streams.
 	held := c.Held()
@@ -908,32 +907,6 @@ func (h *TaskHandler) serveAttachSession(c *call) {
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_AttachSession, RequestId: req.Header.RequestId}
 	resp.SetAttach(h.handleAttachSession(conn, c.Principal, c.TargetPermit(), req.Attach()))
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
-}
-
-// serveClientHello serves ClientHello.
-func (h *TaskHandler) serveClientHello(c *call) {
-	req := c.Req()
-	conn := c.Conn()
-	hello := req.ClientHello()
-	if hello == nil {
-		slog.Error("TaskHandler: ClientHello variant is nil")
-		return
-	}
-	cid := conn.ConnectionID()
-	slog.Info("client hello", "kind", hello.Kind.String(), "cid", cid)
-
-	// A connection is who its handshake proved; a second hello on it
-	// (AllowsMessage drops one in production) would let an agent re-introduce
-	// itself as an operator kind, so it is refused and changes nothing.
-	status := protocol.ClientHelloStatus_NotPermitted
-	if h.identityOf(cid) == (gate.Identity{}) {
-		status = h.RecordClientIdentity(cid, conn, hello)
-	}
-
-	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_ClientHello, RequestId: req.Header.RequestId}
-	resp.SetClientHello(protocol.ClientHelloResponse{Status: status})
-	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
-	conn.SendMessage(out) //nolint:errcheck
 }
 
 // serveNotify serves Notify. Off the receive loop: the title and text arrive
@@ -1993,13 +1966,13 @@ func isZeroTaskID(t protocol.TaskID) bool {
 // (exit code from claude) over the regular RunnerControl path.
 // handleOpenInteractive is handleOpenInteractiveWith for an open that names no
 // grant conditions.
-func (h *TaskHandler) handleOpenInteractive(p gate.Principal, held gate.Held, tuiConn ConnHandle, req *protocol.OpenInteractiveRequest, origin protocol.ClientKind, prompt string) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
+func (h *TaskHandler) handleOpenInteractive(p gate.Principal, held gate.Held, tuiConn ConnHandle, req *protocol.OpenInteractiveRequest, origin protocol.Caller, prompt string) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
 	return h.handleOpenInteractiveWith(p, held, tuiConn, req, origin, prompt, protocol.GrantConditions{})
 }
 
 // handleOpenInteractiveWith opens with conds, the grant conditions the open's
 // stream carried (grant conditions C6).
-func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held, tuiConn ConnHandle, req *protocol.OpenInteractiveRequest, origin protocol.ClientKind, prompt string, conds protocol.GrantConditions) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
+func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held, tuiConn ConnHandle, req *protocol.OpenInteractiveRequest, origin protocol.Caller, prompt string, conds protocol.GrantConditions) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
 	creator := p.Actor()
 	// repo is the one the runner search uses: req.RepoPath on a fresh open,
 	// the task's recorded repo on a resume (whose request carries none). The
@@ -3085,8 +3058,8 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 		HoldDeadlineNs: uint64(t.HoldDeadline),
 		Status:         t.Status,
 		Kind:           t.Kind,
-		OriginKind:     t.OriginKind,
-		ResumedByKind:  t.ResumedByKind,
+		Origin:         t.Origin,
+		ResumedBy:      t.ResumedBy,
 		CreatorTaskId:  t.CreatorTaskID,
 		Capabilities:   t.Capabilities,
 		Scope:          t.Scope.ToWire(),
@@ -3214,8 +3187,8 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 	row.Id = full.Id
 	row.Status = full.Status
 	row.Kind = full.Kind
-	row.OriginKind = full.OriginKind
-	row.ResumedByKind = full.ResumedByKind
+	row.Origin = full.Origin
+	row.ResumedBy = full.ResumedBy
 	row.CreatorTaskId = full.CreatorTaskId
 	row.Capabilities = full.Capabilities
 	row.CreatedAt = full.CreatedAt
@@ -3359,18 +3332,18 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *proto
 		respond(st)
 		return
 	}
-	ck := h.lookupClientKind(cid)
+	ck := h.lookupCaller(cid)
 
 	ts := time.Now().Unix()
 	ev := protocol.NotifyEvent{
-		Ts:         uint64(ts),
-		ClientKind: ck,
-		Level:      nr.Level,
-		Origin:     protocol.NotifyOrigin_External,
-		TitleLen:   body.TitleLen,
-		Title:      body.Title,
-		TextLen:    body.TextLen,
-		Text:       body.Text,
+		Ts:       uint64(ts),
+		Client:   ck,
+		Level:    nr.Level,
+		Origin:   protocol.NotifyOrigin_External,
+		TitleLen: body.TitleLen,
+		Title:    body.Title,
+		TextLen:  body.TextLen,
+		Text:     body.Text,
 	}
 	w, isWorker := h.notifyWorkerInfo(conn, p)
 	if isWorker {

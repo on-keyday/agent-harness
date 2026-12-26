@@ -59,7 +59,7 @@ func TestWhoamiConfinedAgent(t *testing.T) {
 
 	// A creator task (the spawner) so we can assert creator propagation.
 	creatorHex := h.Tasks.Create("repo", "creator", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 
 		"")
@@ -68,7 +68,7 @@ func TestWhoamiConfinedAgent(t *testing.T) {
 
 	wantCaps := protocol.Capability_Spawn | protocol.Capability_FileRead
 	childHex := h.Tasks.Create("repo", "child", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, creatorTID, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), creatorTID, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: wantCaps, Scope: authority.Scope{}},
 
 		"")

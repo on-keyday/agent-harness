@@ -109,7 +109,7 @@ func TestWSS_CLIRunnerAndAgentCID(t *testing.T) {
 		}
 	})
 
-	c, err := cli.Dial(context.Background(), cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(context.Background(), cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("cli.Dial(wss): %v", err)
 	}

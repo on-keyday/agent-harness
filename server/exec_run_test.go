@@ -231,18 +231,18 @@ func TestOpenExecRunRefusesEmptyArgv(t *testing.T) {
 // apart: whose it is, and against which task.
 func TestExecRunInfoCarriesOrigin(t *testing.T) {
 	e := &execRun{
-		execID:     3,
-		taskIDHex:  "00112233445566778899aabbccddeeff",
-		argv:       []string{"make", "test"},
-		clientCID:  objproto.MustParseConnectionID("ws:127.0.0.1:8539-7"),
-		clientKind: protocol.ClientKind_Tui,
+		execID:    3,
+		taskIDHex: "00112233445566778899aabbccddeeff",
+		argv:      []string{"make", "test"},
+		clientCID: objproto.MustParseConnectionID("ws:127.0.0.1:8539-7"),
+		caller:    protocol.OperatorOn(protocol.ClientSurface_Tui),
 	}
 	info := execRunInfo(e)
 	if info.ExecId != 3 {
 		t.Errorf("ExecId = %d, want 3", info.ExecId)
 	}
-	if info.OriginKind != protocol.ClientKind_Tui || string(info.OriginCid) != "ws:127.0.0.1:8539-7" {
-		t.Errorf("origin = %v %q, want tui and the cid", info.OriginKind, info.OriginCid)
+	if info.Origin != protocol.OperatorOn(protocol.ClientSurface_Tui) || string(info.OriginCid) != "ws:127.0.0.1:8539-7" {
+		t.Errorf("origin = %v %q, want tui and the cid", info.Origin, info.OriginCid)
 	}
 	if info.Argv.ArgvLen != 2 || string(info.Argv.Argv[1].Arg) != "test" {
 		t.Errorf("argv = %+v, want [make test]", info.Argv)

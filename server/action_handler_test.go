@@ -30,7 +30,7 @@ func newActEnv(t *testing.T, caps protocol.Capability, scope authority.Scope) *a
 	t.Helper()
 	h := newTestHandler(t)
 	h.Actions, _ = LoadActionStore("")
-	e := h.Tasks.Create("/r", "e", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	e := h.Tasks.Create("/r", "e", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope, DelegateCaps: caps, DelegateScope: scope}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9720-1")}
 	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, e), [32]byte{}))
@@ -76,7 +76,7 @@ func (e *actEnv) holder(t *testing.T, creator string, base protocol.ScopeBase, i
 	if creator != "" {
 		c = hexToTaskID(t, creator)
 	}
-	return e.h.Tasks.Create("/r", "h", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, c, "",
+	return e.h.Tasks.Create("/r", "h", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), c, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ExecRun, Scope: runOver(base, id)}, "")
 }
 

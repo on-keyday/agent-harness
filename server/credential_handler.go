@@ -32,7 +32,7 @@ func (h *TaskHandler) handleCredentialIssue(conn ConnHandle, requestID uint32, c
 	withGrantConditions(conn, own.GrantConditionsStreamId, func(err error) {
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error()))
 	}, func(conds protocol.GrantConditions) {
-		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, h.credentialIssue(p, h.lookupClientKind(cid), own, time.Now(), conds))
+		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, h.credentialIssue(p, h.lookupCaller(cid), own, time.Now(), conds))
 	})
 }
 
@@ -162,7 +162,7 @@ func credentialOK(id string, expiresAt time.Time) protocol.CredentialResponse {
 // (D13): a child of the caller, holding at most what the caller may delegate
 // within its scope, counted against its spawn limits. The expiry is the
 // server's clock plus the ttl, never a client's absolute time.
-func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.ClientKind, req *protocol.CredentialIssueRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
+func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.Caller, req *protocol.CredentialIssueRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
 	ttl, refusal := credentialTTL(req.TtlMs)
 	if refusal != nil {
 		return *refusal

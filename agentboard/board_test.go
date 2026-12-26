@@ -172,7 +172,7 @@ func TestBoard_RegisterTaskReseedsSelfTopicOnRunnerChange(t *testing.T) {
 // TestBoard_AttachHostOverridesRegisterTaskSeed pins the sender-attribution
 // property: RegisterTask seeds the task's identity with an EMPTY hostname
 // (it runs at assignment, before the agent has said hello), but the agent's
-// Attach then overwrites it with the real hostname from ClientHello. The send
+// Attach then overwrites it with the real hostname from the handshake. The send
 // path (server agent_handler reads ac.state.Identity() and passes the host to
 // Board.Send) must therefore stamp the real hostname on published messages —
 // the RegisterTask "" seed must never leak into from_hostname. If a future

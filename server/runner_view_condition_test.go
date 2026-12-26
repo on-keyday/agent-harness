@@ -48,7 +48,7 @@ func shownScope(t *testing.T, base protocol.ScopeBase, keys ...ed25519.PublicKey
 // limitedCaller is a task holding runner_view (and extra) over scope.
 func limitedCaller(t *testing.T, h *TaskHandler, cid string, extra protocol.Capability, scope authority.Scope) objproto.ConnectionID {
 	t.Helper()
-	id := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	id := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_RunnerView | extra, Scope: scope}, "")
 	c := objproto.MustParseConnectionID(cid)
 	recordTask(t, h, c, id)
@@ -76,7 +76,7 @@ func TestRunnerViewIsAllNamedOrNone(t *testing.T) {
 	unread.Overrides[0].Cond = &authority.Condition{}
 	otherKind := shownScope(t, 0, keyIn)
 	otherKind.Overrides[0].Cond = runnerOpsScope(t, 0, opsOn{keyIn, []string{"*"}}).Overrides[0].Cond
-	id := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	id := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: shownScope(t, 0, keyIn)}, "")
 	without := objproto.MustParseConnectionID("ws:127.0.0.1:9400-9")
 	recordTask(t, h, without, id)
@@ -343,7 +343,7 @@ func TestAmbiguousOpenUnderARunnerSet(t *testing.T) {
 		r.SetDetached(true)
 		r.SetAgentProfile([]byte(agent))
 		p := pOf(h, cid)
-		return h.handleOpenInteractive(p, p.Held(), &fakeConn{id: cid, nextSendStreamID: 10}, &r, protocol.ClientKind_Agent, "")
+		return h.handleOpenInteractive(p, p.Held(), &fakeConn{id: cid, nextSendStreamID: 10}, &r, protocol.CallerOf(protocol.CallerKind_Agent), "")
 	}
 	both := limitedCaller(t, h, "ws:127.0.0.1:9460-1", protocol.Capability_Spawn, shownScope(t, 0, keyIn, keyOut))
 	if resp, body := open(both, protocol.RunnerSelector{}, ""); resp.Status != protocol.OpenInteractiveStatus_AmbiguousRunner || body == nil || len(body.Candidates) != 2 {

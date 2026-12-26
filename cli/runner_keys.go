@@ -144,7 +144,7 @@ func RunnerUnenrollWith(ctx context.Context, c *Client, prefix string, force boo
 // RunnerEnroll / RunnerKeys / RunnerUnenroll are the short-lived forms for the
 // harness-cli binary: dial, ask, close.
 func RunnerEnroll(ctx context.Context, server objproto.ConnectionID, key ed25519.PublicKey, label string, bound []protocol.TaskID) (protocol.RunnerKeyStatus, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, fmt.Errorf("dial server: %w", err)
 	}
@@ -153,7 +153,7 @@ func RunnerEnroll(ctx context.Context, server objproto.ConnectionID, key ed25519
 }
 
 func RunnerKeys(ctx context.Context, server objproto.ConnectionID) ([]RunnerKeyRow, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, fmt.Errorf("dial server: %w", err)
 	}
@@ -162,7 +162,7 @@ func RunnerKeys(ctx context.Context, server objproto.ConnectionID) ([]RunnerKeyR
 }
 
 func RunnerUnenroll(ctx context.Context, server objproto.ConnectionID, prefix string, force bool) (protocol.RunnerKeyStatus, RunnerUnenrollResult, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, RunnerUnenrollResult{}, fmt.Errorf("dial server: %w", err)
 	}

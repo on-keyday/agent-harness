@@ -80,7 +80,7 @@ func newCredential(t *testing.T, s *server.Server, g authority.Grant) connauth.C
 	}
 	var k [32]byte
 	copy(k[:], pub)
-	id, err := s.Tasks().CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli, g, k, time.Now().Add(time.Hour), "ci")
+	id, err := s.Tasks().CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli), g, k, time.Now().Add(time.Hour), "ci")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func whoami(t *testing.T, cid objproto.ConnectionID) protocol.WhoAmIResponse {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -123,14 +123,17 @@ func TestCredentialBeatsOperatorPSK(t *testing.T) {
 	if r.PrincipalTaskId != cred.TaskID {
 		t.Fatalf("with a credential loaded the principal is %x, want the credential task %x", r.PrincipalTaskId.Id, cred.TaskID.Id)
 	}
-	if r.PrincipalKind != protocol.ClientKind_Credential {
-		t.Fatalf("principal kind = %v, want credential", r.PrincipalKind)
+	if r.Caller.Kind != protocol.CallerKind_Credential {
+		t.Fatalf("principal kind = %v, want credential", r.Caller.Kind)
 	}
 	if r.Capabilities&protocol.Capability_ScheduleEdit != 0 {
 		t.Fatalf("a schedule_run credential holds schedule_edit: %v", r.Capabilities)
 	}
 	if r.Capabilities != protocol.Capability_ScheduleRun {
 		t.Fatalf("caps = %v, want schedule_run only", cli.CapsLabel(r.Capabilities))
+	}
+	if r.Caller.Surface != protocol.ClientSurface_Cli {
+		t.Fatalf("surface = %v, want the cli the handshake named", r.Caller.Surface)
 	}
 	var out bytes.Buffer
 	if err := cli.WriteWhoAmI(&out, r, false); err != nil {
@@ -160,18 +163,18 @@ func TestCredentialBeatsAgentEnv(t *testing.T) {
 	t.Setenv("HARNESS_AUTH_TICKET", strings.Repeat("ef", 16))
 	t.Setenv(connauth.CredentialEnv, cred.Secret())
 
-	kind, tid := connauth.EffectiveClientKind(protocol.ClientKind_Cli)
-	if kind != protocol.ClientKind_Credential || tid != cred.TaskID {
-		t.Fatalf("EffectiveClientKind = (%v, %x), want the credential", kind, tid.Id)
+	kind, tid := connauth.EffectiveCaller()
+	if kind != protocol.CallerKind_Credential || tid != cred.TaskID {
+		t.Fatalf("EffectiveCaller = (%v, %x), want the credential", kind, tid.Id)
 	}
 	r := whoami(t, cid)
-	if r.PrincipalTaskId != cred.TaskID || r.PrincipalKind != protocol.ClientKind_Credential {
-		t.Fatalf("principal = (%v, %x), want the credential task", r.PrincipalKind, r.PrincipalTaskId.Id)
+	if r.PrincipalTaskId != cred.TaskID || r.Caller.Kind != protocol.CallerKind_Credential {
+		t.Fatalf("principal = (%v, %x), want the credential task", r.Caller.Kind, r.PrincipalTaskId.Id)
 	}
 }
 
 func credentialDial(ctx context.Context, cid objproto.ConnectionID) (*cli.Client, error) {
-	return cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	return cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 }
 
 func readCredentialFile(t *testing.T, path string) connauth.Credential {
@@ -302,7 +305,7 @@ func TestCredentialVerbsEndToEnd(t *testing.T) {
 	}
 
 	// --- ls: text and JSON list only credentials.
-	s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	out.Reset()
 	if err := cli.CredentialLsWith(ctx, op, false, &out); err != nil {
 		t.Fatal(err)
@@ -376,7 +379,7 @@ func TestCredentialVerbsEndToEnd(t *testing.T) {
 	}
 	t.Setenv(connauth.CredentialFileEnv, "")
 	// Revoke is a credential verb: it will not cancel another kind of task.
-	taskID := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	taskID := s.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 	if err := cli.CredentialRevokeWith(ctx, op, taskID, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "no such credential within your reach") {
 		t.Fatalf("revoke of an ordinary task: %v", err)
 	}

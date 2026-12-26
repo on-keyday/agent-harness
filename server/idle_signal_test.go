@@ -62,7 +62,7 @@ func newSignalFixture(t *testing.T) *signalFixture {
 	t.Cleanup(board.Close)
 	h := &TaskHandler{Tasks: NewTaskStore(), Sessions: NewSessionRegistry(), Board: board}
 	recordOperator(h, objproto.ConnectionID{})
-	idHex := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	idHex := h.Tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	runner := newFakeStream(t)
 	mux := NewSessionMux(ctx, idHex, protocol.TaskKind_Interactive, runner, NewRingBuffer(4096), SessionHooks{})

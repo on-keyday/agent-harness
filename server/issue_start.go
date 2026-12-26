@@ -111,7 +111,7 @@ type IssueDecideInput struct {
 	Run               RunSpec
 	QueueTimeoutNamed bool
 	Decider           protocol.TaskID // zero = the operator
-	DeciderKind       protocol.ClientKind
+	DeciderCaller     protocol.Caller
 }
 
 // kind is the run's task kind: in.Kind, else interactive.
@@ -305,11 +305,11 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 			return errIssueRefused
 		}
 		i.State, i.CloseReason = protocol.IssueState_Running, protocol.IssueCloseReason_None
-		i.Decision = &IssueDecision{Proposal: in.Proposal, Text: in.Text, Deliver: in.Deliver, ByKind: in.DeciderKind,
+		i.Decision = &IssueDecision{Proposal: in.Proposal, Text: in.Text, Deliver: in.Deliver, ByCaller: in.DeciderCaller,
 			By: deciderHex(in.Decider), At: now, Agent: agent, AgentArgs: args}
 		i.pushTask(taskID, run)
 		i.edited(now)
-		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
+		entry := IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByCaller: in.DeciderCaller,
 			By: deciderHex(in.Decider), TaskID: taskID, Message: "deliver: " + issueDeliverNames[in.Deliver],
 			Agent: agent, AgentArgs: args}
 		if resuming {
@@ -353,14 +353,14 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		u := GrantUpdate{Caps: true, Scope: true, DelegateCaps: true, DelegateScope: true,
 			SpawnDepth: in.SpawnDepthNamed, MaxDescendants: in.MaxDescendantsNamed, To: in.Permit.Grant()}
 		var e TaskEntry
-		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, args, in.Selector, "", protocol.ClientKind_Issue,
+		e, actErr = s.tasks.Resume(in.Permit, in.Permit, taskID, prompt, args, in.Selector, "", protocol.CallerOf(protocol.CallerKind_Issue),
 			u, kind, agent, in.Decider, in.ResumeConversation, spec)
 		if actErr == nil {
 			run = e.Run // another resume may have slipped in since the intent read it
 		}
 	} else {
 		actErr = s.tasks.CreateWithinLimitsID(in.Permit, taskID, repo, prompt,
-			kind, protocol.ClientKind_Issue, in.Decider, in.Selector, args, agent, spec)
+			kind, protocol.CallerOf(protocol.CallerKind_Issue), in.Decider, in.Selector, args, agent, spec)
 	}
 
 	// The outcome. Events may have closed the issue already (a task that ends
@@ -373,7 +373,7 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 				i.popTask()
 			}
 			i.edited(now)
-			i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_StartRefused, At: now, ByKind: in.DeciderKind,
+			i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_StartRefused, At: now, ByCaller: in.DeciderCaller,
 				By: deciderHex(in.Decider), Message: actErr.Error()})
 			return nil
 		})
@@ -430,11 +430,11 @@ func (s *Server) dropIssue(id string, in IssueDecideInput, now time.Time) (strin
 			return errIssueRefused
 		}
 		i.State, i.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_Dropped
-		i.Decision = &IssueDecision{Proposal: -1, Text: in.Text, ByKind: in.DeciderKind, By: deciderHex(in.Decider), At: now}
+		i.Decision = &IssueDecision{Proposal: -1, Text: in.Text, ByCaller: in.DeciderCaller, By: deciderHex(in.Decider), At: now}
 		i.edited(now)
-		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByKind: in.DeciderKind,
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Decided, At: now, ByCaller: in.DeciderCaller,
 			By: deciderHex(in.Decider), Message: "dropped: no task started"})
-		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Closed, At: now, ByKind: in.DeciderKind,
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Closed, At: now, ByCaller: in.DeciderCaller,
 			By: deciderHex(in.Decider)})
 		return nil
 	})

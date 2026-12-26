@@ -365,14 +365,14 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	protocol.TaskControlKind_ScheduleList: NeedNone,
 	protocol.TaskControlKind_ScheduleShow: NeedNone,
 
-	// Retired in A3 (F34): ordinals held, no arm, so a request for either does
+	// Retired (A3, F34; client_hello 2026-12-26): ordinals held, no arm, so a request for one does
 	// not decode and is never dispatched. Classified so every ordinal has a
 	// class.
-	protocol.TaskControlKind_RetiredSubmit:     NeedRetired,
-	protocol.TaskControlKind_RetiredGetTaskLog: NeedRetired,
+	protocol.TaskControlKind_RetiredSubmit:      NeedRetired,
+	protocol.TaskControlKind_RetiredGetTaskLog:  NeedRetired,
+	protocol.TaskControlKind_RetiredClientHello: NeedRetired,
 
-	// The handshake, and a RESPONSE kind that never arrives as a request.
-	protocol.TaskControlKind_ClientHello:      NeedNotRequest,
+	// A RESPONSE kind that never arrives as a request.
 	protocol.TaskControlKind_PermissionDenied: NeedNotRequest,
 
 	// The operator, or a task holding resume over a strict descendant of

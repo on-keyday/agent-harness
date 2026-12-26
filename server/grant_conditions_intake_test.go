@@ -248,7 +248,7 @@ func TestGrantConditionsIntakeCredential(t *testing.T) {
 		t.Run("rekey/"+b.name, func(t *testing.T) {
 			h := newTestHandler(t)
 			_, oldKey := newCredentialKey(t)
-			id, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.ClientKind_Cli,
+			id, err := h.Tasks.CreateCredential(protocol.TaskID{}, protocol.OperatorOn(protocol.ClientSurface_Cli),
 				authority.Grant{Caps: protocol.Capability_ForwardLocal | protocol.Capability_ExecRun}, oldKey, time.Now().Add(time.Hour), "")
 			if err != nil {
 				t.Fatal(err)
@@ -310,12 +310,12 @@ func TestGrantConditionsIntakeSetCaps(t *testing.T) {
 					DelegateCaps: protocol.Capability_All, DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}}
 				parent := protocol.TaskID{}
 				if by == "task" {
-					p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+					p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 						protocol.RunnerSelector{}, nil, all, "")
 					parent = hexToTaskID(t, p)
 					h.recordIdentity(fc.ConnectionID(), h.connGenOf(fc.ConnectionID()), gate.TaskIdentity(parent, [32]byte{}))
 				}
-				target := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, parent, "",
+				target := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), parent, "",
 					protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ForwardLocal | protocol.Capability_ExecRun}, "")
 				r := setCapsWith(t, h, b.conn(fc, ""), fc, target, b)
 				e, _ := h.Tasks.Get(target)
@@ -411,7 +411,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 		}}},
 		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Global}}
 	caller := func(t *testing.T, h *TaskHandler, fc *fakeConn) string {
-		p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		p := h.Tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 			protocol.RunnerSelector{}, nil, callerGrant, "")
 		h.recordIdentity(fc.ConnectionID(), h.connGenOf(fc.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, p), [32]byte{}))
 		return p
@@ -439,7 +439,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 		h := newTestHandler(t)
 		fc := gcOpConn(h, 9732)
 		p := caller(t, h, fc)
-		target := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, hexToTaskID(t, p), "",
+		target := h.Tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), hexToTaskID(t, p), "",
 			protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ForwardLocal}, "")
 		if r := setCapsWith(t, h, wide.conn(fc, ""), fc, target, wide); r.Status != protocol.SetCapsStatus_InvalidScope || !strings.Contains(string(r.Message), "wider") {
 			t.Fatalf("status %v (%s), want invalid_scope (a task's grantFor refusal)", r.Status, r.Message)

@@ -139,7 +139,7 @@ func (h *TaskHandler) beginRegisterPortForward(p gate.Permit[gate.Condition], co
 		clientCID:      cid,
 		clientGen:      h.connGenFor(conn),
 		run:            task.Run,
-		clientKind:     h.lookupClientKind(cid),
+		caller:         h.lookupCaller(cid),
 		bindAddr:       string(req.BindAddr),
 		bindPort:       req.BindPort,
 		targetHost:     string(req.TargetHost),

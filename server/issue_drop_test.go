@@ -23,7 +23,7 @@ func TestDropClosesWithoutStartingATask(t *testing.T) {
 
 	// No Permit: a drop mints no authority.
 	in := IssueDecideInput{Proposal: -1, Text: "already fixed on main", Drop: true,
-		Decider: taskIDFromHex(decider), DeciderKind: protocol.ClientKind_Agent}
+		Decider: taskIDFromHex(decider), DeciderCaller: protocol.CallerOf(protocol.CallerKind_Agent)}
 	taskHex, st, msg := s.decideIssue(id, in)
 	if st != protocol.IssueStatus_Ok || taskHex != "" {
 		t.Fatalf("drop = %q, %v, %q; want ok and no task", taskHex, st, msg)
@@ -42,7 +42,7 @@ func TestDropClosesWithoutStartingATask(t *testing.T) {
 		t.Errorf("%d tasks after a drop, %d before", after, before)
 	}
 	wantKinds(t, i, protocol.IssueHistoryKind_Decided, protocol.IssueHistoryKind_Closed)
-	wantDecider(t, i, decider, protocol.ClientKind_Agent)
+	wantDecider(t, i, decider, protocol.CallerOf(protocol.CallerKind_Agent))
 }
 
 func TestDropRefusals(t *testing.T) {
@@ -192,7 +192,7 @@ func TestIssueDropByTheFiler(t *testing.T) {
 	if len(e.decided) != 1 || !e.decided[0].Drop {
 		t.Fatalf("decides = %+v, want one drop", e.decided)
 	}
-	if in := e.decided[0]; hex.EncodeToString(in.Decider.Id[:]) != filer || in.DeciderKind != protocol.ClientKind_Agent {
-		t.Errorf("decider = %x kind %v, want the filer and agent", in.Decider.Id, in.DeciderKind)
+	if in := e.decided[0]; hex.EncodeToString(in.Decider.Id[:]) != filer || in.DeciderCaller.Kind != protocol.CallerKind_Agent {
+		t.Errorf("decider = %x kind %v, want the filer and agent", in.Decider.Id, in.DeciderCaller)
 	}
 }

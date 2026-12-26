@@ -38,7 +38,7 @@ func TestRegistrationRefusedWhenKeyRecordIsGone(t *testing.T) {
 // when that runner is the only one serving the repo.
 func TestScheduleOnBoundTaskAcceptsItsBoundRunner(t *testing.T) {
 	e := newSchedEnv(t)
-	taskHex := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	taskHex := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead}, "claude")
 	e.h.Tasks.Assign(taskHex, testRunnerID("RB"), RunnerHost{}, "/wt", nil, false)
 	e.h.Tasks.Finish(taskHex, 0, nil)

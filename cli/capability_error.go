@@ -38,7 +38,7 @@ type CapabilityDeniedError struct {
 // BeginTaskControl) attach the same Remedy. caller and self are what this
 // connection announced itself as: the kind, and the task an agent or a
 // credential acts as.
-func newCapabilityDeniedError(pd *protocol.PermissionDeniedResponse, caller protocol.ClientKind, self protocol.TaskID) *CapabilityDeniedError {
+func newCapabilityDeniedError(pd *protocol.PermissionDeniedResponse, caller protocol.CallerKind, self protocol.TaskID) *CapabilityDeniedError {
 	return &CapabilityDeniedError{
 		RequestedKind: pd.RequestedKind,
 		RequiredCap:   pd.RequiredCap,
@@ -60,10 +60,10 @@ func newCapabilityDeniedError(pd *protocol.PermissionDeniedResponse, caller prot
 // When the server recorded the refusal as a caps request (recorded non-zero,
 // caps-request spec D14), the operator already sees it: the remedy says so and
 // names `caps request` to add a reason, instead of the chat.operator message.
-func capabilityRemedy(required, recorded protocol.Capability, caller protocol.ClientKind, self protocol.TaskID) string {
+func capabilityRemedy(required, recorded protocol.Capability, caller protocol.CallerKind, self protocol.TaskID) string {
 	id := hex.EncodeToString(self.Id[:])
 	hint := resumeFirstHint(required, recorded, caller)
-	if recorded != 0 && (caller == protocol.ClientKind_Agent || caller == protocol.ClientKind_Credential) {
+	if recorded != 0 && (caller.ActsAsTask()) {
 		bit := CapsLabel(recorded)
 		return hint + "Recorded for the operator as a pending caps request for " + bit + " (nothing is granted until it is approved). " +
 			`To say why: harness-cli caps request --caps ` + bit + ` --reason "<what you need it for>"; ` +
@@ -72,12 +72,13 @@ func capabilityRemedy(required, recorded protocol.Capability, caller protocol.Cl
 	grant := fmt.Sprintf("harness-cli caps set %s --caps <current caps>,%s (harness-cli whoami prints the current caps)",
 		id, wantedCaps(required))
 	switch caller {
-	case protocol.ClientKind_Agent:
+	case protocol.CallerKind_Agent:
 		return hint + "This task cannot grant itself a capability. Ask the operator: " +
 			`harness-cli agent send --topic chat.operator --data "<what you need it for>", ` +
 			"so the operator can run " + grant
-	case protocol.ClientKind_Credential:
-		return "A credential cannot grant itself a capability. The operator can grant it: " + grant
+	case protocol.CallerKind_Credential:
+		return "A credential cannot grant itself a capability. To ask for it: harness-cli caps request --caps " +
+			wantedCaps(required) + `, or the operator can grant it: ` + grant
 	}
 	return ""
 }
@@ -87,8 +88,8 @@ func capabilityRemedy(required, recorded protocol.Capability, caller protocol.Cl
 // that has ended can usually be resumed instead, which needs resume and creates
 // nothing, so it needs neither spawn nor room under the spawn limits. An agent
 // told only to ask the operator does so without looking (2026-12-14).
-func resumeFirstHint(required, recorded protocol.Capability, caller protocol.ClientKind) string {
-	if caller != protocol.ClientKind_Agent || (required|recorded)&protocol.Capability_Spawn == 0 {
+func resumeFirstHint(required, recorded protocol.Capability, caller protocol.CallerKind) string {
+	if caller != protocol.CallerKind_Agent || (required|recorded)&protocol.Capability_Spawn == 0 {
 		return ""
 	}
 	return "Before asking: if an ended task of yours can do this, resume it instead (`session new -d --resume <id>`, " +

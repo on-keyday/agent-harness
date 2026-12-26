@@ -106,7 +106,7 @@ func TestRestorableReportsOkWhenTheWALWasActuallyRead(t *testing.T) {
 	// failures above.
 	s, _, dir := walStore(t)
 	path := filepath.Join(dir, "events.log")
-	id := s.Create("/repo", "kept", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.Create("/repo", "kept", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()},
 		"")
 

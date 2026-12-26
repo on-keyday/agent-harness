@@ -105,7 +105,7 @@ func EditRunnerRootsWith(ctx context.Context, c *Client, target string, e protoc
 
 // EditRunnerRoots is the short-lived form for the harness-cli binary.
 func EditRunnerRoots(ctx context.Context, server objproto.ConnectionID, target string, e protocol.RootsEdit) (protocol.RootsEditStatus, RootsEditResult, error) {
-	c, err := Dial(ctx, server, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, server, protocol.ClientSurface_Cli)
 	if err != nil {
 		return 0, RootsEditResult{}, fmt.Errorf("dial server: %w", err)
 	}

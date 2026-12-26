@@ -50,7 +50,7 @@ func TestOneshotOpenRelaysBit(t *testing.T) {
 	rc := oneshotRunner(h, "A", true)
 	oi := withOneshot(detachedOpen(40, 120))
 	oi.SetAgentProfile([]byte("claude"))
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.ClientKind_Cli, "answer this")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), "answer this")
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("status %v %q", resp.Status, resp.ErrorMsg)
 	}
@@ -67,7 +67,7 @@ func TestOneshotOpenNeedsPrompt(t *testing.T) {
 	oneshotRunner(h, "A", true)
 	fg := withOneshot(detachedOpen(40, 120))
 	fg.SetAgentProfile([]byte("claude"))
-	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.ClientKind_Cli, ""); resp.Status != protocol.OpenInteractiveStatus_PromptRequired {
+	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.OperatorOn(protocol.ClientSurface_Cli), ""); resp.Status != protocol.OpenInteractiveStatus_PromptRequired {
 		t.Fatalf("foreground without a prompt: %v", resp.Status)
 	}
 	// A background open already needs one; the rule holds there too.
@@ -83,7 +83,7 @@ func TestOneshotOpenSkipsRunnersWithoutHelloBit(t *testing.T) {
 	old := oneshotRunner(h, "OL", false)
 	fg := withOneshot(detachedOpen(40, 120))
 	fg.SetAgentProfile([]byte("claude"))
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.ClientKind_Cli, "p")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.OperatorOn(protocol.ClientSurface_Cli), "p")
 	if resp.Status != protocol.OpenInteractiveStatus_ProfileUnavailable {
 		t.Fatalf("foreground on an old runner only: %v, want profile_unavailable", resp.Status)
 	}
@@ -130,7 +130,7 @@ func TestOneshotFlagSurvivesReplay(t *testing.T) {
 	}
 	store := NewTaskStore()
 	store.SetWAL(w)
-	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id, err := store.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "claude",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour}})
 	if err != nil {
@@ -169,7 +169,7 @@ func TestOneshotFlagSurvivesReplay(t *testing.T) {
 func TestListCarriesOneshot(t *testing.T) {
 	h := newTestHandler(t)
 	mk := func(kind protocol.TaskKind) string {
-		id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", kind, protocol.ClientKind_Cli,
+		id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "p", kind, protocol.OperatorOn(protocol.ClientSurface_Cli),
 			protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "claude",
 			RunSpec{Mode: protocol.RunMode_Foreground})
 		if err != nil {
@@ -204,7 +204,7 @@ func TestListCarriesOneshot(t *testing.T) {
 func TestTaskEventCarriesOneshot(t *testing.T) {
 	s := New(Config{})
 	getEvents := captureTaskEvents(s, topics.TasksStatus())
-	oneID, err := s.tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	oneID, err := s.tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "claude",
 		RunSpec{Mode: protocol.RunMode_Foreground})
 	if err != nil {

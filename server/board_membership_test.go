@@ -32,7 +32,7 @@ func membershipStatus(t *testing.T, resp protocol.TaskControlResponse) protocol.
 func TestBoardMembership_Operator(t *testing.T) {
 	h, conn, _ := retainHandler(t, nil)
 	none := protocol.Capability_None
-	target := hexToTaskID(t, h.Tasks.Create("repo", "", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	target := hexToTaskID(t, h.Tasks.Create("repo", "", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: none, Scope: authority.Scope{}}, "bash"))
 	st := h.Board.Attach(protocol.RunnerID{}, target, "h", "bash")
 

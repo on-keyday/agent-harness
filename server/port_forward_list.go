@@ -115,7 +115,7 @@ func portForwardInfo(pf *portForward) protocol.PortForwardInfo {
 	info.BindPort = pf.bindPort
 	info.SetTargetHost([]byte(pf.targetHost))
 	info.TargetPort = pf.targetPort
-	info.OriginKind = pf.clientKind
+	info.Origin = pf.caller
 	info.SetOriginCid([]byte(pf.clientCID.String()))
 	info.ClientEndpoint = pf.clientEndpoint
 	info.Protocol = pf.protocolKind

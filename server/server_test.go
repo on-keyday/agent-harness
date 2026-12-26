@@ -19,7 +19,7 @@ func mustParseCID(t *testing.T, s string) objproto.ConnectionID {
 func TestRestartCancelsDetached(t *testing.T) {
 	s := New(Config{})
 
-	taskID := s.tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	taskID := s.tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	s.tasks.Assign(taskID, testRunnerID("runner-1"), RunnerHost{}, "/wt", nil, false)
 	if err := s.tasks.SetDetached(taskID); err != nil {
 		t.Fatalf("SetDetached: %v", err)

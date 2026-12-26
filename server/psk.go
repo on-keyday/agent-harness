@@ -15,11 +15,10 @@ import (
 // pskDispatchIdentity records identity from the embedded hello in an accepted
 // PskAuthRequest without sending a redundant wire response.
 //
-// Client role: calls d.RecordClientIdentity directly (no TaskControlResponse —
-// the gate's PskAuthResponse{ok} is the sole client handshake ack). If
-// RecordClientIdentity is not wired (nil), falls back to re-dispatch via the
-// TaskControl wire path (old behaviour; still correct for tests that do not wire
-// the field, though it emits an extra TaskControlResponse which legacy clients tolerate).
+// Operator and agent roles: call the recorders directly (no TaskControlResponse
+// — the gate's PskAuthResponse{ok} is the sole client handshake ack). With no
+// recorder wired the connection is closed: it would stay authenticated as
+// nothing.
 //
 // Credential role: records the credential task as the connection's principal
 // (d.RecordCredentialIdentity), bound to credKey — the public key the gate
@@ -40,23 +39,20 @@ import (
 //	runner_hello → [0x43] + RunnerMessage{Kind:Hello, hello}
 func pskDispatchIdentity(d *Dispatcher, conn ConnHandle, req *protocol.PskAuthRequest, credKey [32]byte) bool {
 	switch req.Role {
-	case protocol.AuthRole_Client:
-		hello := req.ClientHello()
-		if hello == nil {
+	case protocol.AuthRole_Operator:
+		a := req.OperatorAuth()
+		if a == nil || d.RecordOperatorIdentity == nil {
 			return false
 		}
-		if d.RecordClientIdentity != nil {
-			return d.RecordClientIdentity(conn.ConnectionID(), conn, hello) == protocol.ClientHelloStatus_Ok
-		}
-		tcReq := protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ClientHello}}
-		tcReq.SetClientHello(*hello)
-		data, err := tcReq.Append([]byte{byte(appwire.AppKind_TaskControl)})
-		if err != nil {
-			slog.Error("pskDispatchIdentity: encode TaskControlRequest failed", "err", err)
-			return false
-		}
-		d.Dispatch(conn, data)
+		d.RecordOperatorIdentity(conn.ConnectionID(), conn, a.Surface)
 		return true
+
+	case protocol.AuthRole_Agent:
+		a := req.AgentAuth()
+		if a == nil || d.RecordAgentIdentity == nil {
+			return false
+		}
+		return d.RecordAgentIdentity(conn.ConnectionID(), conn, a) == protocol.ClientHelloStatus_Ok
 
 	case protocol.AuthRole_Runner:
 		a := req.RunnerAuth()
@@ -78,24 +74,23 @@ func pskDispatchIdentity(d *Dispatcher, conn ConnHandle, req *protocol.PskAuthRe
 		if a == nil || d.RecordCredentialIdentity == nil {
 			return false
 		}
-		return d.RecordCredentialIdentity(conn.ConnectionID(), conn, a.TaskId, credKey) == protocol.ClientHelloStatus_Ok
+		return d.RecordCredentialIdentity(conn.ConnectionID(), conn, a.TaskId, a.Surface, credKey) == protocol.ClientHelloStatus_Ok
 	}
 	return false
 }
 
 // pskGate enforces the merged authentication + identity handshake on each
 // connection. The first message must be [0x45]+PskAuthRequest (brgen-encoded),
-// and what it must prove depends on the role and kind:
-//   - an operator kind (cli/tui/webui): a binder keyed by the operator PSK
+// and what it must prove depends on the role:
+//   - role=operator: a binder keyed by the operator PSK
 //     (nothing when none is configured: --dangerously-permit-no-operator-psk);
-//   - role=client, kind=agent: a binder keyed by the task's ticket (TicketFor);
+//   - role=agent: a binder keyed by the task's ticket (TicketFor);
 //   - role=runner: an Ed25519 signature by an enrolled key (RunnerAuth);
 //   - role=credential: an Ed25519 signature by the key stored on a live
 //     credential task (CredentialAuth, credential-tasks D4).
 //
-// The two roles every binary spoke before runner enrollment (AuthRole 0 and 1)
-// are gone: a request carrying one decodes to no arm and is refused
-// no_identity, which a runner retries.
+// Retired roles (AuthRole 0 to 2) and role=data_plane, which only a runner's
+// listener takes, are refused no_identity, which a client retries.
 //
 // An identity is required in every case.
 //
@@ -125,17 +120,16 @@ type pskGate struct {
 	runnerKeys *RunnerKeyStore
 	// cid names the connection in the gate's own log lines.
 	cid string
-	// operatorPSK is the secret operator-surface connections (kind=cli/tui/
-	// webui, i.e. anything but agent) must prove via the binder. It is NEVER
-	// injected into agent task environments, so an in-task agent cannot forge
-	// an operator binder and thus cannot claim operator authority by sending
-	// an operator kind. Empty only under --dangerously-permit-no-operator-psk.
+	// operatorPSK is the secret a role=operator connection must prove via the
+	// binder. It is NEVER injected into agent task environments, so an in-task
+	// agent cannot forge an operator binder and thus cannot claim operator
+	// authority by sending that role. Empty only under --dangerously-permit-no-operator-psk.
 	operatorPSK []byte
 	// serverKey signs every PskAuthResponse so a client holding the public
 	// half can tell this server from an impostor. server.New guarantees one.
 	serverKey ed25519.PrivateKey
-	// TicketFor is the ticket a role=client agent's binder must be keyed by.
-	// nil (test wiring without a Board) refuses every role=client agent.
+	// TicketFor is the ticket a role=agent binder must be keyed by.
+	// nil (test wiring without a Board) refuses every role=agent.
 	TicketFor func(rid protocol.RunnerID, tid protocol.TaskID) ([16]byte, bool)
 	// CredentialFor is a credential task's stored public key and what it is
 	// good for at now (TaskStore.CredentialLive). nil refuses every
@@ -165,18 +159,23 @@ func (g *pskGate) RefuseIdentity() {
 	g.identityRefused = true
 }
 
-// Role is the authenticated role: AuthRole_Client, AuthRole_Runner or
-// AuthRole_Credential. Meaningful only once Authed.
+// Role is the authenticated role: AuthRole_Operator, _Agent, _Credential or
+// _Runner. Meaningful only once Authed.
 func (g *pskGate) Role() protocol.AuthRole { return g.role }
 
-// agentBinderOK checks a role=client agent's binder against the ticket the
+// issuesTaskControl reports whether r is a client's role: one that may ask the
+// server for things, as opposed to a runner's.
+func issuesTaskControl(r protocol.AuthRole) bool {
+	return r == protocol.AuthRole_Operator || r == protocol.AuthRole_Agent || r == protocol.AuthRole_Credential
+}
+
+// agentBinderOK checks a role=agent binder against the ticket the
 // board holds for its (runner, task).
-func (g *pskGate) agentBinderOK(hello *protocol.ClientHello, binder, transcript []byte) bool {
-	info := hello.AgentInfo()
-	if info == nil || g.TicketFor == nil {
+func (g *pskGate) agentBinderOK(auth *protocol.AgentAuth, binder, transcript []byte) bool {
+	if g.TicketFor == nil {
 		return false
 	}
-	ticket, ok := g.TicketFor(info.RunnerId, info.TaskId)
+	ticket, ok := g.TicketFor(auth.Info.RunnerId, auth.Info.TaskId)
 	if !ok {
 		return false
 	}
@@ -208,21 +207,19 @@ func (g *pskGate) Rejected() (protocol.PskAuthStatus, bool) { return g.rejected,
 // only clients and credentials issue task control and only runners report
 // task state. A credential speaks task control as a client with a principal
 // does: what it may do is its task's caps and scope, checked per request.
-// Hello messages belong exclusively to the initial handshake: accepting
+// A runner's hello belongs exclusively to the initial handshake: accepting
 // another one would let a peer replace its authenticated identity on the same
-// connection.
+// connection. A client has no message that says who it is outside the
+// handshake.
 func (g *pskGate) AllowsMessage(data []byte) bool {
 	if !g.authed || len(data) == 0 {
 		return false
 	}
 	switch appwire.AppKind(data[0]) {
 	case appwire.AppKind_Pubsub, appwire.AppKind_Telemetry:
-		return g.role == protocol.AuthRole_Client || g.role == protocol.AuthRole_Runner ||
-			g.role == protocol.AuthRole_Credential
+		return issuesTaskControl(g.role) || g.role == protocol.AuthRole_Runner
 	case appwire.AppKind_TaskControl:
-		// TaskControlRequest starts with a one-byte TaskControlKind.
-		return (g.role == protocol.AuthRole_Client || g.role == protocol.AuthRole_Credential) && len(data) > 1 &&
-			protocol.TaskControlKind(data[1]) != protocol.TaskControlKind_ClientHello
+		return issuesTaskControl(g.role) && len(data) > 1
 	case appwire.AppKind_RunnerControl:
 		// RunnerMessage starts with a one-byte RunnerMessageType.
 		return g.role == protocol.AuthRole_Runner && len(data) > 1 &&
@@ -230,21 +227,6 @@ func (g *pskGate) AllowsMessage(data []byte) bool {
 	default:
 		return false
 	}
-}
-
-// binderKey selects the secret a binder must prove: the operator PSK, for
-// operator-surface clients (kind cli/tui/webui). Nothing else proves a shared
-// secret: an agent's binder is keyed by its ticket (agentBinderOK) and a
-// runner signs (RunnerAuth). nil = no binder to check; with no operator PSK
-// configured (--dangerously-permit-no-operator-psk) operator surfaces prove
-// nothing.
-func (g *pskGate) binderKey(req *protocol.PskAuthRequest) []byte {
-	if req.Role == protocol.AuthRole_Client {
-		if h := req.ClientHello(); h != nil && h.Kind != protocol.ClientKind_Agent {
-			return g.operatorPSK
-		}
-	}
-	return nil
 }
 
 // respond encodes and sends [AppKind_PskAuth] + PskAuthResponse{status, sig}.
@@ -277,7 +259,7 @@ func (g *pskGate) respond(sendFn func([]byte), transcript []byte, status protoco
 //
 // Processing order (load-bearing per spec):
 //  1. Decode PskAuthRequest
-//  2. Binder verification (before any identity action); for kind=agent this
+//  2. Binder verification (before any identity action); for role=agent this
 //     is the ticket check, for role=runner the signature and enrollment (2b),
 //     for role=credential the signature and the credential's state (2c)
 //  3. Identity required (fail-closed)
@@ -317,21 +299,22 @@ func (g *pskGate) Check(
 		return true, true, nil
 	}
 
-	// Step 2: Binder verification (before any identity action). binderKey
-	// names the secret an operator kind proves (the operator PSK, which no
-	// agent holds); nil means there is no binder to check, and the identity
-	// handshake still runs.
-	// role=client, kind=agent: the binder is keyed by the task's ticket, so
-	// proving it IS the ticket check. A wrong or missing ticket is bad_ticket.
-	if hello := req.ClientHello(); req.Role == protocol.AuthRole_Client && hello != nil && hello.Kind == protocol.ClientKind_Agent {
-		if !g.agentBinderOK(hello, req.Binder, transcript) {
-			g.respond(sendFn, transcript, protocol.PskAuthStatus_BadTicket)
-			return true, true, nil
+	// Step 2: the proof, before any identity action; one case per role. The
+	// binder of an agent is keyed by its task's ticket, so proving it IS the
+	// ticket check. With no operator PSK configured
+	// (--dangerously-permit-no-operator-psk) the operator proves nothing.
+	switch req.Role {
+	case protocol.AuthRole_Operator:
+		if len(g.operatorPSK) > 0 {
+			expected, err := connauth.ComputePSKBinder(g.operatorPSK, transcript)
+			if err != nil || subtle.ConstantTimeCompare(req.Binder, expected) != 1 {
+				g.respond(sendFn, transcript, protocol.PskAuthStatus_BadPsk)
+				return true, true, nil
+			}
 		}
-	} else if key := g.binderKey(&req); len(key) > 0 {
-		expected, err := connauth.ComputePSKBinder(key, transcript)
-		if err != nil || subtle.ConstantTimeCompare(req.Binder, expected) != 1 {
-			g.respond(sendFn, transcript, protocol.PskAuthStatus_BadPsk)
+	case protocol.AuthRole_Agent:
+		if auth := req.AgentAuth(); auth == nil || !g.agentBinderOK(auth, req.Binder, transcript) {
+			g.respond(sendFn, transcript, protocol.PskAuthStatus_BadTicket)
 			return true, true, nil
 		}
 	}
@@ -397,12 +380,14 @@ func (g *pskGate) Check(
 	// Step 3: Identity required (fail-closed).
 	// At least one role+hello must be present.
 	switch req.Role {
-	case protocol.AuthRole_Client:
-		if req.ClientHello() == nil {
-			slog.Warn("pskGate: client role but ClientHello is nil (identity required)")
+	case protocol.AuthRole_Operator:
+		if req.OperatorAuth() == nil {
+			slog.Warn("pskGate: operator role with no OperatorAuth (identity required)")
 			g.respond(sendFn, transcript, protocol.PskAuthStatus_NoIdentity)
 			return true, true, nil
 		}
+	case protocol.AuthRole_Agent:
+		// Step 2 proved the task's ticket: the identity is that task.
 	case protocol.AuthRole_Runner:
 		// Step 2b has refused a request with no RunnerAuth.
 		rh := &req.RunnerAuth().Hello
@@ -427,7 +412,7 @@ func (g *pskGate) Check(
 	case protocol.AuthRole_Credential:
 		// Step 2c proved the task id: the identity is that task.
 	default:
-		// Unknown role — fail-closed.
+		// Unknown role, or data_plane, which is a runner's — fail-closed.
 		slog.Warn("pskGate: unknown role", "role", req.Role)
 		g.respond(sendFn, transcript, protocol.PskAuthStatus_NoIdentity)
 		return true, true, nil

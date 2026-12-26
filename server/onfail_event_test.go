@@ -45,7 +45,7 @@ func captureTaskEvents(s *Server, topic string) func() []protocol.TaskStatusEven
 func detachedTask(t *testing.T, s *Server) string {
 	t.Helper()
 	id := s.tasks.Create("/repo", "work", protocol.TaskKind_Interactive,
-		protocol.ClientKind_Unspecified, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 
 		"")

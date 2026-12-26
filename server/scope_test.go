@@ -23,7 +23,7 @@ func TestSetCapsRewritesRunningTaskAndPersistsBoth(t *testing.T) {
 	s := NewTaskStore()
 	s.SetWAL(wal)
 
-	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	id := s.Create("/repo", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 

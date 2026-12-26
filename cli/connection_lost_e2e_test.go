@@ -18,16 +18,16 @@ import (
 // before the server is stopped.
 func TestServerStopEndsALongPollWithConnectionLost(t *testing.T) {
 	e, peerCID := startOperatorServerE2E(t)
-	taskID := e.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+	taskID := e.Tasks().Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	waiter, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	waiter, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer waiter.Close()
-	observer, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	observer, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}

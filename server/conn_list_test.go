@@ -93,20 +93,20 @@ func TestConnList_JoinAndRoles(t *testing.T) {
 	s := makeTestServer(t)
 	now := time.Now()
 
-	// (i) CLI conn — record ClientHello kind=Cli
+	// (i) CLI conn — an operator on the CLI
 	cliCID := addActiveConn(s, "ws:127.0.0.1:9100-1", now)
-	s.taskHandler.clientKinds = map[objproto.ConnectionID]protocol.ClientKind{
-		cliCID: protocol.ClientKind_Cli,
+	s.taskHandler.callers = map[objproto.ConnectionID]protocol.Caller{
+		cliCID: protocol.OperatorOn(protocol.ClientSurface_Cli),
 	}
 
-	// (ii) Agent conn — record ClientHello kind=Agent with a principal task
+	// (ii) Agent conn — an agent with a principal task
 	agentCID := addActiveConn(s, "ws:127.0.0.1:9100-2", now)
 	var principalID protocol.TaskID
 	copy(principalID.Id[:], []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
 	agentTaskID := hex.EncodeToString(principalID.Id[:])
-	s.tasks.Create("/repo", "agent-task", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	s.tasks.Create("/repo", "agent-task", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	// Override the auto-generated ID with our known principal:
-	s.taskHandler.clientKinds[agentCID] = protocol.ClientKind_Agent
+	s.taskHandler.callers[agentCID] = protocol.CallerOf(protocol.CallerKind_Agent)
 	s.taskHandler.recordIdentity(agentCID, s.taskHandler.connGenOf(agentCID), gate.TaskIdentity(principalID, [32]byte{}))
 	_ = agentTaskID
 
@@ -123,7 +123,7 @@ func TestConnList_JoinAndRoles(t *testing.T) {
 		Conn:             stubConn{},
 	})
 
-	// (iv) Unidentified conn — no ClientHello, not in runner registry
+	// (iv) Unidentified conn — no handshake, not in runner registry
 	_ = addActiveConn(s, "ws:127.0.0.1:9100-4", now)
 
 	infos := s.ConnList(operatorConnView) // operator + globalView
@@ -201,13 +201,13 @@ func TestConnList_SubtreeGating(t *testing.T) {
 
 	// Create tasks P, C, G in TaskStore.
 	var pidTask, cidTask, gidTask, otherTask protocol.TaskID
-	pHex := s.tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	pHex := s.tasks.Create("/r", "p", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	copyHexToID(t, pHex, &pidTask)
-	cHex := s.tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, pidTask, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
+	cHex := s.tasks.Create("/r", "c", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), pidTask, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	copyHexToID(t, cHex, &cidTask)
-	gHex := s.tasks.Create("/r", "g", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, cidTask, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
+	gHex := s.tasks.Create("/r", "g", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), cidTask, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	copyHexToID(t, gHex, &gidTask)
-	otherHex := s.tasks.Create("/r", "other", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	otherHex := s.tasks.Create("/r", "other", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
 	copyHexToID(t, otherHex, &otherTask)
 
 	// Agent conn with principal=P
@@ -229,10 +229,10 @@ func TestConnList_SubtreeGating(t *testing.T) {
 
 	// CLI conn (no principal, not an agent)
 	cliCID := addActiveConn(s, "ws:127.0.0.1:9200-5", now)
-	if s.taskHandler.clientKinds == nil {
-		s.taskHandler.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
+	if s.taskHandler.callers == nil {
+		s.taskHandler.callers = make(map[objproto.ConnectionID]protocol.Caller)
 	}
-	s.taskHandler.clientKinds[cliCID] = protocol.ClientKind_Cli
+	s.taskHandler.callers[cliCID] = protocol.OperatorOn(protocol.ClientSurface_Cli)
 
 	// Unidentified conn
 	_ = addActiveConn(s, "ws:127.0.0.1:9200-6", now)
@@ -286,10 +286,10 @@ func TestHandleListConns_StreamPattern(t *testing.T) {
 
 	// Add one identified CLI conn.
 	cliCID := addActiveConn(s, "ws:127.0.0.1:9300-1", now)
-	if s.taskHandler.clientKinds == nil {
-		s.taskHandler.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
+	if s.taskHandler.callers == nil {
+		s.taskHandler.callers = make(map[objproto.ConnectionID]protocol.Caller)
 	}
-	s.taskHandler.clientKinds[cliCID] = protocol.ClientKind_Cli
+	s.taskHandler.callers[cliCID] = protocol.OperatorOn(protocol.ClientSurface_Cli)
 
 	// Wire ConnListFn (normally done by Server.New; makeTestServer does it too).
 
@@ -362,10 +362,10 @@ func copyHexToID(t *testing.T, hexStr string, out *protocol.TaskID) {
 
 func recordAgent(s *Server, cidStr string, principal protocol.TaskID) {
 	cid := objproto.MustParseConnectionID(cidStr)
-	if s.taskHandler.clientKinds == nil {
-		s.taskHandler.clientKinds = make(map[objproto.ConnectionID]protocol.ClientKind)
+	if s.taskHandler.callers == nil {
+		s.taskHandler.callers = make(map[objproto.ConnectionID]protocol.Caller)
 	}
-	s.taskHandler.clientKinds[cid] = protocol.ClientKind_Agent
+	s.taskHandler.callers[cid] = protocol.CallerOf(protocol.CallerKind_Agent)
 	s.taskHandler.recordIdentity(cid, s.taskHandler.connGenOf(cid), gate.TaskIdentity(principal, [32]byte{}))
 }
 
@@ -399,11 +399,11 @@ func TestConnList_RunnerConnCarriesItsIdentityAndJoinsToAssignedTasks(t *testing
 	// A non-runner conn, to pin that the field is absent rather than defaulted
 	// to whatever runner happens to be registered.
 	cliCID := addActiveConn(s, "ws:127.0.0.1:9200-2", now)
-	s.taskHandler.clientKinds = map[objproto.ConnectionID]protocol.ClientKind{
-		cliCID: protocol.ClientKind_Cli,
+	s.taskHandler.callers = map[objproto.ConnectionID]protocol.Caller{
+		cliCID: protocol.OperatorOn(protocol.ClientSurface_Cli),
 	}
 
-	taskID := s.tasks.Create("/repo", "work", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli,
+	taskID := s.tasks.Create("/repo", "work", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}},
 		"")
 

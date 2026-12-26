@@ -16,7 +16,7 @@ import (
 // connection. It mirrors server/psk.go's pskGate.Check in ORDER — decode,
 // verify the binder before any identity action, require an identity,
 // fail-closed on anything unexpected — but not in scope: the server's gate
-// admits every client kind and both roles, this one admits exactly one thing.
+// admits every other role, this one admits exactly one thing.
 // Everything else is refused, which is why it is not a second copy of the
 // server's policy.
 //
@@ -34,17 +34,17 @@ func checkDataPlaneHello(data, transcript []byte, grants *grantStore) (protocol.
 		return none, protocol.PskAuthStatus_NoIdentity
 	}
 	var req protocol.PskAuthRequest
-	if err := req.DecodeExact(data[1:]); err != nil || req.Role != protocol.AuthRole_Client {
+	if err := req.DecodeExact(data[1:]); err != nil || req.Role != protocol.AuthRole_DataPlane {
 		return none, protocol.PskAuthStatus_NoIdentity
 	}
-	hello := req.ClientHello()
-	if hello == nil || hello.Kind != protocol.ClientKind_DataPlane || hello.DataPlaneInfo() == nil {
+	info := req.DataPlaneInfo()
+	if info == nil {
 		return none, protocol.PskAuthStatus_NoIdentity
 	}
 	if grants == nil {
 		return none, protocol.PskAuthStatus_BadTicket
 	}
-	g, ok := grants.MatchBinder(hello.DataPlaneInfo().TaskId, transcript, req.Binder)
+	g, ok := grants.MatchBinder(info.TaskId, transcript, req.Binder)
 	if !ok {
 		return none, protocol.PskAuthStatus_BadTicket
 	}

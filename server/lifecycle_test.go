@@ -81,13 +81,13 @@ func TestLifecycleSet_OlderReportIsStale(t *testing.T) {
 // A resume may bind to another runner whose clock is behind (spec D23).
 func TestLifecycleSet_ResumeResetsReporterStamp(t *testing.T) {
 	s := NewTaskStore()
-	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	id := s.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	if _, st := s.SetLifecycle(id, protocol.LifecycleState_Idle, 200, 1000); st != protocol.LifecycleSetStatus_Ok {
 		t.Fatalf("first: %v", st)
 	}
 	s.Finish(id, 0, nil)
-	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.ClientKind_Cli, GrantUpdate{To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
+	if _, err := s.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), id, "p2", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{To: authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, false, RunSpec{}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
 	if _, st := s.SetLifecycle(id, protocol.LifecycleState_Working, 50, 2000); st != protocol.LifecycleSetStatus_Ok {
@@ -97,9 +97,9 @@ func TestLifecycleSet_ResumeResetsReporterStamp(t *testing.T) {
 
 func TestLifecycleSet_SurvivesParentHopRedaction(t *testing.T) {
 	h := newTestHandler(t)
-	pHex := h.Tasks.Create("/repo", "parent", protocol.TaskKind_Interactive, protocol.ClientKind_Cli,
+	pHex := h.Tasks.Create("/repo", "parent", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
-	cHex := h.Tasks.Create("/repo", "child", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent,
+	cHex := h.Tasks.Create("/repo", "child", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent),
 		hexToTaskID(t, pHex), "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	h.Tasks.SetProgress(pHex, "private", 1)
 	h.Tasks.SetLifecycle(pHex, protocol.LifecycleState_Waiting, 1, 5)
@@ -117,7 +117,7 @@ func TestLifecycleSet_SurvivesParentHopRedaction(t *testing.T) {
 func TestLifecycleSnapshot_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	old := NewTaskStore()
-	id := old.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent,
+	id := old.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None, Scope: authority.Scope{}}, "")
 	old.SetLifecycle(id, protocol.LifecycleState_Waiting, 77, 12345)
 	if err := writeProgressSnapshot(dir, old); err != nil {
@@ -139,7 +139,7 @@ func TestLifecycleSnapshot_RoundTrip(t *testing.T) {
 
 func TestTaskEvent_CarriesLifecycle(t *testing.T) {
 	s := makeEventServer(t)
-	aHex := s.tasks.Create("/r", "a", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
+	aHex := s.tasks.Create("/r", "a", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn, Scope: authority.Scope{}}, "")
 	recordOperator(s.taskHandler, objproto.MustParseConnectionID("ws:127.0.0.1:9933-1"))
 	op := subscribeTasksStatus(t, s, "ws:127.0.0.1:9933-1")
 	s.tasks.SetLifecycle(aHex, protocol.LifecycleState_Idle, 3, 9)

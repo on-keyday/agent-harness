@@ -20,16 +20,16 @@ type TaskEntry struct {
 	RepoPath string
 	Prompt   string
 	Kind     protocol.TaskKind
-	// OriginKind records which kind of caller submitted this task — set by
-	// the server from the originating connection's last ClientHello. Stays
-	// ClientKind_Unspecified when the connection didn't issue a hello (e.g.
+	// Origin records which kind of caller submitted this task — set by
+	// the server from the originating connection's handshake. Stays
+	// the zero Caller when the connection didn't issue a hello (e.g.
 	// orphan tasks replayed from an older WAL with no origin field).
-	OriginKind protocol.ClientKind
-	// ResumedByKind records the ClientKind of the connection that performed
-	// the most recent resume. Stays ClientKind_Unspecified until the task is
-	// first resumed. OriginKind tracks the original creator and is never
+	Origin protocol.Caller
+	// ResumedBy records the Caller of the connection that performed
+	// the most recent resume. Stays the zero Caller until the task is
+	// first resumed. Origin tracks the original creator and is never
 	// changed by resume.
-	ResumedByKind protocol.ClientKind
+	ResumedBy protocol.Caller
 	// CreatorTaskID holds the task id of the agent principal that created this
 	// task (kind=agent connection). Zero for operator-created tasks (cli/tui/webui).
 	// Set at Create time and never changed on resume.
@@ -342,11 +342,11 @@ func newTaskID() string {
 // that is RunSpec.Oneshot, not a kind) or TaskKind_Stream for an event-stream
 // one; nothing creates TaskKind_Oneshot since A3. origin records which kind
 // of caller (cli / tui / webui) created the task; pass
-// ClientKind_Unspecified when the caller is unknown (e.g. tests, internal
+// the zero Caller when the caller is unknown (e.g. tests, internal
 // scheduler bookkeeping).
 //
 // creatorTaskID is the task id of the principal that created this task
-// (non-zero only when origin is ClientKind_Agent or ClientKind_Credential).
+// (non-zero only when origin is an agent or a credential).
 // Pass a zero value for operator-created tasks.
 //
 // boundRunnerID pins the task to a specific runner (empty = no pinning).
@@ -355,7 +355,7 @@ func newTaskID() string {
 // --agent-args at exec time; pass nil for none.
 // agentProfile is the resolved agent profile name (see TaskEntry.AgentProfile);
 // pass "" when the bound runner advertised no profiles (legacy runner).
-func (s *TaskStore) Create(repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string) string {
+func (s *TaskStore) Create(repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string) string {
 	s.mu.Lock()
 	id := s.createLocked(repo, prompt, kind, origin, creatorTaskID, boundRunnerID, selector, extraArgs, g, agentProfile, RunSpec{})
 	onCreate := s.OnCreate
@@ -368,7 +368,7 @@ func (s *TaskStore) Create(repo, prompt string, kind protocol.TaskKind, origin p
 
 // createLocked inserts a task and writes its task_created record. Caller holds
 // s.mu and fires OnCreate after releasing it.
-func (s *TaskStore) createLocked(repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec) string {
+func (s *TaskStore) createLocked(repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec) string {
 	return s.createLockedID(newTaskID(), repo, prompt, kind, origin, creatorTaskID, boundRunnerID, selector, extraArgs, g, agentProfile, run, nil)
 }
 
@@ -376,14 +376,14 @@ func (s *TaskStore) createLocked(repo, prompt string, kind protocol.TaskKind, or
 // pre-chosen creation id, S-D22). The caller has checked the id is free.
 // cred is non-nil for a credential task only (CreateCredential): it is
 // created active rather than Queued, and its record carries the key.
-func (s *TaskStore) createLockedID(id, repo, prompt string, kind protocol.TaskKind, origin protocol.ClientKind, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields) string {
+func (s *TaskStore) createLockedID(id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields) string {
 	now := time.Now()
 	s.tasks[id] = &TaskEntry{
 		ID:             id,
 		RepoPath:       repo,
 		Prompt:         prompt,
 		Kind:           kind,
-		OriginKind:     origin,
+		Origin:         origin,
 		CreatorTaskID:  creatorTaskID,
 		Capabilities:   g.Caps,
 		Scope:          g.Scope,
@@ -415,13 +415,13 @@ func (s *TaskStore) createLockedID(id, repo, prompt string, kind protocol.TaskKi
 			creatorHex = hex.EncodeToString(creatorTaskID.Id[:])
 		}
 		ev := WALEvent{
-			Type:          "task_created",
-			TaskID:        id,
-			Run:           1,
-			RepoPath:      repo,
-			Prompt:        prompt,
-			Kind:          uint8(kind),
-			OriginKind:    uint8(origin),
+			Type:       "task_created",
+			TaskID:     id,
+			Run:        1,
+			RepoPath:   repo,
+			Prompt:     prompt,
+			Kind:       uint8(kind),
+			OriginKind: uint8(origin.Kind), OriginSurface: uint8(origin.Surface),
 			CreatorTaskID: creatorHex,
 			BoundRunnerID: boundRunnerID,
 			Selector:      selector,
@@ -872,7 +872,7 @@ func (e ResumeError) Error() string {
 // firing); a task it does not cover is answered ResumeErrNotFound. rec is
 // what may store run.Record on it, and may be nil when the run does not
 // record.
-func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt string, extraArgs []string, selector protocol.RunnerSelector, boundRunnerID string, resumerKind protocol.ClientKind, u GrantUpdate, newKind protocol.TaskKind, agentProfile string, resumer protocol.TaskID, resumeConversation bool, run RunSpec) (TaskEntry, error) {
+func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt string, extraArgs []string, selector protocol.RunnerSelector, boundRunnerID string, resumedBy protocol.Caller, u GrantUpdate, newKind protocol.TaskKind, agentProfile string, resumer protocol.TaskID, resumeConversation bool, run RunSpec) (TaskEntry, error) {
 	if by == nil || !by.CoversResume(id) {
 		return TaskEntry{}, ResumeErrNotFound
 	}
@@ -933,7 +933,7 @@ func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt s
 	e.ResumeConversation = resumeConversation
 	e.Selector = selector
 	e.BoundRunnerID = boundRunnerID
-	e.ResumedByKind = resumerKind
+	e.ResumedBy = resumedBy
 	e.Kind = newKind
 	e.AgentProfile = agentProfile
 	// The resumed run may report from another runner host whose clock is
@@ -953,9 +953,9 @@ func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt s
 			ExtraArgs:     extraArgs,
 			Selector:      selector,
 			BoundRunnerID: boundRunnerID,
-			ResumedByKind: uint8(resumerKind),
-			Kind:          uint8(newKind),
-			AgentProfile:  agentProfile,
+			ResumedByKind: uint8(resumedBy.Kind), ResumedBySurface: uint8(resumedBy.Surface),
+			Kind:         uint8(newKind),
+			AgentProfile: agentProfile,
 			// Per-open like the prompt: a resume still Queued when the server
 			// restarts must come back asking for the same conversation.
 			ResumeConversation: resumeConversation,
@@ -1649,7 +1649,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 	for i, ev := range events {
 		switch ev.Type {
 		case "task_created":
-			// OriginKind is best-effort: legacy WAL entries (pre-ii) lack
+			// Origin is best-effort: legacy WAL entries (pre-ii) lack
 			// the origin_kind field and unmarshal to 0 (Unspecified),
 			// which is exactly the desired default.
 			// Selector and BoundRunnerID default to zero/empty for pre-3.1
@@ -1667,7 +1667,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				RepoPath:      ev.RepoPath,
 				Prompt:        ev.Prompt,
 				Kind:          protocol.TaskKind(ev.Kind),
-				OriginKind:    protocol.ClientKind(ev.OriginKind),
+				Origin:        storedCaller(ev.OriginKind, ev.OriginSurface),
 				CreatorTaskID: creatorTaskID,
 				Capabilities:  protocol.Capability(ev.Capabilities),
 				Scope:         scopeFromWAL(ev),
@@ -1831,7 +1831,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				t.ExtraArgs = ev.ExtraArgs
 				t.Selector = ev.Selector
 				t.BoundRunnerID = ev.BoundRunnerID
-				t.ResumedByKind = protocol.ClientKind(ev.ResumedByKind)
+				t.ResumedBy = storedCaller(ev.ResumedByKind, ev.ResumedBySurface)
 				t.Kind = protocol.TaskKind(ev.Kind)
 				t.AgentProfile = ev.AgentProfile
 				t.ResumeConversation = ev.ResumeConversation

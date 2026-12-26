@@ -48,32 +48,34 @@ func TestValidateDataPlaneHelloWithNoSession(t *testing.T) {
 	}
 }
 
-// The hello an old client sent: role=0 (client_legacy), kind=data_plane, the
-// grant id as a value. The role is retired, so it no longer decodes.
-func TestCheckDataPlaneHelloRefusesTheRetiredRole(t *testing.T) {
-	data := []byte{byte(appwire.AppKind_PskAuth), 0x00, 0x00, 0x00, byte(protocol.ClientKind_DataPlane)}
-	data = append(data, make([]byte, 32)...) // grant_id, task_id
-	if _, st := checkDataPlaneHello(data, nil, newGrantStore()); st != protocol.PskAuthStatus_NoIdentity {
-		t.Fatalf("want no_identity, got %v", st)
+// The hellos old clients sent: role 0, then role 2, each with a kind byte
+// (data_plane was 5) and the ids. Both roles are retired, so neither decodes.
+func TestCheckDataPlaneHelloRefusesTheRetiredRoles(t *testing.T) {
+	for _, role := range []byte{0, 2} {
+		data := []byte{byte(appwire.AppKind_PskAuth), 0x00, 0x00, role, 5}
+		data = append(data, make([]byte, 32)...)
+		if _, st := checkDataPlaneHello(data, nil, newGrantStore()); st != protocol.PskAuthStatus_NoIdentity {
+			t.Fatalf("role %d: want no_identity, got %v", role, st)
+		}
 	}
 }
 
-// Every other client kind is refused here: this gate accepts exactly one thing,
+// Every other role is refused here: this gate accepts exactly one thing,
 // and an operator surface must never reach a runner directly.
-func TestCheckDataPlaneHelloRefusesOtherClientKinds(t *testing.T) {
+func TestCheckDataPlaneHelloRefusesOtherRoles(t *testing.T) {
 	psk := []byte("secret")
 	transcript := []byte("transcript-bytes")
 	binder, _ := connauth.ComputePSKBinder(psk, transcript)
 	var req protocol.PskAuthRequest
 	req.Binder = binder
 	req.BinderLen = uint16(len(binder))
-	req.Role = protocol.AuthRole_Client
-	req.SetClientHello(protocol.ClientHello{Kind: protocol.ClientKind_Cli})
+	req.Role = protocol.AuthRole_Operator
+	req.SetOperatorAuth(protocol.OperatorAuth{Surface: protocol.ClientSurface_Cli})
 	data := req.MustAppend([]byte{byte(appwire.AppKind_PskAuth)})
 
 	_, st := checkDataPlaneHello(data, transcript, nil)
 	if st != protocol.PskAuthStatus_NoIdentity {
-		t.Fatalf("want no_identity for kind=cli, got %v", st)
+		t.Fatalf("want no_identity for role=operator, got %v", st)
 	}
 }
 

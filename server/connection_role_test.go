@@ -10,7 +10,7 @@ import (
 )
 
 func TestPSKDispatchIdentityRejectsFailedPrincipalRegistration(t *testing.T) {
-	d := &Dispatcher{RecordClientIdentity: func(objproto.ConnectionID, ConnHandle, *protocol.ClientHello) protocol.ClientHelloStatus {
+	d := &Dispatcher{RecordAgentIdentity: func(objproto.ConnectionID, ConnHandle, *protocol.AgentAuth) protocol.ClientHelloStatus {
 		return protocol.ClientHelloStatus_BadTicket
 	}}
 	conn := &fakeConn{id: tcid("rejected-principal")}
@@ -28,7 +28,7 @@ func TestAuthenticatedConnectionRoles(t *testing.T) {
 		name string
 		req  *protocol.PskAuthRequest
 	}{
-		{"operator", buildOperatorClientHello(nil, testTranscript)},
+		{"operator", buildOperatorReq(nil, testTranscript)},
 		{"agent", buildAgentBinderReq(ticket, testTranscript, rid, taskID)},
 		{"runner", buildRunnerAuthReq(priv, testTranscript, protocol.RunnerHello{Version: 1, RunnerId: rid})},
 	}
@@ -40,7 +40,7 @@ func TestAuthenticatedConnectionRoles(t *testing.T) {
 			if closeConn || accepted == nil {
 				t.Fatal("initial handshake rejected")
 			}
-			client := role.req.Role == protocol.AuthRole_Client
+			client := role.req.Role != protocol.AuthRole_Runner
 			for _, tc := range []struct {
 				name string
 				data []byte
@@ -50,7 +50,6 @@ func TestAuthenticatedConnectionRoles(t *testing.T) {
 				{"runner report", []byte{byte(appwire.AppKind_RunnerControl), byte(protocol.RunnerMessageType_TaskFinished)}, !client},
 				{"pubsub", []byte{byte(appwire.AppKind_Pubsub)}, true},
 				{"telemetry response", []byte{byte(appwire.AppKind_Telemetry)}, true},
-				{"replace client identity", []byte{byte(appwire.AppKind_TaskControl), byte(protocol.TaskControlKind_ClientHello)}, false},
 				{"replace runner identity", []byte{byte(appwire.AppKind_RunnerControl), byte(protocol.RunnerMessageType_Hello)}, false},
 				{"truncated task control", []byte{byte(appwire.AppKind_TaskControl)}, false},
 				{"truncated runner control", []byte{byte(appwire.AppKind_RunnerControl)}, false},

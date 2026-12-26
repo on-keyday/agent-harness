@@ -159,7 +159,9 @@ carries the connecting party's identity (role + principal), so the server
 knows whether a connection is a runner, an in-task agent, or an operator
 surface before anything else is accepted. What each one proves is bound to
 that connection's handshake transcript, so nothing a peer sees on one
-connection can be replayed on another:
+connection can be replayed on another. A client also says which program it is
+(cli, tui, webui). That is its own word: it is shown and kept in histories
+(`conns` prints `agent/cli`, `credential/webui`), and no permission rests on it.
 
 - **A runner** signs with its own Ed25519 key, which the server must have
   enrolled (see [Runner enrollment](operations.md#runner-enrollment)).

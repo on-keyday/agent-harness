@@ -24,12 +24,12 @@ import (
 // Tests for the new merged handshake (SendMergedHandshake)
 // ---------------------------------------------------------------------------
 
-// TestSendMergedHandshake_OperatorKind_WithPSK verifies that the merged builder
-// produces a well-formed [0x45]+PskAuthRequest when an operator kind is passed
-// and a PSK is configured. Decoding the built bytes with the protocol types
-// asserts the full round-trip: binder present, role=client, ClientHello.Kind
-// equals the passed operator kind.
-func TestSendMergedHandshake_OperatorKind_WithPSK(t *testing.T) {
+// TestSendMergedHandshake_Operator_WithPSK verifies that the merged builder
+// produces a well-formed [0x45]+PskAuthRequest for an operator
+// with a PSK configured. Decoding the built bytes with the protocol types
+// asserts the full round-trip: binder present, role=operator, and the
+// surface passed.
+func TestSendMergedHandshake_Operator_WithPSK(t *testing.T) {
 	// Ensure no agent env is set so the operator path is taken.
 	t.Setenv("HARNESS_RUNNER_ID", "")
 	t.Setenv("HARNESS_TASK_ID", "")
@@ -37,7 +37,7 @@ func TestSendMergedHandshake_OperatorKind_WithPSK(t *testing.T) {
 
 	psk := []byte("test-psk")
 	transcript := []byte("test-transcript")
-	operatorKind := protocol.ClientKind_Tui
+	surface := protocol.ClientSurface_Tui
 
 	var sent []byte
 	sendFn := func(data []byte) error {
@@ -48,7 +48,7 @@ func TestSendMergedHandshake_OperatorKind_WithPSK(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_Ok}}
 
-	err := connauth.SendMergedHandshake(context.Background(), sendFn, psk, transcript, operatorKind, nil, respCh)
+	err := connauth.SendMergedHandshake(context.Background(), sendFn, psk, transcript, surface, nil, respCh)
 	if err != nil {
 		t.Fatalf("SendMergedHandshake returned error: %v", err)
 	}
@@ -83,32 +83,20 @@ func TestSendMergedHandshake_OperatorKind_WithPSK(t *testing.T) {
 		t.Errorf("Binder mismatch: got %x, want %x", req.Binder, wantBinder)
 	}
 
-	// Role must be Client.
-	if req.Role != protocol.AuthRole_Client {
-		t.Errorf("Role = %v, want AuthRole_Client", req.Role)
+	if req.Role != protocol.AuthRole_Operator {
+		t.Errorf("Role = %v, want AuthRole_Operator", req.Role)
 	}
 
-	// ClientHello must be present with the passed operator kind.
-	ch := req.ClientHello()
-	if ch == nil {
-		t.Fatal("ClientHello() returned nil")
+	if a := req.OperatorAuth(); a == nil || a.Surface != surface {
+		t.Fatalf("OperatorAuth = %+v, want surface %v", a, surface)
 	}
-	if ch.Kind != operatorKind {
-		t.Errorf("ClientHello.Kind = %v, want %v", ch.Kind, operatorKind)
-	}
-	// Operator path: no AgentInfo.
-	if ch.AgentInfo() != nil {
-		t.Errorf("operator path must not set AgentInfo, got non-nil")
-	}
-
-	// RunnerAuth must be nil for client role.
-	if req.RunnerAuth() != nil {
-		t.Errorf("RunnerAuth() must be nil for client role")
+	if req.AgentAuth() != nil || req.RunnerAuth() != nil {
+		t.Errorf("another role's arm is set")
 	}
 }
 
 // TestSendMergedHandshake_NoPSK verifies that when psk==nil, binder_len=0 is
-// sent and the ClientHello is still present (no PSK dev-mode case).
+// sent and the OperatorAuth is still present (no PSK dev-mode case).
 func TestSendMergedHandshake_NoPSK(t *testing.T) {
 	t.Setenv("HARNESS_RUNNER_ID", "")
 	t.Setenv("HARNESS_TASK_ID", "")
@@ -119,7 +107,7 @@ func TestSendMergedHandshake_NoPSK(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_Ok}}
 
-	err := connauth.SendMergedHandshake(context.Background(), sendFn, nil, nil, protocol.ClientKind_Cli, nil, respCh)
+	err := connauth.SendMergedHandshake(context.Background(), sendFn, nil, nil, protocol.ClientSurface_Cli, nil, respCh)
 	if err != nil {
 		t.Fatalf("SendMergedHandshake (no PSK): %v", err)
 	}
@@ -142,18 +130,14 @@ func TestSendMergedHandshake_NoPSK(t *testing.T) {
 	if len(req.Binder) != 0 {
 		t.Errorf("Binder must be empty for no-PSK, got %d bytes", len(req.Binder))
 	}
-	ch := req.ClientHello()
-	if ch == nil {
-		t.Fatal("ClientHello() must be present even without PSK")
-	}
-	if ch.Kind != protocol.ClientKind_Cli {
-		t.Errorf("ClientHello.Kind = %v, want Cli", ch.Kind)
+	if a := req.OperatorAuth(); a == nil || a.Surface != protocol.ClientSurface_Cli {
+		t.Fatalf("OperatorAuth = %+v, want the cli even without PSK", a)
 	}
 }
 
 // TestSendMergedHandshake_AgentEnv verifies that when the agent env vars are
-// set, the merged builder overrides the operator kind to Agent and populates
-// AgentInfo. Uses dummy values that satisfy the env-resolution format.
+// set, the merged builder sends role=agent with
+// AgentInfo, and the surface it was given. Uses dummy values that satisfy the env-resolution format.
 func TestSendMergedHandshake_AgentEnv(t *testing.T) {
 	// ResolveRunnerID parses a CID string like "ws:127.0.0.1:8540-1".
 	t.Setenv("HARNESS_RUNNER_ID", "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3")
@@ -167,8 +151,7 @@ func TestSendMergedHandshake_AgentEnv(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_Ok}}
 
-	// Pass Cli as operator kind — the builder must override to Agent.
-	err := connauth.SendMergedHandshake(context.Background(), sendFn, nil, nil, protocol.ClientKind_Cli, nil, respCh)
+	err := connauth.SendMergedHandshake(context.Background(), sendFn, nil, nil, protocol.ClientSurface_Cli, nil, respCh)
 	if err != nil {
 		t.Fatalf("SendMergedHandshake (agent env): %v", err)
 	}
@@ -178,15 +161,12 @@ func TestSendMergedHandshake_AgentEnv(t *testing.T) {
 		t.Fatalf("Decode: %v", err)
 	}
 
-	ch := req.ClientHello()
-	if ch == nil {
-		t.Fatal("ClientHello() returned nil")
+	a := req.AgentAuth()
+	if req.Role != protocol.AuthRole_Agent || a == nil {
+		t.Fatalf("role=%v auth=%+v, want role=agent (agent env should decide)", req.Role, a)
 	}
-	if ch.Kind != protocol.ClientKind_Agent {
-		t.Errorf("ClientHello.Kind = %v, want Agent (agent env should override)", ch.Kind)
-	}
-	if ch.AgentInfo() == nil {
-		t.Errorf("AgentInfo must be set when agent env is present")
+	if a.Surface != protocol.ClientSurface_Cli || a.Info.TaskId.Id == ([16]byte{}) {
+		t.Errorf("AgentAuth = %+v, want the cli and the env's task", a)
 	}
 }
 
@@ -201,7 +181,7 @@ func TestSendMergedHandshake_BadPsk(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_BadPsk}}
 
-	err := connauth.SendMergedHandshake(context.Background(), sendFn, []byte("psk"), []byte("transcript"), protocol.ClientKind_Cli, nil, respCh)
+	err := connauth.SendMergedHandshake(context.Background(), sendFn, []byte("psk"), []byte("transcript"), protocol.ClientSurface_Cli, nil, respCh)
 	if err == nil {
 		t.Fatal("expected error on BadPsk response, got nil")
 	}
@@ -218,7 +198,7 @@ func TestSendMergedHandshake_BadTicket(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_BadTicket}}
 
-	err := connauth.SendMergedHandshake(context.Background(), sendFn, nil, nil, protocol.ClientKind_Cli, nil, respCh)
+	err := connauth.SendMergedHandshake(context.Background(), sendFn, nil, nil, protocol.ClientSurface_Cli, nil, respCh)
 	if err == nil {
 		t.Fatal("expected error on BadTicket response, got nil")
 	}
@@ -235,7 +215,7 @@ func TestSendMergedHandshake_ContextCancelled(t *testing.T) {
 	sendFn := func([]byte) error { return nil }
 	respCh := make(chan connauth.PskAuthReply) // never receives
 
-	err := connauth.SendMergedHandshake(ctx, sendFn, nil, nil, protocol.ClientKind_Cli, nil, respCh)
+	err := connauth.SendMergedHandshake(ctx, sendFn, nil, nil, protocol.ClientSurface_Cli, nil, respCh)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v, want context.Canceled", err)
 	}
@@ -257,7 +237,7 @@ func TestSendMergedHandshake_BinderUnchanged(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_Ok}}
 
-	if err := connauth.SendMergedHandshake(context.Background(), sendFn, psk, transcript, protocol.ClientKind_Cli, nil, respCh); err != nil {
+	if err := connauth.SendMergedHandshake(context.Background(), sendFn, psk, transcript, protocol.ClientSurface_Cli, nil, respCh); err != nil {
 		t.Fatal(err)
 	}
 
@@ -289,7 +269,7 @@ func TestSendMergedHandshake_RejectionFatal_CancelRetryable(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_BadPsk}}
 	err := connauth.SendMergedHandshake(context.Background(),
-		func([]byte) error { return nil }, nil, nil, protocol.ClientKind_Cli, nil, respCh)
+		func([]byte) error { return nil }, nil, nil, protocol.ClientSurface_Cli, nil, respCh)
 	var rej *connauth.PskRejectedError
 	if !errors.As(err, &rej) {
 		t.Fatalf("rejection: want *connauth.PskRejectedError, got %T: %v", err, err)
@@ -300,7 +280,7 @@ func TestSendMergedHandshake_RejectionFatal_CancelRetryable(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err = connauth.SendMergedHandshake(ctx,
-		func([]byte) error { return nil }, nil, nil, protocol.ClientKind_Cli, nil,
+		func([]byte) error { return nil }, nil, nil, protocol.ClientSurface_Cli, nil,
 		make(chan connauth.PskAuthReply))
 	if errors.As(err, &rej) {
 		t.Fatalf("cancel: must NOT be *connauth.PskRejectedError (must be retryable), got %v", err)
@@ -316,7 +296,7 @@ func TestSendMergedHandshake_PinnedRefusesUnsignedOk(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: protocol.PskAuthResponse{Status: protocol.PskAuthStatus_Ok}}
 	err := connauth.SendMergedHandshake(context.Background(), func([]byte) error { return nil },
-		nil, []byte("tr"), protocol.ClientKind_Cli, pub, respCh)
+		nil, []byte("tr"), protocol.ClientSurface_Cli, pub, respCh)
 	var sae *connauth.ServerAuthError
 	if !errors.As(err, &sae) {
 		t.Fatalf("err = %v, want *cli.ServerAuthError", err)
@@ -332,7 +312,7 @@ func TestSendMergedHandshake_PinnedAcceptsSignedOk(t *testing.T) {
 	respCh := make(chan connauth.PskAuthReply, 1)
 	respCh <- connauth.PskAuthReply{Resp: resp}
 	if err := connauth.SendMergedHandshake(context.Background(), func([]byte) error { return nil },
-		nil, tr, protocol.ClientKind_Cli, pub, respCh); err != nil {
+		nil, tr, protocol.ClientSurface_Cli, pub, respCh); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -344,7 +324,7 @@ func TestSendMergedHandshake_UndecodableReplyIsImmediate(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := connauth.SendMergedHandshake(ctx, func([]byte) error { return nil },
-		nil, nil, protocol.ClientKind_Cli, nil, respCh)
+		nil, nil, protocol.ClientSurface_Cli, nil, respCh)
 	if err == nil || !strings.Contains(err.Error(), "server response did not decode") {
 		t.Fatalf("err = %v", err)
 	}
@@ -381,7 +361,7 @@ func TestDial_MalformedServerPubKeyFailsBeforeDialing(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err = cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	_, err = cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	var fatal *connauth.PSKAuthError
 	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), connauth.ServerPubKeyEnv) {
 		t.Fatalf("err = %v, want a *cli.PSKAuthError naming %s", err, connauth.ServerPubKeyEnv)

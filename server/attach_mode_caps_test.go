@@ -105,7 +105,7 @@ func TestAttachSessionGateIsWiredPerMode(t *testing.T) {
 	// reached.
 	const targetHex = "ee000000000000000000000000000000"
 	pidHex := h.Tasks.Create("repo", "p", protocol.TaskKind_Oneshot,
-		protocol.ClientKind_Agent, protocol.TaskID{}, "",
+		protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_ExecView, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{targetHex}}},
 
 		"")

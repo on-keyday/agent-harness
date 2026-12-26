@@ -173,6 +173,25 @@ operator. No wire change: the handshake above, sent from the wasm client. The
 link is the operator's to make; the page never builds one and never stores the
 seed anywhere but the URL it was opened with.
 
+**Amendment (2026-12-26): who a client is and which program it is are two
+fields.** `ClientKind` held both (cli, tui and webui meant "the operator, on
+that program"; agent and credential said nothing of the program), so the server
+could not tell a credential in the WebUI from one in a script. Now:
+
+- `CallerKind` says who (operator, agent, credential, schedule, issue) and
+  `ClientSurface` says which program (cli, tui, webui). `Caller` is the two, and
+  is what `origin`, `resumed_by` and the histories hold. This replaces D6's
+  `ClientKind.credential`. On disk the kind keeps its number and the surface is
+  a second one; the old 1, 2 and 3 read as the operator on that program
+  (`server/caller_record.go`).
+- `AuthRole` alone says who: `operator`, `agent`, `credential`, `runner`,
+  `data_plane`. There is no claim beside the proof to refuse any more ("Left to
+  the builder", third point), and `ClientHello` is gone. The surface is a field
+  of the operator's, the agent's and the credential's arm; it is the client's
+  own word and decides no permission.
+- `CredentialAuth` gains `surface` in front, so a client from before this does
+  not connect.
+
 `whoami` on a credential connection reports the credential task id, its caps,
 scope and expiry.
 

@@ -53,14 +53,13 @@ var (
 	connStateHandlerM sync.Mutex
 )
 
-// clientKindLower mirrors cli.originStr's non-"-" form: lowercase kind name,
-// or "" for Unspecified so the page can omit the field. Used for the task
-// snapshot's origin / resumed-by attribution.
-func clientKindLower(k protocol.ClientKind) string {
-	if k == protocol.ClientKind_Unspecified {
+// callerLabel is Caller.Label, or "" when none was recorded, so the page can
+// omit the field.
+func callerLabel(c protocol.Caller) string {
+	if c.Kind == protocol.CallerKind_Unspecified {
 		return ""
 	}
-	return strings.ToLower(k.String())
+	return c.Label()
 }
 
 // creatorShort returns the first 8 hex chars of a creator task id, or "" when
@@ -566,7 +565,7 @@ func harnessConnect(this js.Value, args []js.Value) any {
 			go func() {
 				err := connauth.PersistLoop(rootCtx,
 					func(dialCtx context.Context) (connauth.PersistHandle, error) {
-						c, derr := cli.DialWith(dialCtx, endpoint, peerCIDLocal, protocol.ClientKind_Webui)
+						c, derr := cli.DialWith(dialCtx, endpoint, peerCIDLocal, protocol.ClientSurface_Webui)
 						if derr != nil {
 							return nil, derr
 						}
@@ -1387,17 +1386,17 @@ func harnessCapsReachText(this js.Value, args []js.Value) any {
 // listingComplete reports whether this page's listing is everything: a
 // credential's (#cred=) holds only what it may see. As the TUI's.
 func listingComplete() bool {
-	kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Webui)
-	return kind != protocol.ClientKind_Credential
+	kind, _ := connauth.EffectiveCaller()
+	return !kind.ActsAsTask()
 }
 
 // harnessPrincipal says who this page connects as, from the decision the
-// handshake makes (connauth.EffectiveClientKind).
+// handshake makes (connauth.EffectiveCaller).
 //
 //	harness.principal() -> {kind: "operator" | "credential", taskId}
 func harnessPrincipal(this js.Value, args []js.Value) any {
-	kind, tid := connauth.EffectiveClientKind(protocol.ClientKind_Webui)
-	if kind != protocol.ClientKind_Credential {
+	kind, tid := connauth.EffectiveCaller()
+	if kind != protocol.CallerKind_Credential {
 		return js.ValueOf(map[string]any{"kind": "operator", "taskId": ""})
 	}
 	return js.ValueOf(map[string]any{"kind": "credential", "taskId": hex.EncodeToString(tid.Id[:])})
@@ -1977,8 +1976,7 @@ func runnerIdentityOrEmpty(id protocol.RunnerID) string {
 	return id.Hex()
 }
 
-// JS side (mirrors clientKindLower for ClientKind but covers the ConnRole enum
-// which additionally has "runner" and "unspecified").
+// JS side (ConnRole has "runner" and "unspecified" beside the client roles).
 func connRoleLower(r protocol.ConnRole) string {
 	if r == protocol.ConnRole_Unspecified {
 		return "unspecified"
@@ -2043,7 +2041,7 @@ func harnessOrderTasks(this js.Value, args []js.Value) any {
 //	  tasks:    [{id, status, kind, repoPath, prompt, assignedTo, exitCode,
 //	              createdAt, startedAt, endedAt, agentProfile, extraArgs, skillsInjected,
 //	              viewers, cowriters, execCount, execRunPlace, tokens, usage, errorMsg}],
-//	  conns:    [{cid, role, remoteAddr, principalTask, principalRunner,
+//	  conns:    [{cid, role, roleLabel, remoteAddr, principalTask, principalRunner,
 //	             connectedAt, identified}],
 //	  forwards: [{forward_id, dir, task, spec, origin}],
 //	  execs:    [{exec_id, task, started_unix_ms, origin, command}]
@@ -2209,8 +2207,8 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"createdAt":         float64(t.CreatedAt),
 					"startedAt":         float64(t.StartedAt),
 					"endedAt":           float64(t.EndedAt),
-					"origin":            clientKindLower(t.OriginKind),
-					"resumedBy":         clientKindLower(t.ResumedByKind),
+					"origin":            callerLabel(t.Origin),
+					"resumedBy":         callerLabel(t.ResumedBy),
 					// The schedule this task is bound to (pillar S), raw 32 hex,
 					// "" when bound to none: the row prints its first 8
 					// characters and the sheet the whole id (item 22/23).
@@ -2430,6 +2428,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				conns = append(conns, map[string]any{
 					"cid":           cidStr,
 					"role":          connRoleLower(ci.Role),
+					"roleLabel":     ci.RoleLabel(),
 					"remoteAddr":    connRemoteAddr(cidStr),
 					"principalTask": hex.EncodeToString(ci.PrincipalTask.Id[:]),
 					// Which runner PROCESS a runner conn belongs to, and the
@@ -6247,7 +6246,7 @@ func harnessExecArgvText(this js.Value, args []js.Value) any {
 
 // harnessExecRunList lists the running execs this caller may see.
 //
-//	harness.execRunList(taskFilterHex?) -> Promise<[{execId, taskId, startedUnixMs, argv, argvText, originKind, originCid, traffic}]>
+//	harness.execRunList(taskFilterHex?) -> Promise<[{execId, taskId, startedUnixMs, argv, argvText, origin, originCid, traffic}]>
 //
 // traffic is cli.ExecRunTrafficLine, the exact second line `exec ls` prints.
 //
@@ -6287,7 +6286,7 @@ func harnessExecRunList(this js.Value, args []js.Value) any {
 					"startedUnixMs": float64(e.StartedUnixMs),
 					"argv":          jsArgv,
 					"argvText":      cli.ExecArgvString(argv),
-					"originKind":    e.OriginKind.String(),
+					"origin":        e.Origin.Label(),
 					"originCid":     string(e.OriginCid),
 					"traffic":       cli.ExecRunTrafficLine(e),
 					// "action=<name>@r<rev>", "" for a raw argv (cli.ExecRunActionLabel).
@@ -6337,7 +6336,7 @@ func harnessExecRunKill(this js.Value, args []js.Value) any {
 
 // harnessAwaitIdleList lists the armed await-idle watchers this caller may see.
 //
-//	harness.awaitIdleList(taskFilterHex?) -> Promise<[{watcherId, taskId, sink, topic, thresholdMs, armedUnixMs, by, originKind, originCid}]>
+//	harness.awaitIdleList(taskFilterHex?) -> Promise<[{watcherId, taskId, sink, topic, thresholdMs, armedUnixMs, by, origin, originCid}]>
 func harnessAwaitIdleList(this js.Value, args []js.Value) any {
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
 		resolve := promiseArgs[0]
@@ -6368,7 +6367,7 @@ func harnessAwaitIdleList(this js.Value, args []js.Value) any {
 					"thresholdMs": float64(w.ThresholdMs),
 					"armedUnixMs": float64(w.ArmedUnixMs),
 					"by":          cli.AwaitIdleWatcherBy(w),
-					"originKind":  w.OriginKind.String(),
+					"origin":      w.Origin.Label(),
 					"originCid":   string(w.OriginCid),
 					"condition":   cli.AwaitConditionString(w.Condition),
 					"signal":      protocol.AwaitIdleSignalString(w.Signal),

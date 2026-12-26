@@ -19,11 +19,11 @@ func TestOperatorHandshakeServesAsOperator(t *testing.T) {
 	runner := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:8539-71")}
 	h.Registry.Add(&RunnerEntry{ID: runner.id, Hostname: "host-a", MaxTasks: 1,
 		ActiveTasks: map[string]struct{}{}, Conn: runner})
-	d := &Dispatcher{OnTaskControl: h.Handle, RecordClientIdentity: h.RecordClientIdentity,
+	d := &Dispatcher{OnTaskControl: h.Handle, RecordOperatorIdentity: h.RecordOperatorIdentity, RecordAgentIdentity: h.RecordAgentIdentity,
 		Registry: h.Registry, Tasks: h.Tasks}
 
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9830-1"), nextSendStreamID: 10}
-	if !pskDispatchIdentity(d, conn, buildOperatorClientHello(nil, nil), [32]byte{}) {
+	if !pskDispatchIdentity(d, conn, buildOperatorReq(nil, nil), [32]byte{}) {
 		t.Fatal("the operator hello was not recorded")
 	}
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
@@ -37,51 +37,60 @@ func TestOperatorHandshakeServesAsOperator(t *testing.T) {
 	}
 }
 
-// Test wiring without an OnAgentHello used to record an agent hello with no
-// task as a connection with no principal, which read as the operator.
-func TestAgentHelloWithoutTaskRecordsNoIdentity(t *testing.T) {
-	for name, hello := range map[string]func() *protocol.ClientHello{
-		"no agent info": func() *protocol.ClientHello { return &protocol.ClientHello{Kind: protocol.ClientKind_Agent} },
-		"zero task id": func() *protocol.ClientHello {
-			hl := &protocol.ClientHello{Kind: protocol.ClientKind_Agent}
-			hl.SetAgentInfo(protocol.AgentInfo{})
-			return hl
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newTestHandler(t)
-			target := h.Tasks.Create("repo", "t", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
-				protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
-			conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9831-1")}
-			if st := h.RecordClientIdentity(conn.ConnectionID(), conn, hello()); st != protocol.ClientHelloStatus_Ok {
-				t.Fatalf("status %v", st)
-			}
-			if id := h.identityOf(conn.ConnectionID()); id != (gate.Identity{}) {
-				t.Fatalf("identity %+v, want none", id)
-			}
-			req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Cancel, RequestId: 1}}
-			req.SetCancel(protocol.CancelTask{TaskId: hexToTaskID(t, target)})
-			h.Handle(conn, encodeTaskControlRequest(t, req))
-			resp := lastTaskControlResponse(t, conn)
-			if pd := resp.PermissionDenied(); pd == nil || pd.RequiredCap != protocol.Capability_Cancel {
-				t.Fatalf("cancel from no identity: %+v, want permission_denied cancel", resp)
-			}
-		})
+// Test wiring without an OnAgentHello used to record an agent with no task as
+// a connection with no principal, which read as the operator.
+func TestAgentHandshakeWithoutTaskRecordsNoIdentity(t *testing.T) {
+	h := newTestHandler(t)
+	target := h.Tasks.Create("repo", "t", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
+		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
+	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9831-1")}
+	if st := h.RecordAgentIdentity(conn.ConnectionID(), conn, &protocol.AgentAuth{}); st != protocol.ClientHelloStatus_Ok {
+		t.Fatalf("status %v", st)
+	}
+	if id := h.identityOf(conn.ConnectionID()); id != (gate.Identity{}) {
+		t.Fatalf("identity %+v, want none", id)
+	}
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_Cancel, RequestId: 1}}
+	req.SetCancel(protocol.CancelTask{TaskId: hexToTaskID(t, target)})
+	h.Handle(conn, encodeTaskControlRequest(t, req))
+	resp := lastTaskControlResponse(t, conn)
+	if pd := resp.PermissionDenied(); pd == nil || pd.RequiredCap != protocol.Capability_Cancel {
+		t.Fatalf("cancel from no identity: %+v, want permission_denied cancel", resp)
 	}
 }
 
-// Every client kind but agent records the operator: the handshake required
-// the operator PSK binder for it (today's rule, spec F11).
-func TestNonAgentClientKindsRecordOperator(t *testing.T) {
-	for _, k := range []protocol.ClientKind{protocol.ClientKind_Cli, protocol.ClientKind_Tui, protocol.ClientKind_Webui,
-		protocol.ClientKind_DataPlane, protocol.ClientKind_Unspecified} {
+// The handshake says two things of a connection: who it acts for, which the
+// role proved, and the program at its other end, which it only claims. Both
+// are recorded for each role, and the program changes nothing about the first.
+func TestHandshakeRecordsCallerAndSurface(t *testing.T) {
+	for _, surface := range []protocol.ClientSurface{protocol.ClientSurface_Unspecified, protocol.ClientSurface_Cli, protocol.ClientSurface_Tui, protocol.ClientSurface_Webui} {
 		h := newTestHandler(t)
-		cid := objproto.MustParseConnectionID("ws:127.0.0.1:9832-1")
-		if st := h.RecordClientIdentity(cid, &fakeConn{id: cid}, &protocol.ClientHello{Kind: k}); st != protocol.ClientHelloStatus_Ok {
-			t.Fatalf("%v: status %v", k, st)
+		op := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9832-1")}
+		h.RecordOperatorIdentity(op.id, op, surface)
+		if got := h.lookupCaller(op.id); got != protocol.OperatorOn(surface) || !h.identityOf(op.id).IsOperator() {
+			t.Errorf("%v: operator recorded as %+v, identity %+v", surface, got, h.identityOf(op.id))
 		}
-		if !h.identityOf(cid).IsOperator() {
-			t.Errorf("%v did not record the operator", k)
+
+		task := h.Tasks.Create("repo", "w", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
+			protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+		ag := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9832-2")}
+		if st := h.RecordAgentIdentity(ag.id, ag, &protocol.AgentAuth{Surface: surface, Info: protocol.AgentInfo{TaskId: hexToTaskID(t, task)}}); st != protocol.ClientHelloStatus_Ok {
+			t.Fatal(st)
+		}
+		if got := h.lookupCaller(ag.id); got != (protocol.Caller{Kind: protocol.CallerKind_Agent, Surface: surface}) ||
+			h.identityOf(ag.id).Task() != hexToTaskID(t, task) {
+			t.Errorf("%v: agent recorded as %+v, identity %+v", surface, got, h.identityOf(ag.id))
+		}
+
+		_, pub := newCredentialKey(t)
+		_, tid := issueCredential(t, h.Tasks, authority.Grant{}, pub, time.Now().Add(time.Hour))
+		cr := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9832-3")}
+		if st := h.RecordCredentialIdentity(cr.id, cr, tid, surface, pub); st != protocol.ClientHelloStatus_Ok {
+			t.Fatal(st)
+		}
+		if got := h.lookupCaller(cr.id); got != (protocol.Caller{Kind: protocol.CallerKind_Credential, Surface: surface}) ||
+			h.identityOf(cr.id).Task() != tid {
+			t.Errorf("%v: credential recorded as %+v, identity %+v", surface, got, h.identityOf(cr.id))
 		}
 	}
 }
@@ -89,7 +98,7 @@ func TestNonAgentClientKindsRecordOperator(t *testing.T) {
 // B5: a connection with no recorded identity holds nothing.
 func TestUnrecordedConnectionHoldsNothing(t *testing.T) {
 	h := newTestHandler(t)
-	target := h.Tasks.Create("repo", "t", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	target := h.Tasks.Create("repo", "t", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9833-1")}
 
@@ -110,32 +119,11 @@ func TestUnrecordedConnectionHoldsNothing(t *testing.T) {
 	}
 }
 
-// A connection's identity is the one its handshake recorded: a later hello
-// on it does not replace it. An agent connection that sends a second hello as
-// an operator kind stays its task (it used to keep its principal), and holds
-// what that task holds, not every bit.
-func TestALaterHelloDoesNotReplaceTheIdentity(t *testing.T) {
-	h := newTestHandler(t)
-	weak := h.Tasks.Create("repo", "w", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
-		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
-	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9834-1")}
-	recordTask(t, h, conn.ConnectionID(), weak)
-	hello := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ClientHello, RequestId: 1}}
-	hello.SetClientHello(protocol.ClientHello{Kind: protocol.ClientKind_Cli})
-	h.Handle(conn, encodeTaskControlRequest(t, hello))
-	if id := h.identityOf(conn.ConnectionID()); id.IsOperator() || id.Task() != hexToTaskID(t, weak) {
-		t.Fatalf("after a second hello the connection is %+v, want still the task", id)
-	}
-	if caps := principal(t, h, conn.ConnectionID()).Held().Caps(); caps != protocol.Capability_None {
-		t.Fatalf("after a second hello the connection holds %v, want none", caps)
-	}
-}
-
 // B5 at the kinds decided by who is calling: the operator's path is the
 // operator's, and a connection with no identity is not the operator.
 func TestUnrecordedConnectionIsNotTheOperatorForIdentityKinds(t *testing.T) {
 	h := newTestHandler(t)
-	victim := h.Tasks.Create("repo", "v", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	victim := h.Tasks.Create("repo", "v", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9835-1")}
 	vid := hexToTaskID(t, victim)
@@ -210,30 +198,24 @@ func TestUnrecordedConnectionListsNoConnections(t *testing.T) {
 // connection used is its task, not the operator.
 func TestAReusedConnectionIDDoesNotInheritAnIdentity(t *testing.T) {
 	h := newTestHandler(t)
-	weak := h.Tasks.Create("repo", "w", protocol.TaskKind_Oneshot, protocol.ClientKind_Agent, protocol.TaskID{}, "",
+	weak := h.Tasks.Create("repo", "w", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_None}, "")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9838-7")}
-	if st := h.RecordClientIdentity(conn.ConnectionID(), conn, &protocol.ClientHello{Kind: protocol.ClientKind_Cli}); st != protocol.ClientHelloStatus_Ok {
-		t.Fatal(st)
-	}
+	h.RecordOperatorIdentity(conn.ConnectionID(), conn, protocol.ClientSurface_Cli)
 	h.ForgetIdentity(conn.ConnectionID()) // the operator connection ends
 	if id := h.identityOf(conn.ConnectionID()); id != (gate.Identity{}) {
 		t.Fatalf("after the connection ended its id still names %+v", id)
 	}
-	var agent protocol.ClientHello
-	agent.Kind = protocol.ClientKind_Agent
-	agent.SetAgentInfo(protocol.AgentInfo{TaskId: hexToTaskID(t, weak)})
-	if st := h.RecordClientIdentity(conn.ConnectionID(), conn, &agent); st != protocol.ClientHelloStatus_Ok {
+	agent := protocol.AgentAuth{Info: protocol.AgentInfo{TaskId: hexToTaskID(t, weak)}}
+	if st := h.RecordAgentIdentity(conn.ConnectionID(), conn, &agent); st != protocol.ClientHelloStatus_Ok {
 		t.Fatal(st)
 	}
 	if id := h.identityOf(conn.ConnectionID()); id.IsOperator() || id.Task() != hexToTaskID(t, weak) {
 		t.Fatalf("the agent on a reused id is %+v, want its task", id)
 	}
 	// Even if a teardown were missed, a handshake records who it proved.
-	if st := h.RecordClientIdentity(conn.ConnectionID(), conn, &protocol.ClientHello{Kind: protocol.ClientKind_Cli}); st != protocol.ClientHelloStatus_Ok {
-		t.Fatal(st)
-	}
-	if st := h.RecordClientIdentity(conn.ConnectionID(), conn, &agent); st != protocol.ClientHelloStatus_Ok {
+	h.RecordOperatorIdentity(conn.ConnectionID(), conn, protocol.ClientSurface_Cli)
+	if st := h.RecordAgentIdentity(conn.ConnectionID(), conn, &agent); st != protocol.ClientHelloStatus_Ok {
 		t.Fatal(st)
 	}
 	if id := h.identityOf(conn.ConnectionID()); id.IsOperator() {

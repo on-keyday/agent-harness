@@ -68,16 +68,16 @@ func (e *issueEnv) agent(t *testing.T, caps protocol.Capability, parent string) 
 // and the per-bit overrides an operator writes with --scope / --scope-for.
 func (e *issueEnv) agentScoped(t *testing.T, caps protocol.Capability, scope authority.Scope, parent string) (*fakeConn, string) {
 	t.Helper()
-	id := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Agent, taskIDFromHex(parent), "",
+	id := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Agent), taskIDFromHex(parent), "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: caps, Scope: scope, DelegateCaps: protocol.Capability_All,
 			DelegateScope: authority.DefaultScope()}, "claude")
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:98" + strconv.Itoa(int(issueConnSeq.Add(1))) + "-1"), autoSendStreams: true}
-	e.h.clientKindsMu.Lock()
-	if e.h.clientKinds == nil {
-		e.h.clientKinds = map[objproto.ConnectionID]protocol.ClientKind{}
+	e.h.callersMu.Lock()
+	if e.h.callers == nil {
+		e.h.callers = map[objproto.ConnectionID]protocol.Caller{}
 	}
-	e.h.clientKinds[conn.ConnectionID()] = protocol.ClientKind_Agent
-	e.h.clientKindsMu.Unlock()
+	e.h.callers[conn.ConnectionID()] = protocol.CallerOf(protocol.CallerKind_Agent)
+	e.h.callersMu.Unlock()
 	e.h.recordIdentity(conn.ConnectionID(), e.h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, id), [32]byte{}))
 	return conn, id
 }
@@ -417,8 +417,8 @@ func TestIssueDecideGrantBoundedByDecider(t *testing.T) {
 	if got := in.Permit.Grant().Caps; got != protocol.Capability_FileRead {
 		t.Errorf("the started task's caps = %v, want file_read as asked", got)
 	}
-	if hex.EncodeToString(in.Decider.Id[:]) != parent || in.DeciderKind != protocol.ClientKind_Agent {
-		t.Errorf("decider = %x kind %v, want the parent task and agent", in.Decider.Id, in.DeciderKind)
+	if hex.EncodeToString(in.Decider.Id[:]) != parent || in.DeciderCaller.Kind != protocol.CallerKind_Agent {
+		t.Errorf("decider = %x kind %v, want the parent task and agent", in.Decider.Id, in.DeciderCaller)
 	}
 }
 
@@ -452,8 +452,8 @@ func TestIssueDecideByFilerAndDescendantRecordsTheDecider(t *testing.T) {
 	}
 	for n, want := range []string{filer, child} {
 		in := e.decided[n]
-		if hex.EncodeToString(in.Decider.Id[:]) != want || in.DeciderKind != protocol.ClientKind_Agent {
-			t.Errorf("decide %d: decider = %x kind %v, want %s and agent", n, in.Decider.Id, in.DeciderKind, want)
+		if hex.EncodeToString(in.Decider.Id[:]) != want || in.DeciderCaller.Kind != protocol.CallerKind_Agent {
+			t.Errorf("decide %d: decider = %x kind %v, want %s and agent", n, in.Decider.Id, in.DeciderCaller, want)
 		}
 	}
 }
@@ -550,19 +550,6 @@ func TestIssueListStreamsAtCap(t *testing.T) {
 	op.streamBody(t, shown.StreamId, &d)
 	if issueHex(d.Row.Id) != id || len(d.Body) != 100 || string(d.Agent) != "claude" {
 		t.Errorf("detail = %+v", d.Row)
-	}
-}
-
-func TestIssueClientHelloClaimingIssueRefused(t *testing.T) {
-	h := &TaskHandler{}
-	recordOperator(h, objproto.ConnectionID{})
-	cid := objproto.MustParseConnectionID("ws:127.0.0.1:8539-92")
-	fc := &fakeConn{id: cid}
-	if st := h.RecordClientIdentity(cid, fc, &protocol.ClientHello{Kind: protocol.ClientKind_Issue}); st != protocol.ClientHelloStatus_NotPermitted {
-		t.Fatalf("status = %v, want not_permitted", st)
-	}
-	if k := h.lookupClientKind(cid); k != protocol.ClientKind_Unspecified {
-		t.Fatalf("a refused hello was recorded as kind %v", k)
 	}
 }
 
@@ -717,7 +704,7 @@ func TestIssueTaskRowCarriesIssueID(t *testing.T) {
 	e := newIssueEnv(t)
 	op := e.operator()
 	id := e.seedIssue(t, "t", "")
-	task := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Issue, protocol.TaskID{}, "",
+	task := e.h.Tasks.Create("/r", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Issue), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope()}, "claude")
 	if err := e.store.Update(id, func(i *Issue) error {
 		i.State, i.TaskIDs = protocol.IssueState_Running, []string{task}
@@ -739,7 +726,7 @@ func TestIssueTaskRowCarriesIssueID(t *testing.T) {
 			continue
 		}
 		found = true
-		if !row.IssuePresent() || row.IssueId() == nil || issueHex(*row.IssueId()) != id || row.OriginKind != protocol.ClientKind_Issue {
+		if !row.IssuePresent() || row.IssueId() == nil || issueHex(*row.IssueId()) != id || row.Origin.Kind != protocol.CallerKind_Issue {
 			t.Errorf("row = %+v, want issue %s", row, id)
 		}
 	}

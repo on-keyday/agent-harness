@@ -35,7 +35,7 @@ func checkSeedDestination(a verb.CredentialIssueAction) error {
 	if a.Out != "" || a.Pubkey != "" {
 		return nil
 	}
-	if kind, _ := connauth.EffectiveClientKind(protocol.ClientKind_Cli); kind == protocol.ClientKind_Agent {
+	if kind, _ := connauth.EffectiveCaller(); kind == protocol.CallerKind_Agent {
 		return errors.New("an agent identity may not print a private key: use --out FILE or --pubkey HEX")
 	}
 	return nil

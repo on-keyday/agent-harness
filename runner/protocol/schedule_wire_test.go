@@ -33,7 +33,7 @@ func TestScheduleDetailRoundTrip(t *testing.T) {
 	fired.Outcome, fired.DueAt, fired.At = ScheduleOutcome_Fired, 20, 21
 	fired.QueuedAt, fired.StartedAt, fired.EndedAt, fired.EndReason = 22, 23, 24, EndReason_ProcessExit
 	refused.Outcome, refused.DueAt, refused.At = ScheduleOutcome_SkippedRefused, 30, 31
-	refused.ByKind = ClientKind_Schedule
+	refused.ByCaller = CallerOf(CallerKind_Schedule)
 	refused.By.Id[1] = 7
 	refused.SetMessage([]byte("spawn limit reached"))
 	d.SetHistory([]ScheduleHistoryEntry{pend, fired, refused})
@@ -50,7 +50,7 @@ func TestScheduleDetailRoundTrip(t *testing.T) {
 	}
 	if len(got.History) != 3 || got.History[0].Outcome != ScheduleOutcome_Pending ||
 		got.History[1].EndReason != EndReason_ProcessExit || got.History[1].EndedAt != 24 ||
-		string(got.History[2].Message) != "spawn limit reached" || got.History[2].ByKind != ClientKind_Schedule ||
+		string(got.History[2].Message) != "spawn limit reached" || got.History[2].ByCaller != CallerOf(CallerKind_Schedule) ||
 		got.Row.Last() == nil || got.Row.Last().Outcome != ScheduleOutcome_SkippedRefused ||
 		string(got.Prompt) != "do the thing, in full" || got.Row.Id != schedID(0x11) {
 		t.Fatalf("round trip = %+v", got)

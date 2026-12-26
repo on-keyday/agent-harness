@@ -161,7 +161,7 @@ func TestEnrolledRunnerRegistersWithKey(t *testing.T) {
 	goRunner(t, ctx, enrollTestConfig(cid, key, "enrolled"))
 	waitForRunnerByHostname(t, srv, "enrolled", 5*time.Second)
 
-	c, err := cli.Dial(ctx, cid, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, cid, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}

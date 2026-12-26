@@ -140,7 +140,7 @@ func TestTaskInfoCredentialTailRoundTrip(t *testing.T) {
 	ti.Kind = TaskKind_Credential
 	ti.Status = TaskStatus_Active
 	ti.EndReason = EndReason_Expired
-	ti.OriginKind = ClientKind_Credential
+	ti.Origin = CallerOf(CallerKind_Credential)
 	ti.CredentialExpiresAt = 1700000000000000001
 	ti.CredentialLastUsedAt = 1700000000000000002
 	ti.SetName([]byte("ci"))
@@ -162,14 +162,14 @@ func TestTaskInfoCredentialTailRoundTrip(t *testing.T) {
 
 func TestWhoAmICredentialTailRoundTrip(t *testing.T) {
 	var w WhoAmIResponse
-	w.PrincipalKind = ClientKind_Credential
+	w.Caller = CallerOf(CallerKind_Credential)
 	w.CredentialExpiresAt = 1700000000000000003
 	w.SetServerRevision([]byte("abc"))
 	var got WhoAmIResponse
 	roundTrip(t, func() []byte { return w.MustAppend(nil) },
 		func(b []byte) error { return got.DecodeExact(b) },
 		func() []byte { return got.MustAppend(nil) })
-	if got.PrincipalKind != ClientKind_Credential || got.CredentialExpiresAt != w.CredentialExpiresAt ||
+	if got.Caller != CallerOf(CallerKind_Credential) || got.CredentialExpiresAt != w.CredentialExpiresAt ||
 		string(got.ServerRevision) != "abc" {
 		t.Fatalf("whoami = %+v", got)
 	}

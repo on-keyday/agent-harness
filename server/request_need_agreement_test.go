@@ -110,7 +110,7 @@ func TestRequestNeedAgreesWithTheServer(t *testing.T) {
 					t.Fatal(err)
 				}
 				h.Records = recs // without one every record kind answers not_found before its gate
-				target := h.Tasks.Create("repo", "t", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+				target := h.Tasks.Create("repo", "t", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 					protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All}, "")
 				h.Tasks.tasks[target].Status = protocol.TaskStatus_Running
 				conn, _ := pinCaller(t, h, authority.Grant{Caps: protocol.Capability_All &^ c.AnyOf,

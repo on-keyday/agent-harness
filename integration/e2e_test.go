@@ -36,7 +36,7 @@ func openOneshotWith(ctx context.Context, c *cli.Client, repo, prompt string, op
 
 // openOneshot is openOneshotWith on a client dialed for the one call.
 func openOneshot(ctx context.Context, serverCID objproto.ConnectionID, repo, prompt string) (string, error) {
-	c, err := cli.Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return "", err
 	}

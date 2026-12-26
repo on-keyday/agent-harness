@@ -129,7 +129,7 @@ func TestOpenInteractiveWakeE2E(t *testing.T) {
 	// Open the interactive session. Calling convention copied from
 	// integration/session_detach_test.go:90 — the established
 	// (stream, taskIDHex, err) pattern for OpenInteractive.
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial client: %v", err)
 	}

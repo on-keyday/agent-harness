@@ -42,7 +42,7 @@ func TestClientTrsfStateIsReadableThroughTheServer(t *testing.T) {
 	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestClientTrsfStateOnAnUnknownConnection(t *testing.T) {
 	serverDone := goServer(t, ctx, s)
 	time.Sleep(300 * time.Millisecond)
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestRunnerTrsfStateIsReadableThroughTheServer(t *testing.T) {
 	})
 	defer rh.Close()
 
-	c, err := cli.Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

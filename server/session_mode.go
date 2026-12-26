@@ -113,7 +113,7 @@ func (h *TaskHandler) handleSessionMode(c *call) {
 		h.disarmRunWatcher(c.TargetPermit(), taskID)
 	}
 	if unbinds {
-		h.unbindSchedule(unbind, taskID, h.lookupClientKind(conn.ConnectionID()), p.Actor())
+		h.unbindSchedule(unbind, taskID, h.lookupCaller(conn.ConnectionID()), p.Actor())
 	}
 	respond(protocol.SessionModeStatus_Ok, "")
 	if h.OnChange != nil {

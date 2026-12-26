@@ -104,7 +104,7 @@ func TestListReturnsRunnersAndTasks(t *testing.T) {
 	})
 
 	// Pre-populate TaskStore with 1 Queued task on "/x".
-	taskID := tasks.Create("/x", "list-prompt", protocol.TaskKind_Oneshot, protocol.ClientKind_Unspecified, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	taskID := tasks.Create("/x", "list-prompt", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_List}}
 	req.SetList(defaultListQuery())
@@ -279,7 +279,7 @@ func TestHandleOpenInteractiveSubdirOfRootIsNoRunner(t *testing.T) {
 
 	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/x/repo"))
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Unspecified, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_NoRunnerForRepo {
 		t.Fatalf("status=%v want NoRunnerForRepo", resp.Status)
 	}
@@ -301,7 +301,7 @@ func openRunnerEntry(t *testing.T, name, root string, profiles ...string) *Runne
 }
 
 func openDetached(h *TaskHandler, req *protocol.OpenInteractiveRequest) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
-	return h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Cli, "")
+	return h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 }
 
 // pinnedResume is a detached resume of taskIDHex pinned by_runner_id to name.
@@ -318,7 +318,7 @@ func pinnedResume(t *testing.T, taskIDHex, name string) *protocol.OpenInteractiv
 // finishedTask is a terminal interactive task on repo last run on runner
 // `on` with the given profile.
 func finishedTask(h *TaskHandler, repo, profile, on string) string {
-	id := h.Tasks.Create(repo, "orig", protocol.TaskKind_Interactive, protocol.ClientKind_Cli, protocol.TaskID{}, on, protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, profile)
+	id := h.Tasks.Create(repo, "orig", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, on, protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, profile)
 	h.Tasks.Assign(id, testRunnerID(on), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(id, 0, nil)
 	return id
@@ -444,7 +444,7 @@ func TestHandleOpenInteractiveNoRunnerForRepo(t *testing.T) {
 	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/x/repo"))
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Unspecified, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_NoRunnerForRepo {
 		t.Fatalf("status=%v want NoRunnerForRepo", resp.Status)
 	}
@@ -460,7 +460,7 @@ func TestHandleOpenInteractiveNoRunnerForRepo(t *testing.T) {
 func TestHandleOpenInteractiveResumeNoRunnerNamesTaskRepo(t *testing.T) {
 	h := newTestHandler(t)
 	now := time.Now()
-	taskIDHex := h.Tasks.Create("/gone/repo", "orig", protocol.TaskKind_Interactive, protocol.ClientKind_Tui, protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	taskIDHex := h.Tasks.Create("/gone/repo", "orig", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Tui), protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	h.Tasks.Assign(taskIDHex, testRunnerID("A"), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(taskIDHex, 0, nil)
 	// A runner is connected, but none of its roots covers the task's repo.
@@ -469,7 +469,7 @@ func TestHandleOpenInteractiveResumeNoRunnerNamesTaskRepo(t *testing.T) {
 	var tid protocol.TaskID
 	raw, _ := hex.DecodeString(taskIDHex)
 	copy(tid.Id[:], raw)
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Kind: protocol.TaskKind_Interactive}, protocol.ClientKind_Tui, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Kind: protocol.TaskKind_Interactive}, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status != protocol.OpenInteractiveStatus_NoRunnerForRepo {
 		t.Fatalf("status=%v want NoRunnerForRepo", resp.Status)
 	}
@@ -488,7 +488,7 @@ func TestHandleOpenInteractiveBusy(t *testing.T) {
 	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/x/repo"))
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Unspecified, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_RunnerBusy {
 		t.Fatalf("status=%v want RunnerBusy", resp.Status)
 	}
@@ -503,7 +503,7 @@ func TestHandleOpenInteractiveAmbiguous(t *testing.T) {
 	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/shared/repo"))
 
-	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Unspecified, "")
+	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_AmbiguousRunner || body == nil {
 		t.Fatalf("status=%v body=%v want AmbiguousRunner with a body", resp.Status, body)
 	}
@@ -537,7 +537,7 @@ func TestHandleOpenInteractivePinnedNotFound(t *testing.T) {
 	req := &protocol.OpenInteractiveRequest{Selector: sel, Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/x/repo"))
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Unspecified, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_PinnedNotFound {
 		t.Fatalf("status=%v want PinnedNotFound", resp.Status)
 	}
@@ -565,7 +565,7 @@ func TestHandleOpenInteractiveOkSetsRepoPathOnOpenExec(t *testing.T) {
 	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/shared/repo"))
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.ClientKind_Unspecified, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("status=%v want Ok", resp.Status)
 	}
@@ -612,7 +612,7 @@ func TestOpenInteractiveMultiProfileIsOneRowWithBoth(t *testing.T) {
 	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/repo"))
 
-	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Tui, "")
+	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status != protocol.OpenInteractiveStatus_AmbiguousRunner || body == nil || len(body.Candidates) != 1 {
 		t.Fatalf("status=%v body=%+v want one ambiguous row", resp.Status, body)
 	}
@@ -683,7 +683,7 @@ func TestOpenInteractiveAgentFilterPicksProfile(t *testing.T) {
 	req.SetRepoPath([]byte("/repo"))
 	req.SetAgentProfile([]byte("codex"))
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Tui, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status == protocol.OpenInteractiveStatus_AmbiguousRunner {
 		t.Fatal("filtered to codex should not be ambiguous")
 	}
@@ -703,7 +703,7 @@ func TestOpenInteractiveAgentUnavailable(t *testing.T) {
 	req.SetRepoPath([]byte("/repo"))
 	req.SetAgentProfile([]byte("gemini")) // not advertised
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Tui, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status != protocol.OpenInteractiveStatus_ProfileUnavailable {
 		t.Fatalf("status=%v want ProfileUnavailable", resp.Status)
 	}
@@ -725,7 +725,7 @@ func TestOpenInteractivePinnedEmptyProfileUsesDefault(t *testing.T) {
 	req := &protocol.OpenInteractiveRequest{Selector: sel, Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/repo")) // empty agent_profile
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.ClientKind_Tui, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("status=%v want Ok (one combo, default profile)", resp.Status)
 	}
@@ -760,7 +760,7 @@ func TestOpenInteractiveUnpinnedResumeExpandsToPicker(t *testing.T) {
 	now := time.Now()
 
 	// Terminal interactive task, recorded profile "codex".
-	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Interactive, protocol.ClientKind_Tui, protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
+	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Tui), protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
 	h.Tasks.Assign(taskIDHex, testRunnerID("A"), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(taskIDHex, 0, nil)
 
@@ -774,7 +774,7 @@ func TestOpenInteractiveUnpinnedResumeExpandsToPicker(t *testing.T) {
 	// Selector left at its zero value: Kind == RunnerSelectorKind_Any (unpinned).
 	req := &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Kind: protocol.TaskKind_Interactive}
 
-	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Tui, "")
+	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status != protocol.OpenInteractiveStatus_AmbiguousRunner || body == nil {
 		t.Fatalf("status=%v want AmbiguousRunner (picker must fire on unpinned resume)", resp.Status)
 	}
@@ -802,7 +802,7 @@ func TestOpenInteractivePinnedResumeStillDefaultsProfile(t *testing.T) {
 	runnerCID := objproto.MustParseConnectionID("ws:127.0.0.1:9300-1")
 	runnerIDHex := runnerCID.String()
 
-	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Interactive, protocol.ClientKind_Tui, protocol.TaskID{}, runnerIDHex, protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
+	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Interactive, protocol.OperatorOn(protocol.ClientSurface_Tui), protocol.TaskID{}, runnerIDHex, protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "codex")
 	h.Tasks.Assign(taskIDHex, testRunnerID(runnerIDHex), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(taskIDHex, 0, nil)
 
@@ -823,7 +823,7 @@ func TestOpenInteractivePinnedResumeStillDefaultsProfile(t *testing.T) {
 	// tuiConn is nil: fine for asserting non-ambiguity — the Ok path itself
 	// would hit the nil-tuiConn InternalError guard, but that only proves
 	// the request cleared the ambiguity check with exactly one combo.
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.ClientKind_Tui, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status == protocol.OpenInteractiveStatus_AmbiguousRunner {
 		t.Fatalf("status=%v — pinned resume must not expand to the picker (1 combo using recorded profile)", resp.Status)
 	}
@@ -861,7 +861,7 @@ func TestHandleOpenInteractive_RegistersSessionMux(t *testing.T) {
 	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
 	req.SetRepoPath([]byte("/repo"))
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.ClientKind_Unspecified, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("status=%v want Ok", resp.Status)
 	}
@@ -921,7 +921,7 @@ func TestOpenInteractiveResumeCrossModeNotRejected(t *testing.T) {
 	now := time.Now()
 
 	// Original task created (and finished) as Oneshot.
-	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
+	taskIDHex := h.Tasks.Create("/shared/repo", "orig", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "A", protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.DefaultScope()}, "")
 	h.Tasks.Assign(taskIDHex, testRunnerID("A"), RunnerHost{}, "/wt", nil, false)
 	h.Tasks.Finish(taskIDHex, 0, nil)
 
@@ -947,7 +947,7 @@ func TestOpenInteractiveResumeCrossModeNotRejected(t *testing.T) {
 
 	req := &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Kind: protocol.TaskKind_Interactive}
 
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.ClientKind_Tui, "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status == protocol.OpenInteractiveStatus_ResumeNotFound {
 		t.Fatalf("status=%v — cross-mode resume still rejected; Kind guard not relaxed", resp.Status)
 	}

@@ -88,7 +88,7 @@ function Clients({ top }) {
     <div class="data-mach-runners">${top.clients.map((a) => html`<div key=${a.addr} class="data-mach-runner">
       <div class="data-mach-id">${a.addr || "アドレス不明"}</div>
       ${a.conns.map((c) => html`<div key=${c.cid} class="data-mach-head" title=${c.cid}>
-        <${Badge} tone="info">${c.role}<//><span>${c.transport}</span>
+        <${Badge} tone="info">${c.label}<//><span>${c.transport}</span>
         ${c.principal_task ? html`<button type="button" class="data-mach-open" onClick=${() => invoke("navigate", "task", c.principal_task)}>task <span class="data-mach-id">${c.principal_task.slice(0, 8)}</span></button>` : null}
       </div>`)}
     </div>`)}</div>

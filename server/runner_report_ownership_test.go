@@ -16,7 +16,7 @@ func TestRunnerReportsRequireCurrentAssignment(t *testing.T) {
 				reg, tasks := NewRegistry(), NewTaskStore()
 				owner := &fakeConn{id: tcid("report-owner")}
 				identity := testRunnerID("report-owner")
-				taskID := tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.ClientKind_Cli, protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+				taskID := tasks.Create("repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")
 				tasks.Assign(taskID, identity, RunnerHost{}, "/original", nil, false)
 				reg.Add(&RunnerEntry{ID: owner.id, Identity: identity, MaxTasks: 1, ActiveTasks: map[string]struct{}{taskID: {}}, Conn: owner})
 				conn := owner

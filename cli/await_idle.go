@@ -114,7 +114,7 @@ func (c *Client) AwaitIdleListWith(ctx context.Context, taskFilter string) ([]pr
 
 // AwaitIdleList is the short-lived-CLI form of AwaitIdleListWith.
 func AwaitIdleList(ctx context.Context, peerCID objproto.ConnectionID, taskFilter string) ([]protocol.AwaitIdleWatcherInfo, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (c *Client) AwaitIdleKillWith(ctx context.Context, id uint64) error {
 
 // AwaitIdleKill is the short-lived-CLI form of AwaitIdleKillWith.
 func AwaitIdleKill(ctx context.Context, peerCID objproto.ConnectionID, id uint64) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}
@@ -276,29 +276,31 @@ func AwaitIdleWatcherJSONLine(w *protocol.AwaitIdleWatcherInfo) string {
 		requester = hex.EncodeToString(w.Requester.Id[:])
 	}
 	row := struct {
-		WatcherID   uint64 `json:"watcher_id"`
-		TaskID      string `json:"task_id"`
-		Sink        string `json:"sink"`
-		Topic       string `json:"topic"`
-		ThresholdMs uint32 `json:"threshold_ms"`
-		ArmedUnixMs uint64 `json:"armed_unix_ms"`
-		Requester   string `json:"requester"`
-		OriginKind  string `json:"origin_kind"`
-		OriginCID   string `json:"origin_cid"`
-		Condition   string `json:"condition"`
-		Signal      string `json:"signal"`
+		WatcherID     uint64 `json:"watcher_id"`
+		TaskID        string `json:"task_id"`
+		Sink          string `json:"sink"`
+		Topic         string `json:"topic"`
+		ThresholdMs   uint32 `json:"threshold_ms"`
+		ArmedUnixMs   uint64 `json:"armed_unix_ms"`
+		Requester     string `json:"requester"`
+		OriginKind    string `json:"origin_kind"`
+		OriginSurface string `json:"origin_surface"`
+		OriginCID     string `json:"origin_cid"`
+		Condition     string `json:"condition"`
+		Signal        string `json:"signal"`
 	}{
-		WatcherID:   w.WatcherId,
-		TaskID:      hex.EncodeToString(w.TaskId.Id[:]),
-		Sink:        AwaitIdleSinkString(w.Sink),
-		Topic:       string(w.Topic),
-		ThresholdMs: w.ThresholdMs,
-		ArmedUnixMs: w.ArmedUnixMs,
-		Requester:   requester,
-		OriginKind:  w.OriginKind.String(),
-		OriginCID:   string(w.OriginCid),
-		Condition:   AwaitConditionString(w.Condition),
-		Signal:      protocol.AwaitIdleSignalString(w.Signal),
+		WatcherID:     w.WatcherId,
+		TaskID:        hex.EncodeToString(w.TaskId.Id[:]),
+		Sink:          AwaitIdleSinkString(w.Sink),
+		Topic:         string(w.Topic),
+		ThresholdMs:   w.ThresholdMs,
+		ArmedUnixMs:   w.ArmedUnixMs,
+		Requester:     requester,
+		OriginKind:    w.Origin.Kind.Word(),
+		OriginSurface: w.Origin.Surface.Word(),
+		OriginCID:     string(w.OriginCid),
+		Condition:     AwaitConditionString(w.Condition),
+		Signal:        protocol.AwaitIdleSignalString(w.Signal),
 	}
 	b, err := json.Marshal(row)
 	if err != nil {

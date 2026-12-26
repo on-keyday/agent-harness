@@ -175,7 +175,7 @@ func RestoreWith(ctx context.Context, c *Client, taskIDs []string, out io.Writer
 
 // Restore opens a fresh Client per call, for short-lived CLI processes.
 func Restore(ctx context.Context, peerCID objproto.ConnectionID, taskIDs []string, out io.Writer) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

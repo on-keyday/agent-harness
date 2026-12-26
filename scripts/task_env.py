@@ -38,7 +38,7 @@ HARNESS_PREFIX = "HARNESS_"
 # consumer is a different process, and the point is to clear what a harness
 # task (or an operator shell) carries regardless of what this one holds.
 # A loaded credential outranks everything, and a full in-task agent env outranks
-# the operator secret (connauth.EffectiveClientKind), so any of these left over
+# the operator secret (connauth.EffectiveCaller), so any of these left over
 # points the client at the live server's principal.
 UNSET_IN_CONSUMER = (
     "HARNESS_AUTH_TICKET", "HARNESS_TASK_ID", "HARNESS_RUNNER_ID",

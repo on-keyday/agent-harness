@@ -14,7 +14,7 @@ import (
 // endedTaskWithLimits is a finished task holding the two limits given.
 func endedTaskWithLimits(t *testing.T, s *Server, depth, max protocol.SpawnLimit) string {
 	t.Helper()
-	id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.ClientKind_Unspecified,
+	id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
 		protocol.TaskID{}, "", protocol.RunnerSelector{}, nil,
 		authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.DefaultScope(), SpawnDepth: depth, MaxDescendants: max}, "claude")
 	s.tasks.Finish(id, 0, nil)

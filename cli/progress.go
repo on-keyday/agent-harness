@@ -33,7 +33,7 @@ func (c *Client) ProgressSet(ctx context.Context, text string, clear bool) (*pro
 // ProgressSet (package-level) dials an agent connection for one call — the
 // short-lived harness-cli inside a task.
 func ProgressSet(ctx context.Context, peerCID objproto.ConnectionID, text string, clear bool) (*protocol.ProgressSetResponse, error) {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return nil, err
 	}

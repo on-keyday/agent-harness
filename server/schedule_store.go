@@ -47,7 +47,7 @@ type Schedule struct {
 	Creator             string // task hex, "" = operator
 	CreatedAt, EditedAt time.Time
 	EditedBy            string // task hex, "" = the operator
-	EditedByKind        protocol.ClientKind
+	EditedByCaller      protocol.Caller
 	NextAt              time.Time
 	History             []HistoryEntry // oldest first, len <= historyMax
 }
@@ -61,7 +61,7 @@ type HistoryEntry struct {
 	TaskID                       string // the task the entry is about (bound or pre-chosen)
 	QueuedAt, StartedAt, EndedAt time.Time
 	EndReason                    protocol.EndReason
-	ByKind                       protocol.ClientKind
+	ByCaller                     protocol.Caller
 	By                           string
 	Message                      string
 }
@@ -577,7 +577,8 @@ type historyEntryJSON struct {
 	StartedAt time.Time                `json:"started_at"`
 	EndedAt   time.Time                `json:"ended_at"`
 	EndReason protocol.EndReason       `json:"end_reason"`
-	ByKind    protocol.ClientKind      `json:"by_kind"`
+	ByKind    uint8                    `json:"by_kind"`
+	BySurface uint8                    `json:"by_surface"`
 	By        string                   `json:"by"`
 	Message   string                   `json:"message"`
 }
@@ -601,7 +602,8 @@ type scheduleJSON struct {
 	CreatedAt          time.Time                  `json:"created_at"`
 	EditedAt           time.Time                  `json:"edited_at"`
 	EditedBy           string                     `json:"edited_by"`
-	EditedByKind       protocol.ClientKind        `json:"edited_by_kind"`
+	EditedByKind       uint8                      `json:"edited_by_kind"`
+	EditedBySurface    uint8                      `json:"edited_by_surface"`
 	NextAt             time.Time                  `json:"next_at"`
 	History            []historyEntryJSON         `json:"history"`
 }
@@ -658,13 +660,13 @@ func (s Schedule) toJSON() (scheduleJSON, error) {
 			SpawnDepth: limitToJSON(s.Grant.SpawnDepth), MaxDescendants: limitToJSON(s.Grant.MaxDescendants),
 		},
 		Creator: s.Creator, CreatedAt: utc(s.CreatedAt), EditedAt: utc(s.EditedAt),
-		EditedBy: s.EditedBy, EditedByKind: s.EditedByKind, NextAt: utc(s.NextAt),
+		EditedBy: s.EditedBy, EditedByKind: uint8(s.EditedByCaller.Kind), EditedBySurface: uint8(s.EditedByCaller.Surface), NextAt: utc(s.NextAt),
 	}
 	for _, e := range s.History {
 		j.History = append(j.History, historyEntryJSON{
 			Outcome: e.Outcome, DueAt: utc(e.DueAt), At: utc(e.At), ExpectRun: e.ExpectRun, Creates: e.Creates, TaskID: e.TaskID,
 			QueuedAt: utc(e.QueuedAt), StartedAt: utc(e.StartedAt), EndedAt: utc(e.EndedAt),
-			EndReason: e.EndReason, ByKind: e.ByKind, By: e.By, Message: e.Message,
+			EndReason: e.EndReason, ByKind: uint8(e.ByCaller.Kind), BySurface: uint8(e.ByCaller.Surface), By: e.By, Message: e.Message,
 		})
 	}
 	return j, nil
@@ -702,13 +704,13 @@ func (j scheduleJSON) schedule() (Schedule, error) {
 			SpawnDepth: limitFromJSON(j.Grant.SpawnDepth), MaxDescendants: limitFromJSON(j.Grant.MaxDescendants),
 		},
 		Creator: j.Creator, CreatedAt: j.CreatedAt, EditedAt: j.EditedAt,
-		EditedBy: j.EditedBy, EditedByKind: j.EditedByKind, NextAt: j.NextAt,
+		EditedBy: j.EditedBy, EditedByCaller: storedCaller(j.EditedByKind, j.EditedBySurface), NextAt: j.NextAt,
 	}
 	for _, e := range j.History {
 		s.History = append(s.History, HistoryEntry{
 			Outcome: e.Outcome, DueAt: e.DueAt, At: e.At, ExpectRun: e.ExpectRun, Creates: e.Creates, TaskID: e.TaskID,
 			QueuedAt: e.QueuedAt, StartedAt: e.StartedAt, EndedAt: e.EndedAt,
-			EndReason: e.EndReason, ByKind: e.ByKind, By: e.By, Message: e.Message,
+			EndReason: e.EndReason, ByCaller: storedCaller(e.ByKind, e.BySurface), By: e.By, Message: e.Message,
 		})
 	}
 	return s, nil

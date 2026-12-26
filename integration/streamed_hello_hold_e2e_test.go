@@ -131,7 +131,7 @@ func TestStreamedHelloReadoptsHeldTasksAcrossDeliberateRestart(t *testing.T) {
 		t.Fatalf("%d streamed control messages before the hold, want 1 (the hello):\n%s", n, logs.b.String())
 	}
 
-	c1, err := cli.Dial(context.Background(), serverCID, protocol.ClientKind_Cli)
+	c1, err := cli.Dial(context.Background(), serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestStreamedHelloReadoptsHeldTasksAcrossDeliberateRestart(t *testing.T) {
 	}()
 	eventually(t, func() bool { return registeredWithAllRoots(s2) }, 15*time.Second, 100*time.Millisecond,
 		"the runner reconnects to the restarted server with a streamed hello")
-	c2, err := cli.Dial(context.Background(), serverCID, protocol.ClientKind_Cli)
+	c2, err := cli.Dial(context.Background(), serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}

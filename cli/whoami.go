@@ -44,7 +44,7 @@ func WhoAmIWith(ctx context.Context, c taskControlClient) (protocol.WhoAmIRespon
 // exactly as every other harness-cli subcommand, so an in-task agent reports
 // its confined caps and an operator shell reports operator/all.
 func WhoAmI(ctx context.Context, serverCID objproto.ConnectionID) (protocol.WhoAmIResponse, error) {
-	c, err := Dial(ctx, serverCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, serverCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return protocol.WhoAmIResponse{}, fmt.Errorf("dial server: %w", err)
 	}
@@ -156,11 +156,11 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 		// it), so a script can compare it against a sha without parsing the
 		// "unknown …" prose the text form prints.
 		_, err = fmt.Fprintf(out,
-			"{\"operator\":%t,\"principal_task_id\":%q,\"creator_task_id\":%q,\"capabilities\":%q,\"scope\":%q,\"scope_by_cap\":%s,\"conditions_by_cap\":%s,\"action_overlap\":%s,\"agents_unbound\":%s,\"delegate_caps\":%q,\"delegate_scope\":%q,\"spawn_depth\":%s,\"max_descendants\":%s,\"descendants\":%d,\"spawn_room\":%s,\"server_revision\":%q,\"server_dirty\":%t,\"server_order\":%s,\"principal_kind\":%q,\"credential_expires_at\":%q}\n",
+			"{\"operator\":%t,\"principal_task_id\":%q,\"creator_task_id\":%q,\"capabilities\":%q,\"scope\":%q,\"scope_by_cap\":%s,\"conditions_by_cap\":%s,\"action_overlap\":%s,\"agents_unbound\":%s,\"delegate_caps\":%q,\"delegate_scope\":%q,\"spawn_depth\":%s,\"max_descendants\":%s,\"descendants\":%d,\"spawn_room\":%s,\"server_revision\":%q,\"server_dirty\":%t,\"server_order\":%s,\"principal_kind\":%q,\"surface\":%q,\"credential_expires_at\":%q}\n",
 			operator, taskHex, creatorHex, CapsLabel(resp.Capabilities), ScopeLabel(resp.Scope), byCap, condByCap, overlap, unbound,
 			CapsLabel(resp.DelegateCaps), ScopeLabel(resp.DelegateScope),
 			limitJSONText(resp.SpawnDepth), limitJSONText(resp.MaxDescendants), resp.Descendants, limitJSONText(resp.SpawnRoom),
-			string(resp.ServerRevision), resp.ServerDirty(), whoamiServerOrderJSON(resp), whoamiKindWord(resp), whoamiCredentialExpiry(resp))
+			string(resp.ServerRevision), resp.ServerDirty(), whoamiServerOrderJSON(resp), whoamiKindWord(resp), resp.Caller.Surface.Word(), whoamiCredentialExpiry(resp))
 		return err
 	}
 	caps := "caps=" + CapsLabel(resp.Capabilities)
@@ -188,6 +188,9 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 	// the number to check before promising to start workers.
 	caps += "  spawn-depth=" + authority.LimitLabel(resp.SpawnDepth) + " max-descendants=" + authority.LimitLabel(resp.MaxDescendants) +
 		" descendants=" + strconv.FormatUint(uint64(resp.Descendants), 10) + " room=" + authority.LimitLabel(resp.SpawnRoom)
+	// The program this connection said it is: a credential's refusals are filed
+	// as caps requests or not by it.
+	caps += "  surface=" + orDash(resp.Caller.Surface.Word())
 	if operator {
 		_, err := fmt.Fprintf(out, "operator  %s\nserver=%s  commit=%s\n", caps, ServerRevisionLabel(resp), whoamiServerCommit(resp))
 		return err
@@ -198,7 +201,7 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 	}
 	// A credential says so, with the time it ends: the one thing about its
 	// authority that is not in the caps and scope.
-	if resp.PrincipalKind == protocol.ClientKind_Credential {
+	if resp.Caller.Kind == protocol.CallerKind_Credential {
 		by += "  kind=credential expires=" + whoamiCredentialExpiry(resp)
 	}
 	_, err := fmt.Fprintf(out, "task=%s%s  %s\nserver=%s  commit=%s\n",
@@ -209,7 +212,7 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 // whoamiCredentialExpiry is a credential principal's expiry as RFC3339, empty
 // for any other principal.
 func whoamiCredentialExpiry(resp protocol.WhoAmIResponse) string {
-	if resp.PrincipalKind != protocol.ClientKind_Credential || resp.CredentialExpiresAt == 0 {
+	if resp.Caller.Kind != protocol.CallerKind_Credential || resp.CredentialExpiresAt == 0 {
 		return ""
 	}
 	return time.Unix(0, int64(resp.CredentialExpiresAt)).Format(time.RFC3339)
@@ -221,7 +224,7 @@ func whoamiKindWord(resp protocol.WhoAmIResponse) string {
 	if isZeroTaskID(resp.PrincipalTaskId) {
 		return ""
 	}
-	return EnumWireName(resp.PrincipalKind.String())
+	return EnumWireName(resp.Caller.Kind.String())
 }
 
 // limitJSONText is LimitJSON written into hand-built JSON: the number or null.

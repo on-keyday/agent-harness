@@ -28,13 +28,13 @@ type portForward struct {
 	// runnerID, is what decides that a forward has lost its far end. Read and
 	// written through holder and setHolder: the row is published before a tcp
 	// -L's is cleared.
-	runnerCID  atomic.Pointer[string]
-	control    trsf.BidirectionalStream
-	clientCxn  ConnHandle
-	clientCID  objproto.ConnectionID
-	clientGen  uint64 // the connection generation that registered it
-	run        uint32 // the task's run it was registered on (its reap is that run's end)
-	clientKind protocol.ClientKind
+	runnerCID atomic.Pointer[string]
+	control   trsf.BidirectionalStream
+	clientCxn ConnHandle
+	clientCID objproto.ConnectionID
+	clientGen uint64 // the connection generation that registered it
+	run       uint32 // the task's run it was registered on (its reap is that run's end)
+	caller    protocol.Caller
 	// owner is what the registering client's own withdrawal (closing its
 	// control stream, watchRemoteForwardControl) ends the forward with; set
 	// from the registration's permit once the id is assigned, before the

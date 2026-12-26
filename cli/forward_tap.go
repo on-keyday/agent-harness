@@ -107,7 +107,7 @@ func writeTapLines(w io.Writer, lines []string, mode TapRenderMode) error {
 // until the forward ends or the operator interrupts. The *With form above is
 // what the TUI and the WebUI use, on the client they already hold.
 func RunForwardTapDial(ctx context.Context, peerCID objproto.ConnectionID, forwardID uint64, opts ForwardTapOpts, w io.Writer) error {
-	c, err := Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		return err
 	}

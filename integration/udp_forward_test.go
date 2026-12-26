@@ -102,7 +102,7 @@ func TestUDPPortForwardE2E(t *testing.T) {
 	// A free local port for the forward's own socket.
 	localPort := portNum(t, freeUDPPort(t))
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -392,7 +392,7 @@ func TestUDPRemoteForwardE2E(t *testing.T) {
 
 	runnerPort := portNum(t, freeUDPPort(t))
 
-	c, err := cli.Dial(ctx, peerCID, protocol.ClientKind_Cli)
+	c, err := cli.Dial(ctx, peerCID, protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

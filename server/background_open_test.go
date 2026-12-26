@@ -27,7 +27,7 @@ func bgOpen(agent string) *protocol.OpenInteractiveRequest {
 }
 
 func openBG(h *TaskHandler, oi *protocol.OpenInteractiveRequest, prompt string) protocol.OpenInteractiveResponse {
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.ClientKind_Cli, prompt)
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), prompt)
 	return resp
 }
 
@@ -102,7 +102,7 @@ func TestBackgroundOpenMustBeDetached(t *testing.T) {
 // endedBG creates a background task and cancels it, ready to resume.
 func endedBG(t *testing.T, h *TaskHandler, kind protocol.TaskKind) string {
 	t.Helper()
-	id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "first", kind, protocol.ClientKind_Cli, protocol.TaskID{}, "",
+	id, err := h.Tasks.CreateWithinLimits(gate.RecordOnBy(gate.TestPermit[gate.RecordOnClause]("", 0)), "/r", "first", kind, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, "",
 		protocol.RunnerSelector{}, nil, authority.Grant{}, "codex",
 		RunSpec{Mode: protocol.RunMode_Background, Cond: RunConditions{Deadline: time.Hour, Quiet: time.Minute}})
 	if err != nil {
