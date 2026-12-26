@@ -712,6 +712,7 @@ class RemoteOnTest(unittest.TestCase):
             (self.bindir / n).write_bytes(b"\x7fELF" + n.encode())
         self.agent = self.tmp / "claude-payload"
         self.agent.write_bytes(b"agent")
+        self.agent.chmod(0o755)
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -755,7 +756,8 @@ class RemoteOnTest(unittest.TestCase):
         # binpaths.py joined when agent_presets stopped importing daemon for
         # bin_path (ShippedScriptsTest says why the set must be closed).
         self.assertEqual(sorted(self.rels(kvm.ship_files(self.args(), "up"))),
-                         ["scripts/agent_presets.py", "scripts/binpaths.py", "scripts/harness_dirs.sh",
+                         ["scripts/agent_binaries.py", "scripts/agent_presets.py", "scripts/binpaths.py",
+                          "scripts/harness_dirs.sh",
                           "scripts/kvm-runner/kvm-runner.py"])
 
     def test_ship_files_for_provision_includes_the_four_binaries_and_the_agent(self):
@@ -766,6 +768,64 @@ class RemoteOnTest(unittest.TestCase):
         self.assertNotIn("bin/sandbox-connect-proxy", rels)
         self.assertIn("agents/claude", rels)
 
+    def codex_release(self, *helpers):
+        """A codex release as its installer lays it out: a link on PATH into a versioned
+        bin/ that holds codex and its helpers."""
+        rel = self.tmp / "releases" / "1.2.3" / "bin"
+        rel.mkdir(parents=True)
+        for n in ("codex", *helpers):
+            (rel / n).write_bytes(b"\x7fELF" + n.encode())
+            (rel / n).chmod(0o755)
+        (rel / "README.md").write_text("not a helper")
+        link = self.tmp / "codex"
+        link.symlink_to(rel / "codex")
+        return link
+
+    def test_codex_is_shipped_with_the_helpers_beside_it(self):
+        # codex starts codex-code-mode-host from its own directory; without it `codex
+        # --version` answers and every tool call fails.
+        link = self.codex_release("codex-code-mode-host", "codex-exec-server")
+        for cmd in ("provision", "sandbox"):
+            a = self.args(cmd=cmd, bin_dir=str(self.bindir), agent="codex", agent_bin=str(link))
+            files = {rel: p for p, rel in kvm.ship_files(a, cmd) if rel.startswith("agents/")}
+            self.assertEqual(sorted(files), ["agents/codex", "agents/codex-code-mode-host",
+                                             "agents/codex-exec-server"])
+            self.assertFalse([p for p in files.values() if p.is_symlink()])
+
+    def test_codex_as_a_later_agent_is_found_on_path_with_its_helpers(self):
+        link = self.codex_release("codex-code-mode-host")
+        a = self.args(cmd="provision", bin_dir=str(self.bindir), agent="claude,codex",
+                      agent_bin=str(self.agent))
+        with mock.patch.object(kvm.shutil, "which", lambda n: str(link) if n == "codex" else None):
+            rels = self.rels(kvm.ship_files(a, "provision"))
+        self.assertEqual([r for r in rels if r.startswith("agents/")],
+                         ["agents/claude", "agents/codex", "agents/codex-code-mode-host"])
+
+    def test_a_codex_without_its_code_mode_host_is_refused(self):
+        link = self.codex_release()
+        a = self.args(cmd="provision", bin_dir=str(self.bindir), agent="codex", agent_bin=str(link))
+        err = io.StringIO()
+        with mock.patch.object(sys, "stderr", err), self.assertRaises(SystemExit) as e:
+            kvm.ship_files(a, "provision")
+        self.assertIn("codex-code-mode-host", err.getvalue() + str(e.exception))
+
+    def test_provision_stages_codex_and_its_helpers_under_their_own_names(self):
+        link = self.codex_release("codex-code-mode-host", "codex-exec-server")
+        a = self.args(cmd="provision", bin_dir=str(self.bindir), agent="codex", agent_bin=str(link),
+                      token_file="", auth="none", roots="")
+        sent = []
+        with mock.patch.multiple(
+                kvm, domain_state=lambda n: "running", mount_shares=lambda a: None,
+                host_git_config=lambda k: "",
+                guest_sh=lambda *a, **kw: subprocess.CompletedProcess([], 0, stdout=""),
+                scp_to=lambda a, src, dst, **kw: sent.append((src, dst))), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(kvm.cmd_provision(a), 0)
+        stage = f"{kvm.GUEST_BIN}/.staged"
+        names = {dst: src for src, dst in sent if dst != f"{stage}/"}
+        self.assertEqual(sorted(names), [f"{stage}/codex", f"{stage}/codex-code-mode-host",
+                                         f"{stage}/codex-exec-server"])
+
     def test_ship_files_for_sandbox_adds_the_kit_and_the_proxy_and_skips_pycache(self):
         a = self.args(cmd="sandbox", bin_dir=str(self.bindir), agent_bin=str(self.agent))
         rels = self.rels(kvm.ship_files(a, "sandbox"))
@@ -773,6 +833,8 @@ class RemoteOnTest(unittest.TestCase):
         self.assertIn("bin/harness-agent", rels)
         self.assertIn("bin/harness-agent", self.rels(kvm.sandbox_kit(kvm.ship_files(a, "sandbox"))))
         self.assertIn("scripts/sandbox/agent-in-podman.sh", rels)
+        # The wrapper runs it, so the kit in the guest needs it as well.
+        self.assertIn("scripts/agent_binaries.py", self.rels(kvm.sandbox_kit(kvm.ship_files(a, "sandbox"))))
         self.assertIn("scripts/sandbox/Containerfile", rels)
         self.assertFalse([r for r in rels if "__pycache__" in r])
 

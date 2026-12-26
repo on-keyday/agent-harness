@@ -82,6 +82,7 @@ _SCRIPTS = _HERE.parent
 _ROOT = _SCRIPTS.parent
 sys.path.insert(0, str(_SCRIPTS))
 
+import agent_binaries  # noqa: E402
 import agent_presets  # noqa: E402  (path set above; stdlib-only, no venv needed)
 
 # The shell side's helper for the harness's directories in a home. This script asks
@@ -405,7 +406,26 @@ def ship_cmd(args) -> str:
 # either of them imports must be named here too (test_kvm_runner checks that
 # this set imports on its own).
 SHIPPED_SCRIPTS = ("scripts/kvm-runner/kvm-runner.py", "scripts/agent_presets.py",
+                   "scripts/agent_binaries.py",
                    "scripts/binpaths.py", "scripts/harness_dirs.sh")
+
+
+def bridged_files(args) -> list[tuple[Path, str]]:
+    """(host file, name in the guest) for the program of every bridged agent in --agent,
+    helpers included (agent_binaries). --agent-bin names the first agent's binary; the
+    others come from PATH."""
+    files: list[tuple[Path, str]] = []
+    for i, name in enumerate(agent_names(args)):
+        if name not in BRIDGED_AGENTS:
+            continue
+        src = (getattr(args, "agent_bin", "") if i == 0 else "") or shutil.which(name)
+        if not src:
+            die(f"no {name} binary on PATH" + ("; pass --agent-bin" if i == 0 else ""))
+        try:
+            files += agent_binaries.program_files(name, src)
+        except agent_binaries.AgentBinaryError as e:
+            die(str(e))
+    return files
 
 
 def ship_files(args, cmd: str) -> list[tuple[Path, str]]:
@@ -427,15 +447,8 @@ def ship_files(args, cmd: str) -> list[tuple[Path, str]]:
         if missing:
             die("missing " + ", ".join(missing) + f" — run `make build` in {bindir.parent}")
         files += [(bindir / n, f"bin/{n}") for n in names]
-        for i, name in enumerate(agent_names(args)):
-            if name not in BRIDGED_AGENTS:
-                continue
-            src = (getattr(args, "agent_bin", "") if i == 0 else "") or shutil.which(name)
-            if not src:
-                die(f"no {name} binary on PATH" + ("; pass --agent-bin" if i == 0 else ""))
-            # The payload the (usually symlinked) binary points at, named for the agent
-            # so `shutil.which(name)` finds it on HOST (see remote_shell's PATH).
-            files.append((Path(src).resolve(), f"agents/{name}"))
+        # Named for the agent, so `shutil.which(name)` finds it on HOST (remote_shell's PATH).
+        files += [(p, f"agents/{n}") for p, n in bridged_files(args)]
     if cmd == "sandbox":
         kit = _ROOT / "scripts" / "sandbox"
         for p in sorted(kit.rglob("*")):
@@ -742,7 +755,7 @@ def sandbox_kit(files: list[tuple[Path, str]]) -> list[tuple[Path, str]]:
     launch that names it."""
     return [(p, rel) for p, rel in files
             if rel.startswith(("bin/", "scripts/sandbox/"))
-            or rel in ("scripts/harness_dirs.sh", "scripts/agent_presets.py", "scripts/binpaths.py")]
+            or rel in SHIPPED_SCRIPTS and rel != "scripts/kvm-runner/kvm-runner.py"]
 
 
 def cmd_sandbox(args) -> int:
@@ -1443,6 +1456,7 @@ def cmd_provision(args) -> int:
     if domain_state(args.name) != "running":
         die(f"domain {args.name} is not running (try `up`)")
 
+    agent_files = bridged_files(args)  # refuses before the guest is touched
     stage = f"{GUEST_BIN}/.staged"
     guest_sh(args, f"mkdir -p {stage} {GUEST_RUN} "
                    f"{shlex.quote(str(Path(GUEST_TOKEN).parent))} {GUEST_HOME}/workspace")
@@ -1452,16 +1466,10 @@ def cmd_provision(args) -> int:
     scp_to(args, host_binaries(args), f"{stage}/")
 
     names = agent_names(args)
-    for i, name in enumerate(names):
-        if name in BRIDGED_AGENTS:
-            # --agent-bin names the DEFAULT agent's binary; the others come from PATH.
-            agent_src = (args.agent_bin if i == 0 else "") or shutil.which(name)
-            if not agent_src:
-                die(f"no {name} binary on PATH" + ("; pass --agent-bin" if i == 0 else ""))
-            # The agent binary is usually a symlink into a versioned directory, and
-            # scp would copy the link, not the payload.
-            scp_to(args, [Path(agent_src).resolve()], f"{stage}/{name}", preserve=True)
-        else:
+    for src, name in agent_files:
+        scp_to(args, [src], f"{stage}/{name}", preserve=True)
+    for name in names:
+        if name not in BRIDGED_AGENTS:
             # Copying the host's /usr/bin/bash into ~/.local/bin would shadow the
             # guest's own on PATH with a binary built against a different libc.
             print(f"{name}: using the guest image's own binary, nothing bridged")

@@ -25,7 +25,8 @@ from pathlib import Path
 RELEASE_API = "https://api.github.com/repos/openai/codex/releases/"
 WRAPPER = Path(__file__).with_name("agent-in-podman.sh")
 STORAGE_PROBE = Path(__file__).with_name("codex_storage_probe.py")
-REQUIRED_BINARIES = ("codex", "codex-code-mode-host")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import agent_binaries  # noqa: E402 - beside this directory, not in it
 
 
 def fetch_release(tag: str) -> dict:
@@ -90,9 +91,11 @@ def unpack_release(asset: dict, directory: Path) -> Path:
 
 def inspect_bundle(binary: Path, *, run_version: bool = True) -> dict:
     binary = binary.resolve(strict=True)
-    missing = [name for name in REQUIRED_BINARIES if not os.access(binary.parent / name, os.X_OK)]
-    if missing:
-        raise ValueError("Codex bundle is missing executable siblings: " + ", ".join(missing))
+    carried = {path.name for path, _ in agent_binaries.program_files("codex", binary)}
+    executables = sorted(p.name for p in binary.parent.iterdir() if p.is_file() and os.access(p, os.X_OK))
+    left = sorted(set(executables) - carried)
+    if left:
+        raise ValueError("scripts/agent_binaries.py does not carry these executables of the Codex bundle: " + ", ".join(left))
     version = None
     if run_version:
         result = subprocess.run([str(binary), "--version"], capture_output=True, text=True, timeout=15, check=True)
@@ -100,7 +103,7 @@ def inspect_bundle(binary: Path, *, run_version: bool = True) -> dict:
         if match is None:
             raise ValueError("unrecognized codex --version output")
         version = match[1]
-    return {"binary": str(binary), "version": version, "executables": sorted(p.name for p in binary.parent.iterdir() if p.is_file() and os.access(p, os.X_OK))}
+    return {"binary": str(binary), "version": version, "executables": executables}
 
 
 def smoke_bundle(binary: Path | None, image: str, directory: Path, *, agent: str = "codex") -> str:

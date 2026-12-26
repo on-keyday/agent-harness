@@ -181,6 +181,7 @@ scripts-test:
 	bash -n scripts/sandbox/exec-in-podman.sh scripts/sandbox/probe_exec.sh scripts/sandbox/probe_forward.sh scripts/verify_authz/exec_entry_fixture.sh scripts/verify_authz/forward_entry_fixture.sh
 	python3 -m py_compile scripts/sandbox/probe_forward.py
 	python3 -m unittest discover -s examples/memory-viewer -p '*_test.py'
+	python3 scripts/test_agent_binaries.py
 	python3 scripts/test_agent_presets.py
 	python3 scripts/test_agents_file.py
 	python3 scripts/test_stop_build_start.py

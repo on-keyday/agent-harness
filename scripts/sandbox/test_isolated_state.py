@@ -41,7 +41,7 @@ class IsolatedStateTests(unittest.TestCase):
     def setUp(self):
         self.setUp_history()
         home = self.home
-        for name in ("codex", "agy", "kiro-cli"):
+        for name in ("codex", "codex-code-mode-host", "agy", "kiro-cli"):
             executable(home / ".local/bin" / name, "#!/bin/sh\n")
         self.env["HARNESS_SANDBOX_OPENCODE_BIN"] = str(executable(self.tmp / "opencode-bin/opencode", "#!/bin/sh\n"))
         # Host state of every agent, so a host mount would have something to mount.

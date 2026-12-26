@@ -59,12 +59,16 @@ older one everywhere, this wrapper included.
 `HARNESS_SANDBOX_OPENCODE_BIN` can select an exact candidate binary without
 replacing the installed `/usr/bin/opencode` (the upstream probe uses this).
 
+Which files make up an agent's program is written once, in
+`scripts/agent_binaries.py`. This wrapper and `scripts/kvm-runner/` (which copies
+agents into a VM) both ask it, and an agent with no row there is refused.
+
 Codex is a release bundle rather than a single executable. The wrapper resolves
-`~/.local/bin/codex` and mounts its containing directory read-only at
-`/opt/harness-codex-bin`. Codex then finds `codex-code-mode-host` beside itself;
-mounting only the main executable at `/usr/local/bin/codex` left tool calls
-failing before a command could run. Other executable siblings in the same
-release follow it automatically. The launcher puts the selected executable's
+`~/.local/bin/codex` and mounts it and the `codex-*` executables beside it
+read-only in `/opt/harness-codex-bin`. Codex then finds `codex-code-mode-host`
+beside itself; without that helper it starts and every tool call fails, so a
+codex that lacks it is refused. `check_codex_release.py` fails on a release with
+an executable that pattern misses. The launcher puts the selected executable's
 directory first on `PATH` for subprocesses too.
 
 pi is a node **package**, not one binary: its `dist/bundle/cli.js` loads its
@@ -181,8 +185,7 @@ queue timeout.
   `--trust-all-tools`: without it `--no-interactive` denies every tool call.
   The `sandbox-kiro` preset passes it.
 - **codex** previously failed to start tools because the single-file bridge
-  omitted `codex-code-mode-host`. The release-directory mount fixes that missing
-  executable. Codex 0.164.0 and its helper both start inside the image in the
+  omitted `codex-code-mode-host`. Mounting the helpers beside it fixes that. Codex 0.164.0 and its helper both start inside the image in the
   credential-free runtime probe. This is a packaging/startup test, not a claim
   that an authenticated model session has exercised editing. Since 2026-10-17
   the `sandbox-codex` preset passes

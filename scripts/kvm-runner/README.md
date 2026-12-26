@@ -112,7 +112,9 @@ scripts/kvm-runner/kvm-runner.py --agent claude,bash --roots <root>[,<root>...] 
 
 `provision` ships the binary of every named agent that is bridged in (`claude`,
 `codex`, `agy`, `opencode`; `--agent-bin` names the first one's); `bash` is the
-guest image's own. The paths a host preset carries become the guest's for every
+guest image's own. What goes along with an agent's
+binary (codex's helpers) is `scripts/agent_binaries.py`'s to say, as it is for the
+podman sandbox; a codex without `codex-code-mode-host` is refused. The paths a host preset carries become the guest's for every
 profile, not only the default. `all` is refused: it names what the HOST can
 launch. A guest's RAM bounds how many agents run at once whatever the list is,
 which is what `--max-tasks` is for.
@@ -229,7 +231,7 @@ from `~/.ssh/config` works):
 scripts/kvm-runner/kvm-runner.py --on host-b --name lab --port 2233 --ssh-key '~/.config/harness/kvm-runner/lab_ed25519' up --block-lan
 ```
 
-The script, `agent_presets.py` and `harness_dirs.sh` (and, for `provision` and
+The script and the few `scripts/` files it reads (`SHIPPED_SCRIPTS`) (and, for `provision` and
 `sandbox`, the binaries and the kit) are sent to `<state>/harness/kvm-runner/.ship` on HOST
 (HOST's own `<state>`, see "Where the guest's files are") as one tar
 stream, a file HOST already holds byte for byte is skipped, and the same script

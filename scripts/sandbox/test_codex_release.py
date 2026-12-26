@@ -58,7 +58,7 @@ class CodexReleaseTests(unittest.TestCase):
 
     def test_missing_helper_is_not_a_successful_runtime_check(self):
         self.binary.with_name("codex-code-mode-host").unlink()
-        with self.assertRaisesRegex(ValueError, "missing executable siblings"):
+        with self.assertRaisesRegex(ValueError, "codex-code-mode-host is not beside"):
             check.inspect_bundle(self.binary)
 
     def test_version_and_all_siblings_are_reported(self):
@@ -67,13 +67,18 @@ class CodexReleaseTests(unittest.TestCase):
         self.assertEqual(report["version"], "0.164.0")
         self.assertIn("codex-future-helper", report["executables"])
 
+    def test_a_release_executable_the_shared_list_misses_is_reported(self):
+        executable(self.binary.with_name("rg"), "exit 0")
+        with self.assertRaisesRegex(ValueError, "does not carry these executables.*rg"):
+            check.inspect_bundle(self.binary)
+
     def test_downloaded_bundle_can_be_inspected_without_host_execution(self):
         with mock.patch.object(check.subprocess, "run", side_effect=AssertionError("must not execute on host")):
             report = check.inspect_bundle(self.binary, run_version=False)
         self.assertIsNone(report["version"])
         self.assertIn("codex-code-mode-host", report["executables"])
 
-    def test_wrapper_preserves_the_release_directory_read_only(self):
+    def test_wrapper_mounts_codex_and_its_helper_side_by_side_read_only(self):
         home, tools = self.root / "home", self.root / "tools"
         (home / ".local/bin").mkdir(parents=True)
         (home / ".local/bin/codex").symlink_to(self.binary)
@@ -84,7 +89,8 @@ class CodexReleaseTests(unittest.TestCase):
         subprocess.run(["bash", str(check.WRAPPER), "--sandbox-agent", "codex", "--omit-harness-cli", "--version"],
                        env=env, cwd=self.root, capture_output=True, check=True, timeout=10)
         args = json.loads(capture.read_text())
-        self.assertIn(str(self.binary.parent) + ":/opt/harness-codex-bin:ro", args)
+        for name in ("codex", "codex-code-mode-host"):
+            self.assertIn(f"{self.binary.with_name(name)}:/opt/harness-codex-bin/{name}:ro", args)
         self.assertIn("SANDBOX_AGENT_BIN=/opt/harness-codex-bin/codex", args)
         self.assertFalse(any(arg.endswith(":/usr/local/bin/codex:ro") for arg in args))
 
@@ -101,6 +107,8 @@ class CodexReleaseTests(unittest.TestCase):
                 root = self.root / agent
                 home, tools = root / "home", root / "tools"
                 binary = executable(home / ".local/bin" / agent, "exit 0")
+                if agent == "codex":
+                    executable(binary.with_name("codex-code-mode-host"), "exit 0")
                 pi_package = root / "pi-package"
                 executable(pi_package / "dist/bundle/cli.js", "exit 0")
                 executable(tools / "setsid", "exit 0")
@@ -117,7 +125,8 @@ class CodexReleaseTests(unittest.TestCase):
                 args = json.loads(capture.read_text())
                 self.assertIn("SANDBOX_AGENT=" + agent, args)
                 if agent == "codex":
-                    self.assertIn(str(binary.parent) + ":/opt/harness-codex-bin:ro", args)
+                    self.assertIn(str(binary) + ":/opt/harness-codex-bin/codex:ro", args)
+                    self.assertNotIn(str(binary.parent) + ":/opt/harness-codex-bin:ro", args)
                 elif agent == "pi":
                     self.assertIn(str(pi_package) + ":" + str(pi_package) + ":ro", args)
                 elif agent != "bash":
@@ -220,7 +229,8 @@ class CodexReleaseTests(unittest.TestCase):
         args = json.loads(capture.read_text())
         self.assertIn("--network=none", args)
         self.assertFalse(any(a.startswith("SANDBOX_FIREWALL") for a in args))
-        self.assertIn(str(self.binary.parent) + ":/opt/harness-codex-bin:ro", args)
+        for name in ("codex", "codex-code-mode-host"):
+            self.assertIn(f"{self.binary.with_name(name)}:/opt/harness-codex-bin/{name}:ro", args)
         self.assertNotIn("HARNESS_AUTH_TICKET", args)
         self.assertFalse(any(":/" in arg and "/.codex" in arg for arg in args))
         self.assertIn("codex-code-mode-host", report)

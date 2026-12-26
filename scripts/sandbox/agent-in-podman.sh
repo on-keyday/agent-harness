@@ -953,9 +953,9 @@ fi
 # --- agent table -------------------------------------------------------------
 # The ONE place per-agent differences live.
 #
-#   A_HOST_BIN       host path bridged in (readlink -f'd below); "" = image only
+#   A_HOST_BIN       host path bridged in (readlink -f'd below); "" = image only.
+#                    What goes along with it is scripts/agent_binaries.py's to say
 #   A_CONTAINER_BIN  where the agent is exposed inside the container
-#   A_BIN_BUNDLE     1 = bridge the resolved binary's directory, including helpers
 #   A_IMAGE_BIN      1 = the agent is a program of the image itself (bash); no host bin
 #   A_CONFIG_MOUNTS  host paths bind-mounted at IDENTICAL paths in mount auth
 #   A_RO_MOUNTS      host paths bind-mounted read-only at IDENTICAL paths on
@@ -1022,7 +1022,6 @@ declare -a A_HISTORY_ROOTS=() A_HISTORY_ROOT_FILES=() A_CRED_FILES=() A_RO_CONFI
 declare -a A_INJECT_ENV=() A_INJECT_COPY=() A_INJECT_RO=() A_INJECT_SYNC=() A_RESUME_ARGS=()
 A_EPHEMERAL_HOME=""
 A_NONESSENTIAL_ENV=""
-A_BIN_BUNDLE=0
 A_INJECT=""
 A_INJECT_VIA=""
 A_INJECT_CONFIG=""
@@ -1087,13 +1086,9 @@ case "$AGENT" in
     A_INJECT_SYNC=( .claude/settings.json:model,modelSettings )
     ;;
   codex)
-    # Codex resolves codex-code-mode-host relative to its executable. Mounting
-    # only codex at /usr/local/bin left tools unable to start even with Codex's
-    # own sandbox disabled. Keep the release's bin directory together, read-only;
-    # future sibling executables then follow the same release automatically.
+    # A directory of its own: codex's helpers are mounted beside it.
     A_HOST_BIN="$HOME_DIR/.local/bin/codex"
     A_CONTAINER_BIN=/opt/harness-codex-bin/codex
-    A_BIN_BUNDLE=1
     A_IMAGE_BIN=0
     A_CONFIG_MOUNTS=( "$HOME_DIR/.codex" )
     A_TOKEN_FILE=""
@@ -2265,11 +2260,14 @@ agent_src="image"
 if [ -n "$A_HOST_BIN" ]; then
   hbin="$(readlink -f "$A_HOST_BIN" 2>/dev/null || true)"
   if [ -n "$hbin" ] && [ -x "$hbin" ]; then
-    if [ "$A_BIN_BUNDLE" = 1 ]; then
-      HOSTBIN+=( -v "$(dirname "$hbin"):$(dirname "$A_CONTAINER_BIN"):ro" )
-    else
-      HOSTBIN+=( -v "$hbin:$A_CONTAINER_BIN:ro" )
+    if ! bin_files=$(python3 "$sandbox_dir/../agent_binaries.py" "$AGENT" "$hbin"); then
+      echo "[agent-in-podman] $AGENT: cannot tell which files to mount (above)" >&2
+      exit 2
     fi
+    while IFS=$'\t' read -r bin_file bin_name; do
+      [ "$bin_name" = "$AGENT" ] && bin_name=$(basename "$A_CONTAINER_BIN")
+      HOSTBIN+=( -v "$bin_file:$(dirname "$A_CONTAINER_BIN")/$bin_name:ro" )
+    done <<<"$bin_files"
     agent_src="host:$(basename "$hbin")"
   else
     echo "[agent-in-podman] $AGENT: no host binary at $A_HOST_BIN" >&2
