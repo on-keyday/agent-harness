@@ -218,3 +218,20 @@ test("harness.boardRead passes beforeSeq only together with a limit", () => {
     .map((c) => `${c.f}:${c.line}: harness.boardRead(${c.args.join(", ")}) — beforeSeq without a limit is ignored`);
   assert.deepEqual(bad, [], bad.join("\n"));
 });
+
+// A topic's and an archive's messages are both boardMessageJS maps, and
+// data/board.js names one `m`. A field the bridge does not send reads as
+// undefined, which a `|| ""` turns into an empty message: m.body instead of
+// m.payload, on the topic view and later on the archive view.
+test("data/board.js reads only message fields boardMessageJS sends", () => {
+  const sent = new Set([...goFuncBody(goSource("cmd/harness-webui-wasm/main.go"), "boardMessageJS")
+    .matchAll(/^\t\t"(\w+)":/gm)].map((m) => m[1]));
+  assert.ok(sent.has("seq") && sent.has("payload"), `boardMessageJS keys: ${[...sent]}`);
+  const files = nextFiles(".js").filter((f) => f.endsWith("data/board.js"));
+  assert.equal(files.length, 1, "data/board.js moved");
+  const src = stripJs(read(files[0]));
+  const reads = [...src.matchAll(/(?<![\w.$])m\.(\w+)/g)];
+  assert.ok(reads.length > 0, "no m.<field> read found: messages are named something else now");
+  const bad = reads.filter((m) => !sent.has(m[1])).map((m) => `${files[0]}:${lineOf(src, m.index)}: m.${m[1]}`);
+  assert.deepEqual(bad, [], bad.join("\n"));
+});

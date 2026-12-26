@@ -80,6 +80,8 @@ export function BoardView({ param = "" } = {}) {
   const [archiveFilter, setArchiveFilter] = useState("");
   const [activeArchive, setActiveArchive] = useState(null);
   const [archiveMsgs, setArchiveMsgs] = useState([]);
+  // The id of the archive on screen, so a reply for one left since is dropped.
+  const openArchiveId = useRef("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
 
@@ -156,10 +158,16 @@ export function BoardView({ param = "" } = {}) {
     }
   };
 
+  const closeArchive = () => {
+    openArchiveId.current = "";
+    setActiveArchive(null);
+    setArchiveMsgs([]);
+  };
+
   const loadArchives = async (topicFilter = archiveFilter) => {
     setLoading(true);
     setErr("");
-    setActiveArchive(null);
+    closeArchive();
     try {
       const list = await harness.boardArchives(topicFilter || undefined);
       setArchives(list || []);
@@ -171,17 +179,35 @@ export function BoardView({ param = "" } = {}) {
   };
 
   const openArchive = async (row) => {
+    openArchiveId.current = row.id;
     setActiveArchive(row);
+    setArchiveMsgs([]);
     setLoading(true);
     setErr("");
     try {
       // "0" is "from the newest": the bridge parses beforeSeq as a decimal and refuses "".
-      const r = await harness.boardArchiveRead(row.id, "0", 50);
-      setArchiveMsgs((r && r.msgs) || []);
+      const r = await harness.boardArchiveRead(row.id, "0", 64);
+      if (openArchiveId.current !== row.id) return;
+      if (!r.found) setErr("このアーカイブはもうありません");
+      else setArchiveMsgs(r.msgs || []);
     } catch (e) {
-      setErr(e.message || String(e));
+      if (openArchiveId.current === row.id) setErr(e.message || String(e));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadOlderArchiveMsgs = async () => {
+    if (!activeArchive || !archiveMsgs.length) return;
+    const id = activeArchive.id;
+    try {
+      const r = await harness.boardArchiveRead(id, boardOlderCursor(archiveMsgs.map((m) => seqString(m.seq))), 64);
+      if (openArchiveId.current !== id) return;
+      const older = (r && r.msgs) || [];
+      if (!older.length) { pushNotice({ level: "info", text: "これ以上古いメッセージはありません" }); return; }
+      setArchiveMsgs((prev) => [...older, ...prev]);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
     }
   };
 
@@ -544,12 +570,18 @@ export function BoardView({ param = "" } = {}) {
 
       ${mode === "archives" && activeArchive ? html`<div>
         <div class="data-bar">
-          <${Button} size="sm" onClick=${() => setActiveArchive(null)}>← Archives<//>
+          <${Button} size="sm" onClick=${() => { setErr(""); closeArchive(); }}>← Archives<//>
           <strong>${activeArchive.topic} (${activeArchive.id})</strong>
+          <${Button} size="sm" disabled=${archiveMsgs.length === 0} onClick=${loadOlderArchiveMsgs}>古いメッセージを読む<//>
         </div>
         <div class="data-list">
-          ${archiveMsgs.map((m) => html`<${Card} key=${seqString(m.seq)} title=${`#${seqString(m.seq)} ${String(m.fromTask || "").slice(0, 8)}`}>
-            <pre class="data-pre">${m.body || ""}</pre>
+          ${archiveMsgs.map((m) => html`<${Card} key=${seqString(m.seq)} title=${`#${seqString(m.seq)} ${m.senderParty || "-"}`}
+            badges=${[
+              m.agentProfile ? html`<${Badge} key="a" tone="info">${m.agentProfile}<//>` : null,
+              m.receivedAtMs ? html`<span key="t">${boardTimeLabel(m.receivedAtMs)}</span>` : null,
+              m.retracted ? html`<${Badge} key="r" tone="warn">retracted${m.retractedBy ? " by=" + m.retractedBy : ""}<//>` : null,
+            ].filter(Boolean)}>
+            <pre class="data-pre">${topicMessageText(m)}</pre>
           <//>`)}
         </div>
       </div>` : null}
