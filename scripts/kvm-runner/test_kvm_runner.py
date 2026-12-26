@@ -840,6 +840,13 @@ class RemoteOnTest(unittest.TestCase):
             a = self.args(cmd=cmd)
             out = kvm.remote_args(a, ["--on", "h", "--name", "g", cmd])
             self.assertEqual(out[out.index("--bin-dir") + 1], "bin", cmd)
+        # `runner update` provisions too; on a HOST with no git the fallback raised.
+        a = self.args(cmd="runner", rcmd="update")
+        out = kvm.remote_args(a, ["--on", "h", "--name", "g", "runner", "update"])
+        self.assertIn("--bin-dir", out)
+        self.assertEqual(out[out.index("--bin-dir") + 1], "bin")
+        a = self.args(cmd="runner", rcmd="down")
+        self.assertNotIn("--bin-dir", kvm.remote_args(a, ["--on", "h", "runner", "down"]))
         a = self.args(cmd="up")
         self.assertNotIn("--bin-dir", kvm.remote_args(a, ["--on", "h", "up"]))
 

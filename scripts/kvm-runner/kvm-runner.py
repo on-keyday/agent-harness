@@ -532,9 +532,10 @@ def remote_args(args, argv: list[str]) -> list[str]:
         out = ["--ssh-key", pub_rel, *out]
     if args.cmd == "runner" and getattr(args, "listen", 0) and not seen_srvkey:
         out = [*out, "--server-pubkey-file", "keys/server-pubkey"]  # the env default is HOST's
-    if args.cmd in ("provision", "sandbox") and not seen_bin:
+    if ship_cmd(args) in ("provision", "sandbox") and not seen_bin:  # bin/ was shipped (ship_files)
         # Without it the remote run asks `git worktree list` in the ship dir, and on a HOST
-        # whose home sits inside a work tree that finds some other repository's bin/.
+        # whose home sits inside a work tree that finds some other repository's bin/; on one
+        # with no git it raises.
         out = ["--bin-dir", "bin", *out]
     return out
 
