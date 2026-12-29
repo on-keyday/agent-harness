@@ -649,10 +649,11 @@ func main() {
 			}
 			return hoststats.Sample(paths)
 		},
-		Send:      tasks.SendHostStats,
-		SampleCPU: hoststats.NewCPUSampler().Usage,
-		SendCPU:   tasks.SendHostCPUUsage,
-		Logger:    slog.Default(),
+		Send:        tasks.SendHostStats,
+		SampleCPU:   hoststats.NewCPUSampler().Usage,
+		SendCPU:     tasks.SendHostCPUUsage,
+		SendMachine: func() error { return tasks.SendHostMachine(hoststats.Machine()) },
+		Logger:      slog.Default(),
 	}
 	go hostStats.Run(ctx, runner.HostStatsInterval)
 	runCfg := runner.Config{

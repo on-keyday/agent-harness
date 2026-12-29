@@ -5996,3 +5996,14 @@ done:    1, 2 (one of --ttl and --never), 4 (`t` in Users), 5 (add, re-key and e
 omitted: 6 on the old page (command line only, as the other user verbs).
 n/a:     the rest.
 missed:  none known.
+
+## 2026-12-30 — a machine reading says whether it is a VM, and which kind (`vm=kvm`)
+
+done:    11, 12 (`vm`, `vm_kind`), 18 (also the server row's detail), 23 (through the detail lines), 25 (absent is
+         `n/a`, no sign is `unknown`, physical is `no`), 31 (`vm=no` is printed), 32 (every form from
+         `cli.HostReading`), 35 (operations.md), 39 (dummy harness: CLI, TUI, new page; the detection itself on
+         physical Linux machines, a KVM guest and a Firecracker guest).
+omitted: 18a (the runners table is over-subscribed, and the value never changes), 6 (the old WebUI page shows no
+         machine reading at all, as before), 37 (host stats have no spec; the schema comments carry it).
+n/a:     the rest (no task field, option, capability, stored record or launch change). Not run on a real Windows.
+missed:  none known.

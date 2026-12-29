@@ -28,7 +28,10 @@ type HostReading struct {
 	// -- the first reading of a process, an OS without the counters, or a
 	// runner or server older than host_cpu_usage.
 	CPU *protocol.HostCpuUsage
-	Age time.Duration
+	// Machine is what kind of machine it is; nil: not reported (a runner or
+	// server older than host_machine).
+	Machine *protocol.MachineKind
+	Age     time.Duration
 }
 
 // RunnerHostReading is r's reading.
@@ -39,6 +42,9 @@ func RunnerHostReading(r protocol.RunnerInfo) HostReading {
 	h := HostReading{Stats: r.HostStats()}
 	if r.HostCpuUsagePresent() {
 		h.CPU = r.HostCpuUsage()
+	}
+	if r.MachineKindPresent() {
+		h.Machine = r.MachineKind()
 	}
 	if a := r.HostStatsAgeMs(); a != nil {
 		h.Age = time.Duration(*a) * time.Millisecond
@@ -54,6 +60,9 @@ func ServerHostReading(lr *protocol.ListResultBody) HostReading {
 	h := HostReading{Stats: lr.ServerHostStats()}
 	if lr.ServerHostCpuUsagePresent() {
 		h.CPU = lr.ServerHostCpuUsage()
+	}
+	if lr.ServerMachineKindPresent() {
+		h.Machine = lr.ServerMachineKind()
 	}
 	if a := lr.ServerHostStatsAgeMs(); a != nil {
 		h.Age = time.Duration(*a) * time.Millisecond
@@ -123,6 +132,62 @@ func (h HostReading) CPUs() int {
 		return 0
 	}
 	return int(h.Stats.CpuCount)
+}
+
+// machineNames is each VM kind's word in `ls` and its JSON, and its name in the
+// detail views.
+var machineNames = map[protocol.MachineKind]struct{ word, name string }{
+	protocol.MachineKind_Kvm:         {"kvm", "KVM"},
+	protocol.MachineKind_Firecracker: {"firecracker", "Firecracker (KVM)"},
+	protocol.MachineKind_Hyperv:      {"hyperv", "Hyper-V"},
+	protocol.MachineKind_Wsl2:        {"wsl2", "WSL2 (Hyper-V)"},
+	protocol.MachineKind_Vmware:      {"vmware", "VMware"},
+	protocol.MachineKind_Virtualbox:  {"virtualbox", "VirtualBox"},
+	protocol.MachineKind_Xen:         {"xen", "Xen"},
+	protocol.MachineKind_Qemu:        {"qemu", "QEMU, no sign of KVM"},
+	protocol.MachineKind_OtherVm:     {"other_vm", "of a kind it does not name"},
+}
+
+// VM is whether the machine is a VM and, for one, its kind's word; known is
+// false when it was not reported or the machine shows no sign either
+// way. A kind this build does not know is one of the latter.
+func (h HostReading) VM() (kind string, vm, known bool) {
+	if h.Machine == nil {
+		return "", false, false
+	}
+	if *h.Machine == protocol.MachineKind_Physical {
+		return "", false, true
+	}
+	n, ok := machineNames[*h.Machine]
+	return n.word, ok, ok
+}
+
+// vmWord is the `ls` form: the kind, "no", "unknown", or "n/a" when not
+// reported.
+func (h HostReading) vmWord() string {
+	kind, vm, known := h.VM()
+	switch {
+	case h.Machine == nil:
+		return "n/a"
+	case !known:
+		return "unknown"
+	case vm:
+		return kind
+	}
+	return "no"
+}
+
+// vmDetail is the detail views' form.
+func (h HostReading) vmDetail() string {
+	switch h.vmWord() {
+	case "n/a":
+		return "n/a (a runner or server older than it)"
+	case "unknown":
+		return "unknown (the machine shows no sign either way)"
+	case "no":
+		return "no, as far as the machine shows"
+	}
+	return "yes, " + machineNames[*h.Machine].name
 }
 
 // CPUUsage is each logical CPU's busy percent in the OS's order, their
@@ -235,7 +300,7 @@ func warnMark(b bool) string {
 // "!", the age always (stale marked), and "n/a" for a value this machine does
 // not report. No reading at all is stats=unreported.
 //
-//	load=1.20,0.98,0.75(8cpu) cpu=23%(max 100%) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s
+//	load=1.20,0.98,0.75(8cpu) cpu=23%(max 100%) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h vm=kvm stats_age=12s
 func (h HostReading) Fields() string {
 	if !h.Reported() {
 		return "stats=unreported"
@@ -271,6 +336,7 @@ func (h HostReading) Fields() string {
 	} else {
 		b.WriteString(" up=n/a")
 	}
+	b.WriteString(" vm=" + h.vmWord())
 	fmt.Fprintf(&b, " stats_age=%s", compactDuration(h.Age))
 	if h.Stale() {
 		b.WriteString("(stale)")
@@ -392,6 +458,7 @@ func (h HostReading) DetailLines(diskWhat string) [][2]string {
 	} else {
 		out = append(out, [2]string{"uptime", "n/a"})
 	}
+	out = append(out, [2]string{"vm", h.vmDetail()})
 	return out
 }
 
@@ -490,12 +557,17 @@ type HostStatsJSON struct {
 	TmpFree       *uint64 `json:"tmp_free"`
 	TmpRAM        *bool   `json:"tmp_ram"`
 	UptimeS       *uint64 `json:"uptime_s"`
-	AgeMs         int64   `json:"age_ms"`
-	Stale         bool    `json:"stale"`
-	LoadHigh      bool    `json:"load_high"`
-	MemLow        bool    `json:"mem_low"`
-	DiskLow       bool    `json:"disk_low"`
-	TmpHigh       bool    `json:"tmp_high"`
+	// VM: is the machine a VM; null when not reported or not known. VMKind is
+	// its kind (kvm, firecracker, hyperv, wsl2, vmware, virtualbox, xen, qemu,
+	// other_vm), null unless vm is true.
+	VM       *bool   `json:"vm"`
+	VMKind   *string `json:"vm_kind"`
+	AgeMs    int64   `json:"age_ms"`
+	Stale    bool    `json:"stale"`
+	LoadHigh bool    `json:"load_high"`
+	MemLow   bool    `json:"mem_low"`
+	DiskLow  bool    `json:"disk_low"`
+	TmpHigh  bool    `json:"tmp_high"`
 }
 
 // JSON is h as HostStatsJSON; nil when there is no reading.
@@ -536,6 +608,12 @@ func (h HostReading) JSON() *HostStatsJSON {
 	if up, ok := h.Uptime(); ok {
 		s := uint64(up / time.Second)
 		j.UptimeS = &s
+	}
+	if kind, vm, known := h.VM(); known {
+		j.VM = &vm
+		if vm {
+			j.VMKind = &kind
+		}
 	}
 	return j
 }

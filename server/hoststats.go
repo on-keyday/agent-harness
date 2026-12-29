@@ -100,6 +100,8 @@ func setServerHostStats(body *protocol.ListResultBody, s *ServerHostStats, now t
 		body.SetServerHostCpuUsagePresent(true)
 		body.SetServerHostCpuUsage(*cpu)
 	}
+	body.SetServerMachineKindPresent(true)
+	body.SetServerMachineKind(hoststats.Machine())
 }
 
 // SetHostStats records a runner's reading, received at at. Reports whether
@@ -137,5 +139,18 @@ func (r *Registry) SetHostCPUUsage(id objproto.ConnectionID, u protocol.HostCpuU
 		return false
 	}
 	e.HostCPU, e.HostCPUAt = &u, at
+	return true
+}
+
+// SetHostMachine records what kind of machine a runner said it runs on.
+// Reports whether id is a registered runner.
+func (r *Registry) SetHostMachine(id objproto.ConnectionID, k protocol.MachineKind) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.runners[id]
+	if !ok {
+		return false
+	}
+	e.Machine = &k
 	return true
 }

@@ -30,7 +30,10 @@ type HostStatsReporter struct {
 	// nothing. Both nil: not reported.
 	SampleCPU func() (protocol.HostCpuUsage, bool)
 	SendCPU   func(protocol.HostCpuUsage) error
-	Logger    *slog.Logger
+	// SendMachine reports what kind of machine this is (hoststats.Machine), on
+	// each new connection only: it does not change. nil: not reported.
+	SendMachine func() error
+	Logger      *slog.Logger
 
 	mu       sync.Mutex
 	lastFail string // the last send error logged, so a down link logs once
@@ -53,7 +56,14 @@ func (h *HostStatsReporter) Run(ctx context.Context, interval time.Duration) {
 // OnConnected runs once the server answered a connection's hello: the server
 // keeps no reading across a reconnect, so the new connection gets one now
 // rather than up to an interval later.
-func (h *HostStatsReporter) OnConnected() { h.Report() }
+func (h *HostStatsReporter) OnConnected() {
+	h.Report()
+	if h.SendMachine != nil {
+		if err := h.SendMachine(); err != nil && h.Logger != nil {
+			h.Logger.Debug("machine kind not sent", "err", err)
+		}
+	}
+}
 
 // Report takes one reading and sends it.
 func (h *HostStatsReporter) Report() {
@@ -120,6 +130,22 @@ func (r *TaskRegistry) SendHostCPUUsage(u protocol.HostCpuUsage) error {
 	var m protocol.RunnerMessage
 	m.Kind = protocol.RunnerMessageType_HostCpuUsage
 	m.SetHostCpuUsage(u)
+	return r.sendAnswered(&m)
+}
+
+// SendHostMachine reports what kind of machine the runner runs on, over the
+// registry's current connection. Not asked first whether the server reads it,
+// as for SendHostCPUUsage.
+func (r *TaskRegistry) SendHostMachine(k protocol.MachineKind) error {
+	var m protocol.RunnerMessage
+	m.Kind = protocol.RunnerMessageType_HostMachine
+	m.SetHostMachine(protocol.HostMachine{Kind: k})
+	return r.sendAnswered(&m)
+}
+
+// sendAnswered sends m on the current connection, ErrNoConnection when there
+// is none or its hello is not answered yet.
+func (r *TaskRegistry) sendAnswered(m *protocol.RunnerMessage) error {
 	data, err := m.Append([]byte{byte(appwire.AppKind_RunnerControl)})
 	if err != nil {
 		return err

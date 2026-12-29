@@ -3026,6 +3026,10 @@ func toRunnerInfoAt(r RunnerEntry, now time.Time) protocol.RunnerInfo {
 			info.SetHostCpuUsage(*r.HostCPU)
 		}
 	}
+	if r.Machine != nil {
+		info.SetMachineKindPresent(true)
+		info.SetMachineKind(*r.Machine)
+	}
 
 	// Populate ActiveTasks.
 	activeTasks := make([]protocol.ActiveTaskRef, 0, len(r.ActiveTasks))

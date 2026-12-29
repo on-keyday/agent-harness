@@ -184,6 +184,9 @@ type RunnerEntry struct {
 	// (RunnerMessageType.host_cpu_usage), kept the same way.
 	HostCPU   *protocol.HostCpuUsage
 	HostCPUAt time.Time
+	// Machine is what kind of machine it runs on
+	// (RunnerMessageType.host_machine); nil: the runner sent none.
+	Machine *protocol.MachineKind
 
 	// Draining: the runner is given no new task (runner drain). Set from
 	// Registry.drained, which is what outlives this connection.

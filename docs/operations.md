@@ -839,7 +839,7 @@ runner's reading goes with its connection. A runner's is shown to whoever sees
 that runner (`runner_view`), the server's to whoever sees every runner:
 
 - `ls`: a `server` line first in RUNNERS, and on every runner row
-  `load=1.20,0.98,0.75(8cpu) cpu=23%(max 100%) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s`
+  `load=1.20,0.98,0.75(8cpu) cpu=23%(max 100%) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h vm=kvm stats_age=12s`
   — memory, disk and temp dir as the USED share (used/total). `ram` marks a
   temp dir in memory (tmpfs). `ls --json`:
   `server_host_stats` and `runners[].host_stats`, exact bytes, `null` for a
@@ -858,6 +858,25 @@ that runner (`runner_view`), the server's to whoever sees every runner:
   OS gives no counters (neither Linux nor Windows), or a CPU went on or off
   line in between. On Windows with over 64 logical CPUs it may cover only some
   of them (not tried).
+- `vm=` is whether the machine is a VM, and which kind: `kvm`, `firecracker`,
+  `hyperv`, `wsl2`, `vmware`, `virtualbox`, `xen`, `qemu` (no sign of KVM under
+  it), `other_vm` (a VM that does not name its kind), `no`, `unknown` (no sign
+  either way) or `n/a` (a runner or server older than it). The detail (TUI `d`,
+  WebUI) has a `vm` line; `ls --json` has `vm` (true, false, or null for
+  `unknown` and `n/a`) and `vm_kind`. It is shown only: no placement or
+  permission reads it. It is what the machine shows an ordinary user, so a
+  hypervisor that hides itself reads as `no`. Under nested VMs it is the
+  innermost one. A container is not a VM: a runner in one reads as its host.
+  - Linux: the CPU's hypervisor flag, the firmware's (DMI) names, the kernel's
+    clock sources and version, and on ARM the device tree. An ARM machine with
+    neither a device tree nor a known firmware name reads `unknown`.
+    `firecracker` is a KVM guest with no firmware names and the ACPI clock
+    device (VMClock) Firecracker gives; an older Firecracker without that
+    device reads `kvm`.
+  - Windows: the firmware's names only. The CPU's hypervisor flag is also set on
+    a physical Windows with Hyper-V, WSL2 or memory integrity on, so it is not
+    read, and a VM whose firmware names no known hypervisor reads `no`.
+  - Other systems: `unknown`.
 - TUI runners table: a `server` row first, and a `Load CPU/max Mem% Disk% Tmp%`
   column (load1/CPUs, average/busiest %, used %) once the pane is 92 cells wide;
   `d` on any row gives the whole reading. The table refetches every 30 s while
@@ -885,7 +904,8 @@ that runner (`runner_view`), the server's to whoever sees every runner:
 
 A server from before the reading logs `failed to decode RunnerMessage` once per
 reading from a newer runner and keeps the connection; so does one from before
-the CPU usage, which arrives in a message of its own.
+the CPU usage, which arrives in a message of its own, and, once per connection,
+one from before `vm=`.
 
 ## Reading a connection's transport state
 

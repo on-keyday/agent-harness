@@ -112,6 +112,12 @@ func TestRunnerDetailShowsMachine(t *testing.T) {
 			t.Errorf("detail lacks %q:\n%s", want, d)
 		}
 	}
+	r := runnerWithHost(1, 9000, 0)
+	r.SetMachineKindPresent(true)
+	r.SetMachineKind(protocol.MachineKind_Kvm)
+	if d := formatRunnerDetail(r, nil); !strings.Contains(d, "vm:            yes, KVM") {
+		t.Errorf("detail lacks the VM's kind:\n%s", d)
+	}
 	if d := formatRunnerDetail(protocol.RunnerInfo{}, nil); !strings.Contains(d, "machine:       unreported") {
 		t.Errorf("no reading must say unreported:\n%s", d)
 	}

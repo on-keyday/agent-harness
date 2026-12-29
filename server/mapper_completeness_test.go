@@ -206,7 +206,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp13205": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp13215": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",
@@ -295,6 +295,7 @@ func TestToRunnerInfoMapsEveryField(t *testing.T) {
 		HostStatsAt: now.Add(-5 * time.Second),
 		HostCPU:     testCPUUsage(5, 95),
 		HostCPUAt:   now.Add(-5 * time.Second),
+		Machine:     new(protocol.MachineKind_Kvm),
 	}
 	info := toRunnerInfo(e)
 	skip := updaterArmSkip(info)

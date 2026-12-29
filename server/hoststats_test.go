@@ -197,12 +197,15 @@ func TestListCarriesServerHostStatsWithTheRunners(t *testing.T) {
 	if u := b.ServerHostCpuUsage(); !b.ServerHostCpuUsagePresent() || u == nil || !slices.Equal(u.Percent, []uint8{5, 95}) {
 		t.Fatalf("operator: server CPU usage %+v", u)
 	}
+	if k := b.ServerMachineKind(); !b.ServerMachineKindPresent() || k == nil || *k != hoststats.Machine() {
+		t.Fatalf("operator: server machine kind %v", k)
+	}
 	if age := b.ServerHostStatsAgeMs(); age == nil || *age < 10_000 || *age > 60_000 {
 		t.Fatalf("operator: server reading age %v, want about 10 s", age)
 	}
 	// Negative control: a task without runner_view is withheld the runners,
 	// and the server's reading with them.
-	if b := listAs(false); !b.RunnersWithheld() || b.ServerHostStatsPresent() || b.ServerHostCpuUsagePresent() {
+	if b := listAs(false); !b.RunnersWithheld() || b.ServerHostStatsPresent() || b.ServerHostCpuUsagePresent() || b.ServerMachineKindPresent() {
 		t.Fatalf("no runner_view: withheld=%v server reading=%v", b.RunnersWithheld(), b.ServerHostStatsPresent())
 	}
 	h.Tasks.mu.Lock()
@@ -218,5 +221,40 @@ func TestRegistrySetHostStatsUnknown(t *testing.T) {
 	r := NewRegistry()
 	if r.SetHostStats(buildTestCID("ws:127.0.0.1:1-1"), protocol.HostStats{}, time.Now()) {
 		t.Fatal("SetHostStats reported an unknown connection as known")
+	}
+}
+
+// The kind of machine a runner said it runs on is listed on its row, across the
+// row's encoding; a stranger's is dropped and a runner that sent none has none.
+func TestHostMachineOnRunnerRow(t *testing.T) {
+	r := newReloadRig(t, []string{"/a"}, 2)
+	msg := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_HostMachine}
+	msg.SetHostMachine(protocol.HostMachine{Kind: protocol.MachineKind_Kvm})
+
+	stranger := &fakeConn{id: buildTestCID("ws:127.0.0.1:8539-94")}
+	r.rh.Handle(stranger, encodeRunnerMessage(t, msg))
+	if _, ok := r.h.Registry.Get(stranger.id); ok {
+		t.Fatal("a kind from an unregistered connection registered something")
+	}
+	e, _ := r.h.Registry.Get(r.conn.id)
+	if info := toRunnerInfo(e); info.MachineKindPresent() {
+		t.Fatal("a runner that sent no kind lists one")
+	}
+
+	before := r.changes
+	info := toRunnerInfo(r.send(t, msg))
+	if r.changes != before {
+		t.Error("a kind ran OnChange: it changes nothing schedulable")
+	}
+	b, err := info.Append(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back protocol.RunnerInfo
+	if err := back.DecodeExact(b); err != nil {
+		t.Fatal(err)
+	}
+	if k := back.MachineKind(); k == nil || *k != protocol.MachineKind_Kvm {
+		t.Fatalf("row kind %v", k)
 	}
 }

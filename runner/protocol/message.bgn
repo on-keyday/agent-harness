@@ -57,6 +57,9 @@ enum RunnerMessageType:
     host_cpu_usage                 # appended: how busy each logical CPU of the runner's machine
                                    # was, sent right after a host_stats. A server from before it
                                    # drops the message and keeps the connection
+    host_machine                   # appended: whether the runner's machine is a VM and which kind,
+                                   # sent once on each connection. A server from before it drops
+                                   # the message and keeps the connection
 
 enum RunnerRequestType:
     :u8
@@ -857,6 +860,7 @@ format RunnerMessage:
         RunnerMessageType.roots_edited => roots_edited :RootsEdited
         RunnerMessageType.runner_agents => runner_agents :RunnerAgents
         RunnerMessageType.host_cpu_usage => host_cpu_usage :HostCpuUsage
+        RunnerMessageType.host_machine => host_machine :HostMachine
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -916,6 +920,30 @@ format HostCpuUsage:
     # one datagram. A machine with more sends none rather than a part.
     percent_len :u16
     percent :[percent_len]u8  # 0..100 each
+
+# MachineKind is what the machine a process runs on is: physical, or a VM of
+# the named kind. What the guest can see of itself (hoststats.Machine), so a
+# hypervisor that hides itself reads as physical. Shown only: it decides no
+# placement and no permission.
+enum MachineKind:
+    :u8
+    unknown          # nothing this OS gives says which
+    physical
+    kvm
+    firecracker      # a KVM microVM with no DMI and Firecracker's clock device
+    hyperv
+    wsl2
+    vmware
+    virtualbox
+    xen
+    qemu             # QEMU, with no sign of KVM under it
+    other_vm         # a VM whose kind is not one of these
+
+# HostMachine is the machine a runner runs on. A message of its own and not a
+# field of HostStats, for HostCpuUsage's reason; it does not change while the
+# process lives, so it is sent once per connection.
+format HostMachine:
+    kind :MachineKind
 
 # RunnerConfig is a runner's configuration after it reread its roots file
 # (docs/superpowers/specs/2026-12-04-runner-roots-reload-design.md §5.3): the
@@ -1948,7 +1976,10 @@ format RunnerInfo:
     # sent, no older than host_stats by more than 90 s. 0 = none, which is not
     # an idle machine.
     host_cpu_usage_present :u1
-    reserved :u4
+    # 1 = machine_kind follows serves. 0 = the runner sent none: one from before
+    # host_machine.
+    machine_kind_present :u1
+    reserved :u3
     if root_modes_present == 1:
         root_modes :[allowed_roots_len]TaskWorkMode
     if roots_file_error_present == 1:
@@ -1976,6 +2007,8 @@ format RunnerInfo:
     # Appended (users U9): whose tasks may be placed on this runner. A caller
     # that is not the operator reads only its own owner here.
     serves :RunnerServes
+    if machine_kind_present == 1:
+        machine_kind :MachineKind
 
 # Whose tasks a runner takes (2026-12-29-users-design.md U9, U10), recorded on
 # its enrolled key. operator = the tasks no user owns. A key whose record says
@@ -2329,7 +2362,9 @@ format ListResultBody:
     # 1 = server_host_cpu_usage follows, the end of the body: the server's own
     # machine, under server_host_stats' gate. Appended.
     server_host_cpu_usage_present :u1
-    reserved :u1
+    # 1 = server_machine_kind follows, the end of the body, under
+    # server_host_stats' gate. Appended.
+    server_machine_kind_present :u1
     if server_host_stats_present == 1:
         server_host_stats :HostStats
         server_host_stats_age_ms :u64   # as RunnerInfo.host_stats_age_ms
@@ -2342,6 +2377,8 @@ format ListResultBody:
         runner_build_orders :[runners_len]BuildOrder
     if server_host_cpu_usage_present == 1:
         server_host_cpu_usage :HostCpuUsage
+    if server_machine_kind_present == 1:
+        server_machine_kind :MachineKind
 
 # RunnerSelectorKind tags which selector variant is active.
 enum RunnerSelectorKind:

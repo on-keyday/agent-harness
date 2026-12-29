@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -189,5 +190,40 @@ func TestHostStatsReporterCPU(t *testing.T) {
 	r.Report()
 	if got := strings.Join(order, " "); got != "stats stats cpu" || sampled != 3 {
 		t.Fatalf("sent %q, sampled %d times", got, sampled)
+	}
+}
+
+// The machine's kind waits for the hello's answer, and goes once on each
+// connection, after the reading: not with every report.
+func TestSendHostMachine(t *testing.T) {
+	reg := NewTaskRegistry()
+	ms := &mockSender{}
+	reg.setSender(ms)
+	if err := reg.SendHostMachine(protocol.MachineKind_Kvm); err != ErrNoConnection || len(ms.sent) != 0 {
+		t.Fatalf("before the hello's answer: err %v, sent %d", err, len(ms.sent))
+	}
+	reg.markHelloSeen(ms)
+	r := &HostStatsReporter{
+		Sample:      func() protocol.HostStats { return protocol.HostStats{} },
+		Send:        reg.SendHostStats,
+		SendMachine: func() error { return reg.SendHostMachine(protocol.MachineKind_Kvm) },
+	}
+	r.OnConnected()
+	r.Report()
+	r.OnConnected()
+	var got []protocol.RunnerMessageType
+	for _, b := range ms.sent {
+		var m protocol.RunnerMessage
+		if err := m.DecodeExact(b[1:]); err != nil {
+			t.Fatal(err)
+		}
+		if hm := m.HostMachine(); hm != nil && hm.Kind != protocol.MachineKind_Kvm {
+			t.Fatalf("kind %v", hm.Kind)
+		}
+		got = append(got, m.Kind)
+	}
+	stats, machine := protocol.RunnerMessageType_HostStats, protocol.RunnerMessageType_HostMachine
+	if want := []protocol.RunnerMessageType{stats, machine, stats, stats, machine}; !slices.Equal(got, want) {
+		t.Fatalf("sent %v, want %v", got, want)
 	}
 }

@@ -216,7 +216,7 @@ var StoreEffects = []string{
 	"Board.SetReach", "Board.Wake", "RecordStore.CompressLeftovers", "RecordStore.Delete",
 	"RecordStore.FinishRun", "RecordStore.OpenRun", "RecordStore.SetRetention", "Registry.Add",
 	"Registry.BindHeldTask", "Registry.BindTask", "Registry.NoteTaskActivity", "Registry.Remove", "Registry.SetLink",
-	"Registry.SetDraining", "Registry.SetHostStats", "Registry.SetHostCPUUsage", "Registry.SetUpdateTargets", "Registry.SetMaintenanceTargets", "Registry.SetRootsFileError", "Registry.UnbindTask", "Registry.UpdateAgents", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "RunnerKeyStore.SetServes", "ScheduleStore.Delete",
+	"Registry.SetDraining", "Registry.SetHostStats", "Registry.SetHostCPUUsage", "Registry.SetHostMachine", "Registry.SetUpdateTargets", "Registry.SetMaintenanceTargets", "Registry.SetRootsFileError", "Registry.UnbindTask", "Registry.UpdateAgents", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "RunnerKeyStore.SetServes", "ScheduleStore.Delete",
 	"ScheduleStore.Put", "ScheduleStore.Settle", "ScheduleStore.Update", "ScheduleStore.UpdateForTask",
 	"TaskStore.Assign", "TaskStore.AssignIfQueued", "TaskStore.BindBackground", "TaskStore.Cancel",
 	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential", "TaskStore.CreateUser",

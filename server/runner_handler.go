@@ -251,6 +251,7 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		// A reading of the runner's own machine.
 		protocol.RunnerMessageType_HostStats:     route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
 		protocol.RunnerMessageType_HostCpuUsage:  route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostCpuUsage() != nil) }),
+		protocol.RunnerMessageType_HostMachine:   route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostMachine() != nil) }),
 		protocol.RunnerMessageType_UpdateTargets: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateTargets() != nil) }),
 		protocol.RunnerMessageType_UpdateEnded:   route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateEnded() != nil) }),
 		// The answer to an edit of its roots file.
@@ -759,6 +760,13 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		// Listing-only, like host_stats.
 		if u := msg.HostCpuUsage(); u != nil {
 			h.Registry.SetHostCPUUsage(runnerID, *u, now)
+		}
+		return
+
+	case protocol.RunnerMessageType_HostMachine:
+		// Listing-only, like host_stats.
+		if m := msg.HostMachine(); m != nil {
+			h.Registry.SetHostMachine(runnerID, m.Kind)
 		}
 		return
 

@@ -173,7 +173,7 @@ func TestHostStaleRule(t *testing.T) {
 
 func TestHostFieldsAndCell(t *testing.T) {
 	r := HostReading{Stats: hs(8, 1.2, 16*gib, 2*gib, 500*gib, 100*gib), Age: 12 * time.Second}
-	want := "load=1.20,0.50,0.25(8cpu) cpu=n/a mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=n/a up=3d4h stats_age=12s"
+	want := "load=1.20,0.50,0.25(8cpu) cpu=n/a mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=n/a up=3d4h vm=n/a stats_age=12s"
 	if got := r.Fields(); got != want {
 		t.Errorf("Fields\n got %q\nwant %q", got, want)
 	}
@@ -181,7 +181,7 @@ func TestHostFieldsAndCell(t *testing.T) {
 		t.Errorf("Cell %q", got)
 	}
 	withTmp(r.Stats, 8*gib, 3*gib, true)
-	want = "load=1.20,0.50,0.25(8cpu) cpu=n/a mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=62%!(5.0G/8.0G ram) up=3d4h stats_age=12s"
+	want = "load=1.20,0.50,0.25(8cpu) cpu=n/a mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=62%!(5.0G/8.0G ram) up=3d4h vm=n/a stats_age=12s"
 	if got := r.Fields(); got != want {
 		t.Errorf("Fields with a tmpfs\n got %q\nwant %q", got, want)
 	}
@@ -289,5 +289,77 @@ func TestHostReadingFromWire(t *testing.T) {
 	lr.SetServerHostCpuUsage(*cpuUsage(9))
 	if s := ServerHostReading(&lr); s.CPU == nil || s.CPU.Percent[0] != 9 {
 		t.Fatalf("server CPU usage %+v", s.CPU)
+	}
+}
+
+// Every kind the schema has is told apart in ls, JSON and the detail: a VM
+// with its kind, a physical machine, one that shows no sign, and none sent.
+func TestHostMachineKind(t *testing.T) {
+	reading := func(k *protocol.MachineKind) HostReading {
+		return HostReading{Stats: hs(2, 1, 10, 5, 10, 5), Machine: k}
+	}
+	check := func(k *protocol.MachineKind, word, detail, vm, kind string) {
+		t.Helper()
+		r := reading(k)
+		if f := r.Fields(); !strings.Contains(f, " vm="+word+" ") {
+			t.Errorf("%s: ls %q", word, f)
+		}
+		got := ""
+		for _, l := range r.DetailLines("d") {
+			if l[0] == "vm" {
+				got = l[1]
+			}
+		}
+		if !strings.HasPrefix(got, detail) {
+			t.Errorf("%s: detail %q, want %q...", word, got, detail)
+		}
+		b, _ := json.Marshal(r.JSON())
+		if !strings.Contains(string(b), `"vm":`+vm+`,"vm_kind":`+kind+`,`) {
+			t.Errorf("%s: JSON %s", word, b)
+		}
+	}
+	check(nil, "n/a", "n/a", "null", "null")
+	for k := protocol.MachineKind(0); !strings.HasPrefix(k.String(), "MachineKind("); k++ {
+		switch k {
+		case protocol.MachineKind_Unknown:
+			check(&k, "unknown", "unknown", "null", "null")
+		case protocol.MachineKind_Physical:
+			check(&k, "no", "no,", "false", "null")
+		default:
+			n, ok := machineNames[k]
+			if !ok {
+				t.Errorf("%v has no name", k)
+			}
+			check(&k, n.word, "yes, "+n.name, "true", `"`+n.word+`"`)
+		}
+	}
+	// One from a newer peer.
+	check(new(protocol.MachineKind(200)), "unknown", "unknown", "null", "null")
+}
+
+func TestHostMachineKindFromWire(t *testing.T) {
+	var r protocol.RunnerInfo
+	r.SetHostStatsPresent(true)
+	r.SetHostStats(*hs(2, 1, 10, 5, 10, 5))
+	r.SetHostStatsAgeMs(1)
+	if RunnerHostReading(r).Machine != nil {
+		t.Fatal("a runner that sent no kind has one")
+	}
+	r.SetMachineKindPresent(true)
+	r.SetMachineKind(protocol.MachineKind_Firecracker)
+	if k := RunnerHostReading(r).Machine; k == nil || *k != protocol.MachineKind_Firecracker {
+		t.Fatalf("runner kind %v", k)
+	}
+	var lr protocol.ListResultBody
+	lr.SetServerHostStatsPresent(true)
+	lr.SetServerHostStats(*hs(2, 1, 10, 5, 10, 5))
+	lr.SetServerHostStatsAgeMs(1)
+	if ServerHostReading(&lr).Machine != nil {
+		t.Fatal("a server that sent no kind has one")
+	}
+	lr.SetServerMachineKindPresent(true)
+	lr.SetServerMachineKind(protocol.MachineKind_Physical)
+	if k := ServerHostReading(&lr).Machine; k == nil || *k != protocol.MachineKind_Physical {
+		t.Fatalf("server kind %v", k)
 	}
 }
