@@ -171,8 +171,12 @@ var credentialSecretNotes = map[Surface][]string{
 
 // userIssueFlags are `user add` / `user rekey`'s flags: a credential's without
 // an expiry (a user has none) or a name (the argument is it).
-func userIssueFlags() []Flag {
+func userIssueFlags(isNew bool) []Flag {
 	var out []Flag
+	if isNew {
+		out = append(out, Flag{Name: "invite", Type: FlagBool, Default: false, Field: "Invite",
+			Help: "add the user without a key, and print a one-time link with which they log in through an identity provider (oidc ls)"})
+	}
 	for _, f := range credentialIssueFlags(false) {
 		if f.Name != "ttl" {
 			out = append(out, f)
@@ -190,6 +194,19 @@ func userIssueValidate(verbName string) func(Bound) error {
 		}
 		return nil
 	}
+}
+
+// AllLogins is `user logins --end`'s word for every login of the user.
+const AllLogins = "all"
+
+// ParseLoginTTL reads --login-ttl: a Go duration, or days. The server holds the
+// bounds.
+func ParseLoginTTL(s string) (time.Duration, error) {
+	d, err := parseDaysDuration(s)
+	if err != nil || d < time.Millisecond {
+		return 0, fmt.Errorf("--login-ttl %q: want a positive duration, such as 7d or 12h", s)
+	}
+	return d, nil
 }
 
 // maxServed is the server's bound on the users one runner serves.

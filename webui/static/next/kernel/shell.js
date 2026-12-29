@@ -22,9 +22,10 @@ import { VIDEO_STYLE, VIDEO_SOURCES } from "./keepawake.js";
 import { appHost } from "./app_host.js";
 import { getLayers, subscribeLayers } from "./layers.js";
 import { principalText, userNameOf } from "./connection.js";
+import { LoginView, LoginDialog, loginNeeded } from "./login.js";
 import {
   route, navigate, mobileMode, lowBandwidthOn, keepAwakeState, keepAwake,
-  toggleMobile, toggleLowBandwidth,
+  toggleMobile, toggleLowBandwidth, loginState,
 } from "./runtime.js";
 
 // ---- view registry --------------------------------------------------------
@@ -78,9 +79,14 @@ function ConnPill() {
   // shows and does only what that credential may.
   const cred = conn.principal.kind === "credential";
   const user = useStore((s) => userNameOf(s.conn.principal, s.snap && s.snap.tasks));
-  return html`<span class=${`shell-pill kit-tone-${tone}`} data-phase=${conn.phase} data-bridge=${conn.bridge}
+  const mine = useSlice(loginState).stored;
+  const [dialog, setDialog] = useState(false);
+  const pill = html`<span class=${`shell-pill kit-tone-${tone}`} data-phase=${conn.phase} data-bridge=${conn.bridge}
     title=${cred ? `${user ? `user ${user}` : principalText(conn.principal)} として接続(見えるもの・できることはその caps と scope まで)` : undefined}
     role="status">${cred && conn.phase === "connected" ? (user ? `👤 ${user}` : `🔑 ${conn.principal.taskId.slice(0, 8)}`) : label}</span>`;
+  if (!mine) return pill;
+  return html`<button type="button" class="shell-pill-btn" title="ログインの情報・ログアウト" onClick=${() => setDialog(true)}>${pill}</button>
+    <${LoginDialog} open=${dialog} user=${user} up=${conn.phase === "connected"} onClose=${() => setDialog(false)} />`;
 }
 
 // The banner shows only while reconnecting or disconnected: the pill already
@@ -271,6 +277,7 @@ function Shell() {
   const r = useSlice(route);
   const [menu, setMenu] = useState(false);
   const v = VIEWS[r.view];
+  const wantLogin = loginNeeded(useStore((s) => s.conn), useSlice(loginState));
   return html`<div class=${`shell${narrow ? " shell-narrow" : " shell-wide"}`}>
     <header class="shell-header">
       ${v.back ? html`<${Button} variant="ghost" size="sm" title="戻る" onClick=${() => navigate(v.back, v.back === "task" ? r.param : "")}>←<//>` : null}
@@ -284,7 +291,7 @@ function Shell() {
     <${ConnBanner} />
     <div class="shell-body">
       ${narrow ? null : html`<${WideNav} current=${r.view} />`}
-      <main class="shell-main" data-view=${r.view}><${ViewHost} /></main>
+      <main class="shell-main" data-view=${r.view}>${wantLogin ? html`<${LoginView} />` : null}<${ViewHost} /></main>
     </div>
     ${narrow ? html`<${NarrowNav} current=${r.view} />` : null}
     <${Menu} open=${menu} onClose=${() => setMenu(false)} />

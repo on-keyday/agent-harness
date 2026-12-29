@@ -243,6 +243,17 @@ type modalKeyMap struct {
 	UsersDisable     string
 	UsersRemove      string
 	UsersRefresh     string
+	UsersInvite      string
+	UsersEnable      string
+	// UsersLogins opens the selected user's identity links and logins.
+	UsersLogins string
+	// UsersProviders opens the identity providers' screen, whose own keys are
+	// the four OIDC ones; it reloads with UsersRefresh.
+	UsersProviders string
+	OIDCAdd        string
+	OIDCEdit       string
+	OIDCRemove     string
+	OIDCSettings   string
 	// UsersCancelTasks answers the disable question with "and cancel its tasks".
 	UsersCancelTasks string
 }
@@ -352,6 +363,14 @@ var modalKeys = modalKeyMap{
 	UsersDisable:       "x",
 	UsersRemove:        "D",
 	UsersRefresh:       "R",
+	UsersInvite:        "i",
+	UsersEnable:        "e",
+	UsersLogins:        "L",
+	UsersProviders:     "P",
+	OIDCAdd:            "n",
+	OIDCEdit:           "e",
+	OIDCRemove:         "x",
+	OIDCSettings:       "s",
 	UsersCancelTasks:   "c",
 }
 
@@ -510,7 +529,7 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.RunnerKeys}, Scope: scopeGlobal, Do: (*App).onRunnerKeys, Short: "K runner keys",
 		Long: "enrolled runner keys and the server's dial records: enroll (n), unenroll / remove (x), say whose tasks a key takes (s), add a dial record (a), dial a listening runner once (o)"},
 	{Keys: []string{mainKeys.Users}, Scope: scopeGlobal, Do: (*App).onUsers, Short: "& users",
-		Long: "the people who have a login of their own: add (n), re-key or enable (r), disable (x), remove (D), show only one's tasks (enter)"},
+		Long: "the people who have a login of their own: add (n), invite to log in through an identity provider (i), links and logins (L), re-key (r), disable (x), enable (e), remove (D), show only one's tasks (enter); P sets up the identity providers"},
 	{Keys: []string{mainKeys.UserFilter}, Scope: scopeGlobal, Do: (*App).onUserFilter, Short: "% by user",
 		Long: "step the task list through the owners: every task, the operator's, then each user's"},
 	{Keys: []string{mainKeys.Actions}, Scope: scopeGlobal, Do: (*App).onActions, Short: "M actions", Long: "the server's actions: list, define (n), edit (e), delete (x)"},

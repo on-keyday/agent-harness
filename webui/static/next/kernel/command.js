@@ -29,7 +29,8 @@ const commandHarness = bridgeFor("command", [
   "runnerUnenroll", "runnerUpdate", "runnerMaint", "runnerRootsAdd", "runnerRootsSet", "runnerRootsRemove", "runnerMaxTasks", "serverMaint", "scheduleCreate", "scheduleDelete", "scheduleEdit", "scheduleList",
   "scheduleRun", "scheduleShow", "serverDialRunner", "serverLog", "setCaps", "setParent", "streamAnswer",
   "streamApprove", "streamFinish", "streamInterrupt", "streamTurn", "taskRename",
-  "userAdd", "userDisable", "userList", "userRekey", "userRm",
+  "userAdd", "userDisable", "userEnable", "userInvite", "userList", "userLogins", "userRekey", "userRm", "userUnlink",
+  "logout", "oidcList", "oidcProviderRm", "oidcProviderSet", "oidcSet",
 ]);
 
 export const CTX = {
@@ -48,6 +49,7 @@ export const CTX = {
   topologyView: "intent:topologyView",
   forwardLsView: "intent:forwardLsView",
   credentialSecret: "intent:showCredentialSecret",
+  loggedOut: "intent:loggedOut",
   execRunToOutput: "intent:execToOutput",
   composeRepo: "manage",
   composeHost: "manage",

@@ -1100,6 +1100,17 @@ function credentialIssueTokens(f) {
 // shown here and nowhere else; the page drops it when the dialog closes.
 function credentialSecretModel(r) {
   const id8 = String(r.id).slice(0, 8);
+  // An invitation (user invite, user add --invite): no key, a link that works once.
+  if (r.invite) {
+    return {
+      title: `user ${r.name}: invitation`,
+      head: r.text,
+      secret: r.invite,
+      filename: `${r.name}-invitation.txt`,
+      once: `shown once: give this link to ${r.name}. It works once, until ${r.inviteExpires}: whoever opens it first and logs in at a provider becomes this user.`,
+      hint: "in a terminal: harness-cli login '<the link>'. A new invitation replaces an unused one.",
+    };
+  }
   // A user's (r.login): the login link is what a person opens; the secret in a
   // file is for harness-cli and harness-tui.
   if (r.login) {

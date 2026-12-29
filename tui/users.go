@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -15,11 +16,13 @@ import (
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/vtgrid"
 )
 
 // UsersModel is the TUI's Users screen (&): `user ls` as a list, with n to add
-// a user, r to re-key, x to disable, D to remove, enter to show only that
-// user's tasks. It asks the server on opening and after each change, because
+// a user, r to re-key, i to invite, L for a user's links and logins, x to disable, e to
+// enable, D to remove, enter to show only that user's tasks, P for the identity
+// providers (oidc.go). It asks the server on opening and after each change, because
 // a disabled user is an ended task the snapshot may have left out. A generated
 // secret goes to the results pane and nowhere else, so the screen closes on it.
 type UsersModel struct {
@@ -32,8 +35,14 @@ type UsersModel struct {
 	// The open form: add takes both fields, re-key the key alone.
 	name   textinput.Model
 	pubkey textinput.Model
-	row    int
-	w, h   int
+	// noKey is the add form's choice of an invitation over a key.
+	noKey bool
+	row   int
+	// sub is the row in the links and logins view; confirm that x was pressed
+	// on it.
+	sub     int
+	confirm bool
+	w, h    int
 }
 
 type usersMode int
@@ -44,6 +53,7 @@ const (
 	usersRekey
 	usersAskDisable
 	usersAskRemove
+	usersAccess
 )
 
 // UserRowsMsg is the list the screen shows.
@@ -56,11 +66,8 @@ func DoUserRows(c *cli.Client) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := runnerKeyCtx()
 		defer cancel()
-		lr, err := c.SnapshotFinished(ctx, verb.FinishedAll)
-		if err != nil {
-			return UserRowsMsg{Err: err}
-		}
-		return UserRowsMsg{Rows: cli.UserRows(lr)}
+		rows, err := c.SnapshotUsers(ctx)
+		return UserRowsMsg{Rows: rows, Err: err}
 	}
 }
 
@@ -85,6 +92,7 @@ func (m *UsersModel) Open() { m.open, m.mode, m.status, m.bad = true, usersList,
 func (m *UsersModel) setUsers(rows []cli.UserRow) {
 	m.rows = rows
 	m.cur = max(0, min(m.cur, len(rows)-1))
+	m.sub, m.confirm = max(0, min(m.sub, len(m.accessRows())-1)), false
 }
 
 // Selected is the user under the cursor.
@@ -96,14 +104,52 @@ func (m *UsersModel) Selected() (cli.UserRow, bool) {
 }
 
 func (m *UsersModel) openForm(mode usersMode) {
-	m.mode, m.row, m.status, m.bad = mode, 0, "", false
+	m.mode, m.row, m.status, m.bad, m.noKey = mode, 0, "", false, false
 	m.name.SetValue("")
 	m.pubkey.SetValue("")
 	m.focusRow()
 }
 
-// fields are the open form's inputs, in order; the row after them submits.
+// accessRow is one link or login of the selected user, and the verb that
+// removes it.
+type accessRow struct {
+	text, ask string
+	words     []string
+}
+
+func (m *UsersModel) accessRows() []accessRow {
+	u, ok := m.Selected()
+	if !ok || u.Access == nil {
+		return nil
+	}
+	var out []accessRow
+	for _, l := range u.Access.Links {
+		name := string(l.Provider)
+		if name == "" {
+			name = string(l.Issuer) + " (not configured)"
+		}
+		who := string(l.Email)
+		if who == "" {
+			who = string(l.Subject)
+		}
+		out = append(out, accessRow{"link   " + name + "  " + vtgrid.SanitizeTitle(who, len(who)),
+			"unlink " + u.Name + " from " + name + "? the logins through it end", []string{"unlink", u.ID, string(l.Issuer)}})
+	}
+	for i := range u.Access.Logins {
+		l := &u.Access.Logins[i]
+		out = append(out, accessRow{fmt.Sprintf("login  %s  %s from %s, until %s", cli.LoginID(l), l.Provider, cli.EnumWireName(l.Surface.String()),
+			time.UnixMilli(int64(l.ExpiresAtUnixMs)).Format("2006-01-02 15:04")),
+			"end login " + cli.LoginID(l) + " of " + u.Name + "?", []string{"logins", u.ID, "--end", cli.LoginID(l)}})
+	}
+	return out
+}
+
+// fields are the open form's inputs, in order; the add form then has the
+// invitation's box, and the last row submits.
 func (m *UsersModel) fields() []*textinput.Model {
+	if m.mode == usersAdd && m.noKey {
+		return []*textinput.Model{&m.name}
+	}
 	if m.mode == usersAdd {
 		return []*textinput.Model{&m.name, &m.pubkey}
 	}
@@ -122,17 +168,26 @@ func (m *UsersModel) focusRow() {
 // is submitted. They go through the command line's own parser.
 func (m *UsersModel) updateForm(msg tea.KeyMsg) []string {
 	f := m.fields()
+	send := len(f)
+	if m.mode == usersAdd {
+		send++ // the invitation's box
+		if m.row == len(f) && msg.String() == " " {
+			m.noKey = !m.noKey
+			m.row = len(m.fields())
+			return nil
+		}
+	}
 	switch msg.String() {
 	case "up", "shift+tab":
 		m.row = max(0, m.row-1)
 		m.focusRow()
 		return nil
 	case "down", "tab":
-		m.row = min(len(f), m.row+1)
+		m.row = min(send, m.row+1)
 		m.focusRow()
 		return nil
 	case "enter":
-		if m.row < len(f) {
+		if m.row < send {
 			m.row++
 			m.focusRow()
 			return nil
@@ -161,6 +216,9 @@ func (m *UsersModel) formWords() []string {
 			return nil
 		}
 		words = []string{"rekey", u.ID}
+	}
+	if m.mode == usersAdd && m.noKey {
+		return append(words, "--invite")
 	}
 	if pk := strings.TrimSpace(m.pubkey.Value()); pk != "" {
 		words = append(words, "--pubkey", pk)
@@ -202,8 +260,25 @@ func (m *UsersModel) View() string {
 			u, _ := m.Selected()
 			b.WriteString(FocusedStyle.Render("user rekey "+u.Name) + "\n\n")
 		}
-		b.WriteString(mark(m.row == n) + "public key  " + m.pubkey.View() + "\n")
-		b.WriteString(mark(m.row == n+1) + "[ send ]\n\n")
+		if m.mode == usersRekey || !m.noKey {
+			b.WriteString(mark(m.row == n) + "public key  " + m.pubkey.View() + "\n")
+			n++
+		}
+		if m.mode == usersAdd {
+			box := "[ ]"
+			if m.noKey {
+				box = "[x]"
+			}
+			b.WriteString(mark(m.row == n) + box + " no key: invite them to log in through an identity provider (space)\n")
+			n++
+		}
+		b.WriteString(mark(m.row == n) + "[ send ]\n\n")
+		if m.mode == usersAdd && m.noKey {
+			b.WriteString(MutedStyle.Render("  the invitation, a link that works once, is printed in the results pane. The providers: P on the list.") + "\n")
+			line()
+			b.WriteString(MutedStyle.Render("↑/↓ move · type to edit · enter on [ send ] · esc back"))
+			return modalFrame(b.String(), tail, m.w, m.h, 120)
+		}
 		b.WriteString(MutedStyle.Render("  best: they run `harness-cli credential keygen --out FILE` and send you the public key it prints.") + "\n")
 		b.WriteString(MutedStyle.Render("  empty: a key is made here, and its secret is printed once in the results pane.") + "\n")
 		if m.mode == usersAdd {
@@ -211,6 +286,40 @@ func (m *UsersModel) View() string {
 		}
 		line()
 		b.WriteString(MutedStyle.Render("↑/↓ move · type to edit · enter on [ send ] · esc back"))
+		return modalFrame(b.String(), tail, m.w, m.h, 120)
+	}
+	if m.mode == usersAccess {
+		u, _ := m.Selected()
+		b.WriteString(FocusedStyle.Render("How "+u.Name+" logs in") + "\n\n")
+		if u.Access == nil {
+			b.WriteString(MutedStyle.Render("  (not shown to you)") + "\n")
+		} else {
+			key := "  a key of their own: no"
+			if u.Access.HasKey() {
+				key = "  a key of their own: yes"
+			}
+			b.WriteString(key + "\n")
+			if ms := u.Access.InviteExpiresAtUnixMs; ms != 0 {
+				b.WriteString("  an invitation, not used yet, until " + time.UnixMilli(int64(ms)).Format("2006-01-02 15:04") + "\n")
+			}
+			if u.Access.NoWayIn() {
+				b.WriteString(WarnStyle.Render("  no way to log in: esc, then i invites them") + "\n")
+			}
+		}
+		rows := m.accessRows()
+		for i, r := range rows {
+			b.WriteString(mark(i == m.sub) + r.text + "\n")
+		}
+		if len(rows) == 0 {
+			b.WriteString(MutedStyle.Render("  (no identity linked, no login)") + "\n")
+		}
+		b.WriteString("\n")
+		if m.confirm && m.sub < len(rows) {
+			tail++
+			b.WriteString(WarnStyle.Render(rows[m.sub].ask+" (y/n)") + "\n")
+		}
+		line()
+		b.WriteString(MutedStyle.Render("↑/↓ select · x remove it · R reload · esc back"))
 		return modalFrame(b.String(), tail, m.w, m.h, 120)
 	}
 	b.WriteString(FocusedStyle.Render("Users") + " " + MutedStyle.Render(fmt.Sprintf("(%d)", len(m.rows))) + "\n\n")
@@ -228,6 +337,32 @@ func (m *UsersModel) View() string {
 		}
 		b.WriteString(mark(i == m.cur) + HeaderStyle.Render(u.Name) + " " + MutedStyle.Render(u.ID[:8]) + "  " + state + "  " + runners + "\n")
 		b.WriteString("    " + MutedStyle.Render(fmt.Sprintf("tasks=%d live=%d · last login %s", u.Owned, u.LiveRuns, cli.CredentialLastUsedLabel(&u.Task))) + "\n")
+		if x := u.Access; x != nil {
+			way := "logs in with: "
+			if x.HasKey() {
+				way += "a key"
+			}
+			for _, l := range x.Links {
+				name := string(l.Provider)
+				if name == "" {
+					name = "a provider not configured"
+				}
+				if way != "logs in with: " {
+					way += ", "
+				}
+				way += name
+			}
+			style := MutedStyle
+			switch {
+			case x.InviteExpiresAtUnixMs != 0:
+				way += " (invited)"
+			case x.NoWayIn():
+				way, style = "no way to log in: i invites them", WarnStyle
+			case way == "logs in with: ":
+				way += "nothing"
+			}
+			b.WriteString("    " + style.Render(fmt.Sprintf("%s · logins=%d", way, len(x.Logins))) + "\n")
+		}
 		b.WriteString("    " + MutedStyle.Render("scope="+cli.ScopeLabel(u.Task.Scope)+" caps="+cli.CapsLabel(u.Task.Capabilities)) + "\n")
 	}
 	b.WriteString("\n")
@@ -240,7 +375,7 @@ func (m *UsersModel) View() string {
 		b.WriteString(WarnStyle.Render("forget "+u.Name+"? (y/n)") + "\n")
 	}
 	line()
-	b.WriteString(MutedStyle.Render("↑/↓ select · enter its tasks · n add · r re-key / enable · x disable · D remove · R reload · esc close"))
+	b.WriteString(MutedStyle.Render("↑/↓ select · enter its tasks · n add · i invite · L logins · r re-key · x disable · e enable · D remove · P providers · R reload · esc close"))
 	return modalFrame(b.String(), tail, m.w, m.h, 120)
 }
 
@@ -295,9 +430,14 @@ func (a *App) inUsers(msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if m.mode == usersAccess {
+		return a.inUserAccess(msg)
+	}
 	switch msg.String() {
 	case modalKeys.Escape:
 		m.Close()
+	case modalKeys.UsersProviders:
+		return a.openOIDC()
 	case "up":
 		m.cur = max(0, m.cur-1)
 	case "down":
@@ -319,10 +459,48 @@ func (a *App) inUsers(msg tea.KeyMsg) tea.Cmd {
 		a.setFocus(focusTasks)
 	case modalKeys.UsersRekey:
 		m.openForm(usersRekey)
+	case modalKeys.UsersInvite:
+		return a.userInvite(u.ID)
+	case modalKeys.UsersEnable:
+		return a.userEnable(u.ID)
+	case modalKeys.UsersLogins:
+		m.mode, m.status, m.sub, m.confirm = usersAccess, "", 0, false
 	case modalKeys.UsersDisable:
 		m.mode, m.status = usersAskDisable, ""
 	case modalKeys.UsersRemove:
 		m.mode, m.status = usersAskRemove, ""
+	}
+	return nil
+}
+
+// inUserAccess is a key in the links and logins view.
+func (a *App) inUserAccess(msg tea.KeyMsg) tea.Cmd {
+	m := &a.users
+	rows, key := m.accessRows(), msg.String()
+	if m.confirm {
+		m.confirm = false
+		if key != modalKeys.ConfirmYes && key != modalKeys.ConfirmYesUpper || m.sub >= len(rows) {
+			return nil
+		}
+		w := rows[m.sub].words
+		if w[0] == "unlink" {
+			return a.userUnlink(verb.UserUnlinkAction{User: w[1], Issuer: w[2]})
+		}
+		return a.userLogins(verb.UserLoginsAction{User: w[1], End: w[3]})
+	}
+	switch key {
+	case modalKeys.Escape:
+		m.mode, m.status = usersList, ""
+	case "up":
+		m.sub = max(0, m.sub-1)
+	case "down":
+		m.sub = max(0, min(len(rows)-1, m.sub+1))
+	case modalKeys.UsersDisable:
+		m.confirm, m.status = len(rows) > 0, ""
+	case modalKeys.UsersRefresh:
+		if a.client != nil {
+			return DoUserRows(a.client)
+		}
 	}
 	return nil
 }
@@ -337,10 +515,13 @@ func (a *App) usersAnswered(msg RecordResultMsg) tea.Cmd {
 	switch {
 	case msg.Err != nil:
 		m.status, m.bad = msg.Err.Error(), true
-	case strings.Contains(msg.Text, "secret: "):
+	case strings.Contains(msg.Text, "secret: "), strings.Contains(msg.Text, "invitation: http"):
 		m.Close()
 	default:
-		m.mode, m.status, m.bad = usersList, msg.Text, false
+		m.status, m.bad = msg.Text, false
+		if m.mode != usersAccess {
+			m.mode = usersList
+		}
 	}
 	if a.client == nil {
 		return nil
@@ -363,6 +544,40 @@ func (a *App) userDisable(act verb.UserDisableAction) tea.Cmd {
 func (a *App) userRm(user string) tea.Cmd {
 	return a.credentialRecord("user rm", verb.UserRmAction{User: user}, func(ctx context.Context, c *cli.Client, out io.Writer) error {
 		return cli.UserRmWith(ctx, c, user, out)
+	})
+}
+
+func (a *App) userInvite(user string) tea.Cmd {
+	return a.credentialRecord("user invite", verb.UserInviteAction{User: user}, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.UserInviteWith(ctx, c, user, out)
+	})
+}
+
+func (a *App) userEnable(user string) tea.Cmd {
+	return a.credentialRecord("user enable", verb.UserEnableAction{User: user}, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.UserEnableWith(ctx, c, user, out)
+	})
+}
+
+func (a *App) userUnlink(act verb.UserUnlinkAction) tea.Cmd {
+	return a.credentialRecord("user unlink", act, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.UserUnlinkWith(ctx, c, act, out)
+	})
+}
+
+func (a *App) userLogins(act verb.UserLoginsAction) tea.Cmd {
+	return a.credentialRecord("user logins", act, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.UserLoginsWith(ctx, c, act, out)
+	})
+}
+
+func (h tuiVerbs) UserInvite(v verb.UserInviteAction) tea.Cmd { return h.a.userInvite(v.User) }
+func (h tuiVerbs) UserEnable(v verb.UserEnableAction) tea.Cmd { return h.a.userEnable(v.User) }
+func (h tuiVerbs) UserUnlink(v verb.UserUnlinkAction) tea.Cmd { return h.a.userUnlink(v) }
+func (h tuiVerbs) UserLogins(v verb.UserLoginsAction) tea.Cmd { return h.a.userLogins(v) }
+func (h tuiVerbs) Logout(v verb.LogoutAction) tea.Cmd {
+	return h.a.credentialRecord("logout", v, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.LogoutWith(ctx, c, out)
 	})
 }
 

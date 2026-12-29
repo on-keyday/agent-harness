@@ -1667,6 +1667,49 @@ func (h cliVerbs) UserRm(a verb.UserRmAction) error {
 	return cli.UserRmOut(h.ctx, h.cid(), a.User, h.stdout())
 }
 
+func (h cliVerbs) UserEnable(a verb.UserEnableAction) error {
+	return cli.UserEnableOut(h.ctx, h.cid(), a.User, h.stdout())
+}
+
+func (h cliVerbs) UserInvite(a verb.UserInviteAction) error {
+	return cli.UserInviteOut(h.ctx, h.cid(), a.User, h.stdout())
+}
+
+func (h cliVerbs) UserUnlink(a verb.UserUnlinkAction) error {
+	return cli.UserUnlinkOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) UserLogins(a verb.UserLoginsAction) error {
+	return cli.UserLoginsOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+// --- Login through an identity provider (2026-12-29-oidc-login-design.md) ---
+
+// Login talks https to the address given, not to --server-cid.
+func (h cliVerbs) Login(a verb.LoginAction) error {
+	return cli.LoginWith(h.ctx, a.URL, a.Out, h.stdin(), h.stdout())
+}
+
+func (h cliVerbs) Logout(verb.LogoutAction) error {
+	return cli.LogoutOut(h.ctx, h.cid(), h.stdout())
+}
+
+func (h cliVerbs) OidcLs(a verb.OIDCLsAction) error {
+	return cli.OIDCLsOut(h.ctx, h.cid(), a.JSON, h.stdout())
+}
+
+func (h cliVerbs) OidcSet(a verb.OIDCSetAction) error {
+	return cli.OIDCSetOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) OidcProviderSet(a verb.OIDCProviderSetAction) error {
+	return cli.OIDCProviderSetOut(h.ctx, h.cid(), a, h.stdin(), h.stdout())
+}
+
+func (h cliVerbs) OidcProviderRm(a verb.OIDCProviderRmAction) error {
+	return cli.OIDCProviderRmOut(h.ctx, h.cid(), a, h.stdout())
+}
+
 // --- Schedules (pillar S) ------------------------------------------------------
 
 func (h cliVerbs) ScheduleNew(a verb.ScheduleSpecAction) error {

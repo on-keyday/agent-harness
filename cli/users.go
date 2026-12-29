@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -206,6 +205,8 @@ type UserRow struct {
 	LiveRuns int // tasks it owns that have not ended, itself not counted
 	Owned    int // every task it owns, itself not counted
 	Runners  int // connected runners that serve it
+	// Access is how it logs in (SnapshotUsers); nil when the caller may not ask.
+	Access *protocol.UserLoginsRow
 }
 
 // Status is "live" or "disabled".
@@ -248,14 +249,13 @@ func UserRows(lr *protocol.ListResultBody) []UserRow {
 // UserRowLine is one `user ls` row. runners=0 is printed: it is why a user's
 // tasks do not start.
 func UserRowLine(u UserRow) string {
-	return fmt.Sprintf("%s  %-8s  %s  tasks=%d live=%d  runners=%d  last_used=%s  caps=%s  scope=%s",
-		u.ID, u.Status(), u.Name, u.Owned, u.LiveRuns, u.Runners, CredentialLastUsedLabel(&u.Task),
+	return fmt.Sprintf("%s  %-8s  %s  tasks=%d live=%d  runners=%d%s  last_used=%s  caps=%s  scope=%s",
+		u.ID, u.Status(), u.Name, u.Owned, u.LiveRuns, u.Runners, userAccessColumn(u.Access), CredentialLastUsedLabel(&u.Task),
 		CapsLabel(u.Task.Capabilities), ScopeLabel(u.Task.Scope))
 }
 
 // UserListText writes `user ls`; UserListJSON is its --json document.
-func UserListText(out io.Writer, lr *protocol.ListResultBody) {
-	rows := UserRows(lr)
+func UserListText(out io.Writer, rows []UserRow) {
 	if len(rows) == 0 {
 		fmt.Fprintln(out, "no users")
 	}
@@ -274,20 +274,22 @@ type userJSON struct {
 	LastUsedAt string `json:"last_used_at"`
 	Caps       string `json:"caps"`
 	Scope      string `json:"scope"`
+	// Access is what `user logins --json` prints; null when not shown to the caller.
+	Access *userAccessJSON `json:"access"`
 }
 
-func UserListJSON(out io.Writer, lr *protocol.ListResultBody) error {
+func UserListJSON(out io.Writer, users []UserRow) error {
 	rows := []userJSON{}
-	for _, u := range UserRows(lr) {
-		rows = append(rows, userJSON{ID: u.ID, Name: u.Name, Status: u.Status(), Tasks: u.Owned, LiveTasks: u.LiveRuns, Runners: u.Runners,
+	for _, u := range users {
+		var access *userAccessJSON
+		if u.Access != nil {
+			d := userAccessDoc(u)
+			access = &d
+		}
+		rows = append(rows, userJSON{Access: access, ID: u.ID, Name: u.Name, Status: u.Status(), Tasks: u.Owned, LiveTasks: u.LiveRuns, Runners: u.Runners,
 			LastUsedAt: CredentialLastUsedLabel(&u.Task), Caps: CapsLabel(u.Task.Capabilities), Scope: ScopeLabel(u.Task.Scope)})
 	}
-	b, err := json.MarshalIndent(rows, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(out, "%s\n", b)
-	return err
+	return writeIndented(out, rows)
 }
 
 // --- the verbs ---
@@ -320,14 +322,14 @@ func issueVerb(a verb.CredentialIssueAction) string {
 
 // UserLsWith runs user ls.
 func UserLsWith(ctx context.Context, c *Client, asJSON bool, out io.Writer) error {
-	lr, err := c.SnapshotFinished(ctx, verb.FinishedAll)
+	rows, err := c.SnapshotUsers(ctx)
 	if err != nil {
 		return err
 	}
 	if asJSON {
-		return UserListJSON(out, lr)
+		return UserListJSON(out, rows)
 	}
-	UserListText(out, lr)
+	UserListText(out, rows)
 	return nil
 }
 
@@ -362,7 +364,7 @@ func (r UserDisableResult) Line() string {
 	if r.AlreadyDisabled {
 		s = fmt.Sprintf("user %s (%s): already disabled", r.Name, r.ID[:8])
 	}
-	return s + fmt.Sprintf("; its schedules do not fire and its credentials are refused; tasks still live: %d, cancelled: %d (user rekey %s enables it again)",
+	return s + fmt.Sprintf("; its schedules do not fire and its credentials are refused; tasks still live: %d, cancelled: %d (user enable %s enables it again)",
 		r.Live-r.Cancelled, r.Cancelled, r.Name)
 }
 

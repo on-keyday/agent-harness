@@ -21,6 +21,8 @@ export const INTENTS = {
   // overview screen (IA N4, DECIDED): what it showed is in the task list's
   // state groups, so the kernel opens the task list.
   overviewView: { unit: "kernel", args: "()" },
+  // The server ended this browser's login: forget its key and reload.
+  loggedOut: { unit: "kernel", args: "()" },
   // tasks
   revealTask: { unit: "tasks", args: "(taskId)" },
   openTaskActions: { unit: "tasks", args: "(taskId)" },

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"syscall/js"
+	"time"
 
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
@@ -57,7 +58,10 @@ func userIssuePromise(args []js.Value, rekey bool) any {
 		id := hex.EncodeToString(h.TaskID.Id[:])
 		text := cli.UserIssuedLine(a, h)
 		res := map[string]any{"id": id, "name": h.User}
-		if h.Cred != nil {
+		if h.Invite != nil {
+			res["invite"] = h.Invite.URL
+			res["inviteExpires"] = h.Invite.ExpiresAt.Local().Format("2006-01-02 15:04")
+		} else if h.Cred != nil {
 			res["secret"] = h.Cred.Secret()
 			res["login"] = cli.UserLoginFragment(h.Cred)
 		} else {
@@ -72,30 +76,56 @@ func userIssuePromise(args []js.Value, rekey bool) any {
 func harnessUserList(this js.Value, args []js.Value) any {
 	asJSON := len(args) > 0 && args[0].Type() == js.TypeObject && args[0].Get("json").Truthy()
 	return credentialPromise(func() (any, error) { return nil, nil }, func(c *cli.Client, _ any) (any, error) {
-		lr, err := c.SnapshotFinished(rootCtx, verb.FinishedAll)
+		users, err := c.SnapshotUsers(rootCtx)
 		if err != nil {
 			return nil, err
 		}
 		rows := make([]any, 0)
-		for _, u := range cli.UserRows(lr) {
-			rows = append(rows, map[string]any{
+		for _, u := range users {
+			row := map[string]any{
 				"id": u.ID, "name": u.Name, "status": u.Status(), "live": u.Live,
 				"tasks": u.Owned, "liveTasks": u.LiveRuns, "runners": u.Runners,
 				"lastUsed": cli.CredentialLastUsedLabel(&u.Task),
 				"caps":     cli.CapsLabel(u.Task.Capabilities),
 				"scope":    cli.ScopeLabel(u.Task.Scope),
-			})
+			}
+			if u.Access != nil {
+				row["access"] = userAccessJS(u.Access)
+			}
+			rows = append(rows, row)
 		}
 		var text bytes.Buffer
 		if asJSON {
-			if err := cli.UserListJSON(&text, lr); err != nil {
+			if err := cli.UserListJSON(&text, users); err != nil {
 				return nil, err
 			}
 		} else {
-			cli.UserListText(&text, lr)
+			cli.UserListText(&text, users)
 		}
 		return map[string]any{"rows": rows, "text": strings.TrimRight(text.String(), "\n")}, nil
 	})
+}
+
+// userAccessJS is how a user logs in; times are the browser's local ones.
+func userAccessJS(a *protocol.UserLoginsRow) map[string]any {
+	at := func(ms uint64) string {
+		if ms == 0 {
+			return ""
+		}
+		return time.UnixMilli(int64(ms)).Local().Format("2006-01-02 15:04")
+	}
+	links, logins := []any{}, []any{}
+	for _, l := range a.Links {
+		links = append(links, map[string]any{"provider": string(l.Provider), "issuer": string(l.Issuer),
+			"subject": string(l.Subject), "email": string(l.Email), "linkedAt": at(l.LinkedAtUnixMs)})
+	}
+	for i := range a.Logins {
+		l := &a.Logins[i]
+		logins = append(logins, map[string]any{"id": cli.LoginID(l), "provider": string(l.Provider),
+			"surface": cli.EnumWireName(l.Surface.String()), "createdAt": at(l.CreatedAtUnixMs), "expiresAt": at(l.ExpiresAtUnixMs)})
+	}
+	return map[string]any{"hasKey": a.HasKey(), "noWayIn": a.NoWayIn(), "inviteExpires": at(a.InviteExpiresAtUnixMs),
+		"links": links, "logins": logins}
 }
 
 // harnessUserDisable(user, cancelTasks) → Promise<string>: the line `user

@@ -4736,6 +4736,10 @@
           },
           "type": "array"
         },
+        "invite": {
+          "default": false,
+          "type": "boolean"
+        },
         "max-descendants": {
           "default": "",
           "type": "string"
@@ -4778,7 +4782,7 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "one row per user you can see: id, live or disabled, name, the tasks it owns and how many are live, the connected runners that serve it, last login (unknown after a server restart), caps and scope",
+    "description": "one row per user you can see: id, live or disabled, name, the tasks it owns and how many are live, the connected runners that serve it, how it can log in and how many logins it has, last login (unknown after a server restart), caps and scope",
     "inputSchema": {
       "properties": {
         "json": {
@@ -4795,7 +4799,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "give a user a new key; the old one stops at once. A disabled user is enabled again, with its schedules and credentials as they were. Operator only",
+    "description": "give a user a new key; the old one and every login of theirs stop at once. A disabled user is enabled again, with its schedules and credentials as they were. Operator only",
     "inputSchema": {
       "properties": {
         "caps": {
@@ -4858,7 +4862,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "stop a user: its connections close, its login and its credentials are refused, its schedules do not fire. Its tasks, running and queued, go on unless --cancel-tasks. user rekey enables it again. Operator only",
+    "description": "stop a user: its connections close, its login and its credentials are refused, its schedules do not fire. Its tasks, running and queued, go on unless --cancel-tasks. user enable enables it again. Operator only",
     "inputSchema": {
       "properties": {
         "cancel-tasks": {
@@ -4894,6 +4898,211 @@
       "type": "object"
     },
     "name": "user_rm"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "make a disabled user live again with the key and the identity links it had; its schedules fire and its credentials work again. Its ended logins stay ended. Operator only",
+    "inputSchema": {
+      "properties": {
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user"
+      ],
+      "type": "object"
+    },
+    "name": "user_enable"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "print a one-time link, good for 24 hours, that links an identity at a configured provider to the user: whoever opens it first and logs in becomes that user. A new one replaces an unused one. Operator only",
+    "inputSchema": {
+      "properties": {
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user"
+      ],
+      "type": "object"
+    },
+    "name": "user_invite"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "remove a user's links to one issuer, named by its URL or its provider's name; the logins made through it end. Operator only",
+    "inputSchema": {
+      "properties": {
+        "issuer": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user",
+        "issuer"
+      ],
+      "type": "object"
+    },
+    "name": "user_unlink"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "the identities a user is linked to and the logins that work now, each with when it ends; every user you may ask about when none is named. A user sees and ends their own only",
+    "inputSchema": {
+      "properties": {
+        "end": {
+          "default": "",
+          "type": "string"
+        },
+        "json": {
+          "default": false,
+          "type": "boolean"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "user_logins"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "end the login this connection uses, made by `login` or the WebUI's login; its connections close. A user's own key is not a login and is not ended",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "logout"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "how users log in through identity providers: the public URL, the redirect URI to register at a provider, the login lifetime, and each provider with its linked users. A client secret is shown only as set or not. Operator only",
+    "inputSchema": {
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "oidc_ls"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "change the public URL or the login lifetime; it applies at once. Operator only",
+    "inputSchema": {
+      "properties": {
+        "login-ttl": {
+          "default": "",
+          "type": "string"
+        },
+        "public-url": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "oidc_set"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "add an identity provider, or change one: what is not named stays as it is. The provider's discovery document is read first, and nothing is stored when it is missing or names another issuer. Operator only",
+    "inputSchema": {
+      "properties": {
+        "client-id": {
+          "default": "",
+          "type": "string"
+        },
+        "client-secret-file": {
+          "default": "",
+          "type": "string"
+        },
+        "force": {
+          "default": false,
+          "type": "boolean"
+        },
+        "issuer": {
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "no-check": {
+          "default": false,
+          "type": "boolean"
+        },
+        "no-client-secret": {
+          "default": false,
+          "type": "boolean"
+        },
+        "scopes": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "oidc_provider_set"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "remove an identity provider; the logins through it end at once. Refused while users have one or no other way in, listing them, until --force. The links stay, so setting the same issuer again restores them. Operator only",
+    "inputSchema": {
+      "properties": {
+        "force": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "oidc_provider_rm"
   },
   {
     "annotations": {

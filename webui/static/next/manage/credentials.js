@@ -29,7 +29,7 @@ function pageAddress() {
 
 // resultModel: what the screen shows after an issue / re-key.
 function resultModel(r) {
-  if (r && r.secret) return shownOnce(r);
+  if (r && (r.secret || r.invite)) return shownOnce(r);
   return { kind: "issued", id: String((r && r.id) || ""), title: r && r.name ? `user ${r.name}: issued` : `credential ${String((r && r.id) || "").slice(0, 8)}: issued`, text: (r && r.text) || "" };
 }
 
@@ -52,13 +52,37 @@ export async function issueCredential(form, deps = {}) {
   return resultModel(r);
 }
 
-// issueUser: user add / rekey from the form ({mode, user, pubkey}).
+// inviteUser: user invite; the link is shown once, as a generated secret is.
+export async function inviteUser(user, deps = {}) {
+  const r = await (deps.bridge || harness).userInvite(user);
+  (deps.echo || echo)(`${r.text}\ninvitation: shown once in the Users view; it is not printed here`);
+  return resultModel(r);
+}
+
+// saveProvider: oidc provider set from the form ({name, issuer, clientId,
+// key, dropKey, scopes, check}, force). The client secret goes to
+// the server and nowhere else: it is no word of the verb, and no answer ever
+// carries it back. Answers {text} or {affected}: who would lose their login.
+export async function saveProvider(f, force, deps = {}) {
+  const tokens = [f.name.trim()];
+  for (const [flag, v] of [["--issuer", f.issuer], ["--client-id", f.clientId], ["--scopes", f.scopes]]) {
+    if (v.trim()) tokens.push(flag, v.trim());
+  }
+  if (f.dropKey) tokens.push("--no-client-secret");
+  if (!f.check) tokens.push("--no-check");
+  if (force) tokens.push("--force");
+  const r = await (deps.bridge || harness).oidcProviderSet(tokens, f.dropKey ? "" : f.key);
+  if (!r.affected) (deps.echo || echo)(r.text);
+  return r;
+}
+
+// issueUser: user add / rekey from the form ({mode, user, pubkey, invite}).
 export async function issueUser(form, deps = {}) {
   const bridge = deps.bridge || harness;
   const say = deps.echo || echo;
-  const tokens = [form.user.trim(), ...(form.pubkey ? ["--pubkey", form.pubkey.trim()] : [])];
+  const tokens = [form.user.trim(), ...(form.pubkey ? ["--pubkey", form.pubkey.trim()] : []), ...(form.invite ? ["--invite"] : [])];
   const r = form.mode === "rekey" ? await bridge.userRekey(tokens) : await bridge.userAdd(tokens);
-  say(r.secret ? `${r.text}\nlogin: shown once in the Users view; it is not printed here` : r.text);
+  say(r.secret || r.invite ? `${r.text}\n${r.invite ? "invitation" : "login"}: shown once in the Users view; it is not printed here` : r.text);
   return resultModel(r);
 }
 

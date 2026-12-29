@@ -116,7 +116,7 @@ func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey)
 	} else if a.Sub == verb.SubUserAdd {
 		a = withUserDefaults(a)
 	}
-	if len(pub) != ed25519.PublicKeySize {
+	if len(pub) != ed25519.PublicKeySize && !a.Invite {
 		return nil, nil, fmt.Errorf("credential: public key is %d bytes, want %d", len(pub), ed25519.PublicKeySize)
 	}
 	var pk [32]byte
@@ -189,6 +189,7 @@ func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey)
 	}
 	is.SetOverrides(overrides)
 	is.SetUser(user)
+	is.SetNoKey(a.Invite)
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialIssue}}
 	req.SetCredentialIssue(is)
 	return req, condBody, nil
@@ -251,6 +252,8 @@ type CredentialHandover struct {
 	CredentialIssued
 	User string // the user's name, for user add / user rekey
 	Cred *connauth.Credential
+	// Invite is user add --invite's link: the user has no key.
+	Invite *UserInvitation
 }
 
 // IssueCredential runs credential new / rekey with either way of D3: --pubkey
@@ -265,13 +268,15 @@ func IssueCredential(ctx context.Context, c *Client, a verb.CredentialIssueActio
 	if a.Sub == verb.SubUserAdd {
 		user = a.Name
 	}
-	if a.Pubkey != "" {
+	switch {
+	case a.Invite:
+	case a.Pubkey != "":
 		raw, err := hex.DecodeString(a.Pubkey)
 		if err != nil || len(raw) != ed25519.PublicKeySize {
 			return CredentialHandover{}, fmt.Errorf("%s: --pubkey: want 64 hex characters", verbName)
 		}
 		pub = raw
-	} else {
+	default:
 		var err error
 		if pub, priv, err = ed25519.GenerateKey(rand.Reader); err != nil {
 			return CredentialHandover{}, err
@@ -295,6 +300,13 @@ func IssueCredential(ctx context.Context, c *Client, a verb.CredentialIssueActio
 	h := CredentialHandover{CredentialIssued: got, User: user}
 	if priv != nil {
 		h.Cred = &connauth.Credential{TaskID: got.TaskID, Key: priv}
+	}
+	if a.Invite {
+		inv, err := c.inviteUser(ctx, verbName, got.TaskID)
+		if err != nil {
+			return h, fmt.Errorf("%w; %s was added without a key, and `user invite %s` makes the invitation", err, user, user)
+		}
+		h.Invite = &inv
 	}
 	return h, nil
 }

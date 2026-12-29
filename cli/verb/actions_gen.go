@@ -375,6 +375,8 @@ type CredentialIssueAction struct {
 	MaxDescendants *protocol.SpawnLimit
 	Sub            string
 	ID             string
+	// add the user without a key, and print a one-time link with which they log in through an identity pro…
+	Invite bool
 }
 
 // CredentialKeygenAction is built by: credential keygen.
@@ -827,6 +829,19 @@ type ListAction struct {
 	User string
 }
 
+// LoginAction is built by: login.
+type LoginAction struct {
+	ActionMarker
+	// write the login to this file instead (mode 0600; an existing file is never overwritten)
+	Out string
+	URL string
+}
+
+// LogoutAction is built by: logout.
+type LogoutAction struct {
+	ActionMarker
+}
+
 // MCPAction is built by: mcp.
 type MCPAction struct {
 	ActionMarker
@@ -845,6 +860,50 @@ type NotifyAction struct {
 	Level string
 	// the notification body is free-form
 	Text string
+}
+
+// OIDCLsAction is built by: oidc ls.
+type OIDCLsAction struct {
+	ActionMarker
+	// one JSON document with every field, none elided
+	JSON bool
+}
+
+// OIDCProviderRmAction is built by: oidc provider rm.
+type OIDCProviderRmAction struct {
+	ActionMarker
+	// remove it even though users lose their login
+	Force bool
+	Name  string
+}
+
+// OIDCProviderSetAction is built by: oidc provider set.
+type OIDCProviderSetAction struct {
+	ActionMarker
+	// the provider's issuer URL, exactly as its discovery document names it
+	Issuer string
+	// the client id the provider gave this server
+	ClientID string
+	// read the client secret from this file (- for stdin, on the CLI)
+	ClientSecretFile string
+	// remove the stored client secret
+	NoClientSecret bool
+	// what to ask the provider for, comma-separated; must include openid (openid,email until set)
+	Scopes string
+	// store it without reading its discovery document
+	NoCheck bool
+	// change the issuer even though users lose their login
+	Force bool
+	Name  string
+}
+
+// OIDCSetAction is built by: oidc set.
+type OIDCSetAction struct {
+	ActionMarker
+	// where browsers reach this server: https://HOST[:PORT], or http to a loopback host
+	PublicURL string
+	// how long a login lasts, 5m to 90d (7d until set). A shorter one also cuts the logins there are; a lo…
+	LoginTTL time.Duration
 }
 
 // OverviewAction is built by: overview.
@@ -1630,6 +1689,28 @@ type UserDisableAction struct {
 	User        string
 }
 
+// UserEnableAction is built by: user enable.
+type UserEnableAction struct {
+	ActionMarker
+	User string
+}
+
+// UserInviteAction is built by: user invite.
+type UserInviteAction struct {
+	ActionMarker
+	User string
+}
+
+// UserLoginsAction is built by: user logins.
+type UserLoginsAction struct {
+	ActionMarker
+	// end one login, named by at least 8 hex of the id the list shows, or all; needs the user named
+	End string
+	// one JSON document with every field, none elided
+	JSON bool
+	User string
+}
+
 // UserLsAction is built by: user ls.
 type UserLsAction struct {
 	ActionMarker
@@ -1641,6 +1722,13 @@ type UserLsAction struct {
 type UserRmAction struct {
 	ActionMarker
 	User string
+}
+
+// UserUnlinkAction is built by: user unlink.
+type UserUnlinkAction struct {
+	ActionMarker
+	User   string
+	Issuer string
 }
 
 // WorkspaceAction is built by: workspace apply, workspace detach, workspace forward add, workspace forward rm, workspace ls, workspace pull, workspace push, workspace rename, workspace rm, workspace save, workspace show.
@@ -7740,6 +7828,7 @@ func init() {
 		"user add\x00cli": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-add"
+			a.Invite = b.Bool("invite")
 			a.Out = b.Str("out")
 			a.Pubkey = b.Str("pubkey")
 			a.CapsPresent = b.Set["caps"]
@@ -7812,6 +7901,7 @@ func init() {
 		"user add\x00tui": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-add"
+			a.Invite = b.Bool("invite")
 			a.Out = b.Str("out")
 			a.Pubkey = b.Str("pubkey")
 			a.CapsPresent = b.Set["caps"]
@@ -7884,6 +7974,7 @@ func init() {
 		"user add\x00webui": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-add"
+			a.Invite = b.Bool("invite")
 			a.Pubkey = b.Str("pubkey")
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
@@ -8224,6 +8315,241 @@ func init() {
 			a := UserRmAction{}
 			if len(b.Args) > 0 {
 				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user enable\x00cli": func(b Bound) (Action, error) {
+			a := UserEnableAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user enable\x00tui": func(b Bound) (Action, error) {
+			a := UserEnableAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user enable\x00webui": func(b Bound) (Action, error) {
+			a := UserEnableAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user invite\x00cli": func(b Bound) (Action, error) {
+			a := UserInviteAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user invite\x00tui": func(b Bound) (Action, error) {
+			a := UserInviteAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user invite\x00webui": func(b Bound) (Action, error) {
+			a := UserInviteAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user unlink\x00cli": func(b Bound) (Action, error) {
+			a := UserUnlinkAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Issuer = b.Args[1]
+			}
+			return a, nil
+		},
+		"user unlink\x00tui": func(b Bound) (Action, error) {
+			a := UserUnlinkAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Issuer = b.Args[1]
+			}
+			return a, nil
+		},
+		"user unlink\x00webui": func(b Bound) (Action, error) {
+			a := UserUnlinkAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Issuer = b.Args[1]
+			}
+			return a, nil
+		},
+		"user logins\x00cli": func(b Bound) (Action, error) {
+			a := UserLoginsAction{}
+			a.End = b.Str("end")
+			a.JSON = b.Bool("json")
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user logins\x00tui": func(b Bound) (Action, error) {
+			a := UserLoginsAction{}
+			a.End = b.Str("end")
+			a.JSON = b.Bool("json")
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user logins\x00webui": func(b Bound) (Action, error) {
+			a := UserLoginsAction{}
+			a.End = b.Str("end")
+			a.JSON = b.Bool("json")
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"logout\x00cli": func(b Bound) (Action, error) {
+			a := LogoutAction{}
+			return a, nil
+		},
+		"logout\x00tui": func(b Bound) (Action, error) {
+			a := LogoutAction{}
+			return a, nil
+		},
+		"logout\x00webui": func(b Bound) (Action, error) {
+			a := LogoutAction{}
+			return a, nil
+		},
+		"login\x00cli": func(b Bound) (Action, error) {
+			a := LoginAction{}
+			a.Out = b.Str("out")
+			if len(b.Args) > 0 {
+				a.URL = b.Args[0]
+			}
+			return a, nil
+		},
+		"oidc ls\x00cli": func(b Bound) (Action, error) {
+			a := OIDCLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"oidc ls\x00tui": func(b Bound) (Action, error) {
+			a := OIDCLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"oidc ls\x00webui": func(b Bound) (Action, error) {
+			a := OIDCLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"oidc set\x00cli": func(b Bound) (Action, error) {
+			a := OIDCSetAction{}
+			a.PublicURL = b.Str("public-url")
+			if b.Set["login-ttl"] {
+				v, err := ParseLoginTTL(b.Str("login-ttl"))
+				if err != nil {
+					return nil, fmt.Errorf("oidc set: --login-ttl: %w", err)
+				}
+				a.LoginTTL = v
+			}
+			return a, nil
+		},
+		"oidc set\x00tui": func(b Bound) (Action, error) {
+			a := OIDCSetAction{}
+			a.PublicURL = b.Str("public-url")
+			if b.Set["login-ttl"] {
+				v, err := ParseLoginTTL(b.Str("login-ttl"))
+				if err != nil {
+					return nil, fmt.Errorf("oidc set: --login-ttl: %w", err)
+				}
+				a.LoginTTL = v
+			}
+			return a, nil
+		},
+		"oidc set\x00webui": func(b Bound) (Action, error) {
+			a := OIDCSetAction{}
+			a.PublicURL = b.Str("public-url")
+			if b.Set["login-ttl"] {
+				v, err := ParseLoginTTL(b.Str("login-ttl"))
+				if err != nil {
+					return nil, fmt.Errorf("oidc set: --login-ttl: %w", err)
+				}
+				a.LoginTTL = v
+			}
+			return a, nil
+		},
+		"oidc provider set\x00cli": func(b Bound) (Action, error) {
+			a := OIDCProviderSetAction{}
+			a.Issuer = b.Str("issuer")
+			a.ClientID = b.Str("client-id")
+			a.ClientSecretFile = b.Str("client-secret-file")
+			a.NoClientSecret = b.Bool("no-client-secret")
+			a.Scopes = b.Str("scopes")
+			a.NoCheck = b.Bool("no-check")
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"oidc provider set\x00tui": func(b Bound) (Action, error) {
+			a := OIDCProviderSetAction{}
+			a.Issuer = b.Str("issuer")
+			a.ClientID = b.Str("client-id")
+			a.ClientSecretFile = b.Str("client-secret-file")
+			a.NoClientSecret = b.Bool("no-client-secret")
+			a.Scopes = b.Str("scopes")
+			a.NoCheck = b.Bool("no-check")
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"oidc provider set\x00webui": func(b Bound) (Action, error) {
+			a := OIDCProviderSetAction{}
+			a.Issuer = b.Str("issuer")
+			a.ClientID = b.Str("client-id")
+			a.NoClientSecret = b.Bool("no-client-secret")
+			a.Scopes = b.Str("scopes")
+			a.NoCheck = b.Bool("no-check")
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"oidc provider rm\x00cli": func(b Bound) (Action, error) {
+			a := OIDCProviderRmAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"oidc provider rm\x00tui": func(b Bound) (Action, error) {
+			a := OIDCProviderRmAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"oidc provider rm\x00webui": func(b Bound) (Action, error) {
+			a := OIDCProviderRmAction{}
+			a.Force = b.Bool("force")
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
 			}
 			return a, nil
 		},
@@ -8734,6 +9060,16 @@ const (
 	CmdUserRekey              = "user rekey"
 	CmdUserDisable            = "user disable"
 	CmdUserRm                 = "user rm"
+	CmdUserEnable             = "user enable"
+	CmdUserInvite             = "user invite"
+	CmdUserUnlink             = "user unlink"
+	CmdUserLogins             = "user logins"
+	CmdLogout                 = "logout"
+	CmdLogin                  = "login"
+	CmdOidcLs                 = "oidc ls"
+	CmdOidcSet                = "oidc set"
+	CmdOidcProviderSet        = "oidc provider set"
+	CmdOidcProviderRm         = "oidc provider rm"
 	CmdSessionSnapshot        = "session snapshot"
 	CmdSessionStreamAttach    = "session stream attach"
 	CmdSessionStreamInterrupt = "session stream interrupt"
@@ -12604,6 +12940,216 @@ func ParseCmdUserRm(sf Surface, args []string, ctx map[string]string) (UserRmAct
 	return a, nil
 }
 
+func ParseCmdUserEnable(sf Surface, args []string, ctx map[string]string) (UserEnableAction, error) {
+	var zero UserEnableAction
+	sp, ok := Lookup("user", "enable")
+	if !ok {
+		return zero, fmt.Errorf("user enable: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(UserEnableAction)
+	return a, nil
+}
+
+func ParseCmdUserInvite(sf Surface, args []string, ctx map[string]string) (UserInviteAction, error) {
+	var zero UserInviteAction
+	sp, ok := Lookup("user", "invite")
+	if !ok {
+		return zero, fmt.Errorf("user invite: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(UserInviteAction)
+	return a, nil
+}
+
+func ParseCmdUserUnlink(sf Surface, args []string, ctx map[string]string) (UserUnlinkAction, error) {
+	var zero UserUnlinkAction
+	sp, ok := Lookup("user", "unlink")
+	if !ok {
+		return zero, fmt.Errorf("user unlink: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(UserUnlinkAction)
+	return a, nil
+}
+
+func ParseCmdUserLogins(sf Surface, args []string, ctx map[string]string) (UserLoginsAction, error) {
+	var zero UserLoginsAction
+	sp, ok := Lookup("user", "logins")
+	if !ok {
+		return zero, fmt.Errorf("user logins: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(UserLoginsAction)
+	return a, nil
+}
+
+func ParseCmdLogout(sf Surface, args []string, ctx map[string]string) (LogoutAction, error) {
+	var zero LogoutAction
+	sp, ok := Lookup("logout")
+	if !ok {
+		return zero, fmt.Errorf("logout: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(LogoutAction)
+	return a, nil
+}
+
+func ParseCmdLogin(sf Surface, args []string, ctx map[string]string) (LoginAction, error) {
+	var zero LoginAction
+	sp, ok := Lookup("login")
+	if !ok {
+		return zero, fmt.Errorf("login: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(LoginAction)
+	return a, nil
+}
+
+func ParseCmdOidcLs(sf Surface, args []string, ctx map[string]string) (OIDCLsAction, error) {
+	var zero OIDCLsAction
+	sp, ok := Lookup("oidc", "ls")
+	if !ok {
+		return zero, fmt.Errorf("oidc ls: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(OIDCLsAction)
+	return a, nil
+}
+
+func ParseCmdOidcSet(sf Surface, args []string, ctx map[string]string) (OIDCSetAction, error) {
+	var zero OIDCSetAction
+	sp, ok := Lookup("oidc", "set")
+	if !ok {
+		return zero, fmt.Errorf("oidc set: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(OIDCSetAction)
+	return a, nil
+}
+
+func ParseCmdOidcProviderSet(sf Surface, args []string, ctx map[string]string) (OIDCProviderSetAction, error) {
+	var zero OIDCProviderSetAction
+	sp, ok := Lookup("oidc", "provider", "set")
+	if !ok {
+		return zero, fmt.Errorf("oidc provider set: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(OIDCProviderSetAction)
+	return a, nil
+}
+
+func ParseCmdOidcProviderRm(sf Surface, args []string, ctx map[string]string) (OIDCProviderRmAction, error) {
+	var zero OIDCProviderRmAction
+	sp, ok := Lookup("oidc", "provider", "rm")
+	if !ok {
+		return zero, fmt.Errorf("oidc provider rm: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(OIDCProviderRmAction)
+	return a, nil
+}
+
 func ParseCmdSessionSnapshot(sf Surface, args []string, ctx map[string]string) (SessionAction, error) {
 	var zero SessionAction
 	sp, ok := Lookup("session", "snapshot")
@@ -13367,6 +13913,26 @@ type CLIDispatch[R any] interface {
 	UserDisable(UserDisableAction) R
 	// user rm
 	UserRm(UserRmAction) R
+	// user enable
+	UserEnable(UserEnableAction) R
+	// user invite
+	UserInvite(UserInviteAction) R
+	// user unlink
+	UserUnlink(UserUnlinkAction) R
+	// user logins
+	UserLogins(UserLoginsAction) R
+	// logout
+	Logout(LogoutAction) R
+	// login
+	Login(LoginAction) R
+	// oidc ls
+	OidcLs(OIDCLsAction) R
+	// oidc set
+	OidcSet(OIDCSetAction) R
+	// oidc provider set
+	OidcProviderSet(OIDCProviderSetAction) R
+	// oidc provider rm
+	OidcProviderRm(OIDCProviderRmAction) R
 	// session snapshot
 	SessionSnapshot(SessionAction) R
 	// session stream attach
@@ -14364,6 +14930,66 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.UserRm(a), true, nil
+	case CmdUserEnable:
+		a, perr := ParseCmdUserEnable(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserEnable(a), true, nil
+	case CmdUserInvite:
+		a, perr := ParseCmdUserInvite(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserInvite(a), true, nil
+	case CmdUserUnlink:
+		a, perr := ParseCmdUserUnlink(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserUnlink(a), true, nil
+	case CmdUserLogins:
+		a, perr := ParseCmdUserLogins(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserLogins(a), true, nil
+	case CmdLogout:
+		a, perr := ParseCmdLogout(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.Logout(a), true, nil
+	case CmdLogin:
+		a, perr := ParseCmdLogin(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.Login(a), true, nil
+	case CmdOidcLs:
+		a, perr := ParseCmdOidcLs(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.OidcLs(a), true, nil
+	case CmdOidcSet:
+		a, perr := ParseCmdOidcSet(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.OidcSet(a), true, nil
+	case CmdOidcProviderSet:
+		a, perr := ParseCmdOidcProviderSet(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.OidcProviderSet(a), true, nil
+	case CmdOidcProviderRm:
+		a, perr := ParseCmdOidcProviderRm(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.OidcProviderRm(a), true, nil
 	case CmdSessionSnapshot:
 		a, perr := ParseCmdSessionSnapshot(CLI, args, ctx)
 		if perr != nil {
@@ -14882,6 +15508,26 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.UserDisable(a), true
 	case UserRmAction:
 		return h.UserRm(a), true
+	case UserEnableAction:
+		return h.UserEnable(a), true
+	case UserInviteAction:
+		return h.UserInvite(a), true
+	case UserUnlinkAction:
+		return h.UserUnlink(a), true
+	case UserLoginsAction:
+		return h.UserLogins(a), true
+	case LogoutAction:
+		return h.Logout(a), true
+	case LoginAction:
+		return h.Login(a), true
+	case OIDCLsAction:
+		return h.OidcLs(a), true
+	case OIDCSetAction:
+		return h.OidcSet(a), true
+	case OIDCProviderSetAction:
+		return h.OidcProviderSet(a), true
+	case OIDCProviderRmAction:
+		return h.OidcProviderRm(a), true
 	case AgentAction:
 		switch a.Sub {
 		case "inbox":
@@ -15881,6 +16527,66 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdUserEnable:
+			a, perr := ParseCmdUserEnable(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserInvite:
+			a, perr := ParseCmdUserInvite(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserUnlink:
+			a, perr := ParseCmdUserUnlink(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserLogins:
+			a, perr := ParseCmdUserLogins(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdLogout:
+			a, perr := ParseCmdLogout(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdLogin:
+			a, perr := ParseCmdLogin(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdOidcLs:
+			a, perr := ParseCmdOidcLs(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdOidcSet:
+			a, perr := ParseCmdOidcSet(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdOidcProviderSet:
+			a, perr := ParseCmdOidcProviderSet(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdOidcProviderRm:
+			a, perr := ParseCmdOidcProviderRm(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdSessionSnapshot:
 			a, perr := ParseCmdSessionSnapshot(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -16277,6 +16983,24 @@ type TUIDispatch[R any] interface {
 	UserDisable(UserDisableAction) R
 	// user rm
 	UserRm(UserRmAction) R
+	// user enable
+	UserEnable(UserEnableAction) R
+	// user invite
+	UserInvite(UserInviteAction) R
+	// user unlink
+	UserUnlink(UserUnlinkAction) R
+	// user logins
+	UserLogins(UserLoginsAction) R
+	// logout
+	Logout(LogoutAction) R
+	// oidc ls
+	OidcLs(OIDCLsAction) R
+	// oidc set
+	OidcSet(OIDCSetAction) R
+	// oidc provider set
+	OidcProviderSet(OIDCProviderSetAction) R
+	// oidc provider rm
+	OidcProviderRm(OIDCProviderRmAction) R
 	// session stream attach
 	SessionStreamAttach(SessionAction) R
 	// session stream interrupt
@@ -17120,6 +17844,60 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.UserRm(a), true, nil
+	case CmdUserEnable:
+		a, perr := ParseCmdUserEnable(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserEnable(a), true, nil
+	case CmdUserInvite:
+		a, perr := ParseCmdUserInvite(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserInvite(a), true, nil
+	case CmdUserUnlink:
+		a, perr := ParseCmdUserUnlink(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserUnlink(a), true, nil
+	case CmdUserLogins:
+		a, perr := ParseCmdUserLogins(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserLogins(a), true, nil
+	case CmdLogout:
+		a, perr := ParseCmdLogout(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.Logout(a), true, nil
+	case CmdOidcLs:
+		a, perr := ParseCmdOidcLs(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.OidcLs(a), true, nil
+	case CmdOidcSet:
+		a, perr := ParseCmdOidcSet(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.OidcSet(a), true, nil
+	case CmdOidcProviderSet:
+		a, perr := ParseCmdOidcProviderSet(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.OidcProviderSet(a), true, nil
+	case CmdOidcProviderRm:
+		a, perr := ParseCmdOidcProviderRm(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.OidcProviderRm(a), true, nil
 	case CmdSessionStreamAttach:
 		a, perr := ParseCmdSessionStreamAttach(TUI, args, ctx)
 		if perr != nil {
@@ -17504,6 +18282,24 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.UserDisable(a), true
 	case UserRmAction:
 		return h.UserRm(a), true
+	case UserEnableAction:
+		return h.UserEnable(a), true
+	case UserInviteAction:
+		return h.UserInvite(a), true
+	case UserUnlinkAction:
+		return h.UserUnlink(a), true
+	case UserLoginsAction:
+		return h.UserLogins(a), true
+	case LogoutAction:
+		return h.Logout(a), true
+	case OIDCLsAction:
+		return h.OidcLs(a), true
+	case OIDCSetAction:
+		return h.OidcSet(a), true
+	case OIDCProviderSetAction:
+		return h.OidcProviderSet(a), true
+	case OIDCProviderRmAction:
+		return h.OidcProviderRm(a), true
 	}
 	// A surface-local action (the TUI's clear / quit / grid), which the
 	// declaration does not describe.
@@ -18344,6 +19140,60 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdUserRm:
 			a, perr := ParseCmdUserRm(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserEnable:
+			a, perr := ParseCmdUserEnable(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserInvite:
+			a, perr := ParseCmdUserInvite(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserUnlink:
+			a, perr := ParseCmdUserUnlink(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserLogins:
+			a, perr := ParseCmdUserLogins(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdLogout:
+			a, perr := ParseCmdLogout(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdOidcLs:
+			a, perr := ParseCmdOidcLs(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdOidcSet:
+			a, perr := ParseCmdOidcSet(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdOidcProviderSet:
+			a, perr := ParseCmdOidcProviderSet(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdOidcProviderRm:
+			a, perr := ParseCmdOidcProviderRm(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

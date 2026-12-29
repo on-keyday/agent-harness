@@ -93,6 +93,8 @@ export function createConnection({ bridge, storage, write = kernelWrite, read = 
 function installLoginReload(win, loc, isUp) {
   let last = loginOf(loc.hash);
   win.addEventListener("hashchange", () => {
+    // An invitation or a finished login pasted into an open page.
+    if (/(^#|&)(login|invite)=/.test(loc.hash)) { loc.reload(); return; }
     const now = loginOf(loc.hash);
     if (now !== last && !isUp()) { loc.reload(); return; }
     last = now;

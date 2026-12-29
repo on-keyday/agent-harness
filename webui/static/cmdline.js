@@ -429,7 +429,10 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "rekey": {
           const r = tokens[1] === "add" ? await ctx.harness.userAdd(rest) : await ctx.harness.userRekey(rest);
           out = r.text;
-          if (r.secret) {
+          if (r.invite) {
+            ctx.credentialSecret(r);
+            out = `${r.text}\ninvitation: shown once in the box that opened; it is not printed here`;
+          } else if (r.secret) {
             ctx.credentialSecret(r);
             out = `${r.text}\nlogin: shown once in the box that opened (copy or download it there); it is not printed here`;
           }
@@ -438,7 +441,38 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "ls": out = (await ctx.harness.userList({ json: !!b.flags.json })).text; break;
         case "disable": out = await ctx.harness.userDisable(b.args[0], !!b.flags["cancel-tasks"]); break;
         case "rm": out = await ctx.harness.userRm(b.args[0]); break;
+        case "enable": out = await ctx.harness.userEnable(rest); break;
+        case "unlink": out = await ctx.harness.userUnlink(rest); break;
+        case "logins": out = await ctx.harness.userLogins(rest); break;
+        case "invite": {
+          const r = await ctx.harness.userInvite(b.args[0]);
+          ctx.credentialSecret(r);
+          out = `${r.text}\ninvitation: shown once in the box that opened; it is not printed here`;
+          break;
+        }
         default: throw new Error(`user: unknown sub-verb ${tokens[1]}`);
+      }
+      if (ctx.credentialsChanged) ctx.credentialsChanged();
+      break;
+    }
+    case "logout": {
+      parseOrHelp(ctx, tokens, {});
+      out = await ctx.harness.logout();
+      ctx.loggedOut();
+      break;
+    }
+    case "oidc": {
+      // An identity provider's client secret is typed only into the OIDC view's
+      // form: this line stays in the page's history.
+      const b = parseOrHelp(ctx, tokens, {});
+      if (tokens[1] === "ls") out = (await ctx.harness.oidcList({ json: !!b.flags.json })).text;
+      else if (tokens[1] === "set") out = await ctx.harness.oidcSet(tokens.slice(2));
+      else {
+        const r = tokens[2] === "rm"
+          ? await ctx.harness.oidcProviderRm(tokens.slice(3))
+          : await ctx.harness.oidcProviderSet(tokens.slice(3));
+        if (r.affected) throw new Error(`oidc provider ${tokens[2]}: ${r.text}`);
+        out = r.text;
       }
       if (ctx.credentialsChanged) ctx.credentialsChanged();
       break;

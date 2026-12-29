@@ -49,6 +49,8 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.actionsModal.IsOpen() }, (*App).inActionsModal},
 	// Opened from the Runner keys screen too, and drawn over it.
 	{func(a *App) bool { return a.serves.IsOpen() }, (*App).inServes},
+	// Opened from the Users screen and drawn over it.
+	{func(a *App) bool { return a.oidc.IsOpen() }, (*App).inOIDC},
 	{func(a *App) bool { return a.users.IsOpen() }, (*App).inUsers},
 	{func(a *App) bool { return a.runnerKeysModal.IsOpen() }, (*App).inRunnerKeysModal},
 	{func(a *App) bool { return a.hostLogModal.IsOpen() }, (*App).inHostLogModal},

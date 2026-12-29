@@ -35,6 +35,9 @@ var (
 	configPath = flag.String("config", "", "workspace config file (env HARNESS_CONFIG; default ./.harness/config)")
 	wsName     = flag.String("workspace", "", "workspace to apply on start and on every reconnect (see `workspace ls`)")
 
+	login    = flag.String("login", "", "log in as a user through an identity provider first: the server's https address or an invitation link (see `harness-cli login`); without --server-cid it is also the server connected to")
+	credFile = flag.String("credential-file", "", "connect as the user or credential in this file (env HARNESS_CREDENTIAL_FILE)")
+
 	persist       = flag.Bool("persist", true, "auto-reconnect on disconnect (set --no-persist to disable)")
 	noPersist     = flag.Bool("no-persist", false, "shortcut for --persist=false")
 	reconnectInit = flag.Duration("reconnect-initial", 500*time.Millisecond, "first backoff after disconnect")
@@ -75,6 +78,22 @@ func main() {
 		connauth.WebSocketPath = defaultWSPath
 	}
 	resolvedCID := cliopts.ResolveStringWith(*serverCID, "HARNESS_SERVER_CID", wsServerCID)
+	connauth.SetCredentialFile(*credFile)
+	if *login != "" {
+		if *credFile != "" {
+			fmt.Fprintln(os.Stderr, "--login makes a login and --credential-file names one: give one of them")
+			os.Exit(2)
+		}
+		res, err := cli.Login(context.Background(), *login, "", os.Stdin, os.Stdout)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		connauth.SetCredentialFile(res.File)
+		if resolvedCID == "" {
+			resolvedCID = res.Server
+		}
+	}
 	if resolvedCID == "" {
 		resolvedCID = defaultServerCID
 	}

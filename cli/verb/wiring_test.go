@@ -325,8 +325,10 @@ var probeValues = map[string]string{
 	"resize":    "40x150",
 	"size":      "40x150",
 	// credential new / rekey: a duration and a 32-byte key, both read by Validate.
-	"ttl":    "30d",
-	"pubkey": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+	"ttl":        "30d",
+	"login-ttl":  "30d",
+	"public-url": "https://harness.example.com",
+	"pubkey":     "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
 }
 
 // positionalsFor synthesises one acceptable value per required positional.

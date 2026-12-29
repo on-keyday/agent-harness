@@ -187,3 +187,33 @@ test("the user verbs reach their bridge calls, and a login is shown once, not pr
   assert.equal(m.filename, "alice.cred");
   assert.ok(m.title.includes("alice"));
 });
+
+test("an invitation goes to the one-time view, never to the output", async () => {
+  const LINK = "https://h.example/#invite=zz-link";
+  const answer = { id: ID, name: "alice", text: "user alice: invited", invite: LINK, inviteExpires: "2027-01-05 00:00" };
+  for (const [line, fn] of [["user invite alice", "userInvite"], ["user add alice --invite", "userAdd"]]) {
+    const r = await run(line, { [fn]: answer });
+    assert.equal(r.err, undefined, line);
+    const shown = named(r.calls, "credentialSecret");
+    assert.equal(shown.length, 1, line);
+    assert.equal(page.credentialSecretModel(shown[0][1]).secret, LINK);
+    assert.ok(!r.out.includes("zz-link"), r.out);
+  }
+});
+
+test("oidc provider: a change that logs people out is an error until --force", async () => {
+  const refused = await run("oidc provider rm home", { oidcProviderRm: { affected: "alice", text: "users would lose their login: alice" } });
+  assert.match(refused.err, /alice/);
+  const r = await run("oidc provider rm home --force", { oidcProviderRm: { text: "gone" } });
+  assert.equal(r.out, "gone");
+  eq(named(r.calls, "oidcProviderRm")[0].slice(1), [["home", "--force"]]);
+});
+
+test("logout ends the login on the server before the page forgets it", async () => {
+  const r = await run("logout", { logout: "logged out" });
+  assert.equal(r.out, "logged out");
+  eq(r.calls.map((c) => c[0]).filter((n) => n === "logout" || n === "loggedOut"), ["logout", "loggedOut"]);
+  const down = await run("logout", { logout: new Error("down") });
+  assert.equal(down.err, "down");
+  assert.equal(named(down.calls, "loggedOut").length, 0);
+});

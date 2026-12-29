@@ -21,6 +21,7 @@ import { IssueStatsView } from "./issue_stats.js";
 import { WorkspacesView } from "./workspaces.js";
 import { CredentialsView, openCredentials, revokeCredential, credentialsChanged } from "./credentials_view.js";
 import { UsersView } from "./users.js";
+import { OIDCView } from "./oidc.js";
 import { registerCredentialIntents } from "./credentials.js";
 import { ActionsView, openActionRun } from "./actions.js";
 import { RunnersView } from "./runners.js";
@@ -60,6 +61,7 @@ export function register() {
   registerView("manage", "workspaces", WorkspacesView);
   registerView("manage", "credentials", CredentialsView);
   registerView("manage", "users", UsersView);
+  registerView("manage", "oidc", OIDCView);
   registerView("manage", "actions", ActionsView);
   registerView("manage", "runners", RunnersView);
   registerView("manage", "perms", PermsView);

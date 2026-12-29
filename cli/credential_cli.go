@@ -32,7 +32,7 @@ import (
 // may mint a credential at all is the credential_issue grant) — accident
 // prevention.
 func checkSeedDestination(a verb.CredentialIssueAction) error {
-	if a.Out != "" || a.Pubkey != "" {
+	if a.Out != "" || a.Pubkey != "" || a.Invite {
 		return nil
 	}
 	if kind, _ := connauth.EffectiveCaller(); kind == protocol.CallerKind_Agent {
@@ -126,6 +126,8 @@ func CredentialIssueWith(ctx context.Context, c *Client, a verb.CredentialIssueA
 		fmt.Fprintln(out, CredentialIssuedLine(h.CredentialIssued))
 	}
 	switch {
+	case h.Invite != nil:
+		fmt.Fprintln(out, h.Invite.Text())
 	case f != nil:
 		_, werr := fmt.Fprintf(f, "%s\n", h.Cred.Secret())
 		if cerr := f.Close(); werr == nil {
@@ -252,6 +254,75 @@ func UserDisableOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.U
 
 func UserRmOut(ctx context.Context, peerCID objproto.ConnectionID, user string, out io.Writer) error {
 	return credentialDial(ctx, peerCID, func(c *Client) error { return UserRmWith(ctx, c, user, out) })
+}
+
+// The logins' fresh-dial forms (oidc.go).
+func OIDCLsOut(ctx context.Context, peerCID objproto.ConnectionID, asJSON bool, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return OIDCLsWith(ctx, c, asJSON, out) })
+}
+
+func OIDCSetOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.OIDCSetAction, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return OIDCSetWith(ctx, c, a, out) })
+}
+
+// ReadClientSecret reads --client-secret-file: "-" is stdin, and nil what the
+// caller gives when it has none to read; "" keeps the stored secret.
+func ReadClientSecret(path string, stdin io.Reader) (*string, error) {
+	if path == "" {
+		return nil, nil
+	}
+	in := stdin
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, fmt.Errorf("--client-secret-file: %w", err)
+		}
+		defer f.Close()
+		in = f
+	} else if stdin == nil {
+		return nil, errors.New("--client-secret-file -: there is no standard input to read here; name a file")
+	}
+	b, err := io.ReadAll(io.LimitReader(in, 4097))
+	if err != nil {
+		return nil, fmt.Errorf("--client-secret-file: %w", err)
+	}
+	s := strings.TrimSpace(string(b))
+	if s == "" {
+		return nil, errors.New("--client-secret-file: empty (--no-client-secret removes the stored one)")
+	}
+	return &s, nil
+}
+
+func OIDCProviderSetOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.OIDCProviderSetAction, stdin io.Reader, out io.Writer) error {
+	secret, err := ReadClientSecret(a.ClientSecretFile, stdin)
+	if err != nil {
+		return fmt.Errorf("oidc provider set: %w", err)
+	}
+	return credentialDial(ctx, peerCID, func(c *Client) error { return OIDCProviderSetWith(ctx, c, a, secret, out) })
+}
+
+func OIDCProviderRmOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.OIDCProviderRmAction, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return OIDCProviderRmWith(ctx, c, a, out) })
+}
+
+func UserLoginsOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.UserLoginsAction, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return UserLoginsWith(ctx, c, a, out) })
+}
+
+func UserInviteOut(ctx context.Context, peerCID objproto.ConnectionID, user string, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return UserInviteWith(ctx, c, user, out) })
+}
+
+func UserUnlinkOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.UserUnlinkAction, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return UserUnlinkWith(ctx, c, a, out) })
+}
+
+func UserEnableOut(ctx context.Context, peerCID objproto.ConnectionID, user string, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return UserEnableWith(ctx, c, user, out) })
+}
+
+func LogoutOut(ctx context.Context, peerCID objproto.ConnectionID, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return LogoutWith(ctx, c, out) })
 }
 
 func CredentialLsOut(ctx context.Context, peerCID objproto.ConnectionID, asJSON bool, out io.Writer) error {

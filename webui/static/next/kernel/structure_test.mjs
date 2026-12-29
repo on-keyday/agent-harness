@@ -75,8 +75,8 @@ function declarations() {
 }
 const DECL = declarations();
 
-test("B1: the registration map in main.go has the 204 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage, +4 runner roots, +3 agents condition: agentsUnbound, condNameText, storeKinds, +1 onOpenWarning, +1 influenceOf, +1 topology, +1 runnerDrain, +1 principal, +6 users: userAdd, userRekey, userList, userDisable, userRm, runnerServes)", () => {
-  assert.equal(EXPORTS.size, 204);
+test("B1: the registration map in main.go has the 214 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage, +4 runner roots, +3 agents condition: agentsUnbound, condNameText, storeKinds, +1 onOpenWarning, +1 influenceOf, +1 topology, +1 runnerDrain, +1 principal, +6 users: userAdd, userRekey, userList, userDisable, userRm, runnerServes, +10 OIDC login: userEnable, userInvite, userUnlink, userLogins, loginKey, logout, oidcList, oidcSet, oidcProviderSet, oidcProviderRm)", () => {
+  assert.equal(EXPORTS.size, 214);
 });
 
 test("an open's warning is shown by both pages", () => {
@@ -165,7 +165,7 @@ test("K1: the command ctx has exactly the keys cmdline.js reads", () => {
   const src = fs.readFileSync(path.join(STATIC, "cmdline.js"), "utf8");
   const read = new Set([...src.matchAll(/\bctx\.([a-zA-Z_]+)/g)].map((m) => m[1]));
   assert.deepEqual(Object.keys(CTX).sort(), [...read].sort());
-  assert.equal(read.size, 36);
+  assert.equal(read.size, 37);
   for (const [k, s] of Object.entries(CTX)) {
     if (s.startsWith("intent:")) assert.ok(INTENTS[s.slice(7)], `ctx.${k}: no intent ${s}`);
     else assert.ok(UNITS.includes(s), `ctx.${k}: ${s} is not a unit`);

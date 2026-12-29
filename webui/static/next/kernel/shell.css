@@ -133,3 +133,9 @@
 .shell-boot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; min-height: 60vh; color: var(--muted); text-align: center; padding: 1rem; }
 .shell-boot p { margin: 0; }
 .shell-boot-slow { font-size: 0.85em; }
+
+/* The login (kernel/login.js): above the view, whose data needs a connection. */
+.shell-pill-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.shell-login { display: flex; flex-direction: column; gap: 0.6rem; max-width: 26rem; margin: 1.5rem auto; padding: 0 0.75rem; }
+.shell-login-title { margin: 0; font-size: 1.15rem; }
+.shell-login-note { margin: 0; overflow-wrap: anywhere; }

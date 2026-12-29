@@ -181,6 +181,7 @@ type App struct {
 	runnerKeysModal RunnerKeysModal
 	// users is & (users.go); serves the checklist of whose tasks a runner takes.
 	users  UsersModel
+	oidc   OIDCModel
 	serves ServesPicker
 	// hostLogModal shows server or runner process logs (`l` on runners, `server log`, `runner log`).
 	hostLogModal HostLogModal
@@ -538,6 +539,7 @@ func New(cfg Config) *App {
 		actionRunForm:     NewActionRunForm(),
 		runnerKeysModal:   NewRunnerKeysModal(),
 		users:             NewUsers(),
+		oidc:              NewOIDC(),
 		hostLogModal:      NewHostLogModal(),
 		idleWatchersModal: NewIdleWatchersModal(),
 		capsAuditModal:    NewCapsAuditModal(),
@@ -1414,7 +1416,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.onWorkspaceCopies(msg)
 		return a, nil
 	case RecordResultMsg:
-		users := a.usersAnswered(msg)
+		users := tea.Batch(a.usersAnswered(msg), a.oidcAnswered(msg))
 		// The copies screen covers the results pane; its own status line
 		// carries the outcome of the key just pressed (the pane gets it too).
 		if a.workspaceCopies.IsOpen() && strings.HasPrefix(msg.Verb, "workspace ") {
@@ -1433,7 +1435,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A failed schedule or credential verb may still have changed
 			// something (a rm whose answer was lost): the tables follow the
 			// server.
-			if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ") || strings.HasPrefix(msg.Verb, "user ")) && a.client != nil {
+			if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ") || strings.HasPrefix(msg.Verb, "user ") || strings.HasPrefix(msg.Verb, "oidc ")) && a.client != nil {
 				return a, tea.Batch(a.refreshSnapshot(), users)
 			}
 			return a, nil
@@ -1445,7 +1447,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// table lists, and a run/rm moves a bound task too: refresh with the
 		// snapshot, which carries both. A credential verb changed a task row
 		// (an issue's name and expiry come only with a snapshot).
-		if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ") || strings.HasPrefix(msg.Verb, "user ")) && a.client != nil {
+		if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ") || strings.HasPrefix(msg.Verb, "user ") || strings.HasPrefix(msg.Verb, "oidc ")) && a.client != nil {
 			return a, tea.Batch(a.refreshSnapshot(), users)
 		}
 		// An issue verb changed the Issues table, and a decide started a task
@@ -1756,6 +1758,13 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 		a.users.setUsers(msg.Rows)
+		return a, nil
+	case OIDCConfigMsg:
+		if msg.Err != nil {
+			a.oidc.status, a.oidc.bad = msg.Err.Error(), true
+			return a, nil
+		}
+		a.oidc.setConfig(msg.Conf)
 		return a, nil
 	case RunnerKeyViewsMsg:
 		if msg.Err != nil {
@@ -2737,6 +2746,9 @@ func (a *App) overlayView() (string, bool) {
 	}
 	if a.serves.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.serves.View()), true
+	}
+	if a.oidc.IsOpen() {
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.oidc.View()), true
 	}
 	if a.users.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.users.View()), true

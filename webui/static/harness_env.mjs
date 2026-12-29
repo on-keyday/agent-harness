@@ -205,6 +205,7 @@ export function recordingCtx(page, overrides = {}) {
     // the output.
     credentialSecret: record("credentialSecret"),
     credentialsChanged: record("credentialsChanged"),
+    loggedOut: record("loggedOut"),
     connsView: (o) => { calls.push(["connsView", o]); },
     overviewView: () => { calls.push(["overviewView"]); },
     topologyView: () => { calls.push(["topologyView"]); return "shown"; },

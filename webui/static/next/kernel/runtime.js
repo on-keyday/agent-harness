@@ -16,6 +16,8 @@ import { getState, kernelWrite, defineSlice } from "./store.js";
 import { provide } from "./intents.js";
 import { parseRoute, buildHash } from "./router.js";
 import { recordTaskEvent } from "./task_events.js";
+import { createLogin } from "./login_model.js";
+import { loginSlot, pendingLoginSlot } from "./prefs.js";
 
 const prefs = prefFor("kernel");
 
@@ -26,6 +28,15 @@ export const keepAwakeState = defineSlice("kernel", "keepAwake", { want: false, 
 
 export const connection = createConnection({ bridge: harness, storage: storageFor("kernel") });
 lowBandwidthOn.set(connection.lowBandwidth.isOn());
+
+export const loginState = defineSlice("kernel", "login", { invited: false, stored: false, expires: 0, problem: "" });
+// login: this browser's login through an identity provider. Its first part runs
+// here, before the wasm connects: it takes what the page was opened with.
+export const login = createLogin({
+  bridge: harness, loc: globalThis.location, hist: globalThis.history,
+  stored: loginSlot, pending: pendingLoginSlot,
+  fetch: (...a) => globalThis.fetch(...a), onState: (s) => loginState.set(s),
+});
 
 export const poll = createSnapshotPoll({
   bridge: harness,
@@ -56,11 +67,13 @@ export function toggleLowBandwidth() {
 
 provide("kernel", "refreshSnapshot", () => poll.refresh());
 provide("kernel", "navigate", (view, param) => navigate(view, param));
+provide("kernel", "loggedOut", () => login.forget());
 provide("kernel", "overviewView", () => navigate("tasks"));
 
 export async function startKernel({ onBridgeReady }) {
   window.addEventListener("hashchange", () => route.set(parseRoute(location.hash)));
   keepAwake.start();
+  login.open();
   try {
     await bootWasm();
   } catch (e) {

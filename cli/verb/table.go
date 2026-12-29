@@ -4697,7 +4697,7 @@ var Verbs = []VerbSpec{
 	// --- users (docs/superpowers/specs/2026-12-29-users-design.md) ---
 	{
 		Path: []string{"user", "add"}, CmdlineSurfaces: CLI | TUI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CredentialIssue},
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CredentialIssue, protocol.TaskControlKind_UserInvite},
 		WebUIDispatch: WebUIDispatch{Fn: "userAdd"},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/users.go:UsersModel"},
@@ -4709,29 +4709,31 @@ var Verbs = []VerbSpec{
 			"it holds every capability a user may (not the board's operator bits, the server's, the runners', or the workspaces'); --caps narrows it, and --delegate-caps what its tasks may hand on (default: the same)",
 			"its tasks start only on a runner that serves it: runner enroll --serves NAME, or runner serves KEY NAME",
 			"best with --pubkey, from `credential keygen` on the person's own machine: then no secret passes through here, and the output names the `credential bind` they run. Without it the secret is handed over once",
+			"with an identity provider configured (oidc provider set), --invite adds them with no key at all: they open the link it prints and log in there",
 			"it does not expire: user disable stops it",
 		},
 		Action:    "CredentialIssueAction",
 		Const:     map[string]string{"Sub": "user-add"},
 		Args:      []Arg{{Name: "name", Type: ArgString, Field: "Name"}},
-		Flags:     userIssueFlags(),
-		Exclusive: []Rule{{Flags: []string{"out", "pubkey"}, Reason: "one generates the key here and the other registers a key made elsewhere"}},
+		Flags:     userIssueFlags(true),
+		Exclusive: []Rule{{Flags: []string{"out", "pubkey", "invite"}, Reason: "the key is generated here, or made elsewhere, or there is none"}},
 		Validate:  userIssueValidate("user add"),
 		Examples: []string{
 			"user add alice --pubkey 0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
 			"user add alice --out ./alice.cred",
+			"user add alice --invite",
 		},
 	},
 	{
 		Path: []string{"user", "ls"}, CmdlineSurfaces: CLI | TUI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List},
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_UserLogins},
 		WebUIDispatch: WebUIDispatch{Fn: "userList"},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/users.go:UsersModel"},
 			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
 		},
 		Notes: []string{
-			"one row per user you can see: id, live or disabled, name, the tasks it owns and how many are live, the connected runners that serve it, last login (unknown after a server restart), caps and scope",
+			"one row per user you can see: id, live or disabled, name, the tasks it owns and how many are live, the connected runners that serve it, how it can log in and how many logins it has, last login (unknown after a server restart), caps and scope",
 		},
 		Action: "UserLsAction",
 		Flags: []Flag{
@@ -4749,13 +4751,13 @@ var Verbs = []VerbSpec{
 		},
 		SurfaceNotes: userSecretNotes,
 		Notes: []string{
-			"give a user a new key; the old one stops at once. A disabled user is enabled again, with its schedules and credentials as they were. Operator only",
+			"give a user a new key; the old one and every login of theirs stop at once. A disabled user is enabled again, with its schedules and credentials as they were. Operator only",
 			"--caps / --scope / ... only narrow what the user holds; naming none keeps it",
 		},
 		Action:    "CredentialIssueAction",
 		Const:     map[string]string{"Sub": "user-rekey"},
 		Args:      []Arg{{Name: "user", Type: ArgString, Field: "Name"}},
-		Flags:     userIssueFlags(),
+		Flags:     userIssueFlags(false),
 		Exclusive: []Rule{{Flags: []string{"out", "pubkey"}, Reason: "one generates the key here and the other registers a key made elsewhere"}},
 		Validate:  userIssueValidate("user rekey"),
 		Examples:  []string{"user rekey alice --out ./alice.cred"},
@@ -4769,7 +4771,7 @@ var Verbs = []VerbSpec{
 			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
 		},
 		Notes: []string{
-			"stop a user: its connections close, its login and its credentials are refused, its schedules do not fire. Its tasks, running and queued, go on unless --cancel-tasks. user rekey enables it again. Operator only",
+			"stop a user: its connections close, its login and its credentials are refused, its schedules do not fire. Its tasks, running and queued, go on unless --cancel-tasks. user enable enables it again. Operator only",
 		},
 		Action: "UserDisableAction",
 		Args:   []Arg{{Name: "user", Type: ArgString, Field: "User"}},
@@ -4793,6 +4795,200 @@ var Verbs = []VerbSpec{
 		Action:   "UserRmAction",
 		Args:     []Arg{{Name: "user", Type: ArgString, Field: "User"}},
 		Examples: []string{"user rm alice"},
+	},
+	{
+		Path: []string{"user", "enable"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_UserEnable},
+		WebUIDispatch: WebUIDispatch{Fn: "userEnable"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"make a disabled user live again with the key and the identity links it had; its schedules fire and its credentials work again. Its ended logins stay ended. Operator only",
+		},
+		Action:   "UserEnableAction",
+		Args:     []Arg{{Name: "user", Type: ArgString, Field: "User"}},
+		Examples: []string{"user enable alice"},
+	},
+	{
+		Path: []string{"user", "invite"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_UserInvite},
+		WebUIDispatch: WebUIDispatch{Fn: "userInvite"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"print a one-time link, good for 24 hours, that links an identity at a configured provider to the user: whoever opens it first and logs in becomes that user. A new one replaces an unused one. Operator only",
+			"the link opens in a browser; `harness-cli login LINK` uses it from a terminal",
+		},
+		Action:   "UserInviteAction",
+		Args:     []Arg{{Name: "user", Type: ArgString, Field: "User"}},
+		Examples: []string{"user invite alice"},
+	},
+	{
+		Path: []string{"user", "unlink"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_UserUnlink},
+		WebUIDispatch: WebUIDispatch{Fn: "userUnlink"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"remove a user's links to one issuer, named by its URL or its provider's name; the logins made through it end. Operator only",
+		},
+		Action:   "UserUnlinkAction",
+		Args:     []Arg{{Name: "user", Type: ArgString, Field: "User"}, {Name: "issuer", Type: ArgString, Field: "Issuer"}},
+		Examples: []string{"user unlink alice home"},
+	},
+	{
+		Path: []string{"user", "logins"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_UserLogins, protocol.TaskControlKind_UserLoginEnd},
+		WebUIDispatch: WebUIDispatch{Fn: "userLogins"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"the identities a user is linked to and the logins that work now, each with when it ends; every user you may ask about when none is named. A user sees and ends their own only",
+		},
+		Action: "UserLoginsAction",
+		Args:   []Arg{{Name: "user", Type: ArgString, Field: "User", Optional: true}},
+		Flags: []Flag{
+			{Name: "end", Type: FlagString, Default: "", Field: "End",
+				Help: "end one login, named by at least 8 hex of the id the list shows, or all; needs the user named"},
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document with every field, none elided"},
+		},
+		Validate: func(b Bound) error {
+			if b.Str("end") != "" && len(b.Args) == 0 {
+				return fmt.Errorf("user logins: --end needs the user named")
+			}
+			return nil
+		},
+		Examples: []string{"user logins", "user logins alice", "user logins alice --end 3f9c01ab7e2d4c5a"},
+	},
+	{
+		Path: []string{"logout"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_UserLoginEnd},
+		WebUIDispatch: WebUIDispatch{Fn: "logout"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"end the login this connection uses, made by `login` or the WebUI's login; its connections close. A user's own key is not a login and is not ended",
+		},
+		Action:   "LogoutAction",
+		Examples: []string{"logout"},
+	},
+	{
+		Path: []string{"login"}, CmdlineSurfaces: CLI,
+		MCPNotATool: "it waits for the code its person reads in a browser, on this process's stdin",
+		Sends:       []protocol.TaskControlKind{},
+		NoModalSurface: []NoScreen{
+			{Surface: TUI, Kind: Impossible, Why: "a TUI with no login has no connection to show a screen for; harness-tui --login URL runs it before the screen starts"},
+			{Surface: WebUI, Kind: OtherForm, At: "webui/static/next/kernel/login.js:LoginView", Why: "the page logs in itself, without a code"},
+		},
+		Notes: []string{
+			"log in as a user through an identity provider: prints a link to open in any browser, asks for the code the page shows, and writes a login that ends by itself (oidc ls: login ttl)",
+			"URL is the server's https address, or a whole invitation link. The login goes to ~/.config/harness/login/HOST.cred and is used only when named: --credential-file or HARNESS_CREDENTIAL_FILE",
+		},
+		Action: "LoginAction",
+		Args:   []Arg{{Name: "url", Type: ArgString, Field: "URL"}},
+		Flags: []Flag{
+			{Name: "out", Type: FlagString, Default: "", Field: "Out", Help: "write the login to this file instead (mode 0600; an existing file is never overwritten)"},
+		},
+		Examples: []string{"login https://harness.example.com", "login 'https://harness.example.com/#invite=...'"},
+	},
+	// --- the identity providers (2026-12-29-oidc-login-design.md §4) ---
+	{
+		Path: []string{"oidc", "ls"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_OidcShow},
+		WebUIDispatch: WebUIDispatch{Fn: "oidcList"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/oidc.go:OIDCModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/oidc.js:OIDCView"},
+		},
+		Notes: []string{
+			"how users log in through identity providers: the public URL, the redirect URI to register at a provider, the login lifetime, and each provider with its linked users. A client secret is shown only as set or not. Operator only",
+		},
+		Action: "OIDCLsAction",
+		Flags: []Flag{
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document with every field, none elided"},
+		},
+		Examples: []string{"oidc ls", "oidc ls --json"},
+	},
+	{
+		Path: []string{"oidc", "set"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_OidcSet},
+		WebUIDispatch: WebUIDispatch{Fn: "oidcSet"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/oidc.go:OIDCModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/oidc.js:OIDCView"},
+		},
+		Notes: []string{
+			"change the public URL or the login lifetime; it applies at once. Operator only",
+		},
+		Action: "OIDCSetAction",
+		Flags: []Flag{
+			{Name: "public-url", Type: FlagString, Default: "", Field: "PublicURL",
+				Help: "where browsers reach this server: https://HOST[:PORT], or http to a loopback host"},
+			{Name: "login-ttl", Type: FlagString, Default: "", Field: "LoginTTL", FieldType: "time.Duration", Convert: "ParseLoginTTL",
+				Help: "how long a login lasts, 5m to 90d (7d until set). A shorter one also cuts the logins there are; a longer one applies to new ones only"},
+		},
+		AtLeastOne: []Rule{{Flags: []string{"public-url", "login-ttl"}}},
+		Examples:   []string{"oidc set --public-url https://harness.example.com", "oidc set --login-ttl 30d"},
+	},
+	{
+		Path: []string{"oidc", "provider", "set"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_OidcShow, protocol.TaskControlKind_OidcProviderSet},
+		WebUIDispatch: WebUIDispatch{Fn: "oidcProviderSet"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/oidc.go:OIDCModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/oidc.js:OIDCView"},
+		},
+		Notes: []string{
+			"add an identity provider, or change one: what is not named stays as it is. The provider's discovery document is read first, and nothing is stored when it is missing or names another issuer. Operator only",
+			"another issuer drops the stored client secret, and ends the logins made through the old one: refused, with the users listed, until --force",
+		},
+		SurfaceNotes: map[Surface][]string{WebUI: {"a client secret is typed in the provider's form, not here"}},
+		Action:       "OIDCProviderSetAction",
+		Args:         []Arg{{Name: "name", Type: ArgString, Field: "Name"}},
+		Flags: []Flag{
+			{Name: "issuer", Type: FlagString, Default: "", Field: "Issuer", Help: "the provider's issuer URL, exactly as its discovery document names it"},
+			{Name: "client-id", Type: FlagString, Default: "", Field: "ClientID", Help: "the client id the provider gave this server"},
+			{Name: "client-secret-file", Type: FlagString, Default: "", Field: "ClientSecretFile", CmdlineSurfaces: CLI | TUI,
+				SurfaceReason: "a browser page has no file to name; the provider's form takes the secret",
+				Help:          "read the client secret from this file (- for stdin, on the CLI)"},
+			{Name: "no-client-secret", Type: FlagBool, Default: false, Field: "NoClientSecret", Help: "remove the stored client secret"},
+			{Name: "scopes", Type: FlagString, Default: "", Field: "Scopes", Help: "what to ask the provider for, comma-separated; must include openid (openid,email until set)"},
+			{Name: "no-check", Type: FlagBool, Default: false, Field: "NoCheck", Help: "store it without reading its discovery document"},
+			{Name: "force", Type: FlagBool, Default: false, Field: "Force", Help: "change the issuer even though users lose their login"},
+		},
+		Exclusive: []Rule{{Flags: []string{"client-secret-file", "no-client-secret"}, Reason: "one sets the secret and the other removes it"}},
+		Examples: []string{
+			"oidc provider set home --issuer https://id.example.com/realms/main --client-id harness --client-secret-file ./home.secret",
+			"oidc provider set home --scopes openid,email,profile",
+		},
+	},
+	{
+		Path: []string{"oidc", "provider", "rm"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_OidcProviderRm},
+		WebUIDispatch: WebUIDispatch{Fn: "oidcProviderRm"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/oidc.go:OIDCModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/oidc.js:OIDCView"},
+		},
+		Notes: []string{
+			"remove an identity provider; the logins through it end at once. Refused while users have one or no other way in, listing them, until --force. The links stay, so setting the same issuer again restores them. Operator only",
+		},
+		Action: "OIDCProviderRmAction",
+		Args:   []Arg{{Name: "name", Type: ArgString, Field: "Name"}},
+		Flags: []Flag{
+			{Name: "force", Type: FlagBool, Default: false, Field: "Force", Help: "remove it even though users lose their login"},
+		},
+		Examples: []string{"oidc provider rm home", "oidc provider rm home --force"},
 	},
 	{
 		// CLI only. It renders a session's screen to STDOUT for something that

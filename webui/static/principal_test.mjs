@@ -39,3 +39,29 @@ test("a broken #cred= beside a #psk= ends the connect, and the error has no secr
     assert.ok(!state.error.includes(SEED.slice(2)), state.error);
   }
 });
+
+test("the login stored in the browser is used when the link names nobody", async () => {
+  const cred = `${ID}:${SEED}`;
+  const as = async (hash, value) => {
+    const page = await loadPage(DIR, { hash });
+    page.localStorage = { getItem: (k) => (k === "harness.login" ? value : null), setItem() {}, removeItem() {} };
+    const p = page.bridge.principal();
+    return `${p.kind} ${p.taskId}`;
+  };
+  const login = JSON.stringify({ cred, expires: 1 });
+  assert.equal(await as("", login), `credential ${ID}`);
+  assert.equal(await as("#v=tasks", login), `credential ${ID}`);
+  assert.equal(await as("#psk=s", login), "operator ");
+  const other = "d2".repeat(16);
+  assert.equal(await as(`#cred=${other}:${SEED}`, login), `credential ${other}`);
+  assert.equal(await as("", null), "operator ");
+});
+
+test("a login key is a pair, new each time", async () => {
+  const { page } = await principalOf("");
+  const a = page.bridge.loginKey(), b = page.bridge.loginKey();
+  assert.match(a.cred, /^[0-9a-f]{64}$/);
+  assert.match(a.pubkey, /^[0-9a-f]{64}$/);
+  assert.notEqual(a.cred, b.cred);
+  assert.notEqual(a.cred, a.pubkey);
+});

@@ -9,7 +9,15 @@ const POLL_INTERVAL_MS = 5000;
 // on wifi, expensive on a phone's data plan.
 const POLL_INTERVAL_MOBILE_MS = 60000;
 
+// The login screen is the new page's: an invitation, a login coming back from
+// its provider, and a browser with no credential go there.
+const NEW_PAGE = "/static/next/index.html";
+
 (async () => {
+  if (/(^#|&)(login|invite)=/.test(location.hash)) {
+    location.replace(NEW_PAGE + location.hash);
+    return;
+  }
   const status = document.getElementById("status");
   const setStatus = (s, cls) => {
     status.textContent = s;
@@ -317,6 +325,9 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     } else if (state.phase === 'closed') {
       connectionIsUp = false;
       setStatus("disconnected", "error");
+      if (!/(^#|&)(psk|cred)=/.test(location.hash)) {
+        fetch("/oidc/providers").then((r) => { if (r.ok) location.replace(NEW_PAGE); }, () => {});
+      }
     } else if (state.phase === 'reconnecting') {
       connectionIsUp = false;
       setStatus("reconnecting…");
@@ -4926,6 +4937,10 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
     credentialSecret: (r) => {
       if (!credentialsModal.open) credentialsModal.showModal();
       showCredentialSecret(r);
+    },
+    loggedOut: () => {
+      try { localStorage.removeItem("harness.login"); } catch (_) { /* nothing stored */ }
+      location.replace(NEW_PAGE);
     },
     // A credential verb changed the list an open dialog shows. Only the list
     // view reloads: a secret on screen must not be replaced under the

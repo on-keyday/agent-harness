@@ -86,8 +86,9 @@ func TestUsersFormMakesTheTypedVerb(t *testing.T) {
 	a.users.Open()
 	a.users.setUsers(cli.UserRows(&protocol.ListResultBody{Tasks: tasks}))
 	a.users.openForm(usersAdd)
-	a.users.updateForm(enterKey)
-	a.users.updateForm(enterKey)
+	for range 3 {
+		a.users.updateForm(enterKey)
+	}
 	if w := a.users.updateForm(enterKey); w != nil || !a.users.bad {
 		t.Fatalf("a form without a name sent %v", w)
 	}
@@ -100,8 +101,24 @@ func TestUsersFormMakesTheTypedVerb(t *testing.T) {
 		a.users.updateForm(k)
 	}
 	a.users.updateForm(enterKey)
+	a.users.updateForm(enterKey)
 	if w := a.users.updateForm(enterKey); !slices.Equal(w, []string{"add", "carol", "--pubkey", "0a"}) {
 		t.Fatalf("add form: %v", w)
+	}
+	// The invitation's box takes the key's row away and sends --invite.
+	a.users.openForm(usersAdd)
+	for _, k := range keys("dave") {
+		a.users.updateForm(k)
+	}
+	a.users.updateForm(enterKey)
+	a.users.updateForm(enterKey)
+	a.users.updateForm(keys(" ")[0])
+	if v := a.users.View(); strings.Contains(v, "public key") {
+		t.Errorf("an invitation still asks for a key:\n%s", v)
+	}
+	a.users.updateForm(enterKey)
+	if w := a.users.updateForm(enterKey); !slices.Equal(w, []string{"add", "dave", "--invite"}) {
+		t.Fatalf("add form with an invitation: %v", w)
 	}
 	a.users.openForm(usersRekey)
 	a.users.updateForm(enterKey)
@@ -123,6 +140,11 @@ func TestUsersScreenClosesOnASecret(t *testing.T) {
 	a.usersAnswered(RecordResultMsg{Verb: "user add", Text: "user carol: added\nsecret: 01:02"})
 	if a.users.IsOpen() || strings.Contains(a.users.status, "01:02") {
 		t.Error("the screen kept a secret")
+	}
+	a.users.Open()
+	a.usersAnswered(RecordResultMsg{Verb: "user invite", Text: "user carol: invited\ninvitation: https://h.example/#invite=zz"})
+	if a.users.IsOpen() || strings.Contains(a.users.status, "zz") {
+		t.Error("the screen kept an invitation")
 	}
 }
 
