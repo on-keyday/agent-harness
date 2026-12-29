@@ -40,7 +40,7 @@ func runnerOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntry) (R
 	if !ok || cur.ID != t.ID {
 		return RunnerEntry{}, false
 	}
-	return h.Registry.GetByIdentity(cur.AssignedTo)
+	return h.Registry.lastRunner(cur)
 }
 
 // readRunnersOf is the runners a READ-ONLY query about the task p names is
@@ -60,7 +60,7 @@ func readRunnersOf[L gate.TaskRead](h *TaskHandler, p gate.Permit[L], t TaskEntr
 	if !ok || cur.ID != t.ID || cur.AssignedTo.IsZero() {
 		return nil, ReadOffline
 	}
-	if own, ok := h.Registry.GetByIdentity(cur.AssignedTo); ok && own.Conn != nil {
+	if own, ok := h.Registry.lastRunner(cur); ok && own.Conn != nil {
 		return []RunnerEntry{own}, ReadOwn
 	}
 	cands := h.Registry.ReadCandidates(cur)
@@ -279,6 +279,20 @@ func (h *TaskHandler) runnersAndOrdersFor(rv gate.RunnerView) ([]protocol.Runner
 		}
 	}
 	return out, orders
+}
+
+// notServedRefusal tells the operator that every connected runner sel names is
+// passed over because it does not take the tasks of t's owner (users spec §5).
+// A caller that belongs to a user gets false, and so the answer for no runner.
+func (h *TaskHandler) notServedRefusal(p gate.Principal, sel protocol.RunnerSelector, t placedTask) (string, bool) {
+	if h.actorHasOwner(p) || !h.Registry.selectedNotServing(sel, t) {
+		return "", false
+	}
+	whose := "the operator's tasks"
+	if !isZeroOwner(t.owner) {
+		whose = "the tasks of user " + h.Tasks.UserName(t.owner)
+	}
+	return "runner " + sel.Target() + " is connected but does not take " + whose + " (runner serves changes that)", true
 }
 
 // lacksRootRefusal is why an open or a schedule naming runners finds no

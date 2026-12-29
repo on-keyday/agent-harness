@@ -319,8 +319,9 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 	if msg, ok := s.pinnedDrained(sc.Repo, sc.Selector, placedTask{id: bindTask, owner: scheduleOwner(s.tasks, sc)}, sc.Agent, sc.runKind()); ok {
 		actErr = &runnerDrainingError{msg}
 	} else if act.creates {
+		owner := scheduleOwner(s.tasks, sc)
 		actErr = s.tasks.CreateWithinLimitsID(fire, act.taskID, sc.Repo, sc.Prompt, sc.runKind(),
-			protocol.CallerOf(protocol.CallerKind_Schedule), act.creatorTID, &sc.Owner, sc.Selector, sc.ExtraArgs, sc.Agent, run)
+			protocol.CallerOf(protocol.CallerKind_Schedule), act.creatorTID, &owner, sc.Selector, sc.ExtraArgs, sc.Agent, run)
 		if actErr == nil {
 			s.tasks.SetResumeConversation(act.taskID, sc.ResumeConversation)
 		}

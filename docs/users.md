@@ -59,7 +59,9 @@ harness-cli runner serves <key-prefix> alice,operator   # replaces the list
 harness-cli runner keys                                 # serves= per key
 ```
 
-A change applies to the next task placed; what runs now goes on. `runner
+A change applies to the next task placed; what runs now goes on. The files and
+transcripts an ended task left on a runner that no longer takes its user's tasks
+cannot be read, by you either, until the runner serves that user again. `runner
 unenroll` is how a runner takes nobody's tasks. A task whose user no connected
 runner serves is refused as if no runner had the repository. Only the operator
 enrolls a runner and says whom it serves.
@@ -82,7 +84,8 @@ A task, a schedule and an issue's task belong to the user who started them, and
 so does everything started from them. `ls`, `schedule ls` and the task lists of
 the TUI and the WebUI show it (`user=alice`); `ls --user alice` and `ls --user
 operator` list one owner's tasks. Reparenting a task under another user's moves
-it, with its descendants, to that user; only the operator can.
+it, with its descendants and their schedules, to that user; only the operator
+can.
 
 **Still shared by everybody:** the free-form agentboard topics, which any agent
 can read by name, and `chat.operator`, which reaches the operator whoever's

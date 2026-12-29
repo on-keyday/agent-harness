@@ -773,6 +773,9 @@ func (s *TaskStore) SetParent(p gate.Permit[gate.Reparent], id string, parent pr
 		owner = e.Owner // the new parent was pruned meanwhile: nothing says otherwise
 	}
 	if owner != e.Owner {
+		if !isZeroOwner(by) {
+			return TaskEntry{}, fmt.Errorf("%w: only the operator moves a task between owners", ErrOwnerRefused)
+		}
 		subtree := s.subtreeLocked(id)
 		if err := checkMoveLocked(subtree, owner, s.RunnerServes); err != nil {
 			return TaskEntry{}, err

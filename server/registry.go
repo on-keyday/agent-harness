@@ -921,6 +921,27 @@ func (r *Registry) Selected(sel protocol.RunnerSelector, t placedTask) []RunnerE
 	return out
 }
 
+// selectedNotServing reports that sel picks a connected runner for t and all it
+// picks are left out of Selected only because they do not serve t's owner.
+func (r *Registry) selectedNotServing(sel protocol.RunnerSelector, t placedTask) bool {
+	if sel.Kind == protocol.RunnerSelectorKind_Any {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	found := false
+	for _, e := range r.runners {
+		if !r.selects(sel, e) || !e.takes(t.id) {
+			continue
+		}
+		if r.serves(e.Key).takes(t.owner) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 // sortByConnected orders entries by ConnectedAt asc then ID asc.
 func sortByConnected(out []RunnerEntry) {
 	sort.Slice(out, func(i, j int) bool {

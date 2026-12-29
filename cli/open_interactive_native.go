@@ -145,6 +145,8 @@ func openInteractiveStatusError(repo, agentProfile string, status protocol.OpenI
 		switch status {
 		case protocol.OpenInteractiveStatus_ResumeNotTerminal:
 			return &resumeNotTerminalError{msg}
+		case protocol.OpenInteractiveStatus_PinnedNotFound:
+			return fmt.Errorf("%s: %w", msg, ErrPinnedNotFound)
 		case protocol.OpenInteractiveStatus_PinnedLacksRoot:
 			return &pinnedLacksRootError{msg}
 		case protocol.OpenInteractiveStatus_RunnerDraining:

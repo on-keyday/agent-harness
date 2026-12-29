@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/hex"
 	"log/slog"
+	"slices"
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
@@ -46,6 +47,14 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, who 
 		allowed = set
 	}
 
+	// A user, and a user's task, restores that user's records only: the tree
+	// may have changed hands since the prune (users spec §4.3).
+	var only *protocol.TaskID
+	if h.actorHasOwner(who.Principal) {
+		o := h.Tasks.OwnerOf(actorHex(who.Principal))
+		only = &o
+	}
+
 	if req.ListOnly != 0 {
 		// The half that makes the other half usable: a restore takes ids, and
 		// the ids of forgotten tasks are in a file on the server host.
@@ -56,6 +65,9 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, who 
 		}
 		var body protocol.RestoreTasksResponse
 		cands, walStatus := h.RestorableFn()
+		if only != nil {
+			cands = slices.DeleteFunc(cands, func(c Restorable) bool { return c.Owner != *only })
+		}
 		body.WalStatus = walStatus
 		body.SetCandidates(restorableRows(cands, allowed))
 		respond(body)
@@ -83,7 +95,7 @@ func (h *TaskHandler) handleRestoreTasks(conn ConnHandle, requestID uint32, who 
 		}
 		inScope = append(inScope, id)
 	}
-	restored, alreadyPresent, notInWAL := h.RestoreFn(inScope)
+	restored, alreadyPresent, notInWAL := h.RestoreFn(inScope, only)
 	slog.Info("restore_tasks", "who.cid", who.cid,
 		"restored", len(restored), "already_present", len(alreadyPresent), "not_in_wal", len(notInWAL))
 	respond(protocol.RestoreTasksResponse{
@@ -104,7 +116,7 @@ func (h *TaskHandler) restoreScope(who caller) (all bool, allowed map[string]boo
 		return who.ActionSet(bit)
 	}
 	return who.ActionSetWith(bit,
-		walChildIndex(h.childIndex(), h.RestoreEventsFn()))
+		walChildIndex(h.childIndex(), h.RestoreEventsFn(), h.Tasks.Live))
 }
 
 // restorableRows is the listing's rows: the caller's scope applied first, then

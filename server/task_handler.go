@@ -171,7 +171,9 @@ type TaskHandler struct {
 	// RestoreFn puts back records a prune forgot, rebuilt from the WAL. It
 	// takes no scope set: the handler gates on operator identity, so there is
 	// no narrower caller to confine.
-	RestoreFn func(ids []string) (restored, alreadyPresent, notInWAL []string)
+	// only, when set, is the user whose records it may put back; another's
+	// count as not in the WAL.
+	RestoreFn func(ids []string, only *protocol.TaskID) (restored, alreadyPresent, notInWAL []string)
 
 	// RestorableFn lists what a restore could put back. Separate from
 	// RestoreFn because listing must change nothing.
@@ -2300,7 +2302,11 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 			resp.SetErrorMsg([]byte(msg))
 			return resp, body
 		}
-		return errResp(protocol.OpenInteractiveStatus_PinnedNotFound)
+		resp, body := errResp(protocol.OpenInteractiveStatus_PinnedNotFound)
+		if msg, ok := h.notServedRefusal(p, req.Selector, placed); ok {
+			resp.SetErrorMsg([]byte(msg))
+		}
+		return resp, body
 	case len(cands) == 0:
 		// Named here because only the server knows which repo it searched: a
 		// resume request carries none, and a client that composed the message

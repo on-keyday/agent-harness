@@ -358,6 +358,17 @@ func (r *Registry) runnerServes(id protocol.RunnerID, owner protocol.TaskID) boo
 	return r.serves(e.Key).takes(owner)
 }
 
+// lastRunner is the connected runner t runs on or last ran on. An ended task's
+// is its runner only while that still serves t's owner: `runner serves` leaves a
+// running task where it is, and an ended one has nothing left there to keep.
+func (r *Registry) lastRunner(t TaskEntry) (RunnerEntry, bool) {
+	e, ok := r.GetByIdentity(t.AssignedTo)
+	if ok && scheduleTerminal(t.Status) && !r.serves(e.Key).takes(t.Owner) {
+		return RunnerEntry{}, false
+	}
+	return e, ok
+}
+
 // serves is whose tasks the runner on key takes, read from the enrolled keys at
 // each question, so `runner serves` applies to the next placement.
 func (r *Registry) serves(key ed25519.PublicKey) servedOwners {
@@ -398,15 +409,56 @@ func (s *Server) ownsSchedule(idHex string) bool {
 	return false
 }
 
-// scheduleOwner is whose schedule sc is: its bound task's owner, or while it
-// has none the owner recorded when it was created.
+// scheduleOwner is whose schedule sc is: its bound task's owner, while it has
+// none its creator's, and once that is pruned too the owner recorded.
 func scheduleOwner(tasks *TaskStore, sc Schedule) protocol.TaskID {
 	if sc.State == protocol.ScheduleTaskState_Bound {
 		if t, ok := tasks.Get(sc.TaskID); ok {
 			return t.Owner
 		}
 	}
+	if t, ok := tasks.Get(sc.Creator); ok {
+		return t.Owner
+	}
 	return sc.Owner
+}
+
+// scheduleMoveProblem is why the schedules of the tasks in moved cannot become
+// owner's with them, "" when they can: one stores a grant a user's may not hold.
+func (h *TaskHandler) scheduleMoveProblem(moved map[string]bool, owner protocol.TaskID) string {
+	if h.Sched == nil || h.Sched.Store == nil {
+		return ""
+	}
+	for _, sc := range h.Sched.Store.List() {
+		of := sc.Creator
+		if sc.State == protocol.ScheduleTaskState_Bound {
+			of = sc.TaskID
+		}
+		if !moved[of] {
+			continue
+		}
+		if why := ownedStoredGrantProblem(owner, sc.Grant); why != "" {
+			return "schedule " + short(sc.ID) + ": " + why
+		}
+	}
+	return ""
+}
+
+// recordScheduleOwner writes owner to the schedules the tasks in moved created,
+// for when their creator is pruned; until then scheduleOwner reads the creator.
+func (h *TaskHandler) recordScheduleOwner(moved map[string]bool, owner protocol.TaskID) {
+	if h.Sched == nil || h.Sched.Store == nil {
+		return
+	}
+	for _, sc := range h.Sched.Store.List() {
+		if !moved[sc.Creator] || sc.Owner == owner {
+			continue
+		}
+		err := h.Sched.Store.Update(sc.ID, func(s *Schedule) error { s.Owner = owner; return nil })
+		if err != nil && !errors.Is(err, ErrScheduleNotFound) {
+			slog.Error("set_parent: a schedule's new owner was not recorded", "schedule", sc.ID, "err", err)
+		}
+	}
 }
 
 // ownedStoredGrantProblem is ownedGrantProblem for a grant stored to be used

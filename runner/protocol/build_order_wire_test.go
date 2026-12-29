@@ -179,8 +179,8 @@ func TestListBuildOrdersAreAppendedBehindAReservedBit(t *testing.T) {
 	}
 }
 
-// WhoAmIResponse: as the listing -- the order is the last thing in the
-// message, behind a bit that was reserved.
+// WhoAmIResponse: the order sits behind a bit that was reserved, in front of
+// the user the principal belongs to (all-zero owner, empty name: 17 bytes).
 func TestWhoAmIServerOrderIsAppendedBehindAReservedBit(t *testing.T) {
 	var w WhoAmIResponse
 	w.SetServerRevision([]byte("abcd"))
@@ -203,8 +203,12 @@ func TestWhoAmIServerOrderIsAppendedBehindAReservedBit(t *testing.T) {
 	if len(with) != len(without)+13 {
 		t.Fatalf("the order adds %d bytes, want 13", len(with)-len(without))
 	}
+	const ownerTail = 17
+	if tail := with[len(with)-ownerTail:]; !bytes.Equal(tail, make([]byte, ownerTail)) {
+		t.Fatalf("the owner does not follow the order: %x", tail)
+	}
 	differ := 0
-	for i := range without {
+	for i := range without[:len(without)-ownerTail] {
 		if without[i] != with[i] {
 			differ++
 			if without[i]^with[i] != 0x40 {

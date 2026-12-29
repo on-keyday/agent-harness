@@ -45,7 +45,10 @@ omitted: 6 (the old page has no Users or Serves screen, whose replacement is in 
 n/a:     the rest (no session default, live screen or agent launch change).
 missed:  1, found on a dummy harness: `runner enroll --serves NAME` was refused because the verb did not declare
          that it sends a listing, and `runner keys` and `schedule ls` printed ids where names belong. No unit
-         test ran a verb through its declaration; `TestVerbsThatNameUsersDeclareTheListing` does.
+         test ran a verb through its declaration; `TestVerbsThatNameUsersDeclareTheListing` does. 24, found by
+         the independent review: the walk asked what each path does with an owner, not what a CHANGE of owner or
+         of `serves` leaves behind (a moved task's schedules, an ended task's last runner, a record pruned
+         before the move).
 
 ### 2026-12-29 — the WebUI, then the CLI and the TUI, reach a server by host name (`wss://host/path`)
 

@@ -169,6 +169,9 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 	// The server's own reason, when it gives one, as the native client does.
 	if len(oiResp.ErrorMsg) != 0 && oiResp.Status != protocol.OpenInteractiveStatus_Ok {
 		msg := fmt.Sprintf("%s: %s", oiResp.Status, oiResp.ErrorMsg)
+		if oiResp.Status == protocol.OpenInteractiveStatus_PinnedNotFound {
+			return "", fmt.Errorf("%s: %w", msg, ErrPinnedNotFound)
+		}
 		if oiResp.Status == protocol.OpenInteractiveStatus_PinnedLacksRoot {
 			return "", &pinnedLacksRootError{msg}
 		}

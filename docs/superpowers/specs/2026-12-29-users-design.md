@@ -308,6 +308,14 @@ Where this differs from the sections above, this is what the code does.
   one is a prune of its id. The one new request kind is `runner_serves`.
 - **§4.2: a `global` scope is refused for every task with an owner**, the
   operator's own grant included, not only for the user's row.
+- **§4.3: a move between owners takes schedules along.** A schedule belongs to
+  its bound task's owner, while it has none to its creator's, and once that is
+  pruned to the one recorded. A move onto a user is refused as well when a
+  schedule of the subtree stores a grant §4.2 excludes.
+- **§4.3: a restore keeps a record with its last owner.** A user lists and
+  restores their own pruned records only, wherever those hung in the tree. When
+  the parent now belongs to somebody else, the child is put at the top of its
+  own owner's tasks, for the operator too.
 - **§4.4: the schedule outcome is `skipped_owner_disabled`**, like the other
   `skipped_*` ones.
 - **§4.4: a queued task of a disabled user still starts.** It was started
@@ -317,6 +325,9 @@ Where this differs from the sections above, this is what the code does.
 - **§5: an existence leak closed.** `agent retained` on another task's direct
   topic told an owned task whether the topic existed. It answers `not_found`
   unless the caller's own tasks wrote there.
+- **§5: `runner serves` also ends what an ended task had on the runner.** Its
+  files, transcripts and `exec --host` go to its last runner only while that
+  serves the owner, whoever asks. Reads then try the runners a resume could use.
 - **§7: the add forms of the TUI and the WebUI have no capability fields.** A
   user starts with everything §4.2 allows and is narrowed with the re-grant
   screen. The CLI's `user add` takes `--caps`.

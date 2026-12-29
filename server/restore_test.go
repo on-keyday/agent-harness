@@ -55,7 +55,7 @@ func TestRestoreBringsBackAPrunedTask(t *testing.T) {
 		t.Fatal("the task is still in the store after a prune")
 	}
 
-	restored, present, missing := s.RestoreFromWAL(events(), []string{id})
+	restored, present, missing := s.RestoreFromWAL(events(), []string{id}, nil)
 	if len(restored) != 1 || len(present) != 0 || len(missing) != 0 {
 		t.Fatalf("restored=%v present=%v missing=%v", restored, present, missing)
 	}
@@ -102,7 +102,7 @@ func TestRestoreLeavesALiveTaskAlone(t *testing.T) {
 
 	s.MarkFailed(id, "boom")
 
-	restored, present, missing := s.RestoreFromWAL(events(), []string{id})
+	restored, present, missing := s.RestoreFromWAL(events(), []string{id}, nil)
 	if len(restored) != 0 || len(present) != 1 || len(missing) != 0 {
 		t.Fatalf("restored=%v present=%v missing=%v", restored, present, missing)
 	}
@@ -125,7 +125,7 @@ func TestRestoreLeavesALiveTaskAlone(t *testing.T) {
 // An id the server never wrote cannot be invented.
 func TestRestoreRefusesAnIDTheWALNeverSaw(t *testing.T) {
 	s, events, _ := walStore(t)
-	restored, present, missing := s.RestoreFromWAL(events(), []string{"ff" + "00000000000000000000000000000"})
+	restored, present, missing := s.RestoreFromWAL(events(), []string{"ff" + "00000000000000000000000000000"}, nil)
 	if len(restored) != 0 || len(present) != 0 || len(missing) != 1 {
 		t.Fatalf("restored=%v present=%v missing=%v", restored, present, missing)
 	}
@@ -142,7 +142,7 @@ func TestRestoreSurvivesAReplayOfTheWholeWAL(t *testing.T) {
 
 	s.MarkFailed(id, "done")
 	s.PruneTerminal(nil, time.Now().Add(time.Hour))
-	if restored, _, _ := s.RestoreFromWAL(events(), []string{id}); len(restored) != 1 {
+	if restored, _, _ := s.RestoreFromWAL(events(), []string{id}, nil); len(restored) != 1 {
 		t.Fatal("restore did not put it back")
 	}
 
@@ -200,7 +200,7 @@ func TestRestorableListsWhatAPruneForgot(t *testing.T) {
 	}
 
 	// A restored id leaves the list, by the same rule the replay uses.
-	if restored, _, _ := s.RestoreFromWAL(events(), []string{a}); len(restored) != 1 {
+	if restored, _, _ := s.RestoreFromWAL(events(), []string{a}, nil); len(restored) != 1 {
 		t.Fatal("restore failed")
 	}
 	rows = RestorableFromWAL(events(), s.Live)

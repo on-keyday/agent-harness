@@ -723,6 +723,10 @@
         },
         "pubkey": {
           "type": "string"
+        },
+        "serves": {
+          "default": "",
+          "type": "string"
         }
       },
       "required": [
@@ -748,6 +752,29 @@
       "type": "object"
     },
     "name": "runner_keys"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "say whose tasks the runners on an enrolled key take: operator, and users by name or id, comma-separated. The list replaces the one it had, from the next task placed; what runs now goes on. Operator only",
+    "inputSchema": {
+      "properties": {
+        "key-prefix": {
+          "type": "string"
+        },
+        "owners": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key-prefix",
+        "owners"
+      ],
+      "type": "object"
+    },
+    "name": "runner_serves"
   },
   {
     "annotations": {
@@ -2398,6 +2425,10 @@
         "tree": {
           "default": false,
           "type": "boolean"
+        },
+        "user": {
+          "default": "",
+          "type": "string"
         }
       },
       "type": "object"
@@ -4678,6 +4709,191 @@
       "type": "object"
     },
     "name": "credential_revoke"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "add a person: a login of their own whose tasks, schedules and credentials belong to them, seeing only those. Operator only. NAME is lower-case letters, digits and hyphens, unique, not operator",
+    "inputSchema": {
+      "properties": {
+        "caps": {
+          "default": "",
+          "type": "string"
+        },
+        "delegate-caps": {
+          "default": "",
+          "type": "string"
+        },
+        "delegate-scope": {
+          "default": "",
+          "type": "string"
+        },
+        "grant-condition": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max-descendants": {
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "out": {
+          "default": "",
+          "type": "string"
+        },
+        "pubkey": {
+          "default": "",
+          "type": "string"
+        },
+        "scope": {
+          "default": "",
+          "type": "string"
+        },
+        "scope-for": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "spawn-depth": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "user_add"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "one row per user you can see: id, live or disabled, name, the tasks it owns and how many are live, the connected runners that serve it, last login (unknown after a server restart), caps and scope",
+    "inputSchema": {
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "user_ls"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "give a user a new key; the old one stops at once. A disabled user is enabled again, with its schedules and credentials as they were. Operator only",
+    "inputSchema": {
+      "properties": {
+        "caps": {
+          "default": "",
+          "type": "string"
+        },
+        "delegate-caps": {
+          "default": "",
+          "type": "string"
+        },
+        "delegate-scope": {
+          "default": "",
+          "type": "string"
+        },
+        "grant-condition": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max-descendants": {
+          "default": "",
+          "type": "string"
+        },
+        "out": {
+          "default": "",
+          "type": "string"
+        },
+        "pubkey": {
+          "default": "",
+          "type": "string"
+        },
+        "scope": {
+          "default": "",
+          "type": "string"
+        },
+        "scope-for": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "spawn-depth": {
+          "default": "",
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user"
+      ],
+      "type": "object"
+    },
+    "name": "user_rekey"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "stop a user: its connections close, its login and its credentials are refused, its schedules do not fire. Its tasks, running and queued, go on unless --cancel-tasks. user rekey enables it again. Operator only",
+    "inputSchema": {
+      "properties": {
+        "cancel-tasks": {
+          "default": false,
+          "type": "boolean"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user"
+      ],
+      "type": "object"
+    },
+    "name": "user_disable"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "forget a disabled user. Refused while a task or a schedule still belongs to it: prune the tasks and remove the schedules first. Operator only",
+    "inputSchema": {
+      "properties": {
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user"
+      ],
+      "type": "object"
+    },
+    "name": "user_rm"
   },
   {
     "annotations": {

@@ -432,7 +432,7 @@ func New(cfg Config) *Server {
 		// rather than holding the events in memory: a restore is rare, the
 		// file is the authority, and keeping a parallel copy in RAM is a
 		// second source for the same history.
-		RestoreFn: func(ids []string) (restored, alreadyPresent, notInWAL []string) {
+		RestoreFn: func(ids []string, only *protocol.TaskID) (restored, alreadyPresent, notInWAL []string) {
 			if restoreWALPath == "" {
 				return nil, nil, ids // no DataDir: nothing was ever persisted
 			}
@@ -447,7 +447,7 @@ func New(cfg Config) *Server {
 			// Restored from what survived: an id whose own records were among
 			// the skipped ones comes back as not_in_wal, which is the honest
 			// answer, and every other id is unaffected by that damage.
-			return s.tasks.RestoreFromWAL(events, ids)
+			return s.tasks.RestoreFromWAL(events, ids, only)
 		},
 		RestoreEventsFn: func() []WALEvent {
 			if restoreWALPath == "" {

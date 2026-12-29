@@ -5115,8 +5115,8 @@ enum SetParentStatus:
     # Appended (users §4.3). user_root: the task, or the parent it would swap
     # with, is a user's own row, which stays a root. owner_refused: the move
     # would give the subtree to another owner, and a task in it runs on a
-    # runner that does not serve that owner, or holds a bit or a global scope
-    # no task of a user may hold. Nothing was written.
+    # runner that does not serve that owner, or it or a schedule of it holds a
+    # bit or a global scope no task of a user may hold. Nothing was written.
     user_root            = "user_root"
     owner_refused        = "owner_refused"
 

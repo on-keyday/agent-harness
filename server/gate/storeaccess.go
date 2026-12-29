@@ -50,6 +50,12 @@ package gate
 //   - Whose task it is (users spec §4): TaskStore.placing, OwnerOf, OwnerLive,
 //     IsUser and UserName, and Registry.serves / runnerServes, answer from ids
 //     the request already names or the caller's own; none returns a row.
+//     Registry.selectedNotServing (notServedRefusal) answers the operator only.
+//   - A move between owners (handleSetParent, behind its Reparent permit) reads
+//     every schedule to find those of the moved tasks (scheduleMoveProblem,
+//     recordScheduleOwner), and returns none.
+//   - TaskStore.Live from restoreScope: which links of the WAL are out of date,
+//     for the caller's own prune reach.
 //   - The board (spec §5.7: reach stays agentboard's): its reach decisions
 //     are read only by the gate's Facts (gate_facts.go); its reads and the
 //     effects a reach check guards only by the wrappers in
@@ -132,7 +138,7 @@ var RawStoreAccess = map[string][]string{
 	"Registry.DrainedCandidates":         {"background_open.go:profileOffered", "background_open.go:waitReasonFor", "runner_drain_handler.go:drainRefusal"},
 	"Registry.Get":                       {"boardkey.go:identityOfConn", "chained_relay_handler.go:Handle", "gate_facts.go:RunnerConnCurrent", "read_access.go:runnerConnShown", "read_access.go:runnerConnected", "runner_dialer.go:adoptOrYield", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "server.go:runnerByConn", "session_start.go:StartQueuedSession"},
 	"Registry.GetByConnectionID":         {"server.go:connInfoFor"},
-	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "task_usage.go:requestUsageSample", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "exec_run.go:stopExecOnRunner", "forward_datagram.go:relayForwardDatagram", "issue_deliver.go:taskDirtyPaths", "port_forward_list.go:teardownPortForward", "read_access.go:ownRunner", "read_access.go:readRunnersOf", "read_access.go:runnerOf", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "telemetry.go:fillEndpointDrops"},
+	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "task_usage.go:requestUsageSample", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "exec_run.go:stopExecOnRunner", "forward_datagram.go:relayForwardDatagram", "port_forward_list.go:teardownPortForward", "read_access.go:ownRunner", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "telemetry.go:fillEndpointDrops"},
 	"Registry.GetLiveByIdentity":         {"runner_dialer.go:relayHops", "server.go:resolveVia"},
 	"Registry.HostOf":                    {"read_access.go:runnerForHostLog", "read_access.go:runnerKeyOf"},
 	"Registry.PlacementCandidates":       {"runner_drain_handler.go:drainRefusal", "scheduler.go:Tick"},
@@ -143,6 +149,7 @@ var RawStoreAccess = map[string][]string{
 	"Registry.TaskBound":                 {"read_access.go:runnerBound"},
 	"Registry.displaced":                 {"background_open.go:waitReasonFor", "gate_facts.go:RunnerConnCurrent", "scheduler.go:Tick"},
 	"Registry.isCurrentRunner":           {"gate_facts.go:RunnerCurrentFor"},
+	"Registry.lastRunner":                {"issue_deliver.go:taskDirtyPaths", "read_access.go:readRunnersOf", "read_access.go:runnerOf"},
 	"Registry.ownsTask":                  {"gate_facts.go:RunnerOwnsTask"},
 	"RunnerKeyStore.List":                {"read_access.go:maintRunners", "read_access.go:reachableRunnerKeys", "read_access.go:runnerNamer", "read_access.go:runnersAndOrdersFor", "runner_update_handler.go:opEnded"},
 	"RunnerKeyStore.Lookup":              {"psk.go:keyEnrolled", "read_access.go:dialRecordInReach", "read_access.go:runnersAndOrdersFor", "runner_dialer.go:attempt", "server.go:New", "server.go:runnerKeyBinding"},
@@ -155,7 +162,7 @@ var RawStoreAccess = map[string][]string{
 	"ScheduleStore.BoundTo":         {"read_access.go:boundScheduleOf", "read_access.go:scheduleBindingOf", "server.go:eventSchedule"},
 	"ScheduleStore.EarliestNext":    {"schedule_fire.go:fireDueSchedules", "schedule_fire.go:runSchedules"},
 	"ScheduleStore.Get":             {"gate_facts.go:Schedule", "read_access.go:scheduleOf"},
-	"ScheduleStore.List":            {"read_access.go:actionHolders", "read_access.go:readableSchedules", "schedule_fire.go:fireDueSchedules", "schedule_fire.go:startSchedules", "users.go:ownsSchedule"},
+	"ScheduleStore.List":            {"read_access.go:actionHolders", "read_access.go:readableSchedules", "schedule_fire.go:fireDueSchedules", "schedule_fire.go:startSchedules", "users.go:ownsSchedule", "users.go:recordScheduleOwner", "users.go:scheduleMoveProblem"},
 	"ScheduleStore.m":               {"schedule_store.go:LoadScheduleStore"},
 	"TaskStore.BackgroundDeadlines": {"deadline_watch.go:runDeadlineWatcher"},
 	"TaskStore.CheckSpawnLimits":    {"read_access.go:spawnRoomOf"},
@@ -165,13 +172,13 @@ var RawStoreAccess = map[string][]string{
 	"TaskStore.Get":                 {"agent_handler.go:establishAgentIdentity", "agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "gate_facts.go:LastRunner", "gate_facts.go:LiveRecord", "gate_facts.go:RunEnded", "gate_facts.go:TaskExists", "hold.go:RunHoldSequence", "hold.go:captureHeldScreen", "hold.go:sweepHeldScreens", "issue_deliver.go:taskDirtyPaths", "issue_start.go:decideIssue", "issue_start.go:startIssues", "read_access.go:boundTaskStatus", "read_access.go:grantOnto", "read_access.go:liveTasksInRoot", "read_access.go:ownTask", "read_access.go:parentEntry", "read_access.go:recordsIn", "read_access.go:taskFor", "read_access.go:visibleTask", "readopt.go:readoptHeldTasks", "readopt.go:rebindHeldSessions", "record_wiring.go:finishRecording", "record_wiring.go:startRecording", "run_watch.go:runInputsOf", "schedule_fire.go:fireScheduleChecked", "schedule_fire.go:scheduleTaskEvent", "schedule_fire.go:startSchedules", "scheduler.go:Tick", "server.go:SetBoard", "server.go:eventTask", "server.go:serve", "session_start.go:StartQueuedSession", "session_start.go:startSession", "task_handler.go:afterMuxStopped", "taskstore_reach.go:PeerCovers", "taskstore_reach.go:PeerGlobal", "users.go:scheduleOwner"},
 	"TaskStore.IsUser":              {"server.go:New", "task_handler.go:serveCancel", "task_rename.go:handleTaskRename", "users.go:servedFromWire"},
 	"TaskStore.List":                {"capabilities.go:childIndexOf", "hold.go:expireHeldTasks", "read_access.go:actionHolders", "read_access.go:runnerForHostLog", "read_access.go:visibleTasks", "readopt.go:readoptHeldTasks", "server.go:serve", "users.go:userEnded"},
-	"TaskStore.Live":                {"server.go:liveTasks"},
+	"TaskStore.Live":                {"restore_handler.go:restoreScope", "server.go:liveTasks"},
 	"TaskStore.OwnerLive":           {"schedule_fire.go:fireScheduleChecked"},
-	"TaskStore.OwnerOf":             {"schedule_handler.go:applySpec", "session_start.go:startSession", "users.go:actorHasOwner"},
+	"TaskStore.OwnerOf":             {"restore_handler.go:handleRestoreTasks", "schedule_handler.go:applySpec", "session_start.go:startSession", "set_parent_handler.go:handleSetParent", "users.go:actorHasOwner"},
 	"TaskStore.PeekRepo":            {"read_access.go:peekResume"},
 	"TaskStore.QueuedTasks":         {"scheduler.go:Tick"},
 	"TaskStore.SpawnStatus":         {"read_access.go:ownSpawnStatus"},
-	"TaskStore.UserName":            {"whoami.go:handleWhoami"},
+	"TaskStore.UserName":            {"read_access.go:notServedRefusal", "whoami.go:handleWhoami"},
 	"TaskStore.mu":                  {"taskstore_reach.go:CapsOf", "taskstore_reach.go:CreatorOf", "taskstore_reach.go:HasChild", "taskstore_reach.go:Len"},
 	"TaskStore.placing":             {"background_open.go:openBackground", "issue_start.go:decideIssue", "task_handler.go:handleOpenInteractiveWith"},
 	"TaskStore.progressLines":       {"progress_snapshot.go:writeProgressSnapshot"},
@@ -184,6 +191,7 @@ var RawStoreAccess = map[string][]string{
 	"portForwardRegistry.list":      {"forward_events.go:runStatsSweeper", "forward_events.go:sweepForwardStats", "port_forward_list.go:DropPortForwardsForConn", "port_forward_list.go:DropRunnerStateForwards", "port_forward_list.go:reapTaskPortForwards", "port_forward_list.go:visiblePortForwards"},
 	"portForwardRegistry.snapshot":  {"server.go:DumpTrsfState"},
 	"Registry.runnerServes":         {"server.go:New"},
+	"Registry.selectedNotServing":   {"read_access.go:notServedRefusal"},
 	"Registry.serves":               {"gate_facts.go:RunnerServes", "read_access.go:runnersAndOrdersFor", "session_start.go:startSession"},
 	"TaskStore.userNameTakenLocked": {"users.go:checkUserLocked"},
 }

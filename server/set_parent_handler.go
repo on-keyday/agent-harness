@@ -132,6 +132,18 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 			return
 		}
 	}
+	// A move to another owner takes the schedules along (users spec §4.3).
+	var moved map[string]bool
+	owner := h.Tasks.OwnerOf(parentHex)
+	if owner != before.Owner {
+		moved = map[string]bool{}
+		authority.DescendantsOf(h.childIndex(), targetHex, moved)
+		if why := h.scheduleMoveProblem(moved, owner); why != "" {
+			slog.Warn("set_parent refused", "task", targetHex, "by", hexOrRoot(by), "err", why)
+			respond(protocol.SetParentStatus_OwnerRefused, zero, zero, zero)
+			return
+		}
+	}
 	after, err := h.Tasks.SetParent(permit, targetHex, req.ParentId, by)
 	switch {
 	case errors.Is(err, ErrMoveUser):
@@ -144,6 +156,9 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 	case err != nil:
 		respond(protocol.SetParentStatus_NotFound, zero, zero, zero)
 		return
+	}
+	if after.Owner != before.Owner {
+		h.recordScheduleOwner(moved, after.Owner)
 	}
 	slog.Info("set_parent applied", "task", targetHex, "by", hexOrRoot(by),
 		"old", hexOrRoot(before.CreatorTaskID), "new", hexOrRoot(after.CreatorTaskID))

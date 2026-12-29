@@ -48,6 +48,7 @@ type Restorable struct {
 	CreatedAt time.Time
 	RepoPath  string
 	Prompt    string
+	Owner     protocol.TaskID // the user it belonged to, zero for the operator
 }
 
 // RestorableFromWAL lists what a restore could put back, newest prune first.
@@ -73,6 +74,7 @@ func RestorableFromWAL(events []WALEvent, live func(id string) bool) []Restorabl
 type restoreMeta struct {
 	created          time.Time
 	repo, prompt     string
+	owner            protocol.TaskID
 	prunedAt         time.Time
 	pruned, restored bool
 }
@@ -107,10 +109,13 @@ func (st *restoreState) apply(ev WALEvent) {
 		m := st.get(ev.TaskID)
 		m.created = time.Unix(0, ev.Ts)
 		m.repo, m.prompt = ev.RepoPath, ev.Prompt
+		m.owner = ownerFromWAL(ev.TaskID, ev.Owner)
 		// A resume writes another task_created for the same id, and it
 		// also un-prunes nothing -- the flags are per-id state, so a
 		// later create leaves an earlier prune standing until a restore
 		// or another prune moves it.
+	case "task_owner_changed":
+		st.get(ev.TaskID).owner = ownerFromWAL(ev.TaskID, ev.Owner)
 	case "task_pruned":
 		m := st.get(ev.TaskID)
 		m.pruned, m.restored = true, false
@@ -132,7 +137,7 @@ func (st *restoreState) list(live func(id string) bool) []Restorable {
 		}
 		out = append(out, Restorable{
 			TaskID: id, PrunedAt: m.prunedAt, CreatedAt: m.created,
-			RepoPath: m.repo, Prompt: m.prompt,
+			RepoPath: m.repo, Prompt: m.prompt, Owner: m.owner,
 		})
 	}
 	// Newest prune first: the accident you are undoing is the last one.
@@ -148,7 +153,23 @@ func (s *TaskStore) Live(id string) bool {
 	return ok
 }
 
-func (s *TaskStore) RestoreFromWAL(events []WALEvent, ids []string) (restored, alreadyPresent, notInWAL []string) {
+// rootAtOwnerLocked puts e at the top of its owner's tasks when its parent has
+// become another owner's while one of the two was pruned: a parent and its
+// child always have one owner (users spec §4.3). Caller holds s.mu.
+func (s *TaskStore) rootAtOwnerLocked(e *TaskEntry, by protocol.TaskID) {
+	if e.IsUser {
+		return
+	}
+	if owner, err := s.ownerOfLocked(e.CreatorTaskID); err != nil || owner == e.Owner {
+		return
+	}
+	e.CreatorTaskID = e.Owner
+	s.writeParentChangedLocked(e, by)
+}
+
+// only, when set, is the owner whose records may be put back; another's are
+// answered as not in the WAL.
+func (s *TaskStore) RestoreFromWAL(events []WALEvent, ids []string, only *protocol.TaskID) (restored, alreadyPresent, notInWAL []string) {
 	want := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		want[id] = true
@@ -194,6 +215,10 @@ func (s *TaskStore) RestoreFromWAL(events []WALEvent, ids []string) (restored, a
 			notInWAL = append(notInWAL, id)
 			continue
 		}
+		if only != nil && rebuilt.Owner != *only {
+			notInWAL = append(notInWAL, id)
+			continue
+		}
 		clone := *rebuilt
 		s.tasks[id] = &clone
 		s.order = append(s.order, id)
@@ -201,6 +226,16 @@ func (s *TaskStore) RestoreFromWAL(events []WALEvent, ids []string) (restored, a
 		if s.wal != nil {
 			if err := s.wal.Write(WALEvent{Type: "task_restored", TaskID: id, Ts: now}); err != nil {
 				slog.Error("WAL write failed", "op", "task_restored", "task_id", id, "err", err)
+			}
+		}
+		var by protocol.TaskID
+		if only != nil {
+			by = *only
+		}
+		s.rootAtOwnerLocked(&clone, by)
+		for _, e := range s.tasks {
+			if e.CreatorTaskID == taskIDFromHex(id) {
+				s.rootAtOwnerLocked(e, by)
 			}
 		}
 	}

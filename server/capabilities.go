@@ -38,31 +38,31 @@ func childIndexOf(s *TaskStore) map[string][]string {
 	return children
 }
 
-// walChildIndex adds the creator links of tasks the live store no longer
-// holds. A pruned task's task_created still names its creator, which is the
-// only place that edge survives -- and without it a restore could never be
+// walChildIndex adds the parent links of tasks the live store no longer
+// holds: the last one the WAL recorded for each (task_created, then any
+// task_parent_changed), as a replay reads it. That is the only place the edge
+// survives -- and without it a restore could never be
 // scope-gated, because the subtree walk would stop at the hole the prune left.
-func walChildIndex(base map[string][]string, events []WALEvent) map[string][]string {
+func walChildIndex(base map[string][]string, events []WALEvent, live func(id string) bool) map[string][]string {
 	out := make(map[string][]string, len(base))
 	for k, v := range base {
 		out[k] = append([]string(nil), v...)
 	}
-	seen := map[string]bool{}
-	for k, v := range base {
-		_ = k
-		for _, c := range v {
-			seen[c] = true
-		}
-	}
+	parent := map[string]string{}
+	var order []string
 	for _, ev := range events {
-		if ev.Type != "task_created" || ev.TaskID == "" || ev.CreatorTaskID == "" {
+		if ev.TaskID == "" || (ev.Type != "task_created" && ev.Type != "task_parent_changed") {
 			continue
 		}
-		if seen[ev.TaskID] {
-			continue // the live index already carries this edge
+		if _, seen := parent[ev.TaskID]; !seen {
+			order = append(order, ev.TaskID)
 		}
-		seen[ev.TaskID] = true
-		out[ev.CreatorTaskID] = append(out[ev.CreatorTaskID], ev.TaskID)
+		parent[ev.TaskID] = ev.CreatorTaskID
+	}
+	for _, id := range order {
+		if p := parent[id]; p != "" && !live(id) { // a live task's link is the store's
+			out[p] = append(out[p], id)
+		}
 	}
 	return out
 }

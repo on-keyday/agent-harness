@@ -49,7 +49,7 @@ func restoreRequest(t *testing.T, listOnly uint8, ids ...protocol.TaskID) []byte
 func TestRestoreDeniedWithoutPruneCap(t *testing.T) {
 	h := newTestHandler(t)
 	called := false
-	h.RestoreFn = func([]string) ([]string, []string, []string) {
+	h.RestoreFn = func([]string, *protocol.TaskID) ([]string, []string, []string) {
 		called = true
 		return nil, nil, nil
 	}
@@ -170,7 +170,7 @@ func TestRestoreListFollowsPruneScopeNotVisibility(t *testing.T) {
 func TestRestoreProceedsWithPruneCap(t *testing.T) {
 	h := newTestHandler(t)
 	var got []string
-	h.RestoreFn = func(ids []string) ([]string, []string, []string) {
+	h.RestoreFn = func(ids []string, _ *protocol.TaskID) ([]string, []string, []string) {
 		got = ids
 		return ids, nil, nil
 	}

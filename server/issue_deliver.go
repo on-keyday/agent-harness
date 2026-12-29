@@ -123,7 +123,7 @@ func (s *Server) taskDirtyPaths(taskID string) ([]string, error) {
 	if _, noWorktree, _ := modeBits(mode); noWorktree {
 		return nil, errIssueDeliveryNoWorktree
 	}
-	runner, ok := s.registry.GetByIdentity(t.AssignedTo)
+	runner, ok := s.registry.lastRunner(t)
 	if !ok || runner.Conn == nil {
 		return nil, errors.New("the task's runner is offline")
 	}
