@@ -208,6 +208,21 @@ func loadActions(dataDir string) (*server.ActionStore, error) {
 	return server.LoadActionStore(filepath.Join(dataDir, actionsFileName))
 }
 
+const oidcFileName = "oidc.json"
+
+// loadOIDC reads <data-dir>/oidc.json, which the server alone writes. A file
+// that does not parse is a startup error. With no data dir it lives in memory.
+func loadOIDC(dataDir string) (*server.OIDCStore, error) {
+	if dataDir == "" {
+		slog.Warn("no --data-dir: identity providers and logins will not survive a restart")
+		return server.LoadOIDCStore("")
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	return server.LoadOIDCStore(filepath.Join(dataDir, oidcFileName))
+}
+
 const runnerDialsFileName = "runner-dials.json"
 
 // loadRunnerDials reads <data-dir>/runner-dials.json, the runners this server
@@ -375,6 +390,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
 		os.Exit(1)
 	}
+	oidc, err := loadOIDC(*dataDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
+		os.Exit(1)
+	}
 	schedules, err := loadSchedules(*dataDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "harness-server: %v\n", err)
@@ -452,6 +472,7 @@ func main() {
 		ServerKey:            serverKey,
 		RunnerKeys:           runnerKeys,
 		Actions:              actions,
+		OIDC:                 oidc,
 		Schedules:            schedules,
 		Issues:               issues,
 		CapsRequests:         capsRequests,

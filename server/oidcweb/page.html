@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness login</title>
+<link rel="stylesheet" href="/oidc/page.css">
+</head>
+<body>
+<main>
+{{if .Problem}}
+<h1>Not logged in</h1>
+<p>{{.Problem}}</p>
+{{else if .Code}}
+<h1>Paste this code into your terminal</h1>
+<p><code id="code">{{.Code}}</code></p>
+<p>Paste it only into a terminal where <strong>you</strong> started this login. Whoever has the code can act as you. It works once, for 10 minutes.</p>
+{{else if .Login}}
+<h1>Log in for a terminal</h1>
+<p>Key check: <code id="check">…</code></p>
+<p>Continue only if your own terminal shows the same key check. If somebody sent you this link, close the page.</p>
+<div id="providers"></div>
+<p id="problem" role="alert"></p>
+<script src="/oidc/login.js"></script>
+{{end}}
+</main>
+</body>
+</html>

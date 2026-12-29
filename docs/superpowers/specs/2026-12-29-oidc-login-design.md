@@ -2,8 +2,7 @@
 
 Date: 2026-12-29. Builds on `2026-12-29-users-design.md` (stage 1, `4441c66d`).
 
-Status: draft, nothing implemented. Rows marked "this spec" in §3 are not
-agreed yet.
+Status: agreed 2026-12-29, implementation started.
 
 ## 1. Problem
 
@@ -80,10 +79,12 @@ The code:
 | O4 | The server is the OIDC client: it holds the secret, receives the redirect and exchanges the code. No client talks to the IdP | this spec |
 | O5 | One flow for every client: authorization code. No device flow, no loopback listener | this spec |
 | O6 | A successful login makes a key the client generated valid for a limited time. The handshake is unchanged | this spec |
-| O7 | An identity is (`iss`, `sub`), linked to a user by a one-time invitation from the operator | this spec |
+| O7 | An identity is (`iss`, `sub`), linked to a user by a one-time invitation from the operator | operator (the invitation); this spec (the identity) |
 | O8 | A CLI login completes with a code the user carries from the browser to the terminal | this spec |
-| O9 | A login lasts 7 days by default; `login_ttl` changes it | this spec |
-| O10 | Tokens are verified with `github.com/coreos/go-oidc/v3`, a new dependency | this spec |
+| O9 | A login lasts 7 days by default; `login_ttl` changes it, up to 90 days | operator (the default, that it can change); this spec (the bound) |
+| O10 | Tokens are verified with `github.com/coreos/go-oidc/v3`, a new dependency | operator |
+| O12 | The configuration changes while the server runs, from every client, by the operator only | operator (no restart); this spec (operator only) |
+| O11 | Cloudflare Access is used as an IdP (Access for SaaS). Reading the header it adds to proxied requests is left for later | operator |
 
 ### Alternatives not taken
 
@@ -99,41 +100,51 @@ The code:
   it covers the browser only, and the harness would have to trust a header.
 - **Sending the ID token in the harness handshake.** Changes a format runners
   share, and the token would have to be stored and refreshed by each client.
+- **Verifying Cloudflare Access's `Cf-Access-Jwt-Assertion` header** (deferred,
+  O11). It stops unauthenticated requests before they reach the server, but a
+  CLI or TUI has no way through Access to `/ws` yet. It would replace §6's
+  exchange with the IdP and leave links and login keys as they are.
 - **Verifying JWTs with the standard library.** No dependency, but signature
   algorithm choice and key rotation are where such code goes wrong.
 
 ## 4. Configuration
 
-`--oidc-config FILE`, else `<data-dir>/oidc.json` when it exists. With neither,
-no route is registered.
+The server holds the configuration and changes it on request, as it does the
+actions. Every change applies at once; none needs a restart.
 
-```json
-{
-  "public_url": "https://harness.example.com",
-  "login_ttl": "168h",
-  "providers": [
-    {
-      "name": "home",
-      "issuer": "https://id.example.com/realms/main",
-      "client_id": "harness",
-      "client_secret_file": "oidc-home.secret",
-      "scopes": ["openid", "email"]
-    }
-  ]
-}
+```
+harness-cli oidc set --public-url https://harness.example.com --login-ttl 168h
+harness-cli oidc provider set home --issuer https://id.example.com/realms/main \
+    --client-id harness --client-secret-file ./home.secret
+harness-cli oidc ls
+harness-cli oidc provider rm home
 ```
 
-- `public_url` is where browsers reach the server. The redirect URI registered
-  at the IdP is `<public_url>/oidc/callback`. It must be `https`, except for a
-  loopback host. TLS may end at a proxy or tunnel. It is configured, never taken
-  from the request's `Host` header.
-- `client_secret_file` is optional, relative to the configuration file. The
-  secret is not accepted inline, so the file can be shown and copied.
-- `scopes` defaults to `openid email`. Email is a label only.
-- An unknown field, a duplicate name or issuer, or a missing secret file stops
-  the server at startup.
-- Discovery runs at the first login and is retried after a failure. An
-  unreachable IdP never stops the server or any other login.
+It is kept in `<data-dir>/oidc.json`, mode 0600, written by the server only.
+Until a public URL and one provider are set, `/oidc/*` answers 404.
+
+Only the operator reads or changes it. Whoever can add a provider can assert any
+identity, and so become any user; no capability grants that.
+
+- The public URL is where browsers reach the server. The redirect URI registered
+  at the IdP is `<public-url>/oidc/callback`, which `oidc ls` prints. It must be
+  `https`, except for a loopback host. TLS may end at a proxy or tunnel. It is
+  never taken from the request's `Host` header.
+- The client secret is optional. It is written, never read back: `oidc ls` says
+  only whether one is set. The CLI reads it from a file or standard input, not
+  from an argument. `provider set` without it keeps the one stored, and
+  `--no-client-secret` removes it. A changed issuer drops it, so that a secret is
+  never sent to an issuer it was not given for.
+- The login TTL is a duration from `5m` to `2160h` (90 days, the bound a
+  credential has), `168h` until set. "Never expires" cannot be expressed. A
+  shorter one also cuts existing logins to at most that long after they were
+  made; a longer one applies to new logins only.
+- Scopes default to `openid email`. Email is a label only.
+- `provider set` runs discovery and refuses a provider whose document is missing
+  or names another issuer; `--no-check` stores it anyway. Later, an unreachable
+  IdP stops new logins through it and nothing else.
+- A login in progress when its provider changes is refused, and is started
+  again.
 
 An IdP works if it has a discovery document whose `issuer` equals the configured
 one, the authorization code flow, `nonce`, and an asymmetric signing algorithm.
@@ -148,18 +159,22 @@ redirect hosts it accepts.
 
 `sub` does not carry over, so each user is linked again:
 
-1. Add the new provider beside the old one and restart the server.
+1. Add the new provider beside the old one.
 2. `user invite` each user. They log in once through the new provider.
 3. When `user ls` shows every user linked to it, remove the old provider.
 
 A login or link whose issuer is not configured is not valid. Removing a provider
-therefore ends its logins, and `user ls` marks a user left with no way in.
+therefore ends its logins at once. `provider rm` first lists the users with a
+login through it and those left with no way in, and asks; `user ls` marks the
+latter.
 Links are kept, so putting the provider back restores them. Changing `client_id`
 at an IdP with pairwise subjects needs the same steps.
 
 ## 5. Identities and logins
 
-Two new records per user, stored in the WAL:
+Two new records per user, stored in `<data-dir>/oidc.json` with the
+configuration, so that a change of either and its effect on the logins are one
+write:
 
 - **Link**: issuer, `sub`, the email seen last, and when it was made. At most 8
   per user. One identity belongs to one user.
@@ -266,6 +281,7 @@ Unlike `wss://`, these requests verify the TLS certificate.
 
 | | CLI | TUI | WebUI |
 | --- | --- | --- | --- |
+| Configure providers, public URL and TTL | `oidc set / ls`, `oidc provider set / rm` | OIDC screen, with forms | OIDC view under Manage, with forms |
 | Log in | `login URL [--provider NAME] [--out FILE]` | `--login URL` | a button per provider when the page has no credential |
 | Log out (ends the login key on the server) | `logout` | command line `logout` | the connection pill |
 | Add a user with no key | `user add NAME --invite` | Users form | Users form |
@@ -313,7 +329,13 @@ logins and key logins are unaffected.
    signature under the all-zero key is refused.
 7. **Not configured.** `/oidc/*` answers 404, and the existing suite passes
    unchanged.
-8. **Live.** A dummy harness with a real IdP implementation (Dex or Keycloak),
-   through the CLI, the TUI and the WebUI. Google is checked by hand: its rules
-   for redirect hosts, and for PKCE with a web client, were not settled from its
-   documentation.
+8. **Change while running.** Without a restart: a provider added can be logged
+   in through, a shorter TTL ends an older login that is still connected, and a
+   longer one extends none. A user and a user's task are refused every `oidc`
+   request, and no answer contains a client secret.
+9. **Live.** A dummy harness with a real IdP implementation (Dex or Keycloak),
+   through the CLI, the TUI and the WebUI. Two providers need an account and are
+   checked by hand. Google: its rules for redirect hosts, and for PKCE with a web
+   client, were not settled from its documentation. Cloudflare Access for SaaS:
+   that the issuer in its discovery document equals the configured one, and
+   whether `sub` survives removing and re-adding a person.

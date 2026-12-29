@@ -82,6 +82,11 @@ type Config struct {
 	// <data-dir>/actions.json). nil → New starts an empty in-memory set.
 	Actions *ActionStore
 
+	// OIDC is the identity providers users may log in through, and the logins
+	// made (harness-server loads <data-dir>/oidc.json). nil → New starts an
+	// empty in-memory one.
+	OIDC *OIDCStore
+
 	// Schedules is the set of cron schedules (harness-server loads
 	// <data-dir>/schedules.json). nil → New starts an empty in-memory set.
 	Schedules *ScheduleStore
@@ -284,6 +289,9 @@ func New(cfg Config) *Server {
 	if cfg.Actions == nil {
 		cfg.Actions, _ = LoadActionStore("")
 	}
+	if cfg.OIDC == nil {
+		cfg.OIDC, _ = LoadOIDCStore("")
+	}
 	if cfg.Schedules == nil {
 		cfg.Schedules, _ = LoadScheduleStore("")
 	}
@@ -425,7 +433,9 @@ func New(cfg Config) *Server {
 				}
 				return keep
 			})
+			users := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !s.tasks.IsUser(id) })
 			removed, skippedActive, skippedMissing = s.tasks.PruneByIDs(allowed, ids)
+			s.forgetPrunedUsers(users)
 			return removed, skippedActive + kept, skippedMissing
 		},
 		// The undo half of PruneFn. It re-reads the WAL from disk each time
@@ -831,6 +841,7 @@ func New(cfg Config) *Server {
 		return rec.Serves
 	}
 	s.tasks.RunnerServes = s.registry.runnerServes
+	s.tasks.Logins = cfg.OIDC
 	s.runnerHandler.KickConn = s.kickConn
 	s.taskHandler.KickConn = s.kickConn
 	s.runnerHandler.OnConnIdentified = func(cid objproto.ConnectionID) {
@@ -891,6 +902,9 @@ func New(cfg Config) *Server {
 			revived := s.credentialRevived(id)
 			if !revived {
 				boardRevokeCredential(s.Board, id)
+				if t.IsUser {
+					s.endLogins(id)
+				}
 			}
 			s.taskHandler.credentialMu.Unlock()
 			s.dropStaleCredentialConns(id)
@@ -1191,6 +1205,14 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 		}
 	}
 	go runDeadlineWatcher(ctx, s.tasks, deadlineWake, s.taskHandler.endDeadlineHit)
+	loginWake := make(chan struct{}, 1)
+	s.cfg.OIDC.OnChange = func() {
+		select {
+		case loginWake <- struct{}{}:
+		default:
+		}
+	}
+	go s.watchLogins(ctx, loginWake)
 
 	// Coalesces the port-forward counters into forwards.status. One goroutine
 	// for the whole server: the quantity moves per byte, so it can only be
@@ -1270,6 +1292,14 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 			}
 			staticServer.ServeHTTP(w, r)
 		}))
+	}
+
+	if mux != nil {
+		logins, err := newOIDCHTTP(s.cfg.OIDC, func(user string) bool { return s.tasks.OwnerLive(taskIDFromHex(user)) })
+		if err != nil {
+			return fmt.Errorf("oidc: %w", err)
+		}
+		mux.Handle("/oidc/", logins)
 	}
 
 	// Spin the HTTP server only when both mux and httpAddr are present.
@@ -1705,6 +1735,9 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 	}
 	gate.CredentialFor = func(tid protocol.TaskID, now time.Time) ([32]byte, CredentialState, bool) {
 		return s.tasks.CredentialLive(hex.EncodeToString(tid.Id[:]), now)
+	}
+	gate.LoginKeysFor = func(tid protocol.TaskID, now time.Time) [][32]byte {
+		return s.tasks.CredentialLoginKeys(hex.EncodeToString(tid.Id[:]), now)
 	}
 	// Pubsub only flows once the gate has fixed the role (AllowsMessage), so
 	// reading it per JOIN reads the authenticated one.
@@ -2254,6 +2287,6 @@ func (s *Server) runnerKeyBinding(key ed25519.PublicKey) ([]protocol.TaskID, boo
 // credentialRevived reports whether credential id is live again (a re-key
 // revived it while its end was published).
 func (s *Server) credentialRevived(id string) bool {
-	_, state, found := s.tasks.CredentialLive(id, time.Now())
+	state, found := s.tasks.CredentialStateOf(id, time.Now())
 	return found && state == CredentialLive
 }

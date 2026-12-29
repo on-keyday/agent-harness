@@ -84,14 +84,15 @@ func (s *TaskStore) placing(taskHex string, creator protocol.TaskID) placedTask 
 	return p
 }
 
-// ownerLiveLocked: the operator always is; a user is while its row is active.
+// ownerLiveLocked: the operator always is; a user is while its row is active,
+// with or without a key of its own (an OIDC user has none).
 // Caller holds s.mu.
 func (s *TaskStore) ownerLiveLocked(owner protocol.TaskID) bool {
 	if isZeroOwner(owner) {
 		return true
 	}
 	u, ok := s.tasks[hex.EncodeToString(owner.Id[:])]
-	return ok && u.IsUser && u.Status == protocol.TaskStatus_Active && u.CredentialPubKey != ([32]byte{})
+	return ok && u.IsUser && u.Status == protocol.TaskStatus_Active
 }
 
 // OwnerLive reports whether owner may still start things: false once the user

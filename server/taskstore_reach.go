@@ -90,7 +90,7 @@ func (r storeReach) PeerGlobal(tid protocol.TaskID) bool {
 // expiry on, before the deadline watcher ends the credential (credential-tasks
 // D8).
 func (r storeReach) Lapsed(tid protocol.TaskID) bool {
-	_, state, ok := r.s.CredentialLive(hex.EncodeToString(tid.Id[:]), time.Now())
+	state, ok := r.s.CredentialStateOf(hex.EncodeToString(tid.Id[:]), time.Now())
 	return ok && state != CredentialLive
 }
 

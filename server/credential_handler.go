@@ -405,6 +405,13 @@ func (h *TaskHandler) rekeyLocked(p gate.Permit[gate.Rekey], idHex string, pub [
 		h.afterCredentialRekeyStore()
 	}
 	boardRevokeCredential(h.Board, idHex)
+	// A re-key replaces every key of the user, the ones logged in with too:
+	// their connections would otherwise stay open with the board state gone.
+	if after.IsUser && h.Tasks.Logins != nil {
+		if err := h.Tasks.Logins.EndLogins(idHex); err != nil {
+			slog.Error("user re-keyed, but their logins were not ended", "task", idHex, "err", err)
+		}
+	}
 	return after, publish, nil
 }
 

@@ -268,6 +268,9 @@ type TaskStore struct {
 	// (Registry.runnerServes); SetParent asks it before a running task changes
 	// owner. Called with mu held.
 	RunnerServes func(runner protocol.RunnerID, owner protocol.TaskID) bool
+	// Logins holds the keys users logged in with through an identity provider;
+	// nil has none. It takes its own lock and never this store's.
+	Logins *OIDCStore
 
 	// OnHold / OnReadopt are the hold axis's two edges, and they exist because
 	// a held task publishes NOTHING otherwise. Every other non-terminal

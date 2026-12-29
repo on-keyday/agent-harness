@@ -225,34 +225,80 @@ func (s *TaskStore) TouchCredential(id string, at time.Time) {
 	}
 }
 
-// CredentialLive reports a credential's current key and what it is good for
-// at now. ok=false for a missing task, one that is not a credential, or one
-// whose key is all zero — what a record whose key did not decode replays as.
-// The zero key is a small-order Ed25519 point that ed25519.Verify accepts
-// forged signatures under, so it must answer as unknown, never as live. The
-// expiry is compared here as well as ended by the deadline watcher, so a key
-// stops working at its expiry whether or not the watcher has run (D8).
+// CredentialLive reports a credential's own key and what it is good for at now.
+// ok=false for a missing task, one that is not a credential, or one whose key
+// is all zero: what a record whose key did not decode replays as, and a user
+// who only logs in through an identity provider. The zero key is a small-order
+// Ed25519 point that ed25519.Verify accepts forged signatures under, so it must
+// answer as unknown, never as live.
 func (s *TaskStore) CredentialLive(id string, now time.Time) (pub [32]byte, state CredentialState, ok bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	e, found := s.tasks[id]
-	if !found || e.Kind != protocol.TaskKind_Credential || e.CredentialPubKey == ([32]byte{}) {
+	state, ok = s.credentialStateLocked(id, now)
+	if !ok || s.tasks[id].CredentialPubKey == ([32]byte{}) {
 		return [32]byte{}, 0, false
+	}
+	return s.tasks[id].CredentialPubKey, state, true
+}
+
+// CredentialStateOf is what credential id is good for at now, whichever key
+// its holder proves. ok=false for a missing task, one that is not a credential,
+// and one no key can ever prove.
+func (s *TaskStore) CredentialStateOf(id string, now time.Time) (CredentialState, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.credentialStateLocked(id, now)
+}
+
+// credentialStateLocked: the expiry is compared here as well as ended by the
+// deadline watcher, so a key stops working at its expiry whether or not the
+// watcher has run (D8). Caller holds s.mu.
+func (s *TaskStore) credentialStateLocked(id string, now time.Time) (CredentialState, bool) {
+	e, found := s.tasks[id]
+	if !found || e.Kind != protocol.TaskKind_Credential || (!e.IsUser && e.CredentialPubKey == ([32]byte{})) {
+		return 0, false
 	}
 	switch {
 	// A credential whose user was disabled is as good as revoked (users U11);
 	// it works again once the user does.
 	case !s.ownerLiveLocked(e.Owner):
-		state = CredentialRevoked
+		return CredentialRevoked, true
 	case e.Status == protocol.TaskStatus_Active && (e.IsUser || e.ExpiresAt.After(now)):
-		state = CredentialLive
+		return CredentialLive, true
 	case e.Status == protocol.TaskStatus_Active,
 		e.Status == protocol.TaskStatus_Cancelled && e.EndReason == protocol.EndReason_Expired:
-		state = CredentialExpired
-	default:
-		state = CredentialRevoked
+		return CredentialExpired, true
 	}
-	return e.CredentialPubKey, state, true
+	return CredentialRevoked, true
+}
+
+// CredentialAccepts reports whether a connection that proved pub acts as
+// credential id at now: with the credential's own key, or, for a user, with a
+// login key (OIDCStore). The zero key is neither.
+func (s *TaskStore) CredentialAccepts(id string, pub [32]byte, now time.Time) bool {
+	if pub == ([32]byte{}) {
+		return false
+	}
+	s.mu.RLock()
+	state, ok := s.credentialStateLocked(id, now)
+	own := ok && s.tasks[id].CredentialPubKey == pub
+	user := ok && s.tasks[id].IsUser
+	s.mu.RUnlock()
+	if !ok || state != CredentialLive {
+		return false
+	}
+	return own || user && s.Logins != nil && s.Logins.LoginValid(id, pub, now)
+}
+
+// CredentialLoginKeys is the login keys CredentialAccepts takes for id.
+func (s *TaskStore) CredentialLoginKeys(id string, now time.Time) [][32]byte {
+	if s.Logins == nil || !s.IsUser(id) {
+		return nil
+	}
+	if state, ok := s.CredentialStateOf(id, now); !ok || state != CredentialLive {
+		return nil
+	}
+	return s.Logins.LoginKeys(id, now)
 }
 
 // ExpireCredential ends a credential whose expiry has passed (D11): a cancel

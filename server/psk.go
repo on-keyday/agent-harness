@@ -135,6 +135,9 @@ type pskGate struct {
 	// good for at now (TaskStore.CredentialLive). nil refuses every
 	// role=credential request.
 	CredentialFor func(tid protocol.TaskID, now time.Time) ([32]byte, CredentialState, bool)
+	// LoginKeysFor is the other keys a live user may sign with now (OIDC
+	// logins). nil has none.
+	LoginKeysFor func(tid protocol.TaskID, now time.Time) [][32]byte
 }
 
 func newPSKGate() *pskGate {
@@ -361,7 +364,16 @@ func (g *pskGate) Check(
 		if g.CredentialFor != nil && auth.TaskId.Id != ([16]byte{}) {
 			pub, state, ok = g.CredentialFor(auth.TaskId, time.Now())
 		}
-		if !ok || !connauth.VerifyCredentialAuth(ed25519.PublicKey(pub[:]), transcript, auth.Sig[:]) {
+		ok = ok && connauth.VerifyCredentialAuth(ed25519.PublicKey(pub[:]), transcript, auth.Sig[:])
+		if !ok && g.LoginKeysFor != nil {
+			for _, k := range g.LoginKeysFor(auth.TaskId, time.Now()) {
+				if connauth.VerifyCredentialAuth(ed25519.PublicKey(k[:]), transcript, auth.Sig[:]) {
+					pub, state, ok = k, CredentialLive, true
+					break
+				}
+			}
+		}
+		if !ok {
 			g.respond(sendFn, transcript, protocol.PskAuthStatus_BadTicket)
 			return true, true, nil
 		}

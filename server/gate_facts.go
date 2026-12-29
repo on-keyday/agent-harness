@@ -29,8 +29,7 @@ func (f gateFacts) LiveRecord(task protocol.TaskID, credKey [32]byte) (gate.Reco
 		return gate.Record{}, false
 	}
 	if t.Kind == protocol.TaskKind_Credential {
-		cur, state, ok := f.h.Tasks.CredentialLive(idHex, time.Now())
-		if !ok || state != CredentialLive || cur != credKey {
+		if !f.h.Tasks.CredentialAccepts(idHex, credKey, time.Now()) {
 			return gate.Record{}, false
 		}
 	}
@@ -368,7 +367,7 @@ func (h *TaskHandler) RecordCredentialIdentity(cid objproto.ConnectionID, conn C
 	// The check and the board attach are one step against a re-key or an end
 	// (credentialMu).
 	h.credentialMu.Lock()
-	if cur, state, ok := h.Tasks.CredentialLive(idHex, now); !ok || state != CredentialLive || cur != pub {
+	if !h.Tasks.CredentialAccepts(idHex, pub, now) {
 		h.credentialMu.Unlock()
 		return protocol.ClientHelloStatus_NotPermitted
 	}
