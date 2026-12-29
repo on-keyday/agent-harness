@@ -145,6 +145,24 @@ class IsolatedStateTests(unittest.TestCase):
                 finally:
                     self.env = saved
 
+    def test_gvisor_refuses_shared_state_guarded_by_locks(self):
+        # Every agent is listed, so a new one has to be classified here.
+        locks = {"codex": True, "agy": True, "opencode": True, "kiro": True,
+                 "claude": False, "pi": False, "bash": False}
+        self.assertEqual(set(locks), set(STATE))
+        self.env["HARNESS_SANDBOX_RUNSC"] = str(executable(self.tmp / "runsc", "#!/bin/sh\n"))
+        self.env["HARNESS_SANDBOX_MEMORY"] = "none"
+        for agent, refused in locks.items():
+            with self.subTest(agent=agent):
+                if refused:
+                    self.refused(agent, "--runtime=gvisor", contains="file locks")
+                else:
+                    self.ok(agent, "--runtime=gvisor")
+                self.ok(agent, "--runtime=gvisor", "--isolated-state")
+                self.ok(agent, "--runtime=runc")
+        # The window shares codex's writer locks with the host.
+        self.refused("codex", "--runtime=gvisor", "--history-window", contains="file locks")
+
     def test_late_refusal_leaves_no_root(self):
         # Refusals that come after the per-run root holds the seed's copy (its
         # key included) must remove it: no reaper exists yet to do so.

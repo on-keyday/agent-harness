@@ -251,6 +251,14 @@ it, and the entrypoint will not start the agent.
   therefore times out instead of failing at once.
 - **`--firewall` (ip mode) exits 2**: gVisor has no ipset. Use the proxy (the
   default) or `--no-firewall`.
+- **codex, agy, opencode and kiro need `--isolated-state`, else exit 2.** They
+  guard their state with file locks (SQLite databases, codex's writer locks),
+  and gVisor keeps the locks a container takes to itself: a lock a host process
+  holds is granted again inside, so both write at once. Measured 2026-12-30
+  (runsc release-20261214.0): two sandboxed opencodes and one on the host,
+  sharing a copy of `opencode.db`, corrupted it in about 75 s, and under runc
+  the same test left it intact. To resume conversations, use runc. claude
+  and pi are not refused: their state held no SQLite database when checked.
 - **Memory** is bounded by a systemd user scope, not `--memory` (which gVisor
   ignores): podman is exec'd under `systemd-run --user --scope -p
   MemoryMax=<HARNESS_SANDBOX_MEMORY> -p MemorySwapMax=0` with

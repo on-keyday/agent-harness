@@ -301,6 +301,7 @@ syscalls hit the sentry, not the host kernel) and what it loosens
 | D10 | Reaper's `podman rm` unchanged; only the sentry-kill fallback is added (measured: default-flag rm works) | Claude |
 | D11 | Every gVisor refusal, the size check and the scope probe included, runs in the runtime block before the relay, history root or seccomp file is created, so a refusal leaves no host state (ruled during implementation: the plan had placed the probe in the memory block, after those) | Claude |
 | D12 | After the sentry kill the reaper polls `podman container exists` and counts the container removed: podman's own `--rm` cleanup deletes the cidfile first, which otherwise ended the loop with `removed=0` and kept the history root (found in the live wedge test) | Claude |
+| D13 | Amendment, 2026-12-30: an agent that guards its state with file locks (codex, agy, opencode, kiro; `A_STATE_LOCKS` in the wrapper's table) is refused under gVisor without `--isolated-state`. §2 did not test locks: an exclusive `fcntl` lock held on the host is granted again in the container (runc refuses it), and a shared `opencode.db` was corrupted. Refused, not warned about, because the agent sees every lock succeed and nothing reports the damage | operator, 2026-12-30 |
 
 ## 7. Left to the builder
 

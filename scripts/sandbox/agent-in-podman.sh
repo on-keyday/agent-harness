@@ -257,7 +257,10 @@ WT="$PWD"                                  # the runner sets cwd to the worktree
 #                       sentry instead of the host kernel). runsc is
 #                       HARNESS_SANDBOX_RUNSC in the runner's env, else runsc on
 #                       PATH; neither exits 2. Under gvisor --firewall exits 2 (no
-#                       ipset there) and memory is bounded differently. See
+#                       ipset there) and memory is bounded differently. An
+#                       agent whose state is guarded by file locks (codex, agy,
+#                       opencode, kiro) needs --isolated-state with it, else
+#                       exit 2. See
 #                       "gVisor runtime" in README.md and
 #                       docs/superpowers/specs/2026-11-29-sandbox-gvisor-runtime-design.md.
 #
@@ -987,6 +990,11 @@ fi
 #                    must see the same one (codex's writer locks)
 #   A_HISTORY_SEED   1 = the ephemeral config needs the launcher's first-run
 #                    seeding, as under token auth
+# --runtime=gvisor field:
+#   A_STATE_LOCKS    1 = the agent's processes guard its state files with file
+#                    locks (SQLite databases, codex's writer locks). gVisor keeps
+#                    a container's locks to itself, so sharing that state with
+#                    the host is refused there
 # --isolated-state field:
 #   A_RESUME_ARGS    arguments that resume an earlier session, matched exactly
 #                    or as ARG=VALUE; refused under --isolated-state, where
@@ -1022,6 +1030,7 @@ declare -a A_HISTORY_ROOTS=() A_HISTORY_ROOT_FILES=() A_CRED_FILES=() A_RO_CONFI
 declare -a A_INJECT_ENV=() A_INJECT_COPY=() A_INJECT_RO=() A_INJECT_SYNC=() A_RESUME_ARGS=()
 A_EPHEMERAL_HOME=""
 A_NONESSENTIAL_ENV=""
+A_STATE_LOCKS=""
 A_INJECT=""
 A_INJECT_VIA=""
 A_INJECT_CONFIG=""
@@ -1091,6 +1100,7 @@ case "$AGENT" in
     A_CONTAINER_BIN=/opt/harness-codex-bin/codex
     A_IMAGE_BIN=0
     A_CONFIG_MOUNTS=( "$HOME_DIR/.codex" )
+    A_STATE_LOCKS=1
     A_TOKEN_FILE=""
     A_TOKEN_ENV=""
     # MEASURED 2026-08-18 by running codex under --firewall-proxy with this
@@ -1124,6 +1134,7 @@ case "$AGENT" in
     # writable in the image and is unverified for interactive sessions
     # (settings.json / trustedFolders.json live at the top level). See the spec.
     A_CONFIG_MOUNTS=( "$HOME_DIR/.gemini" )
+    A_STATE_LOCKS=1
     A_TOKEN_FILE=""
     A_TOKEN_ENV=""
     # MEASURED 2026-08-18, same procedure as codex above, and it took three
@@ -1192,6 +1203,7 @@ case "$AGENT" in
       "$HOME_DIR/.cache/opencode"
       "$HOME_DIR/.local/state/opencode"
     )
+    A_STATE_LOCKS=1
     A_TOKEN_FILE=""
     A_TOKEN_ENV=""
     # MEASURED 2026-08-19, same procedure as codex and agy above: run under
@@ -1312,6 +1324,7 @@ case "$AGENT" in
     # Mount auth only: kiro has no revocable token for this, and KIRO_API_KEY
     # needs a paid plan and loses to a stored login anyway.
     A_CONFIG_MOUNTS=( "$HOME_DIR/.kiro" "$HOME_DIR/.local/share/kiro-cli" )
+    A_STATE_LOCKS=1
     A_TOKEN_FILE=""
     A_TOKEN_ENV=""
     # MEASURED 2026-12-02 (kiro-cli 3.8.0, GitHub login), the codex procedure:
@@ -1522,6 +1535,13 @@ if [ "$isolated_state" = 1 ]; then
 elif [ -n "$isolated_seed" ]; then
   echo "[agent-in-podman] HARNESS_SANDBOX_ISOLATED_SEED ignored without --isolated-state (the host's config is mounted)" >&2
   isolated_seed=""
+fi
+# Under gVisor an fcntl or flock lock taken in the container is granted while a
+# host process holds the same one, so the container and another process would
+# write one SQLite database at once (measured 2026-12-30: opencode.db corrupted).
+if [ "$runtime" = gvisor ] && [ -n "$A_STATE_LOCKS" ] && [ "$isolated_state" != 1 ]; then
+  echo "[agent-in-podman] --runtime=gvisor: $AGENT guards its state files with file locks, which gVisor does not share with the host, so another $AGENT running at the same time could corrupt them; add --isolated-state (no resume), or drop --runtime=gvisor" >&2
+  exit 2
 fi
 # The VM carries no conversation in, whatever the flags (spec Req 5).
 if [ "$runtime" = firecracker ]; then
