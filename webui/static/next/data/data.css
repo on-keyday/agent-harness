@@ -337,6 +337,7 @@
 .ct-conn-node.role-webui circle { fill: var(--conn-webui-bg); stroke: var(--conn-webui); }
 .ct-conn-node.role-agent circle { fill: var(--conn-agent-bg); stroke: var(--conn-agent); }
 .ct-conn-node.role-runner circle { fill: var(--conn-runner-bg); stroke: var(--conn-runner); }
+.ct-conn-node.role-credential circle { fill: var(--conn-credential-bg); stroke: var(--conn-credential); }
 .ct-conn-node.role-unspecified circle { fill: var(--conn-unspecified-bg); stroke: var(--conn-unspecified); }
 .ct-conn-node.unident circle { stroke-dasharray: 3 2; opacity: 0.55; }
 .ct-conn-node.entering { opacity: 0; transform: scale(0.4); }
@@ -356,6 +357,7 @@
 .ct-legend-dot.role-webui { background: var(--conn-webui-bg); color: var(--conn-webui); }
 .ct-legend-dot.role-agent { background: var(--conn-agent-bg); color: var(--conn-agent); }
 .ct-legend-dot.role-runner { background: var(--conn-runner-bg); color: var(--conn-runner); }
+.ct-legend-dot.role-credential { background: var(--conn-credential-bg); color: var(--conn-credential); }
 .ct-legend-dot.role-unspecified { background: var(--conn-unspecified-bg); color: var(--conn-unspecified); border-style: dashed; }
 .ct-legend-dot.kind-server { background: var(--surface-2); color: var(--conn-server); }
 .ct-legend-dot.kind-host { background: var(--conn-host-bg); color: var(--conn-host); }
@@ -373,6 +375,7 @@
 .conn-role-badge.role-webui { background: var(--conn-webui); }
 .conn-role-badge.role-agent { background: var(--conn-agent); }
 .conn-role-badge.role-runner { background: var(--conn-runner); }
+.conn-role-badge.role-credential { background: var(--conn-credential); }
 .conn-role-badge.role-unspecified { background: var(--conn-unspecified); color: var(--fg); }
 .conn-unident-badge { background: var(--border); color: var(--conn-unident); border: 1px solid var(--conn-unident-line); border-radius: 3px; padding: 0.1rem 0.35rem; font-size: 0.72rem; font-family: monospace; }
 .conn-age { color: var(--muted); font-size: 0.75rem; margin-left: auto; }
@@ -391,12 +394,14 @@
 .ct-forward.from-webui { stroke: var(--conn-webui); }
 .ct-forward.from-agent { stroke: var(--conn-agent); }
 .ct-forward.from-runner { stroke: var(--conn-runner); }
+.ct-forward.from-credential { stroke: var(--conn-credential); }
 .ct-forward-head { stroke: var(--bg); stroke-width: 1.5; opacity: 0.95; fill: var(--fg); }
 .ct-forward-head.from-cli { fill: var(--conn-cli); }
 .ct-forward-head.from-tui { fill: var(--conn-tui); }
 .ct-forward-head.from-webui { fill: var(--conn-webui); }
 .ct-forward-head.from-agent { fill: var(--conn-agent); }
 .ct-forward-head.from-runner { fill: var(--conn-runner); }
+.ct-forward-head.from-credential { fill: var(--conn-credential); }
 .ct-forward-label { fill: var(--conn-dim-text); font-size: 8px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3; }
 /* Shown at every width: on a 390px phone the diagram shrinks to the screen
    and stays readable (operator, 2026-12-22); it was hidden there before. */

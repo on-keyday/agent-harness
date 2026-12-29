@@ -975,6 +975,7 @@ function renderConnTopology(conns, tasks, forwards) {
     ["role-webui", "webui"],
     ["role-agent", "agent"],
     ["role-runner", "runner"],
+    ["role-credential", "user / credential"],
     ["role-unspecified", "unspecified"],
     ["kind-task", "task"],
   ];

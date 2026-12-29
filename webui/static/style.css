@@ -1549,6 +1549,7 @@ body[data-active-tab="overview"] [data-tabgroup]:not([data-tabgroup="overview"])
 .ct-conn-node.role-webui    circle { fill: #1a3d2a; stroke: #2d5; }
 .ct-conn-node.role-agent    circle { fill: #3d1a3d; stroke: #c080f0; }
 .ct-conn-node.role-runner   circle { fill: #3d2a1a; stroke: #f0a060; }
+.ct-conn-node.role-credential circle { fill: #401f2b; stroke: #ff7096; }
 .ct-conn-node.role-unspecified circle { fill: #2a2a2a; stroke: #777; }
 /* Unidentified (probe / failed-handshake): dashed stroke, dimmed */
 .ct-conn-node.unident circle {
@@ -1633,6 +1634,7 @@ body[data-active-tab="overview"] [data-tabgroup]:not([data-tabgroup="overview"])
 .ct-legend-dot.role-webui  { background: #1a3d2a; color: #2d5; }
 .ct-legend-dot.role-agent  { background: #3d1a3d; color: #c080f0; }
 .ct-legend-dot.role-runner { background: #3d2a1a; color: #f0a060; }
+.ct-legend-dot.role-credential { background: #401f2b; color: #ff7096; }
 /* Dashed border mirrors the actual node styling: an unspecified conn is
    always unidentified, and unidentified leaves render with a dashed stroke. */
 .ct-legend-dot.role-unspecified { background: #2a2a2a; color: #777; border-style: dashed; }
@@ -1780,6 +1782,7 @@ body[data-active-tab="overview"] [data-tabgroup]:not([data-tabgroup="overview"])
 .conn-role-badge.role-webui  { background: #2d5; }
 .conn-role-badge.role-agent  { background: #c080f0; }
 .conn-role-badge.role-runner { background: #f0a060; }
+.conn-role-badge.role-credential { background: #ff7096; }
 .conn-role-badge.role-unspecified { background: #777; color: #fff; }
 .conn-unident-badge {
   background: #444;
@@ -2214,6 +2217,7 @@ body[data-active-tab="overview"] [data-tabgroup]:not([data-tabgroup="overview"])
 .ct-forward.from-webui { stroke: #2d5; }
 .ct-forward.from-agent { stroke: #c080f0; }
 .ct-forward.from-runner{ stroke: #f0a060; }
+.ct-forward.from-credential{ stroke: #ff7096; }
 .ct-forward-head {
   stroke: #1e1e1e;   /* same casing rationale as .ct-forward-casing: the head
                         lands on the amber rect it must stay distinct from */
@@ -2227,6 +2231,7 @@ body[data-active-tab="overview"] [data-tabgroup]:not([data-tabgroup="overview"])
 .ct-forward-head.from-webui { fill: #2d5; }
 .ct-forward-head.from-agent { fill: #c080f0; }
 .ct-forward-head.from-runner{ fill: #f0a060; }
+.ct-forward-head.from-credential{ fill: #ff7096; }
 .ct-forward-label {
   fill: #bbb;
   font-size: 8px;
