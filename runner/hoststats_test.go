@@ -2,9 +2,11 @@ package runner
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/on-keyday/agent-harness/appwire"
+	"github.com/on-keyday/agent-harness/hoststats"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -131,5 +133,61 @@ func TestHostStatsReporter(t *testing.T) {
 	r.Report()
 	if len(sent) != 2 {
 		t.Fatalf("sent %d, want 2 (no backlog of the failed one)", len(sent))
+	}
+}
+
+// The CPU usage waits for the hello's answer like every message of the
+// runner's own, and at MaxCPUs is still one datagram over the smallest link.
+func TestSendHostCPUUsage(t *testing.T) {
+	var u protocol.HostCpuUsage
+	u.IntervalMs = 30_000
+	u.SetPercent(make([]uint8, hoststats.MaxCPUs))
+	u.Percent[7] = 42
+	reg := NewTaskRegistry()
+	ms := &mockSender{}
+	reg.setSender(ms)
+	if err := reg.SendHostCPUUsage(u); err != ErrNoConnection || len(ms.sent) != 0 {
+		t.Fatalf("before the hello's answer: err %v, sent %d", err, len(ms.sent))
+	}
+	reg.markHelloSeen(ms)
+	if err := reg.SendHostCPUUsage(u); err != nil || len(ms.sent) != 1 {
+		t.Fatalf("err %v, sent %d", err, len(ms.sent))
+	}
+	if n := len(ms.sent[0]); n > 1100 {
+		t.Errorf("%d CPUs are %d bytes: past the one datagram a control message has", hoststats.MaxCPUs, n)
+	}
+	var m protocol.RunnerMessage
+	if err := m.DecodeExact(ms.sent[0][1:]); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.HostCpuUsage(); got == nil || got.IntervalMs != 30_000 || len(got.Percent) != hoststats.MaxCPUs || got.Percent[7] != 42 {
+		t.Fatalf("on the wire: %+v", got)
+	}
+}
+
+// The usage goes after the reading, is not sent when there is none, and is
+// read even while nothing can be sent.
+func TestHostStatsReporterCPU(t *testing.T) {
+	var order []string
+	var sendErr error
+	have, sampled := false, 0
+	r := &HostStatsReporter{
+		Sample: func() protocol.HostStats { return protocol.HostStats{} },
+		Send: func(protocol.HostStats) error {
+			if sendErr == nil {
+				order = append(order, "stats")
+			}
+			return sendErr
+		},
+		SampleCPU: func() (protocol.HostCpuUsage, bool) { sampled++; return protocol.HostCpuUsage{}, have },
+		SendCPU:   func(protocol.HostCpuUsage) error { order = append(order, "cpu"); return nil },
+	}
+	r.Report()
+	have = true
+	r.Report()
+	sendErr = ErrNoConnection
+	r.Report()
+	if got := strings.Join(order, " "); got != "stats stats cpu" || sampled != 3 {
+		t.Fatalf("sent %q, sampled %d times", got, sampled)
 	}
 }

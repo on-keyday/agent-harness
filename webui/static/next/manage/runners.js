@@ -98,9 +98,10 @@ function LogDialog({ target, onClose }) {
 }
 
 // MachineGauges is one machine reading (runnerRowModel's machine, or the
-// snapshot's serverHost): load / mem / disk bars with their numbers, a crossed
-// threshold in the warn colour, how old the reading is, then every detail
-// line. Every number and judgement is the bridge's (cli.HostReading); null is
+// snapshot's serverHost): load / cpu / mem / disk / tmp bars with their numbers,
+// a crossed threshold in the warn colour, one upright bar per logical CPU (the
+// same percents are in the detail lines), how old the reading is, then every
+// detail line. Every number and judgement is the bridge's (cli.HostReading); null is
 // "machine: unreported", never nothing.
 function MachineGauges({ machine }) {
   if (!machine) return html`<p class="manage-note">machine: unreported</p>`;
@@ -112,6 +113,9 @@ function MachineGauges({ machine }) {
         <span class="manage-host-gauge-text">${g.text}</span>
       </span>`)}
     </div>
+    ${machine.cores ? html`<div class=${"manage-host-cores" + (machine.stale ? " is-stale" : "")} role="img" aria-label="logical CPU ごとの使用率">
+      ${machine.cores.map((p, i) => html`<span key=${i} class="manage-host-core" title=${`cpu${i} ${p}%`}><span class="manage-host-core-fill" style=${`height:${p}%`}></span></span>`)}
+    </div>` : null}
     <dl class="manage-kv">${detail.map((l) => html`<dt key=${`t${l[0]}`}>${l[0]}</dt><dd key=${`d${l[0]}`}>${l[1]}</dd>`)}</dl>`;
 }
 

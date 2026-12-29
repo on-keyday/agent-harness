@@ -45,6 +45,55 @@ func withTmp(s *protocol.HostStats, total, free int64, ram bool) *protocol.HostS
 	return s
 }
 
+// cpuUsage is a usage over 30 s.
+func cpuUsage(per ...uint8) *protocol.HostCpuUsage {
+	u := &protocol.HostCpuUsage{IntervalMs: 30_000}
+	u.SetPercent(per)
+	return u
+}
+
+// Every form of the CPU usage: average (rounded) and busiest on a row, every
+// CPU in the detail and the JSON, 0% shown as 0% and not as absent.
+func TestHostCPUUsage(t *testing.T) {
+	r := HostReading{Stats: hs(10, 1.2, 100, 50, 100, 50), CPU: cpuUsage(0, 5, 100, 0, 0, 0, 0, 0, 7, 100)}
+	u, ok := r.CPUUsage()
+	if !ok || u.Avg != 21 || u.Max != 100 || u.Busiest != 2 {
+		t.Fatalf("usage %+v %v", u, ok)
+	}
+	if got := r.Fields(); !strings.Contains(got, "(10cpu) cpu=21%(max 100%) mem=") {
+		t.Errorf("Fields %q", got)
+	}
+	if got := r.Cell(); got != "1.20/10 21/100% 50% 50% -" {
+		t.Errorf("Cell %q", got)
+	}
+	d := r.DetailLines(RunnerDiskWhat)
+	if d[2] != [2]string{"cpu", "21% busy on average, the busiest cpu2 at 100%, over the 30s before the reading"} ||
+		d[3] != [2]string{"cpu0-7", "  0%   5% 100%   0%   0%   0%   0%   0%"} || d[4] != [2]string{"cpu8-9", "  7% 100%"} {
+		t.Errorf("detail %q", d[2:5])
+	}
+	if l := cpuLines(make([]uint8, 9)); len(l) != 2 || l[1][0] != "cpu8" {
+		t.Errorf("a last line of one CPU: %q", l)
+	}
+	b, _ := json.Marshal(r.JSON())
+	if !strings.Contains(string(b), `"cpu_percent":21,"cpu_max_percent":100,"cpu_per_core":[0,5,100,0,0,0,0,0,7,100],"cpu_interval_ms":30000`) {
+		t.Errorf("JSON %s", b)
+	}
+	if g := r.Gauges()[1]; g != (HostGauge{Name: "cpu", Text: "21% (max 100%)", Fill: 21, Present: true}) {
+		t.Errorf("gauge %+v", g)
+	}
+
+	idle := HostReading{Stats: r.Stats, CPU: cpuUsage(0, 0)}
+	if got := idle.Fields(); !strings.Contains(got, " cpu=0%(max 0%) ") {
+		t.Errorf("an idle machine: %q", got)
+	}
+	none := HostReading{Stats: r.Stats}
+	b, _ = json.Marshal(none.JSON())
+	if !strings.Contains(none.Fields(), " cpu=n/a ") || !strings.Contains(string(b), `"cpu_percent":null,"cpu_max_percent":null,"cpu_per_core":null`) ||
+		none.Gauges()[1].Present || !strings.HasPrefix(none.DetailLines("")[2][1], "n/a") {
+		t.Errorf("not reported: %q %s", none.Fields(), b)
+	}
+}
+
 // The temp dir warns under 10% free, or in memory past a quarter of the
 // machine's memory; on disk, however full of the machine's memory, it does not.
 func TestHostTmpHigh(t *testing.T) {
@@ -124,30 +173,30 @@ func TestHostStaleRule(t *testing.T) {
 
 func TestHostFieldsAndCell(t *testing.T) {
 	r := HostReading{Stats: hs(8, 1.2, 16*gib, 2*gib, 500*gib, 100*gib), Age: 12 * time.Second}
-	want := "load=1.20,0.50,0.25(8cpu) mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=n/a up=3d4h stats_age=12s"
+	want := "load=1.20,0.50,0.25(8cpu) cpu=n/a mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=n/a up=3d4h stats_age=12s"
 	if got := r.Fields(); got != want {
 		t.Errorf("Fields\n got %q\nwant %q", got, want)
 	}
-	if got := r.Cell(); got != "1.20/8 87% 80% -" {
+	if got := r.Cell(); got != "1.20/8 - 87% 80% -" {
 		t.Errorf("Cell %q", got)
 	}
 	withTmp(r.Stats, 8*gib, 3*gib, true)
-	want = "load=1.20,0.50,0.25(8cpu) mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=62%!(5.0G/8.0G ram) up=3d4h stats_age=12s"
+	want = "load=1.20,0.50,0.25(8cpu) cpu=n/a mem=87%(14.0G/16.0G) disk=80%(400G/500G) tmp=62%!(5.0G/8.0G ram) up=3d4h stats_age=12s"
 	if got := r.Fields(); got != want {
 		t.Errorf("Fields with a tmpfs\n got %q\nwant %q", got, want)
 	}
-	if got := r.Cell(); got != "1.20/8 87% 80% 62%!" {
+	if got := r.Cell(); got != "1.20/8 - 87% 80% 62%!" {
 		t.Errorf("Cell with a tmpfs %q", got)
 	}
-	if d := r.DetailLines(RunnerDiskWhat); d[4][0] != "tmp" || !strings.Contains(d[4][1], "in memory (tmpfs), 31% of the machine's memory") || !strings.Contains(d[4][1], "HIGH") {
-		t.Errorf("tmp detail %v", d[4])
+	if d := r.DetailLines(RunnerDiskWhat); d[5][0] != "tmp" || !strings.Contains(d[5][1], "in memory (tmpfs), 31% of the machine's memory") || !strings.Contains(d[5][1], "HIGH") {
+		t.Errorf("tmp detail %v", d[5])
 	}
 	// Windows: no load average. Absent, never 0.
 	w := HostReading{Stats: hs(8, -1, 16*gib, 1*gib, -1, 0)}
-	if got := w.Fields(); !strings.HasPrefix(got, "load=n/a(8cpu) mem=93%!(") || !strings.Contains(got, " disk=n/a ") {
+	if got := w.Fields(); !strings.HasPrefix(got, "load=n/a(8cpu) cpu=n/a mem=93%!(") || !strings.Contains(got, " disk=n/a ") {
 		t.Errorf("absent values: %q", got)
 	}
-	if got := w.Cell(); got != "-/8 93%! - -" {
+	if got := w.Cell(); got != "-/8 - 93%! - -" {
 		t.Errorf("absent cell %q", got)
 	}
 	if got := (HostReading{}).Fields(); got != "stats=unreported" {
@@ -156,7 +205,7 @@ func TestHostFieldsAndCell(t *testing.T) {
 	if got := (HostReading{}).Cell(); got != "unreported" {
 		t.Errorf("no reading cell: %q", got)
 	}
-	if got := len(HostCellTitle); got < len("1.20/8 87% 74% 64%") {
+	if got := len(HostCellTitle); got < len("1.20/8 23/100% 87% 74% 64%") {
 		t.Errorf("the TUI header (%d) is narrower than the common cell: the column would be cut", got)
 	}
 }
@@ -192,11 +241,11 @@ func TestHostJSON(t *testing.T) {
 
 func TestHostGauges(t *testing.T) {
 	g := HostReading{Stats: hs(4, 10, 100, 50, 100, 5)}.Gauges()
-	if len(g) != 4 || g[0].Fill != 100 || !g[0].Warn || g[1].Fill != 50 || g[1].Warn || g[2].Fill != 95 || !g[2].Warn || g[3].Present {
+	if len(g) != 5 || g[0].Fill != 100 || !g[0].Warn || g[1].Present || g[2].Fill != 50 || g[2].Warn || g[3].Fill != 95 || !g[3].Warn || g[4].Present {
 		t.Errorf("gauges %+v", g)
 	}
 	g = HostReading{Stats: withTmp(hs(4, 1, 1000, 500, 100, 50), 400, 100, true)}.Gauges()
-	if x := g[3]; x.Name != "tmp" || x.Fill != 75 || !x.Warn || x.Text != "75% of 400B ram" {
+	if x := g[4]; x.Name != "tmp" || x.Fill != 75 || !x.Warn || x.Text != "75% of 400B ram" {
 		t.Errorf("tmp gauge %+v", x)
 	}
 	a := HostReading{Stats: hs(4, -1, -1, 0, -1, 0)}.Gauges()
@@ -218,8 +267,13 @@ func TestHostReadingFromWire(t *testing.T) {
 	r.SetHostStats(*hs(2, 1, 10, 5, 10, 5))
 	r.SetHostStatsAgeMs(91_000)
 	got := RunnerHostReading(r)
-	if !got.Reported() || got.Age != 91*time.Second || !got.Stale() {
+	if !got.Reported() || got.Age != 91*time.Second || !got.Stale() || got.CPU != nil {
 		t.Fatalf("runner reading %+v", got)
+	}
+	r.SetHostCpuUsagePresent(true)
+	r.SetHostCpuUsage(*cpuUsage(3, 4))
+	if got := RunnerHostReading(r); got.CPU == nil || got.CPU.Percent[1] != 4 {
+		t.Fatalf("runner CPU usage %+v", got.CPU)
 	}
 	var lr protocol.ListResultBody
 	if ServerHostReading(&lr).Reported() || ServerHostReading(nil).Reported() {
@@ -228,7 +282,12 @@ func TestHostReadingFromWire(t *testing.T) {
 	lr.SetServerHostStatsPresent(true)
 	lr.SetServerHostStats(*hs(2, 1, 10, 5, 10, 5))
 	lr.SetServerHostStatsAgeMs(1000)
-	if s := ServerHostReading(&lr); !s.Reported() || s.Age != time.Second {
+	if s := ServerHostReading(&lr); !s.Reported() || s.Age != time.Second || s.CPU != nil {
 		t.Fatalf("server reading %+v", s)
+	}
+	lr.SetServerHostCpuUsagePresent(true)
+	lr.SetServerHostCpuUsage(*cpuUsage(9))
+	if s := ServerHostReading(&lr); s.CPU == nil || s.CPU.Percent[0] != 9 {
+		t.Fatalf("server CPU usage %+v", s.CPU)
 	}
 }

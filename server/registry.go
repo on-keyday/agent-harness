@@ -180,6 +180,10 @@ type RunnerEntry struct {
 	// mutated, so snapshot shares it.
 	HostStats   *protocol.HostStats
 	HostStatsAt time.Time
+	// HostCPU is the latest usage of its logical CPUs
+	// (RunnerMessageType.host_cpu_usage), kept the same way.
+	HostCPU   *protocol.HostCpuUsage
+	HostCPUAt time.Time
 
 	// Draining: the runner is given no new task (runner drain). Set from
 	// Registry.drained, which is what outlives this connection.

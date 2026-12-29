@@ -46,7 +46,7 @@ runner's agents, so check before restarting one: `ls` prints `rev=<12 hex>`
 binary built without VCS stamping; `unreported` for a runner older than the
 report, which therefore runs an older build than any that has it). `ls --json`:
 `build_reported`, `build_revision`, `build_dirty`. TUI: `build:` in the runner
-detail and a `Rev` column once the runner pane is 163 cells wide; WebUI:
+detail and a `Rev` column once the runner pane is 175 cells wide; WebUI:
 `rev=` on the runner row, `build` on the Runners card. On the host:
 `bin/agent-runner --version`. `scripts/land.py` says to restart the runner
 slots whenever a package `agent-runner` builds changed, including a
@@ -642,7 +642,7 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
 - Every runner row says how the runner is connected: `link=in` (it dialed),
   `out` (`server dial-runner`), `dial:<id>` (a record), `via:<id>` (through a
   relay runner, once: `server dial-runner --via`) — in `ls` and `ls --json`,
-  the TUI runner detail (and a `Link` column once the runner pane is 147 cells
+  the TUI runner detail (and a `Link` column once the runner pane is 159 cells
   wide), and the WebUI runner row. A runner a URL
   candidate reached also shows `target=<url>` (TUI detail: `target:`). A
   record's runner behind another record's reads `dial:<id>` and names its
@@ -826,7 +826,7 @@ MCP (`server_log` / `runner_log`), TUI (`l` on the runners panel or cmdline),
 and WebUI (`📜 Server log` / runner row `📜 Log` buttons or cmdline). Design:
 `docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md`.
 
-## Machine load, memory, disk and temp dir (`ls` runners)
+## Machine load, CPU, memory, disk and temp dir (`ls` runners)
 
 Each runner reads its machine every 30 s and sends the reading to the server;
 the server reads its own machine on the same period. Nothing is persisted: a
@@ -834,15 +834,31 @@ runner's reading goes with its connection. A runner's is shown to whoever sees
 that runner (`runner_view`), the server's to whoever sees every runner:
 
 - `ls`: a `server` line first in RUNNERS, and on every runner row
-  `load=1.20,0.98,0.75(8cpu) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s`
+  `load=1.20,0.98,0.75(8cpu) cpu=23%(max 100%) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s`
   — memory, disk and temp dir as the USED share (used/total). `ram` marks a
   temp dir in memory (tmpfs). `ls --json`:
   `server_host_stats` and `runners[].host_stats`, exact bytes, `null` for a
   value not reported and for no reading at all.
-- TUI runners table: a `server` row first, and a `Load Mem% Disk% Tmp%` column
-  (load1/CPUs, used %) once the pane is 86 cells wide; `d` on any row gives
-  the whole reading. The table refetches every 30 s while it is shown.
-- WebUI (next page) Runners: a `server` card and bars on every runner card.
+- `cpu=` is how busy the logical CPUs were between the last two readings, about
+  30 s apart: the average over all of them, and the busiest one. A load average
+  is one number for the machine and cannot be split by CPU. A `max` near 100%
+  beside a low average is work that keeps to one CPU; a low `max` does not rule
+  out a thread at its limit, because the OS may move it between CPUs, and each
+  then reads partly busy. Every CPU is in the
+  detail (TUI `d`, WebUI) and in `ls --json` (`cpu_per_core`, with
+  `cpu_percent`, `cpu_max_percent` and `cpu_interval_ms`). Time waiting for
+  I/O counts as idle, time a hypervisor gave to others (steal) as busy; in a
+  VM these are the guest's CPUs. It never marks `!`. `cpu=n/a`: the process
+  started under 30 s ago, the runner or the server is older than the usage, the
+  OS gives no counters (neither Linux nor Windows), or a CPU went on or off
+  line in between. On Windows with over 64 logical CPUs it may cover only some
+  of them (not tried).
+- TUI runners table: a `server` row first, and a `Load CPU/max Mem% Disk% Tmp%`
+  column (load1/CPUs, average/busiest %, used %) once the pane is 92 cells wide;
+  `d` on any row gives the whole reading. The table refetches every 30 s while
+  it is shown.
+- WebUI (next page) Runners: a `server` card and bars on every runner card, one
+  small upright bar per logical CPU under them.
 - Marks: `!` / the warn colour past load1 > 2 x CPUs, under 10% memory
   available, under 10% disk free, and a temp dir under 10% free or, in memory,
   holding over a quarter of the machine's memory (a tmpfs takes RAM long
@@ -863,7 +879,8 @@ that runner (`runner_view`), the server's to whoever sees every runner:
   older server shows `tmp=n/a`.
 
 A server from before the reading logs `failed to decode RunnerMessage` once per
-reading from a newer runner and keeps the connection.
+reading from a newer runner and keeps the connection; so does one from before
+the CPU usage, which arrives in a message of its own.
 
 ## Reading a connection's transport state
 

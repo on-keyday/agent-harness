@@ -71,3 +71,47 @@ func parseUptime(s string) (uint64, bool) {
 	}
 	return uint64(v), true
 }
+
+// parseProcStat reads the per-CPU lines of /proc/stat, cumulative ticks since
+// boot:
+//
+//	cpu0 user nice system idle iowait irq softirq steal guest guest_nice
+//
+// The first line, "cpu", is their sum and is left out. Busy is everything but
+// idle and iowait; steal counts as busy, as the machine wanted the CPU then.
+// guest and guest_nice are already inside user and nice. A kernel too old for
+// the later columns leaves them out.
+func parseProcStat(s string) ([]cpuTimes, bool) {
+	var out []cpuTimes
+	sc := bufio.NewScanner(strings.NewReader(s))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) == 0 {
+			continue
+		}
+		num, isCPU := strings.CutPrefix(f[0], "cpu")
+		if !isCPU {
+			break // the cpu lines come first
+		}
+		if num == "" {
+			continue
+		}
+		id, err := strconv.Atoi(num)
+		if err != nil || len(f) < 5 {
+			return nil, false
+		}
+		c := cpuTimes{id: id}
+		for i, v := range f[1:min(len(f), 9)] {
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil {
+				return nil, false
+			}
+			c.total += n
+			if i != 3 && i != 4 {
+				c.busy += n
+			}
+		}
+		out = append(out, c)
+	}
+	return out, len(out) > 0
+}

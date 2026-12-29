@@ -3022,6 +3022,12 @@ func toRunnerInfoAt(r RunnerEntry, now time.Time) protocol.RunnerInfo {
 		info.SetHostStatsPresent(true)
 		info.SetHostStats(*r.HostStats)
 		info.SetHostStatsAgeMs(ageMs(now, r.HostStatsAt))
+		// Shown with that reading, under its age: one the runner stopped
+		// sending while the readings go on is no longer this machine's.
+		if r.HostCPU != nil && r.HostStatsAt.Sub(r.HostCPUAt) <= hostCPUKeptBeside {
+			info.SetHostCpuUsagePresent(true)
+			info.SetHostCpuUsage(*r.HostCPU)
+		}
 	}
 
 	// Populate ActiveTasks.

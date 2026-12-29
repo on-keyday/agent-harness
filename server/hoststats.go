@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,34 +21,49 @@ const serverHostStatsInterval = 30 * time.Second
 type ServerHostStats struct {
 	mu sync.Mutex
 	hs *protocol.HostStats
-	at time.Time
+	// cpu is how busy its logical CPUs were, read with hs; nil when the OS or
+	// the first reading gives none.
+	cpu *protocol.HostCpuUsage
+	at  time.Time
 }
 
-// Set records a reading taken at at.
-func (s *ServerHostStats) Set(hs protocol.HostStats, at time.Time) {
+// hostCPUKeptBeside is how much older than a runner's latest HostStats its
+// latest HostCpuUsage may be and still be listed: three missed ones, as for a
+// stale reading (cli.HostStatsStaleAfter).
+const hostCPUKeptBeside = 90 * time.Second
+
+// Set records a reading taken at at; cpu nil is none.
+func (s *ServerHostStats) Set(hs protocol.HostStats, cpu *protocol.HostCpuUsage, at time.Time) {
 	s.mu.Lock()
-	s.hs, s.at = &hs, at
+	s.hs, s.cpu, s.at = &hs, cpu, at
 	s.mu.Unlock()
 }
 
 // Get is the latest reading and when it was taken; false before the first.
-func (s *ServerHostStats) Get() (protocol.HostStats, time.Time, bool) {
+func (s *ServerHostStats) Get() (protocol.HostStats, *protocol.HostCpuUsage, time.Time, bool) {
 	if s == nil {
-		return protocol.HostStats{}, time.Time{}, false
+		return protocol.HostStats{}, nil, time.Time{}, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.hs == nil {
-		return protocol.HostStats{}, time.Time{}, false
+		return protocol.HostStats{}, nil, time.Time{}, false
 	}
-	return *s.hs, s.at, true
+	return *s.hs, s.cpu, s.at, true
 }
 
 // Run reads the machine now and every interval until ctx ends. diskPath is
 // the directory whose filesystem is reported: the data dir, where the WAL and
 // the records grow.
 func (s *ServerHostStats) Run(ctx context.Context, diskPath string, interval time.Duration) {
-	read := func() { s.Set(hoststats.Sample([]string{diskPath}), time.Now()) }
+	sampler := hoststats.NewCPUSampler()
+	read := func() {
+		var cpu *protocol.HostCpuUsage
+		if u, ok := sampler.Usage(); ok {
+			cpu = &u
+		}
+		s.Set(hoststats.Sample([]string{diskPath}), cpu, time.Now())
+	}
 	read()
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -73,13 +89,17 @@ func ageMs(now, at time.Time) uint64 {
 // setServerHostStats puts the server's reading on a listing body that shows
 // runners.
 func setServerHostStats(body *protocol.ListResultBody, s *ServerHostStats, now time.Time) {
-	hs, at, ok := s.Get()
+	hs, cpu, at, ok := s.Get()
 	if !ok {
 		return
 	}
 	body.SetServerHostStatsPresent(true)
 	body.SetServerHostStats(hs)
 	body.SetServerHostStatsAgeMs(ageMs(now, at))
+	if cpu != nil {
+		body.SetServerHostCpuUsagePresent(true)
+		body.SetServerHostCpuUsage(*cpu)
+	}
 }
 
 // SetHostStats records a runner's reading, received at at. Reports whether
@@ -93,5 +113,29 @@ func (r *Registry) SetHostStats(id objproto.ConnectionID, hs protocol.HostStats,
 		return false
 	}
 	e.HostStats, e.HostStatsAt = &hs, at
+	return true
+}
+
+// SetHostCPUUsage records how busy the logical CPUs of a runner's machine were,
+// received at at. Reports whether it was recorded: id is a registered runner
+// and u is a usage (1..MaxCPUs CPUs, each 0..100).
+func (r *Registry) SetHostCPUUsage(id objproto.ConnectionID, u protocol.HostCpuUsage, at time.Time) bool {
+	if len(u.Percent) == 0 || len(u.Percent) > hoststats.MaxCPUs {
+		return false
+	}
+	for _, p := range u.Percent {
+		if p > 100 {
+			return false
+		}
+	}
+	// The decoded list may share the received packet's memory.
+	u.Percent = slices.Clone(u.Percent)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.runners[id]
+	if !ok {
+		return false
+	}
+	e.HostCPU, e.HostCPUAt = &u, at
 	return true
 }

@@ -134,11 +134,11 @@ func TestListUnderARunnerSet(t *testing.T) {
 	h.Registry.runners[in.ID].LinkVia = out.Identity
 	h.Registry.mu.Unlock()
 	h.ServerHostStats = &ServerHostStats{}
-	h.ServerHostStats.Set(protocol.HostStats{}, time.Now())
+	h.ServerHostStats.Set(protocol.HostStats{}, testCPUUsage(5), time.Now())
 	h.ServerRevision = "abc123"
 
 	op, _ := listBodyFor(t, h, operatorConn(h, "9410").ConnectionID(), nil)
-	if len(op.Runners) != 2 || op.RunnersLimited() || op.RunnersWithheld() || !op.ServerHostStatsPresent() || !op.ServerBuildPresent() {
+	if len(op.Runners) != 2 || op.RunnersLimited() || op.RunnersWithheld() || !op.ServerHostStatsPresent() || !op.ServerHostCpuUsagePresent() || !op.ServerBuildPresent() {
 		t.Fatalf("operator: %d runners, limited=%v withheld=%v host=%v build=%v", len(op.Runners), op.RunnersLimited(), op.RunnersWithheld(), op.ServerHostStatsPresent(), op.ServerBuildPresent())
 	}
 	if i := slices.IndexFunc(op.Runners, func(r protocol.RunnerInfo) bool { return r.Id == in.Identity }); op.Runners[i].LinkVia != out.Identity {
@@ -150,7 +150,7 @@ func TestListUnderARunnerSet(t *testing.T) {
 	if len(b.Runners) != 1 || b.Runners[0].Id != in.Identity || !b.RunnersLimited() || b.RunnersWithheld() {
 		t.Fatalf("limited: %+v limited=%v withheld=%v", b.Runners, b.RunnersLimited(), b.RunnersWithheld())
 	}
-	if len(*b.RunnerBuildOrders()) != 1 || b.ServerHostStatsPresent() || b.ServerMaintenancePresent() || !b.ServerBuildPresent() {
+	if len(*b.RunnerBuildOrders()) != 1 || b.ServerHostStatsPresent() || b.ServerHostCpuUsagePresent() || b.ServerMaintenancePresent() || !b.ServerBuildPresent() {
 		t.Errorf("orders=%d host=%v maint=%v build=%v", len(*b.RunnerBuildOrders()), b.ServerHostStatsPresent(), b.ServerMaintenancePresent(), b.ServerBuildPresent())
 	}
 	for what, leak := range map[string][]byte{"host name": []byte(out.Hostname), "runner id": out.Identity.Id[:], "connection id": []byte(out.ID.String()), "key": keyOut} {

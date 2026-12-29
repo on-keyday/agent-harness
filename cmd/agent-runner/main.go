@@ -649,8 +649,10 @@ func main() {
 			}
 			return hoststats.Sample(paths)
 		},
-		Send:   tasks.SendHostStats,
-		Logger: slog.Default(),
+		Send:      tasks.SendHostStats,
+		SampleCPU: hoststats.NewCPUSampler().Usage,
+		SendCPU:   tasks.SendHostCPUUsage,
+		Logger:    slog.Default(),
 	}
 	go hostStats.Run(ctx, runner.HostStatsInterval)
 	runCfg := runner.Config{

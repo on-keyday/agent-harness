@@ -30,6 +30,16 @@ so: skipping the walk is itself a datum about when the trigger fails to fire.
 
 ## Entries
 
+### 2026-12-29 — a machine reading says how busy each logical CPU was (`cpu=23%(max 100%)`)
+
+done:    11, 12 (`cpu_percent`, `cpu_max_percent`, `cpu_per_core`, `cpu_interval_ms`), 18 (also the server
+         row's detail), 18a (the column grew 8 cells: thresholds measured again), 23 (label strings and the
+         raw list `cores`), 25 (absent is `n/a`, never 0%), 31 (an idle machine prints 0%), 32 (every form
+         from `cli.HostReading`), 34 (terminals 91, 95, 96 and 140 wide drawn in a PTY), 35 (operations.md, README).
+omitted: 6 (the old WebUI page shows no machine reading at all, as before).
+n/a:     the rest (no task field, option, capability, stored record or launch change; no spec).
+missed:  none known.
+
 ### 2026-12-26 — who a client is (`CallerKind`) and which program (`ClientSurface`) are two fields
 
 done:    11, 12 (`from_surface`, `resumed_by_surface` beside the kinds), 13 (`surface=`, text and JSON),

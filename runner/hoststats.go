@@ -24,8 +24,13 @@ type HostStatsReporter struct {
 	Sample func() protocol.HostStats
 	// Send reports a reading on the current connection (ErrNoConnection when
 	// there is none, or its hello is not answered yet).
-	Send   func(protocol.HostStats) error
-	Logger *slog.Logger
+	Send func(protocol.HostStats) error
+	// SampleCPU and SendCPU are the same for how busy each logical CPU was
+	// (hoststats.CPUSampler), sent after each reading; SampleCPU false sends
+	// nothing. Both nil: not reported.
+	SampleCPU func() (protocol.HostCpuUsage, bool)
+	SendCPU   func(protocol.HostCpuUsage) error
+	Logger    *slog.Logger
 
 	mu       sync.Mutex
 	lastFail string // the last send error logged, so a down link logs once
@@ -53,6 +58,13 @@ func (h *HostStatsReporter) OnConnected() { h.Report() }
 // Report takes one reading and sends it.
 func (h *HostStatsReporter) Report() {
 	err := h.Send(h.Sample())
+	if h.SampleCPU != nil {
+		// Read with no connection too: a usage is measured since the read
+		// before, and the one after a reconnect should not span the outage.
+		if u, ok := h.SampleCPU(); ok && err == nil {
+			err = h.SendCPU(u)
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err == nil {
@@ -97,5 +109,24 @@ func (r *TaskRegistry) SendHostStats(hs protocol.HostStats) error {
 	// On the sender checked above, not whatever is current by now: a
 	// reconnect in between would put this on a connection whose hello is not
 	// answered yet.
+	return sendControlOn(sender, data)
+}
+
+// SendHostCPUUsage is the reporter's SendCPU over the registry's current
+// connection. Not asked first whether the server reads it: one from before it
+// drops the message and keeps the connection. Always one datagram: at most
+// hoststats.MaxCPUs CPUs, one byte each.
+func (r *TaskRegistry) SendHostCPUUsage(u protocol.HostCpuUsage) error {
+	var m protocol.RunnerMessage
+	m.Kind = protocol.RunnerMessageType_HostCpuUsage
+	m.SetHostCpuUsage(u)
+	data, err := m.Append([]byte{byte(appwire.AppKind_RunnerControl)})
+	if err != nil {
+		return err
+	}
+	sender, ready := r.answeredSender()
+	if !ready {
+		return ErrNoConnection
+	}
 	return sendControlOn(sender, data)
 }

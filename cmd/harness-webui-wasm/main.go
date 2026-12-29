@@ -2540,8 +2540,8 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 // hostReadingJS is a machine reading for the page, every string made by the
 // cli functions `ls` and the TUI print with, so the page computes no number
 // and judges no threshold itself: fields is the ls form, cell the TUI's,
-// detail the label/value lines, gauges the bars. nil (JS null) when there is
-// no reading.
+// detail the label/value lines, gauges the bars, cores each logical CPU's busy
+// percent (null when not reported). nil (JS null) when there is no reading.
 func hostReadingJS(h cli.HostReading, diskWhat string) any {
 	if !h.Reported() {
 		return nil
@@ -2556,7 +2556,16 @@ func hostReadingJS(h cli.HostReading, diskWhat string) any {
 	for _, l := range h.DetailLines(diskWhat) {
 		detail = append(detail, []any{l[0], l[1]})
 	}
+	var cores any
+	if u, ok := h.CPUUsage(); ok {
+		l := make([]any, len(u.PerCPU))
+		for i, p := range u.PerCPU {
+			l[i] = float64(p)
+		}
+		cores = l
+	}
 	return map[string]any{
+		"cores":  cores,
 		"fields": h.Fields(),
 		"cell":   h.Cell(),
 		"detail": detail,

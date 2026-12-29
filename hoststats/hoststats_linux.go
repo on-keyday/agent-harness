@@ -26,4 +26,11 @@ var current = osReader{
 	},
 	disk: statfsDisk,
 	ram:  statfsIsRAM,
+	cpu: func() ([]cpuTimes, bool) {
+		b, err := os.ReadFile("/proc/stat")
+		if err != nil {
+			return nil, false
+		}
+		return parseProcStat(string(b))
+	},
 }

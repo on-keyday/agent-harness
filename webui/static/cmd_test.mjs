@@ -945,7 +945,7 @@ test("a runner row names the relay of a relayed record's runner", () => {
 // the next page's MachineGauges draws as "machine: unreported".
 test("a runner row carries its machine reading untouched, null without one", () => {
   const host = { gauges: [{ name: "mem", text: "95% of 15.6G", fill: 95, warn: true, present: true }],
-    detail: [["machine", "read 12s ago"]], stale: false, warn: true, fields: "x", cell: "y", ageMs: 12000 };
+    detail: [["machine", "read 12s ago"]], stale: false, warn: true, fields: "x", cell: "y", ageMs: 12000, cores: [0, 100] };
   eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1, host }).machine, host);
   eq(page.runnerRowModel({ status: "Idle", tasks: 0, maxTasks: 1 }).machine, null);
 });

@@ -2,10 +2,12 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/hoststats"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -22,6 +24,74 @@ func testHostStats(load1 uint32, memAvail uint64) protocol.HostStats {
 	hs.SetMemTotal(16 << 30)
 	hs.SetMemAvailable(memAvail)
 	return hs
+}
+
+func testCPUUsage(per ...uint8) *protocol.HostCpuUsage {
+	u := &protocol.HostCpuUsage{IntervalMs: 30_000}
+	u.SetPercent(per)
+	return u
+}
+
+func listsCPUUsage(e RunnerEntry, now time.Time) bool {
+	info := toRunnerInfoAt(e, now)
+	return info.HostCpuUsagePresent()
+}
+
+func cpuUsageMsg(per ...uint8) *protocol.RunnerMessage {
+	m := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_HostCpuUsage}
+	m.SetHostCpuUsage(*testCPUUsage(per...))
+	return m
+}
+
+// A runner's CPU usage is listed beside its reading, survives the encoding of
+// a row, and goes when the runner stops sending it while the readings go on.
+// One that is no usage, and a stranger's, are dropped.
+func TestHostCPUUsageOnRunnerRow(t *testing.T) {
+	r := newReloadRig(t, []string{"/a"}, 2)
+	at := time.Unix(1_800_000_000, 0)
+	r.rh.Now = func() time.Time { return at }
+	before := r.changes
+	if e := r.send(t, cpuUsageMsg(1, 2)); listsCPUUsage(e, at) {
+		t.Fatal("a usage listed with no reading to date it")
+	}
+	r.send(t, hostStatsMsg(testHostStats(1500, 2<<30)))
+	e := r.send(t, cpuUsageMsg(0, 100))
+	if r.changes != before {
+		t.Error("a usage ran OnChange: it changes nothing schedulable")
+	}
+	info := toRunnerInfoAt(e, at)
+	b, err := info.Append(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back protocol.RunnerInfo
+	if err := back.DecodeExact(b); err != nil {
+		t.Fatal(err)
+	}
+	if u := back.HostCpuUsage(); u == nil || u.IntervalMs != 30_000 || !slices.Equal(u.Percent, []uint8{0, 100}) {
+		t.Fatalf("row usage %+v", u)
+	}
+
+	for _, bad := range [][]uint8{{}, {101}, make([]uint8, hoststats.MaxCPUs+1)} {
+		if e := r.send(t, cpuUsageMsg(bad...)); !slices.Equal(e.HostCPU.Percent, []uint8{0, 100}) {
+			t.Fatalf("%d CPUs that are no usage were recorded", len(bad))
+		}
+	}
+	stranger := &fakeConn{id: buildTestCID("ws:127.0.0.1:8539-93")}
+	r.rh.Handle(stranger, encodeRunnerMessage(t, cpuUsageMsg(50)))
+	if _, ok := r.h.Registry.Get(stranger.id); ok {
+		t.Fatal("a usage from an unregistered connection registered something")
+	}
+
+	for _, c := range []struct {
+		later time.Duration
+		want  bool
+	}{{hostCPUKeptBeside, true}, {hostCPUKeptBeside + time.Second, false}} {
+		r.rh.Now = func() time.Time { return at.Add(c.later) }
+		if e := r.send(t, hostStatsMsg(testHostStats(1, 1))); listsCPUUsage(e, at) != c.want {
+			t.Errorf("a reading %v after the last usage: usage listed %v, want %v", c.later, !c.want, c.want)
+		}
+	}
 }
 
 func hostStatsMsg(hs protocol.HostStats) *protocol.RunnerMessage {
@@ -119,17 +189,20 @@ func TestListCarriesServerHostStatsWithTheRunners(t *testing.T) {
 		t.Fatal("a server that has read nothing yet listed a reading")
 	}
 
-	h.ServerHostStats.Set(testHostStats(700, 8<<30), time.Now().Add(-10*time.Second))
+	h.ServerHostStats.Set(testHostStats(700, 8<<30), testCPUUsage(5, 95), time.Now().Add(-10*time.Second))
 	b := listAs(true)
 	if !b.ServerHostStatsPresent() || b.ServerHostStats() == nil || *b.ServerHostStats().Load1Milli() != 700 {
 		t.Fatalf("operator: server reading present=%v %+v", b.ServerHostStatsPresent(), b.ServerHostStats())
+	}
+	if u := b.ServerHostCpuUsage(); !b.ServerHostCpuUsagePresent() || u == nil || !slices.Equal(u.Percent, []uint8{5, 95}) {
+		t.Fatalf("operator: server CPU usage %+v", u)
 	}
 	if age := b.ServerHostStatsAgeMs(); age == nil || *age < 10_000 || *age > 60_000 {
 		t.Fatalf("operator: server reading age %v, want about 10 s", age)
 	}
 	// Negative control: a task without runner_view is withheld the runners,
 	// and the server's reading with them.
-	if b := listAs(false); !b.RunnersWithheld() || b.ServerHostStatsPresent() {
+	if b := listAs(false); !b.RunnersWithheld() || b.ServerHostStatsPresent() || b.ServerHostCpuUsagePresent() {
 		t.Fatalf("no runner_view: withheld=%v server reading=%v", b.RunnersWithheld(), b.ServerHostStatsPresent())
 	}
 	h.Tasks.mu.Lock()

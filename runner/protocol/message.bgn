@@ -54,6 +54,9 @@ enum RunnerMessageType:
     runner_agents                  # appended: the agent profiles in use, after the runner reread
                                    # its agents file; replaces what the hello registered. A server
                                    # from before it drops the message and keeps the connection
+    host_cpu_usage                 # appended: how busy each logical CPU of the runner's machine
+                                   # was, sent right after a host_stats. A server from before it
+                                   # drops the message and keeps the connection
 
 enum RunnerRequestType:
     :u8
@@ -853,6 +856,7 @@ format RunnerMessage:
         RunnerMessageType.task_usage => task_usage :TaskUsage
         RunnerMessageType.roots_edited => roots_edited :RootsEdited
         RunnerMessageType.runner_agents => runner_agents :RunnerAgents
+        RunnerMessageType.host_cpu_usage => host_cpu_usage :HostCpuUsage
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -897,6 +901,21 @@ format HostStats:
     if tmp_present == 1:
         tmp_total :u64        # bytes
         tmp_free :u64         # bytes available to an unprivileged user
+
+# HostCpuUsage is how busy each logical CPU of a machine was between two
+# readings of the OS's cumulative counters: the share of the time not spent
+# idle (or waiting for I/O with nothing to run). A load average cannot be split
+# by CPU; this can, and it exists on Windows too. A message of its own beside
+# HostStats, not a field of it: RunnerHelloResponse has no flag bit left to say
+# that a server reads a longer HostStats, and a server from before this message
+# drops it whole. Not sent when there is nothing to say: the first reading of a
+# process, an OS without such counters.
+format HostCpuUsage:
+    interval_ms :u32          # the time between the two readings
+    # In the OS's order; 1 to 1024 (hoststats.MaxCPUs), so that the message is
+    # one datagram. A machine with more sends none rather than a part.
+    percent_len :u16
+    percent :[percent_len]u8  # 0..100 each
 
 # RunnerConfig is a runner's configuration after it reread its roots file
 # (docs/superpowers/specs/2026-12-04-runner-roots-reload-design.md §5.3): the
@@ -1894,7 +1913,11 @@ format RunnerInfo:
     # 1 = agents_file_error follows maintenance: the runner's last reread of its
     # agents file failed, and why (agents-reload spec A9).
     agents_file_error_present :u1
-    reserved :u5
+    # 1 = host_cpu_usage follows agents_file_error: the latest one this runner
+    # sent, no older than host_stats by more than 90 s. 0 = none, which is not
+    # an idle machine.
+    host_cpu_usage_present :u1
+    reserved :u4
     if root_modes_present == 1:
         root_modes :[allowed_roots_len]TaskWorkMode
     if roots_file_error_present == 1:
@@ -1917,6 +1940,8 @@ format RunnerInfo:
     if agents_file_error_present == 1:
         agents_file_error_len :u16
         agents_file_error :[agents_file_error_len]u8
+    if host_cpu_usage_present == 1:
+        host_cpu_usage :HostCpuUsage
 
 enum RunnerLink:
     :u8
@@ -2250,7 +2275,10 @@ format ListResultBody:
     # server_host_stats and server_maintenance are then absent. Never 1 with
     # runners_withheld, nor for a list naming one task. Appended.
     runners_limited :u1
-    reserved :u2
+    # 1 = server_host_cpu_usage follows, the end of the body: the server's own
+    # machine, under server_host_stats' gate. Appended.
+    server_host_cpu_usage_present :u1
+    reserved :u1
     if server_host_stats_present == 1:
         server_host_stats :HostStats
         server_host_stats_age_ms :u64   # as RunnerInfo.host_stats_age_ms
@@ -2261,6 +2289,8 @@ format ListResultBody:
     if build_orders_present == 1:
         server_build_order :BuildOrder
         runner_build_orders :[runners_len]BuildOrder
+    if server_host_cpu_usage_present == 1:
+        server_host_cpu_usage :HostCpuUsage
 
 # RunnerSelectorKind tags which selector variant is active.
 enum RunnerSelectorKind:

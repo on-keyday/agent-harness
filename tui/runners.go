@@ -56,44 +56,44 @@ const idColumnMinWidth = 72
 // keyColumnMinWidth is where the Key column joins: the enrolled key's label,
 // or its prefix. It sits before Roots, the flex column, so Roots
 // keeps absorbing the slack. Below it the key is in the detail popup.
-// 120 since the machine column (hostColumnMinWidth) joined ahead of it: where
+// 129 since the machine column (hostColumnMinWidth) joined ahead of it: where
 // every column gets at least what it had at the old 100 (116 until the column
-// grew a temp dir figure, 4 cells).
-const keyColumnMinWidth = 120
+// grew a temp dir figure, 120 until it grew the CPU usage, 8 cells).
+const keyColumnMinWidth = 129
 
 // linkColumnMinWidth is where the Link column joins: how the runner is
 // connected (cli.RunnerLinkStr — in / out / dial:<id> / via:<id>). Before
 // Roots, like Key, so Roots keeps absorbing the slack. Below it the link is in
 // the detail popup.
 //
-// 151 is where fitColumns first hands the column its 13 cells (129 before the
-// machine column joined ahead of it, 147 before it grew the temp dir figure) — measured, the widest value being
+// 159 is where fitColumns first hands the column its 13 cells (129 before the
+// machine column joined ahead of it, 147 before it grew the temp dir figure, 151 before the CPU usage) — measured, the widest value being
 // dial:<8 hex>. Below that it cut the record id, which then
 // could not be typed into `runner dial rm` (seen live at 12). Pinned by
 // TestRunnerTableLinkColumnAtItsThreshold. The panel is the terminal's full
 // width (one table at a time), so this is a terminal of about 131 cells.
-const linkColumnMinWidth = 151
+const linkColumnMinWidth = 159
 
 // revColumnMinWidth is where the Rev column joins: the commit the runner
 // process was built from (cli.RunnerRevisionStr, 8 hex), the question being
 // which slots still need a restart for a landed change. Before Roots, after
-// Link. Its widest value is <8 hex>+dirty (14 cells). 167 is where
+// Link. Its widest value is <8 hex>+dirty (14 cells). 175 is where
 // fitColumns first hands it 14 while Link keeps its 13 (145 before the
-// machine column joined ahead of it, 163 before it grew the temp dir figure) — measured, pinned by
+// machine column joined ahead of it, 163 before it grew the temp dir figure, 167 before the CPU usage) — measured, pinned by
 // TestRunnerTableRevColumnAtItsThreshold. Below it the full commit is in the
 // detail popup.
-const revColumnMinWidth = 167
+const revColumnMinWidth = 175
 
 // hostColumnMinWidth is where the machine column joins (cli.HostCellTitle:
-// load1/CPUs, memory, disk and temp dir used percent, cli.HostReading.Cell),
-// after Tasks. Its header is as wide as its common value ("1.20/8 87% 74%
-// 64%", 18), and fitColumns never cuts a column below its header. It joins
-// after ID and ahead of Key, Link and Rev: 86 is where ID first keeps the 6
+// load1/CPUs, the CPUs' average and busiest percent, memory, disk and temp dir
+// used percent, cli.HostReading.Cell), after Tasks. Its header is as wide as
+// its common value ("1.20/8 23/100% 87% 74% 64%", 26), and fitColumns never cuts a column below its header. It joins
+// after ID and ahead of Key, Link and Rev: 92 is where ID first keeps the 6
 // cells it has at idColumnMinWidth with this column beside it — measured
-// (84 before the column grew the temp dir figure), pinned by
+// (84 before the column grew the temp dir figure, 86 before the CPU usage), pinned by
 // TestRunnerTableHostColumnAtItsThreshold. Below it the reading is in the
 // detail popup (d), the server's on its row's.
-const hostColumnMinWidth = 86
+const hostColumnMinWidth = 92
 
 // runnerColsFor is the column set for a panel of the given width. One function
 // so NewRunners, SetSize and the row builder cannot disagree about how many
@@ -122,7 +122,7 @@ func runnerColsFor(width int) []table.Column {
 	if width >= hostColumnMinWidth {
 		// After Tasks (index 2 before ID joins): what the machine carries
 		// beside what the harness put on it.
-		rest := append([]table.Column{{Title: cli.HostCellTitle, Width: 20}}, cols[3:]...)
+		rest := append([]table.Column{{Title: cli.HostCellTitle, Width: 28}}, cols[3:]...)
 		cols = append(cols[:3:3], rest...)
 	}
 	if width < idColumnMinWidth {

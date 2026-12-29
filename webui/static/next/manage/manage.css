@@ -163,6 +163,10 @@
 .manage-host-gauge.is-warn .manage-host-gauge-text { color: var(--status-detached); }
 .manage-host-gauge.is-absent .manage-host-gauge-text { color: var(--muted); }
 .manage-host-gauges.is-stale .manage-host-gauge-fill { background: var(--muted); }
+.manage-host-cores { display: flex; flex-wrap: wrap; gap: 2px; margin: 0.3rem 0; }
+.manage-host-core { display: flex; align-items: flex-end; width: 0.55rem; height: 1.6rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2px; overflow: hidden; }
+.manage-host-core-fill { width: 100%; background: var(--info); }
+.manage-host-cores.is-stale .manage-host-core-fill { background: var(--muted); }
 
 /* One task of a workspace: its row, and the button that takes it out. */
 .manage-ws-task { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }

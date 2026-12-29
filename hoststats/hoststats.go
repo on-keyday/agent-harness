@@ -25,6 +25,9 @@ type osReader struct {
 	// ram reports whether the filesystem holding path is memory (tmpfs). nil
 	// where the OS cannot tell: the temp dir is then reported as not memory.
 	ram func(path string) bool
+	// cpu reads each logical CPU's cumulative counters (CPUSampler). nil where
+	// the OS gives none.
+	cpu func() ([]cpuTimes, bool)
 }
 
 // Sample reads this machine now. diskPaths are the directories whose

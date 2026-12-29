@@ -24,7 +24,11 @@ const HostStatsStaleAfter = 90 * time.Second
 // sent none yet, one older than host_stats, or a server older than it.
 type HostReading struct {
 	Stats *protocol.HostStats
-	Age   time.Duration
+	// CPU is how busy each logical CPU was, read with Stats; nil: not reported
+	// -- the first reading of a process, an OS without the counters, or a
+	// runner or server older than host_cpu_usage.
+	CPU *protocol.HostCpuUsage
+	Age time.Duration
 }
 
 // RunnerHostReading is r's reading.
@@ -33,6 +37,9 @@ func RunnerHostReading(r protocol.RunnerInfo) HostReading {
 		return HostReading{}
 	}
 	h := HostReading{Stats: r.HostStats()}
+	if r.HostCpuUsagePresent() {
+		h.CPU = r.HostCpuUsage()
+	}
 	if a := r.HostStatsAgeMs(); a != nil {
 		h.Age = time.Duration(*a) * time.Millisecond
 	}
@@ -45,6 +52,9 @@ func ServerHostReading(lr *protocol.ListResultBody) HostReading {
 		return HostReading{}
 	}
 	h := HostReading{Stats: lr.ServerHostStats()}
+	if lr.ServerHostCpuUsagePresent() {
+		h.CPU = lr.ServerHostCpuUsage()
+	}
 	if a := lr.ServerHostStatsAgeMs(); a != nil {
 		h.Age = time.Duration(*a) * time.Millisecond
 	}
@@ -113,6 +123,35 @@ func (h HostReading) CPUs() int {
 		return 0
 	}
 	return int(h.Stats.CpuCount)
+}
+
+// CPUUsage is each logical CPU's busy percent in the OS's order, their
+// average, and the busiest (its index and percent); false when not reported.
+// No threshold: one CPU at 100% is a working program.
+func (h HostReading) CPUUsage() (u HostCPUUsage, ok bool) {
+	if h.CPU == nil || len(h.CPU.Percent) == 0 {
+		return HostCPUUsage{}, false
+	}
+	u.PerCPU = h.CPU.Percent
+	u.Interval = time.Duration(h.CPU.IntervalMs) * time.Millisecond
+	sum := 0
+	for i, p := range u.PerCPU {
+		sum += int(p)
+		if int(p) > u.Max {
+			u.Max, u.Busiest = int(p), i
+		}
+	}
+	u.Avg = (sum + len(u.PerCPU)/2) / len(u.PerCPU)
+	return u, true
+}
+
+// HostCPUUsage is HostReading.CPUUsage's answer.
+type HostCPUUsage struct {
+	PerCPU   []uint8
+	Avg      int
+	Max      int
+	Busiest  int           // the index of the first CPU at Max
+	Interval time.Duration // what the percents are averages over
 }
 
 // The warn thresholds (issue 9907147f): load1 over twice the CPUs, under 10%
@@ -196,7 +235,7 @@ func warnMark(b bool) string {
 // "!", the age always (stale marked), and "n/a" for a value this machine does
 // not report. No reading at all is stats=unreported.
 //
-//	load=1.20,0.98,0.75(8cpu) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s
+//	load=1.20,0.98,0.75(8cpu) cpu=23%(max 100%) mem=87%(13.6G/15.6G) disk=74%(348G/468G) tmp=64%!(5.0G/7.7G ram) up=3d4h stats_age=12s
 func (h HostReading) Fields() string {
 	if !h.Reported() {
 		return "stats=unreported"
@@ -206,6 +245,11 @@ func (h HostReading) Fields() string {
 		fmt.Fprintf(&b, "load=%.2f,%.2f,%.2f(%dcpu)%s", l[0], l[1], l[2], h.CPUs(), warnMark(h.LoadHigh()))
 	} else {
 		fmt.Fprintf(&b, "load=n/a(%dcpu)", h.CPUs())
+	}
+	if u, ok := h.CPUUsage(); ok {
+		fmt.Fprintf(&b, " cpu=%d%%(max %d%%)", u.Avg, u.Max)
+	} else {
+		b.WriteString(" cpu=n/a")
 	}
 	if t, a, ok := h.Mem(); ok {
 		fmt.Fprintf(&b, " mem=%d%%%s(%s/%s)", usedPct(t, a), warnMark(h.MemLow()), compactBytes(t-min(a, t)), compactBytes(t))
@@ -234,11 +278,12 @@ func (h HostReading) Fields() string {
 	return b.String()
 }
 
-// Cell is the TUI table form, load1/CPUs then memory, disk and temp dir USED
-// percent, a crossed threshold marked "!", "-" for a value not reported,
-// "stale " first so a narrowed column keeps it:
+// Cell is the TUI table form, load1/CPUs, the CPUs' average and busiest busy
+// percent, then memory, disk and temp dir USED percent, a crossed threshold
+// marked "!", "-" for a value not reported, "stale " first so a narrowed
+// column keeps it:
 //
-//	1.20/8 87% 74% 64%!
+//	1.20/8 23/100% 87% 74% 64%!
 func (h HostReading) Cell() string {
 	if !h.Reported() {
 		return "unreported"
@@ -251,6 +296,11 @@ func (h HostReading) Cell() string {
 		fmt.Fprintf(&b, "%.2f%s/%d", l[0], warnMark(h.LoadHigh()), h.CPUs())
 	} else {
 		fmt.Fprintf(&b, "-/%d", h.CPUs())
+	}
+	if u, ok := h.CPUUsage(); ok {
+		fmt.Fprintf(&b, " %d/%d%%", u.Avg, u.Max)
+	} else {
+		b.WriteString(" -")
 	}
 	if p, ok := h.MemUsedPct(); ok {
 		fmt.Fprintf(&b, " %d%%%s", p, warnMark(h.MemLow()))
@@ -271,9 +321,9 @@ func (h HostReading) Cell() string {
 }
 
 // HostCellTitle is the TUI column header the Cell values sit under. As wide
-// as the common value ("1.20/8 87% 74% 64%" is 18), because the TUI's column
-// fitting never shrinks a column below its header.
-const HostCellTitle = "Load Mem% Disk% Tmp%"
+// as the common value ("1.20/8 23/100% 87% 74% 64%" is 26), because the TUI's
+// column fitting never shrinks a column below its header.
+const HostCellTitle = "Load CPU/max Mem% Disk% Tmp%"
 
 // DetailLines is the long form for a detail view, one "label: value" per
 // line, labels unpadded (the caller aligns them). disk names what it measured:
@@ -296,6 +346,12 @@ func (h HostReading) DetailLines(diskWhat string) [][2]string {
 		out = append(out, [2]string{"load", v})
 	} else {
 		out = append(out, [2]string{"load", fmt.Sprintf("n/a (this OS reports no load average); %d CPUs", h.CPUs())})
+	}
+	if u, ok := h.CPUUsage(); ok {
+		out = append(out, [2]string{"cpu", fmt.Sprintf("%d%% busy on average, the busiest cpu%d at %d%%, over the %s before the reading", u.Avg, u.Busiest, u.Max, compactDuration(u.Interval.Round(time.Second)))})
+		out = append(out, cpuLines(u.PerCPU)...)
+	} else {
+		out = append(out, [2]string{"cpu", "n/a (none until a second reading, or not reported by this OS, runner or server)"})
 	}
 	if t, a, ok := h.Mem(); ok {
 		v := fmt.Sprintf("%s of %s used (%d%%), %s available", compactBytes(t-min(a, t)), compactBytes(t), usedPct(t, a), compactBytes(a))
@@ -335,6 +391,28 @@ func (h HostReading) DetailLines(diskWhat string) [][2]string {
 		out = append(out, [2]string{"uptime", compactDuration(up)})
 	} else {
 		out = append(out, [2]string{"uptime", "n/a"})
+	}
+	return out
+}
+
+// cpusPerLine keeps a detail line inside a narrow popup.
+const cpusPerLine = 8
+
+// cpuLines is every CPU's percent, cpusPerLine to a line labelled with the
+// range it covers: {"cpu0-7", "  5%  12% 100% ..."}.
+func cpuLines(per []uint8) [][2]string {
+	var out [][2]string
+	for from := 0; from < len(per); from += cpusPerLine {
+		to := min(from+cpusPerLine, len(per))
+		label := fmt.Sprintf("cpu%d-%d", from, to-1)
+		if to-1 == from {
+			label = fmt.Sprintf("cpu%d", from)
+		}
+		cells := make([]string, 0, cpusPerLine)
+		for _, p := range per[from:to] {
+			cells = append(cells, fmt.Sprintf("%3d%%", p))
+		}
+		out = append(out, [2]string{label, strings.Join(cells, " ")})
 	}
 	return out
 }
@@ -394,24 +472,30 @@ func compactDuration(d time.Duration) string {
 // and the thresholds as the human forms judge them. The whole object is null
 // when there is no reading.
 type HostStatsJSON struct {
-	CPUCount     int      `json:"cpu_count"`
-	Load1        *float64 `json:"load1"`
-	Load5        *float64 `json:"load5"`
-	Load15       *float64 `json:"load15"`
-	MemTotal     *uint64  `json:"mem_total"`
-	MemAvailable *uint64  `json:"mem_available"`
-	DiskTotal    *uint64  `json:"disk_total"`
-	DiskFree     *uint64  `json:"disk_free"`
-	TmpTotal     *uint64  `json:"tmp_total"`
-	TmpFree      *uint64  `json:"tmp_free"`
-	TmpRAM       *bool    `json:"tmp_ram"`
-	UptimeS      *uint64  `json:"uptime_s"`
-	AgeMs        int64    `json:"age_ms"`
-	Stale        bool     `json:"stale"`
-	LoadHigh     bool     `json:"load_high"`
-	MemLow       bool     `json:"mem_low"`
-	DiskLow      bool     `json:"disk_low"`
-	TmpHigh      bool     `json:"tmp_high"`
+	CPUCount int      `json:"cpu_count"`
+	Load1    *float64 `json:"load1"`
+	Load5    *float64 `json:"load5"`
+	Load15   *float64 `json:"load15"`
+	// Whole percents, busy over cpu_interval_ms: the average, the busiest and
+	// each logical CPU.
+	CPUPercent    *int    `json:"cpu_percent"`
+	CPUMaxPercent *int    `json:"cpu_max_percent"`
+	CPUPerCore    []int   `json:"cpu_per_core"`
+	CPUIntervalMs *int64  `json:"cpu_interval_ms"`
+	MemTotal      *uint64 `json:"mem_total"`
+	MemAvailable  *uint64 `json:"mem_available"`
+	DiskTotal     *uint64 `json:"disk_total"`
+	DiskFree      *uint64 `json:"disk_free"`
+	TmpTotal      *uint64 `json:"tmp_total"`
+	TmpFree       *uint64 `json:"tmp_free"`
+	TmpRAM        *bool   `json:"tmp_ram"`
+	UptimeS       *uint64 `json:"uptime_s"`
+	AgeMs         int64   `json:"age_ms"`
+	Stale         bool    `json:"stale"`
+	LoadHigh      bool    `json:"load_high"`
+	MemLow        bool    `json:"mem_low"`
+	DiskLow       bool    `json:"disk_low"`
+	TmpHigh       bool    `json:"tmp_high"`
 }
 
 // JSON is h as HostStatsJSON; nil when there is no reading.
@@ -430,6 +514,15 @@ func (h HostReading) JSON() *HostStatsJSON {
 	}
 	if l, ok := h.Load(); ok {
 		j.Load1, j.Load5, j.Load15 = &l[0], &l[1], &l[2]
+	}
+	if u, ok := h.CPUUsage(); ok {
+		// []int: encoding/json writes a []uint8 as base64.
+		per := make([]int, len(u.PerCPU))
+		for i, p := range u.PerCPU {
+			per[i] = int(p)
+		}
+		ms := u.Interval.Milliseconds()
+		j.CPUPercent, j.CPUMaxPercent, j.CPUPerCore, j.CPUIntervalMs = &u.Avg, &u.Max, per, &ms
 	}
 	if t, a, ok := h.Mem(); ok {
 		j.MemTotal, j.MemAvailable = &t, &a
@@ -459,17 +552,23 @@ type HostGauge struct {
 	Present bool
 }
 
-// Gauges is load, memory, disk and the temp dir as bars. Load fills against
-// twice the CPUs, the point where it warns; memory, disk and the temp dir fill
+// Gauges is load, CPU, memory, disk and the temp dir as bars. Load fills
+// against twice the CPUs, the point where it warns; CPU to the average over
+// the logical CPUs, with the busiest in its text, and never warns; memory, disk and the temp dir fill
 // to their used share and warn past 90% (the temp dir also when it is memory
 // holding over a quarter of the machine's, TmpHigh).
 func (h HostReading) Gauges() []HostGauge {
-	out := make([]HostGauge, 0, 4)
+	out := make([]HostGauge, 0, 5)
 	if l, ok := h.Load(); ok && h.CPUs() > 0 {
 		fill := int(l[0] * 100 / (2 * float64(h.CPUs())))
 		out = append(out, HostGauge{Name: "load", Text: fmt.Sprintf("%.2f/%d cpu", l[0], h.CPUs()), Fill: min(fill, 100), Warn: h.LoadHigh(), Present: true})
 	} else {
 		out = append(out, HostGauge{Name: "load", Text: fmt.Sprintf("n/a (%d cpu)", h.CPUs())})
+	}
+	if u, ok := h.CPUUsage(); ok {
+		out = append(out, HostGauge{Name: "cpu", Text: fmt.Sprintf("%d%% (max %d%%)", u.Avg, u.Max), Fill: u.Avg, Present: true})
+	} else {
+		out = append(out, HostGauge{Name: "cpu", Text: "n/a"})
 	}
 	if t, a, ok := h.Mem(); ok {
 		p := usedPct(t, a)
