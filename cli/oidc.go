@@ -291,6 +291,9 @@ func OIDCSetWith(ctx context.Context, c *Client, a verb.OIDCSetAction, out io.Wr
 		return err
 	}
 	OIDCConfigText(out, b)
+	if a.PublicURL != "" {
+		fmt.Fprintln(out, "an invitation link names the address it was made with: after a change of address, user invite makes a new one")
+	}
 	return nil
 }
 

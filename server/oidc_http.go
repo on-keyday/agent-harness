@@ -40,7 +40,7 @@ var oidcWeb embed.FS
 var oidcPage = template.Must(template.ParseFS(oidcWeb, "oidcweb/page.html"))
 
 const (
-	oidcCookie       = "harness_oidc"
+	oidcCookie       = "harness_oidc_" // and the attempt's state: one browser may have several under way
 	oidcAttemptTTL   = 10 * time.Minute
 	oidcMaxBody      = 8 << 10
 	oidcMaxCodes     = 64
@@ -62,6 +62,7 @@ type oidcAttempt struct {
 	Pub                    string // hex
 	Mode                   string
 	Invite                 string
+	PublicURL              string // the redirect URI the provider was given is under it
 	Expires                time.Time
 }
 
@@ -272,18 +273,18 @@ func (h *oidcHTTP) start(w http.ResponseWriter, r *http.Request, st oidcState) {
 		return
 	}
 	a := oidcAttempt{State: state, Nonce: nonce, Provider: p.Name, Revision: p.Revision,
-		Pub: hex.EncodeToString(pub[:]), Mode: req.Mode, Invite: req.Invite, Expires: h.now().Add(oidcAttemptTTL)}
+		Pub: hex.EncodeToString(pub[:]), Mode: req.Mode, Invite: req.Invite, PublicURL: st.PublicURL, Expires: h.now().Add(oidcAttemptTTL)}
 	opts := []oauth2.AuthCodeOption{oidc.Nonce(nonce)}
 	if client.pkce {
 		a.Verifier = oauth2.GenerateVerifier()
 		opts = append(opts, oauth2.S256ChallengeOption(a.Verifier))
 	}
-	h.setCookie(w, st, h.sealAttempt(a), int(oidcAttemptTTL/time.Second))
+	h.setCookie(w, st, state, h.sealAttempt(a), int(oidcAttemptTTL/time.Second))
 	writeOIDCJSON(w, http.StatusOK, map[string]string{"url": h.oauth(p, client, st).AuthCodeURL(state, opts...)})
 }
 
-func (h *oidcHTTP) setCookie(w http.ResponseWriter, st oidcState, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: oidcCookie, Value: value, Path: "/oidc/", MaxAge: maxAge,
+func (h *oidcHTTP) setCookie(w http.ResponseWriter, st oidcState, state, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: oidcCookie + state, Value: value, Path: "/oidc/", MaxAge: maxAge,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(st.PublicURL, "https://")})
 }
 
@@ -292,8 +293,8 @@ func (h *oidcHTTP) sealAttempt(a oidcAttempt) string {
 	return base64.RawURLEncoding.EncodeToString(h.seal.Seal(nil, nil, b, []byte(oidcCookie)))
 }
 
-func (h *oidcHTTP) openAttempt(r *http.Request) (a oidcAttempt, ok bool) {
-	c, err := r.Cookie(oidcCookie)
+func (h *oidcHTTP) openAttempt(r *http.Request, state string) (a oidcAttempt, ok bool) {
+	c, err := r.Cookie(oidcCookie + state)
 	if err != nil {
 		return a, false
 	}
@@ -363,13 +364,14 @@ func discoverOIDC(hc *http.Client, p OIDCProvider) (oidcProviderClient, error) {
 const oidcNotLinked = "No user of this harness is linked to that account. Ask the operator for an invitation."
 
 func (h *oidcHTTP) callback(w http.ResponseWriter, r *http.Request, st oidcState) {
-	a, ok := h.openAttempt(r)
-	h.setCookie(w, st, "", -1)
 	q := r.URL.Query()
+	a, ok := h.openAttempt(r, q.Get("state"))
+	// The name is not sealed, so the state inside is what counts.
 	if !ok || subtle.ConstantTimeCompare([]byte(a.State), []byte(q.Get("state"))) != 1 {
 		h.problem(w, http.StatusBadRequest, "This login was not started in this browser, or it took too long. Start it again.")
 		return
 	}
+	h.setCookie(w, st, a.State, "", -1)
 	// Each callback makes this server ask the provider with its client secret.
 	if !h.allow(&h.backs, r) {
 		h.problem(w, http.StatusTooManyRequests, "Too many logins at once. Start it again in a minute.")
@@ -380,8 +382,8 @@ func (h *oidcHTTP) callback(w http.ResponseWriter, r *http.Request, st oidcState
 		return
 	}
 	i := slices.IndexFunc(st.Providers, func(p OIDCProvider) bool { return p.Name == a.Provider && p.Revision == a.Revision })
-	if i < 0 {
-		h.problem(w, http.StatusConflict, "The identity provider's configuration changed meanwhile. Start the login again.")
+	if i < 0 || a.PublicURL != st.PublicURL {
+		h.problem(w, http.StatusConflict, "The login configuration of this server changed meanwhile. Start the login again.")
 		return
 	}
 	p := st.Providers[i]
@@ -555,21 +557,16 @@ func (h *oidcHTTP) finish(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *oidcHTTP) logIn(c oidcCode, now time.Time) (user string, expires time.Time, err error) {
-	// All of it may have changed since the callback looked. The provider first:
-	// an invitation is not to be used up on one that is gone.
-	st := h.store.snapshot()
-	if !slices.ContainsFunc(st.Providers, func(p OIDCProvider) bool { return p.Name == c.provider && p.Revision == c.revision }) {
-		return "", expires, errors.New("the identity provider's configuration changed meanwhile; start the login again")
-	}
+	// All of it may have changed since the callback looked.
 	if user, err = h.store.WouldIdentify(c.issuer, c.subject, c.email, c.invite, now); err != nil {
 		return "", expires, err
 	}
 	if !h.userLive(user) {
 		return "", expires, errors.New("this user is disabled")
 	}
-	if user, err = h.store.Identify(c.issuer, c.subject, c.email, c.invite, now); err != nil {
-		return "", expires, err
+	expires, err = h.store.LogIn(user, c, now)
+	if errors.Is(err, ErrNoProvider) {
+		err = errors.New("the identity provider's configuration changed meanwhile; start the login again")
 	}
-	expires, err = h.store.AddLogin(user, c.provider, c.revision, c.subject, c.pub, c.surface, now)
 	return user, expires, err
 }

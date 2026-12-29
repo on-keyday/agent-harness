@@ -81,7 +81,8 @@ name.
 **The invitation** works once, for 24 hours. Whoever opens it first and logs in
 becomes that user, so send it as you would a password. In a terminal,
 `harness-cli login -` asks for the link, which keeps it out of the shell's
-history. An account that no invitation linked is refused.
+history. An account that no invitation linked is refused. The link names the public
+URL it was made with, so after changing that, `user invite` again.
 
 **A login lasts 7 days**, then the person logs in again. `oidc set --login-ttl
 12h` changes that, from `5m` to `90d`. A shorter time also cuts the logins there

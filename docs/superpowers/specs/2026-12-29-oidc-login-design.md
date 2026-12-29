@@ -147,8 +147,9 @@ identity, and so become any user; no capability grants that.
 - `provider set` runs discovery and refuses a provider whose document is missing
   or names another issuer; `--no-check` stores it anyway. Later, an unreachable
   IdP stops new logins through it and nothing else.
-- A login in progress when its provider changes is refused, and is started
-  again.
+- A login in progress when its provider or the public URL changes is refused with
+  that reason, and is started again. An invitation link names the public URL it was
+  made with, so a change of that needs new invitations.
 
 An IdP works if it has a discovery document whose `issuer` equals the configured
 one, the authorization code flow, `nonce`, and an asymmetric signing algorithm.
@@ -239,7 +240,8 @@ unlink` and invites again.
 2. The server answers with the IdP's authorization URL and sets a cookie holding
    `state`, `nonce`, the PKCE verifier and the request. The cookie is encrypted
    and authenticated with a key made at startup, `HttpOnly`, `SameSite=Lax`,
-   `Secure` (except on loopback), limited to `/oidc/`, valid for 10 minutes. The
+   `Secure` (except on loopback), limited to `/oidc/`, valid for 10 minutes. Its
+   name ends in `state`, so several logins can be under way in one browser. The
    server keeps nothing for an unfinished login, so starting many costs it no
    memory.
 3. The IdP redirects to `/oidc/callback`. The server checks `state` against the
@@ -252,8 +254,9 @@ unlink` and invites again.
    discarded. A callback is accepted once.
 5. The client that started the login sends the code to `POST /oidc/finish`, signed
    with its key (over `agent-harness login-finish v1\0` and the code). Only now is
-   the identity linked, the invitation used up and the key made valid. Provider,
-   user and invitation are checked again.
+   the identity linked, the invitation used up and the key made valid, in one
+   write: a refused login uses up no invitation. Provider, user and invitation are
+   checked again.
 
 The code and the signature carry the security of the flow, not the cookie. The
 cookie proves that the server made the attempt, not that this browser asked for
@@ -330,8 +333,9 @@ A user may list and end their own logins. The other verbs are the operator's.
 - Codes, secrets, cookies and tokens are never logged.
 
 Behind a proxy every request has the proxy's address, so the limit per address
-holds for everybody together: 10 logins a minute. Somebody can use it up and block
-logins; existing logins and key logins are unaffected.
+holds for everybody together: 10 logins a minute. Somebody can use it up, by starts
+or by finishes, which need no cookie, and block new logins; existing logins and key
+logins are unaffected.
 
 ## 9. Stored data and version skew
 

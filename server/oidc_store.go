@@ -43,7 +43,7 @@ var (
 	ErrNotLinked      = errors.New("no user is linked to this identity")
 	ErrInviteInvalid  = errors.New("the invitation is used, replaced or expired")
 	ErrLinkedToOther  = errors.New("this identity belongs to another user")
-	ErrTooManyLogins  = fmt.Errorf("the user has %d logins already; end one first", maxLoginsPerUser)
+	ErrTooManyLogins  = fmt.Errorf("the user has %d logins already; end one first (harness-cli user logins lists them; the operator can too)", maxLoginsPerUser)
 	ErrNoLogin        = errors.New("no such login")
 	ErrNoLink         = errors.New("the user has no link to that issuer")
 	oidcProviderName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -482,40 +482,63 @@ func (s *oidcState) identify(issuer, subject, email, invite string, now time.Tim
 // The link and the provider's revision are read again here: both may have
 // changed since the identity was verified.
 func (o *OIDCStore) AddLogin(user string, provider string, revision uint64, subject string, pub [32]byte, surface protocol.ClientSurface, now time.Time) (time.Time, error) {
+	var expiresAt time.Time
+	err := o.update(func(s *oidcState) (err error) {
+		expiresAt, err = s.addLogin(user, provider, revision, subject, pub, surface, now)
+		return err
+	})
+	return expiresAt, err
+}
+
+// LogIn is Identify and AddLogin as one change: a login that is refused uses up
+// no invitation and links nothing. user is who WouldIdentify said it is.
+func (o *OIDCStore) LogIn(user string, c oidcCode, now time.Time) (time.Time, error) {
+	var expiresAt time.Time
+	err := o.update(func(s *oidcState) error {
+		got, err := s.identify(c.issuer, c.subject, c.email, c.invite, now)
+		if err != nil {
+			return err
+		}
+		if got != user {
+			return ErrNotLinked
+		}
+		expiresAt, err = s.addLogin(user, c.provider, c.revision, c.subject, c.pub, c.surface, now)
+		return err
+	})
+	return expiresAt, err
+}
+
+func (s *oidcState) addLogin(user string, provider string, revision uint64, subject string, pub [32]byte, surface protocol.ClientSurface, now time.Time) (expiresAt time.Time, err error) {
 	if !credentialKeyUsable(pub) {
-		return time.Time{}, errors.New("not a usable Ed25519 public key")
+		return expiresAt, errors.New("not a usable Ed25519 public key")
 	}
 	// Without the monotonic reading, which stands still while the host is
 	// suspended: a login ends by the clock on the wall.
 	now = now.Round(0)
-	var expiresAt time.Time
-	err := o.update(func(s *oidcState) error {
-		i := slices.IndexFunc(s.Providers, func(p OIDCProvider) bool { return p.Name == provider && p.Revision == revision })
-		if i < 0 {
-			return ErrNoProvider
+	i := slices.IndexFunc(s.Providers, func(p OIDCProvider) bool { return p.Name == provider && p.Revision == revision })
+	if i < 0 {
+		return expiresAt, ErrNoProvider
+	}
+	issuer := s.Providers[i].Issuer
+	if link := s.linkOf(issuer, subject); link == nil || link.User != user {
+		return expiresAt, ErrNotLinked
+	}
+	s.Logins = slices.DeleteFunc(s.Logins, func(l oidcLogin) bool { return !s.valid(l, now) })
+	key, held := hex.EncodeToString(pub[:]), 0
+	for _, l := range s.Logins {
+		if l.Key == key {
+			return expiresAt, errors.New("the key is in use already")
 		}
-		issuer := s.Providers[i].Issuer
-		if link := s.linkOf(issuer, subject); link == nil || link.User != user {
-			return ErrNotLinked
+		if l.User == user {
+			held++
 		}
-		s.Logins = slices.DeleteFunc(s.Logins, func(l oidcLogin) bool { return !s.valid(l, now) })
-		key, held := hex.EncodeToString(pub[:]), 0
-		for _, l := range s.Logins {
-			if l.Key == key {
-				return errors.New("the key is in use already")
-			}
-			if l.User == user {
-				held++
-			}
-		}
-		if held >= maxLoginsPerUser {
-			return ErrTooManyLogins
-		}
-		expiresAt = now.Add(s.ttl())
-		s.Logins = append(s.Logins, oidcLogin{Key: key, User: user, Issuer: issuer, Subject: subject, Surface: surface, CreatedAt: now, ExpiresAt: expiresAt})
-		return nil
-	})
-	return expiresAt, err
+	}
+	if held >= maxLoginsPerUser {
+		return expiresAt, ErrTooManyLogins
+	}
+	expiresAt = now.Add(s.ttl())
+	s.Logins = append(s.Logins, oidcLogin{Key: key, User: user, Issuer: issuer, Subject: subject, Surface: surface, CreatedAt: now, ExpiresAt: expiresAt})
+	return expiresAt, nil
 }
 
 // LoginValid reports whether pub is a login key of user that works at now. That

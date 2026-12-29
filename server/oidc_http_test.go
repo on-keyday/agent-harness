@@ -375,6 +375,74 @@ func TestOIDCPlantedCookieLinksNobodyAndLogsNobodyIn(t *testing.T) {
 	}
 }
 
+// A terminal's link and the WebUI, or two tabs, in one browser: the later one
+// does not take the earlier one's place.
+func TestOIDCTwoLoginsAtOnceInOneBrowser(t *testing.T) {
+	f := newOIDCFixture(t)
+	f.configure("a", newTestIdP(t, jose.RS256, "", "", true))
+	_, err := f.o.Identify(f.o.snapshot().Providers[0].Issuer, "s1", "", f.invite(userA), time.Now())
+	must(t, err)
+	c := browser()
+	var urls []string
+	var keys []ed25519.PrivateKey
+	for _, mode := range []string{oidcModeCode, oidcModePage} {
+		pub, key, _ := edKey(t)
+		_, a := f.post(c, "/oidc/start", f.srv.URL, map[string]string{"provider": "a", "pubkey": hex.EncodeToString(pub), "mode": mode})
+		urls, keys = append(urls, a["url"]), append(keys, key)
+	}
+	at, _ := url.Parse(f.srv.URL + "/oidc/")
+	for i, u := range urls {
+		resp, page := f.visit(c, u)
+		code := pageCode(resp)
+		if m := codeRE.FindStringSubmatch(page); m != nil {
+			code = m[1]
+		}
+		if st, a := f.finish(code, keys[i]); st != http.StatusOK {
+			t.Errorf("login %d: callback %d, finish %d %v", i, resp.StatusCode, st, a)
+		}
+		if left := len(c.Jar.Cookies(at)); left != len(urls)-1-i {
+			t.Errorf("after login %d the browser keeps %d cookies", i, left)
+		}
+	}
+}
+
+func TestOIDCPublicURLChangedMeanwhileSaysSo(t *testing.T) {
+	f := newOIDCFixture(t)
+	f.configure("a", newTestIdP(t, jose.RS256, "", "", true))
+	pub, _, _ := edKey(t)
+	c := browser()
+	_, a := f.post(c, "/oidc/start", f.srv.URL, map[string]string{"provider": "a", "pubkey": hex.EncodeToString(pub), "mode": oidcModePage})
+	other := "http://localhost:1"
+	must(t, f.o.SetServer(&other, nil))
+	// The provider still sends the browser to the address it was given.
+	resp, body := f.visit(c, a["url"])
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "changed meanwhile") {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+}
+
+func TestOIDCRefusedLoginKeepsTheInvitation(t *testing.T) {
+	f := newOIDCFixture(t)
+	p := newTestIdP(t, jose.RS256, "", "", true)
+	f.configure("a", p)
+	prov := f.o.snapshot().Providers[0]
+	_, err := f.o.Identify(prov.Issuer, "another", "", f.invite(userA), time.Now())
+	must(t, err)
+	for range maxLoginsPerUser {
+		_, _, k := edKey(t)
+		_, err := f.o.AddLogin(userA, "a", prov.Revision, "another", k, 0, time.Now())
+		must(t, err)
+	}
+	pub, key, _ := edKey(t)
+	resp, _ := f.run(browser(), "a", oidcModePage, f.invite(userA), pub)
+	if st, a := f.finish(pageCode(resp), key); st != http.StatusForbidden || !strings.Contains(a["error"], "logins already") {
+		t.Fatalf("one login too many: %d %v", st, a)
+	}
+	if st := f.o.snapshot(); len(st.Invites) != 1 || len(st.Links) != 1 {
+		t.Fatalf("invitations %d, links %d", len(st.Invites), len(st.Links))
+	}
+}
+
 func TestOIDCCallbacksAreLimited(t *testing.T) {
 	f := newOIDCFixture(t)
 	f.configure("a", newTestIdP(t, jose.RS256, "", "", true))
