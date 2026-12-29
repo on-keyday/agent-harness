@@ -393,3 +393,31 @@ func TestADisabledUserIsEnabledWithTheKeyTheyHad(t *testing.T) {
 		t.Error("carol's login does not work, or the zero key does")
 	}
 }
+
+// A login past its end closes the connection open on it, with nothing asked of
+// the server, and its key connects no more.
+func TestLoginExpiryClosesItsConnection(t *testing.T) {
+	ctx, e := startPubsubAuthzServer(t)
+	// A user has a key of their own too; the login's end leaves that one.
+	_, own := newCredentialKey(t)
+	id, err := e.s.Tasks().CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{}, own, "alice")
+	must(t, err)
+	o := e.s.cfg.OIDC
+	p := provider(t, o, "a", "https://a.example")
+	made := time.Now().Add(3*time.Second - loginTTLDefault)
+	inv, _, err := o.Invite(id, time.Now())
+	must(t, err)
+	_, err = o.Identify(p.Issuer, "s1", "x@example.com", inv, time.Now())
+	must(t, err)
+	priv, k := newCredentialKey(t)
+	_, err = o.AddLogin(id, p.Name, p.Revision, "s1", k, protocol.ClientSurface_Cli, made)
+	must(t, err)
+	c := e.dialCredential(ctx, t, taskIDFromHex(id), priv)
+	if c.status != protocol.PskAuthStatus_Ok {
+		t.Fatalf("a login before its end: %v", c.status)
+	}
+	wantClosed(t, c, 8*time.Second, "the login ended")
+	if again := e.dialCredential(ctx, t, taskIDFromHex(id), priv); again.status == protocol.PskAuthStatus_Ok {
+		t.Error("an expired login connected")
+	}
+}

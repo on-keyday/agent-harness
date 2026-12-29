@@ -241,3 +241,22 @@ func TestOIDCStoreSurvivesARestart(t *testing.T) {
 		t.Fatalf("the invitation was lost: %q, %v", got, err)
 	}
 }
+
+// The watcher of ended logins may look only after a login was both made and
+// ended; the connection opened in between must still be closed.
+func TestOIDCLoginEndedBeforeItWasLookedAtIsReported(t *testing.T) {
+	o, _ := LoadOIDCStore("")
+	p, now := provider(t, o, "a", "https://a.example"), time.Now()
+	user := strings.Repeat("a1", 16)
+	if got := o.TakeEnded(now); len(got) != 0 {
+		t.Fatalf("ended with no login: %v", got)
+	}
+	login(t, o, user, p, "s1", now)
+	must(t, o.EndLogins(user))
+	if got := o.TakeEnded(now); len(got) != 1 || got[0] != user {
+		t.Errorf("TakeEnded = %v, want the user", got)
+	}
+	if got := o.TakeEnded(now); len(got) != 0 {
+		t.Errorf("reported twice: %v", got)
+	}
+}

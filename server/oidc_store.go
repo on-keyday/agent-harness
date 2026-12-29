@@ -142,7 +142,8 @@ type OIDCStore struct {
 	// OnChange runs after every write, outside the lock. Set before the store
 	// is shared.
 	OnChange func()
-	// watched is the logins that worked when TakeEnded last ran, key → user.
+	// watched is the logins that worked when TakeEnded last ran, and those
+	// recorded since, key → user.
 	watched map[string]string
 }
 
@@ -178,6 +179,13 @@ func (o *OIDCStore) update(f func(*oidcState) error) error {
 	}
 	if err == nil {
 		o.st = next
+		// Before TakeEnded next runs, a login may be made, used and ended.
+		for _, l := range next.Logins {
+			if o.watched == nil {
+				o.watched = map[string]string{}
+			}
+			o.watched[l.Key] = l.User
+		}
 	}
 	o.mu.Unlock()
 	if err == nil && o.OnChange != nil {
