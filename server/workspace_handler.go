@@ -12,8 +12,8 @@ import (
 // The workspace verbs (docs/superpowers/specs/2026-12-14-workspace-server-copy-design.md):
 // push, pull, list, rm, rename of the server-kept copies. The central gate has
 // already checked the bit (workspace_view for pull and list, workspace_edit
-// for the rest); no task scope applies (W3), so nothing is left to check here
-// but the request itself.
+// for the rest); no task scope applies (W3). What is left is whose copies the
+// caller reaches: its owner's, and no request can name another's.
 
 // workspaceBodyReadMax bounds a push's body stream: the text plus WorkspaceText's
 // u32 length.
@@ -107,6 +107,13 @@ func (h *TaskHandler) handleWorkspace(c *call) {
 		send(workspaceRefusal(protocol.WorkspaceStatus_InternalError, nil, "this server keeps no workspaces"))
 		return
 	}
+	owner, ok := who.Owner()
+	if !ok {
+		// Its record went away after the gate read it.
+		discardPayloadStreams(conn, req)
+		send(workspaceRefusal(protocol.WorkspaceStatus_InternalError, nil, "the caller's task is gone"))
+		return
+	}
 	switch kind {
 	case protocol.TaskControlKind_WorkspacePush:
 		r := req.WorkspacePush()
@@ -138,7 +145,7 @@ func (h *TaskHandler) handleWorkspace(c *call) {
 				send(workspaceRefusal(protocol.WorkspaceStatus_TooLong, nil, "the text is %d bytes (at most %d)", len(t.Text), protocol.WorkspaceTextMax))
 				return
 			}
-			send(workspaceAnswer(st.Push(name, string(t.Text), expected, force, workspaceActor(who))))
+			send(workspaceAnswer(st.Push(owner, name, string(t.Text), expected, force, workspaceActor(who))))
 		}()
 	case protocol.TaskControlKind_WorkspacePull:
 		r := req.WorkspacePull()
@@ -146,7 +153,7 @@ func (h *TaskHandler) handleWorkspace(c *call) {
 			empty()
 			return
 		}
-		cp, ok := st.Get(string(r.Name))
+		cp, ok := st.Get(owner, string(r.Name))
 		if !ok {
 			send(workspaceRefusal(protocol.WorkspaceStatus_NoSuchWorkspace, nil, ""))
 			return
@@ -160,7 +167,7 @@ func (h *TaskHandler) handleWorkspace(c *call) {
 		})
 	case protocol.TaskControlKind_WorkspaceList:
 		var body protocol.WorkspaceListBody
-		for _, cp := range st.List() {
+		for _, cp := range st.List(owner) {
 			body.Rows = append(body.Rows, workspaceRowOf(cp))
 		}
 		body.RowsLen = uint16(len(body.Rows))
@@ -173,13 +180,13 @@ func (h *TaskHandler) handleWorkspace(c *call) {
 			empty()
 			return
 		}
-		send(workspaceAnswer(st.Remove(string(r.Name))))
+		send(workspaceAnswer(st.Remove(owner, string(r.Name))))
 	case protocol.TaskControlKind_WorkspaceRename:
 		r := req.WorkspaceRename()
 		if r == nil {
 			empty()
 			return
 		}
-		send(workspaceAnswer(st.Rename(string(r.Name), string(r.NewName), workspaceActor(who))))
+		send(workspaceAnswer(st.Rename(owner, string(r.Name), string(r.NewName), workspaceActor(who))))
 	}
 }

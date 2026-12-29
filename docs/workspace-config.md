@@ -232,7 +232,9 @@ number by accident. `server-rev` is never sent; the server refuses a text that
 carries one.
 
 Reading needs `workspace_view`, writing `workspace_edit` — grantable bits, both
-held by the operator through `all`. A task's `harness-cli` reads no
+held by the operator through `all`. On a server with [users](users.md), the
+copies are per owner: a user, and the tasks they started, see and change that
+user's only, and the operator sees the operator's own only. A task's `harness-cli` reads no
 `.harness/config`, so in a task only `ls --server`, `show --server`, `rm
 --server` and `rename --server` do anything.
 

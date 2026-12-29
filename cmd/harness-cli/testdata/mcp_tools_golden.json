@@ -4885,7 +4885,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "forget a disabled user. Refused while a task or a schedule still belongs to it: prune the tasks and remove the schedules first. Operator only",
+    "description": "forget a disabled user. Refused while a task or a schedule still belongs to it: prune the tasks and remove the schedules first. Its workspace copies on the server are deleted with it. Operator only",
     "inputSchema": {
       "properties": {
         "user": {

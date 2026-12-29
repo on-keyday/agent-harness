@@ -2,8 +2,9 @@
 
 Date: 2026-12-29. Line references are to `main` at `69c2b8ce`.
 
-Status: stage 1 (§8) implemented 2026-12-29. Stage 2 is not started. Where the
-code differs from the text below, §12 says so.
+Status: stage 1 (§8) implemented 2026-12-29. Of stage 2, the workspace copies are
+implemented (§13); the rest is not started. Where the code differs from the text
+below, §12 and §13 say so.
 
 Takes up `docs/backlog.md`, "Multi-tenancy: agent clusters that do not
 interfere", in a narrower form: the unit of separation is a person.
@@ -341,3 +342,26 @@ Where this differs from the sections above, this is what the code does.
   would only have fixed them before their design was tried.
 - **Non-goals: OIDC** was asked for on 2026-12-29 as an optional login. It gets
   a design of its own; nothing here depends on it.
+
+## 13. Amendment 2026-12-29: workspace copies per owner (from stage 2)
+
+Decided by: operator, 2026-12-29 (each user has their own copies and may hold the
+two bits). The rows below are this spec's.
+
+- **Key.** A copy is found by (owner, name). The owner comes from the caller's
+  own record, never from the request, so no wire format changes and a request
+  cannot name another owner. A caller without a live record is refused.
+- **Bits.** `workspace_view` and `workspace_edit` leave §4.2's never-held list,
+  and a new user holds them. A user added earlier keeps the grant they have;
+  `caps set` adds the bits. `board_persist` stays never held.
+- **The operator sees the operator's own copies only**, unlike tasks. A list
+  that mixed owners would need the owner in every request, because names repeat
+  across owners. Not built until somebody needs it.
+- **Limit.** 256 copies per owner, so one user cannot use up another's.
+- **File.** `workspaces.json` gains `owner` per copy. It is written as version 1
+  while every copy is the operator's, and as version 2 otherwise. An older server
+  refuses version 2; reading it as version 1 would hand users' copies to the
+  operator, and two owners' equal names would collide.
+- **`user rm` deletes the user's copies.** Nothing sweeps copies of unknown
+  owners at start: a user's row lost from the WAL would then lose the copies for
+  good.

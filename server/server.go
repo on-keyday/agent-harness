@@ -436,6 +436,7 @@ func New(cfg Config) *Server {
 			users := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !s.tasks.IsUser(id) })
 			removed, skippedActive, skippedMissing = s.tasks.PruneByIDs(allowed, ids)
 			s.forgetPrunedUsers(users)
+			s.forgetWorkspacesOf(users)
 			return removed, skippedActive + kept, skippedMissing
 		},
 		// The undo half of PruneFn. It re-reads the WAL from disk each time

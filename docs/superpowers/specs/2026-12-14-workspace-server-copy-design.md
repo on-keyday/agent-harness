@@ -44,7 +44,7 @@ OUT:
 | W0 | Local file stays authoritative; add push / pull / `ls --server` / `rm --server` and rename; apply reads the local file only | operator (proposal 0, 2026-12-14) |
 | W1 | The collision rules: push refuses when the rev it last pulled or pushed differs from the server's, `--force` overwrites; pull refuses when a local block of that name exists with different content, `--force` replaces, `--as OTHER` imports under another name; `rename OLD NEW` locally and `rename --server` (refused when NEW exists); a refusal names the other side's task count and last update | operator (proposal 0, 2026-12-14) |
 | W2 | **Unit and name (issue question 1)**: one copy per workspace, keyed by its `[workspace NAME]` name. The stored text is that workspace's block exactly as `workspace show NAME` prints it | proposed, not operator-decided |
-| W3 | **Whose (issue question 2)**: one namespace per server, shared by every principal that holds the bit. Two new grantable bits, `workspace_view` (list, show, pull) and `workspace_edit` (push, rm, rename); neither is in a task's default grant, the operator holds both through `all`. No task scope | operator (2026-12-14) |
+| W3 | **Whose (issue question 2)**: one namespace per server, shared by every principal that holds the bit. Two new grantable bits, `workspace_view` (list, show, pull) and `workspace_edit` (push, rm, rename); neither is in a task's default grant, the operator holds both through `all`. No task scope. **One namespace per owner since Amendment 2** | operator (2026-12-14) |
 | W4 | **Persistence (issue question 3)**: `<data-dir>/workspaces.json`, rewritten whole and atomically, outside the WAL — the schedules / issues pattern. No `--data-dir`: memory only, with a logged warning. A file that does not parse stops the server from starting | proposed, not operator-decided |
 | W5 | **Collision (issue question 4)**: a server-wide revision counter. Every push and every server rename takes the next value; the server checks the rev a push expects under its lock, so two PCs cannot both pass | proposed, not operator-decided |
 | W6 | The client records the rev it last pulled or pushed as a `server-rev` key in `[workspace NAME]` | proposed, not operator-decided |
@@ -505,4 +505,13 @@ form breaks disables Save and says why, it is not dropped; 34 / 34a see 32;
 35 done — `docs/workspace-config.md`; 36 n/a; 37 done — this amendment; 38 n/a;
 39 done — the Surfaces table's WebUI rows were updated and checked against the
 code above.
+
+## Amendment 2 (2026-12-29) — one namespace per owner
+
+Decided by: operator, 2026-12-29. Replaces W3's "one namespace per server" and
+W9's 256 copies per server (now per owner), and changes W4's file (`owner` per
+copy, version 2 once a user has one). The bits, the verbs, the wire and the
+revision counter, which stays server-wide, are as they were. Without users
+nothing changes. The rules and their reasons are in
+`2026-12-29-users-design.md` §13.
 

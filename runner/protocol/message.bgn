@@ -6765,7 +6765,8 @@ enum Capability:
     # `show --server`, `pull`); workspace_edit stores, removes and renames one
     # (`push`, `rm --server`, `rename --server`). Independent: edit alone may
     # push but not read back. A copy holds task ids, server addresses and repo
-    # paths, no secret; no task scope applies, the bit is the whole gate.
+    # paths, no secret; no task scope applies. The bits reach the copies of the
+    # caller's owner: the operator's, or one user's.
     # Default-off, appended.
     workspace_view = 0x10000000000, "workspace_view"
     workspace_edit = 0x20000000000, "workspace_edit"
@@ -9578,7 +9579,7 @@ format HostLogResult:
     message        :[message_len]u8
 
 # --- server-kept workspace copies (docs/superpowers/specs/2026-12-14-workspace-server-copy-design.md) ---
-# The server keeps, per name, the text of one workspace as `workspace show NAME`
+# The server keeps, per owner and name, the text of one workspace as `workspace show NAME`
 # prints it (the .harness/config line format), checked with that file's parser
 # when stored. Every push and every rename takes the next value of a
 # server-wide revision counter, so a rev is never reused for another text.
@@ -9591,7 +9592,7 @@ enum WorkspaceStatus:
     rev_mismatch        # push whose expected_rev is not the copy's rev (0 = no copy); row is the copy, absent when there is none
     bad_text            # a text that does not parse, is not exactly one workspace named as the request, or carries server-rev; or a bad name
     too_long            # a text over protocol.WorkspaceTextMax bytes
-    too_many            # the server keeps protocol.WorkspaceCopiesMax copies already
+    too_many            # the server keeps protocol.WorkspaceCopiesMax copies of the caller's owner already
     internal_error
 
 # A workspace's text: the payload stream of a push, and part of a pull's answer.

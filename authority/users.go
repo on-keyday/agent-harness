@@ -9,12 +9,11 @@ import "github.com/on-keyday/agent-harness/runner/protocol"
 // UserMaskedCaps are the bits neither a user nor a task a user owns can hold.
 // Each acts on something that is not one owner's: every topic of the board, the
 // operator's name, the server itself, or which runners exist and whom they
-// serve. The workspace bits and board_persist are here until workspaces and
-// topics are kept per owner (stage 2).
+// serve. board_persist is here until topics are kept per owner (stage 2).
 const UserMaskedCaps = protocol.Capability_BoardObserve | protocol.Capability_BoardPurge | protocol.Capability_BoardSend |
 	protocol.Capability_HostLog | protocol.Capability_ServerMaint | protocol.Capability_ActionAdmin |
 	protocol.Capability_RunnerAdmin | protocol.Capability_RunnerEnroll | protocol.Capability_RunnerEdit | protocol.Capability_RunnerMaint |
-	protocol.Capability_WorkspaceView | protocol.Capability_WorkspaceEdit | protocol.Capability_BoardPersist
+	protocol.Capability_BoardPersist
 
 // UserDefaultCaps is what a user is added with when nothing narrower is asked.
 const UserDefaultCaps = protocol.Capability_All &^ UserMaskedCaps

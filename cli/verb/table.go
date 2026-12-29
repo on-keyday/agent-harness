@@ -4706,7 +4706,7 @@ var Verbs = []VerbSpec{
 		SurfaceNotes: userSecretNotes,
 		Notes: []string{
 			"add a person: a login of their own whose tasks, schedules and credentials belong to them, seeing only those. Operator only. NAME is lower-case letters, digits and hyphens, unique, not operator",
-			"it holds every capability a user may (not the board's operator bits, the server's, the runners', or the workspaces'); --caps narrows it, and --delegate-caps what its tasks may hand on (default: the same)",
+			"it holds every capability a user may (not the board's operator bits, the server's or the runners'); --caps narrows it, and --delegate-caps what its tasks may hand on (default: the same)",
 			"its tasks start only on a runner that serves it: runner enroll --serves NAME, or runner serves KEY NAME",
 			"best with --pubkey, from `credential keygen` on the person's own machine: then no secret passes through here, and the output names the `credential bind` they run. Without it the secret is handed over once",
 			"with an identity provider configured (oidc provider set), --invite adds them with no key at all: they open the link it prints and log in there",
@@ -4790,7 +4790,7 @@ var Verbs = []VerbSpec{
 			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
 		},
 		Notes: []string{
-			"forget a disabled user. Refused while a task or a schedule still belongs to it: prune the tasks and remove the schedules first. Operator only",
+			"forget a disabled user. Refused while a task or a schedule still belongs to it: prune the tasks and remove the schedules first. Its workspace copies on the server are deleted with it. Operator only",
 		},
 		Action:   "UserRmAction",
 		Args:     []Arg{{Name: "user", Type: ArgString, Field: "User"}},

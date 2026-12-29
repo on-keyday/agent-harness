@@ -25,20 +25,23 @@ import (
 
 // userObjects is one of everything a request can name, all one user's.
 type userObjects struct {
-	task     string
-	ended    string
-	pruned   string
-	schedule string
-	issue    string
-	archived string
-	exec     uint64
-	forward  uint64
-	watcher  uint64
-	topic    string
-	seq      uint64 // a message on topic
+	task      string
+	ended     string
+	pruned    string
+	schedule  string
+	issue     string
+	archived  string
+	exec      uint64
+	forward   uint64
+	watcher   uint64
+	topic     string
+	workspace string
+	seq       uint64 // a message on topic
 }
 
 const usersMark = "xmarkx" // in every text of a user's objects
+
+const workspaceBodyID = 11 // the stream a push's text is on
 
 // statedTransport has a state to report, which is what makes a trsf row.
 type statedTransport struct{ recordingTransport }
@@ -175,9 +178,14 @@ func newUsersFixture(t *testing.T) *usersFixture {
 	s.tasks.Finish(o.pruned, 0, nil)
 	s.tasks.PruneByIDs(nil, []string{o.pruned})
 
+	o.workspace = usersMark
+	if _, err := s.cfg.Workspaces.Push(taskIDFromHex(f.alice), o.workspace, wsText(o.workspace, o.task), 0, false, f.alice); err != nil {
+		t.Fatal(err)
+	}
+
 	none := hex.EncodeToString(bytes.Repeat([]byte{0xab}, 16))
 	f.nobody = userObjects{task: none, ended: none, pruned: none, schedule: none, issue: none, archived: none,
-		exec: 1 << 40, forward: 1 << 40, watcher: 1 << 40, topic: "chat." + none[:8], seq: 1 << 50}
+		exec: 1 << 40, forward: 1 << 40, watcher: 1 << 40, topic: "chat." + none[:8], workspace: "nobodys", seq: 1 << 50}
 	return f
 }
 
@@ -191,17 +199,18 @@ func (f *usersFixture) taskOf(t *testing.T, user string) string {
 // objectOf picks what a kind's id field names.
 type objectOf func(o userObjects) any
 
-func taskObj(o userObjects) any     { return o.task }
-func endedObj(o userObjects) any    { return o.ended }
-func prunedObj(o userObjects) any   { return o.pruned }
-func scheduleObj(o userObjects) any { return o.schedule }
-func issueObj(o userObjects) any    { return o.issue }
-func archivedObj(o userObjects) any { return o.archived }
-func execObj(o userObjects) any     { return o.exec }
-func forwardObj(o userObjects) any  { return o.forward }
-func watcherObj(o userObjects) any  { return o.watcher }
-func topicObj(o userObjects) any    { return o.topic }
-func seqObj(o userObjects) any      { return o.seq }
+func taskObj(o userObjects) any      { return o.task }
+func endedObj(o userObjects) any     { return o.ended }
+func prunedObj(o userObjects) any    { return o.pruned }
+func scheduleObj(o userObjects) any  { return o.schedule }
+func issueObj(o userObjects) any     { return o.issue }
+func archivedObj(o userObjects) any  { return o.archived }
+func execObj(o userObjects) any      { return o.exec }
+func forwardObj(o userObjects) any   { return o.forward }
+func watcherObj(o userObjects) any   { return o.watcher }
+func topicObj(o userObjects) any     { return o.topic }
+func seqObj(o userObjects) any       { return o.seq }
+func workspaceObj(o userObjects) any { return o.workspace }
 
 type reachClass uint8
 
@@ -348,11 +357,11 @@ var reachCases = map[protocol.TaskControlKind]reachCase{
 	protocol.TaskControlKind_DialRunner:         {class: operatorsOnly},
 	protocol.TaskControlKind_ActionPut:          {class: operatorsOnly},
 	protocol.TaskControlKind_ActionRemove:       {class: operatorsOnly},
-	protocol.TaskControlKind_WorkspacePush:      {class: operatorsOnly},
-	protocol.TaskControlKind_WorkspacePull:      {class: operatorsOnly},
-	protocol.TaskControlKind_WorkspaceList:      {class: operatorsOnly},
-	protocol.TaskControlKind_WorkspaceRm:        {class: operatorsOnly},
-	protocol.TaskControlKind_WorkspaceRename:    {class: operatorsOnly},
+	protocol.TaskControlKind_WorkspacePush:      {class: names, obj: workspaceObj, field: "Name"},
+	protocol.TaskControlKind_WorkspacePull:      {class: names, obj: workspaceObj, field: "Name"},
+	protocol.TaskControlKind_WorkspaceList:      {class: lists},
+	protocol.TaskControlKind_WorkspaceRm:        {class: names, obj: workspaceObj, field: "Name"},
+	protocol.TaskControlKind_WorkspaceRename:    {class: names, obj: workspaceObj, field: "Name"},
 
 	protocol.TaskControlKind_Notify:                 {class: ownOnly},
 	protocol.TaskControlKind_Whoami:                 {class: ownOnly},
@@ -390,6 +399,11 @@ func setField(t *testing.T, body reflect.Value, field string, id any) {
 		switch {
 		case field == "TaskIds":
 			call("SetTaskIds", []protocol.TaskID{taskIDFromHex(v)})
+		case field == "Name":
+			// Other kinds have a Name of another form.
+			if m := body.Addr().MethodByName("SetName"); m.IsValid() {
+				m.Call([]reflect.Value{reflect.ValueOf([]byte(v))})
+			}
 		case field == "Topic" || field == "Pattern":
 			call("Set"+field, []byte(v))
 		case field == "Spec":
@@ -429,6 +443,17 @@ func (f *usersFixture) ask(t *testing.T, conn *fakeConn, k protocol.TaskControlK
 	if b := req.IssueEdit(); b != nil {
 		b.BodyStreamId = issueBodyID
 	}
+	var pushed protocol.WorkspaceText
+	if b := req.WorkspacePush(); b != nil {
+		// A rev nobody's copy has: refused, and with the copy when the caller
+		// has one of that name.
+		b.BodyStreamId, b.ExpectedRev = workspaceBodyID, 1<<40
+		name, _ := id.(string)
+		pushed.SetText([]byte(wsText(name)))
+	}
+	if b := req.WorkspaceRename(); b != nil {
+		b.SetNewName([]byte("renamed"))
+	}
 	conn.sentMu.Lock()
 	conn.sent = nil
 	conn.sentMu.Unlock()
@@ -438,7 +463,7 @@ func (f *usersFixture) ask(t *testing.T, conn *fakeConn, k protocol.TaskControlK
 		text = issueBody("", "", "", "x")
 	}
 	streams := map[trsf.StreamID]trsf.ReceiveStream{7: &fakeRecv{data: []byte("x")},
-		issueBodyID: &fakeRecv{data: text.MustAppend(nil)}}
+		issueBodyID: &fakeRecv{data: text.MustAppend(nil)}, workspaceBodyID: &fakeRecv{data: pushed.MustAppend(nil)}}
 	f.s.taskHandler.Handle(gcConn{fakeConn: conn, streams: streams}, encodeTaskControlRequest(t, req))
 	if k == protocol.TaskControlKind_AwaitProgress || k == protocol.TaskControlKind_AwaitIdle {
 		// A refusal is sent before Handle returns; an armed await is silent.

@@ -138,7 +138,9 @@ or by any task they start:
 - `board_observe`, `board_purge`, `board_send`, `board_persist`
 - `host_log`, `server_maint`, `action_admin`
 - `runner_admin`, `runner_enroll`, `runner_edit`, `runner_maint`
-- `workspace_view`, `workspace_edit`
+
+A user added before 2026-12-29's workspace change lacks `workspace_view` and
+`workspace_edit`, which could not be held then; `caps set <id>` adds them.
 
 A `global` scope is refused for them too. To let a user reach one task that is
 not theirs, name its id in their scope.
@@ -149,6 +151,10 @@ the TUI and the WebUI show it (`user=alice`); `ls --user alice` and `ls --user
 operator` list one owner's tasks. Reparenting a task under another user's moves
 it, with its descendants and their schedules, to that user; only the operator
 can.
+
+[Workspace copies](workspace-config.md#another-pc-keep-a-copy-on-the-server) on
+the server are per user as well: each sees and changes their own, and two may use
+the same name. The operator sees the operator's own, not the users'.
 
 **Still shared by everybody:** the free-form agentboard topics, which any agent
 can read by name, and `chat.operator`, which reaches the operator whoever's
@@ -174,7 +180,8 @@ except logins made through an identity provider, which `disable` ends for good.
 logins too.
 
 `rm` works on a disabled user who has no task and no schedule left: `prune` the
-tasks and remove the schedules first. `prune` itself never removes a user.
+tasks and remove the schedules first. `prune` itself never removes a user. `rm`
+also deletes the user's workspace copies on the server, for good.
 
 All six need the operator. A user cannot disable, re-key or rename themselves.
 
@@ -194,4 +201,6 @@ All six need the operator. A user cannot disable, re-key or rename themselves.
 A server from before users ignores whose a task is, and would place a user's
 tasks on any runner. Before a downgrade, run `user disable --cancel-tasks` on
 every user and remove their schedules. A server from before identity providers
-knows no logins through one: give those users a key first (`user rekey`).
+knows no logins through one: give those users a key first (`user rekey`). A
+server from before per-user workspace copies does not start while a user has one:
+have each user `workspace rm --server` theirs first.

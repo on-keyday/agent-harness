@@ -326,11 +326,11 @@ func CapDescription(c protocol.Capability) string {
 			"A global view of tasks shows no runner without it"
 	case protocol.Capability_WorkspaceView:
 		return "list and read the workspace copies kept on the server (workspace ls --server, show --server, pull): " +
-			"their task ids, server addresses and repo paths. Changes nothing. No scope: every copy or none. " +
+			"their task ids, server addresses and repo paths. Changes nothing. No scope: every copy of the operator's or, for a user and their tasks, of that user's. " +
 			"pull also writes your local .harness/config, which a task's harness-cli does not read, so in a task only ls and show work"
 	case protocol.Capability_WorkspaceEdit:
 		return "store, remove and rename the workspace copies kept on the server (workspace push, rm --server, rename --server); " +
-			"push --force overwrites a copy someone else pushed. Does not read one back (that is workspace_view). No scope: every copy or none. " +
+			"push --force overwrites a copy another of the same owner's clients or tasks pushed. Does not read one back (that is workspace_view). No scope: every copy of the operator's or, for a user and their tasks, of that user's. " +
 			"push reads your local .harness/config, which a task's harness-cli does not read, so in a task only rm and rename work"
 	case protocol.Capability_ServerMaint:
 		return "run one of the server's own maintenance operations (server maint): the commands written in the server's " +

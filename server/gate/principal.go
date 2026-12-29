@@ -46,6 +46,17 @@ func (p Principal) IsOperator() bool { return p.id.IsOperator() }
 // identity: what a write is attributed to, never what decides it.
 func (p Principal) Actor() protocol.TaskID { return p.id.Task() }
 
+// Owner is the user the caller belongs to now, zero for the operator's side;
+// false when the caller holds nothing, which is not to be read as the
+// operator's.
+func (p Principal) Owner() (protocol.TaskID, bool) {
+	if p.IsOperator() {
+		return protocol.TaskID{}, true
+	}
+	r, ok := p.record()
+	return r.Owner, ok
+}
+
 // record is the caller's task record when it holds anything now.
 func (p Principal) record() (Record, bool) {
 	if p.id.kind != identityTask {

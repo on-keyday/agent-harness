@@ -5961,3 +5961,16 @@ missed:  31 (a lifetime read `12h0m0s`) and 34 (the Users screen's key line was 
          the dummy harness. The diff-only review found, on no item of this list: a cookie set by another page on
          the same host completed the browser's login, an issuer set back revived logins, and `logout` ended the
          login in the file instead of the connection's.
+
+## 2026-12-29 — workspace copies on the server are per user; a user may hold `workspace_view` / `workspace_edit`
+
+done:    1 (notes of `user add` and `user rm`), 15 (both bits say whose copies), 28 (`workspaces.json`: `owner`,
+         version 2 once a user has a copy, refused by an older server), 35 (users.md, workspace-config.md), 37
+         (users spec §13, workspace-copy spec Amendment 2), 39 (dummy harness: two users and the operator each
+         with a `dev` in the CLI; the new page as a user).
+omitted: 11 and 12 (a copy's row names no owner: every caller sees one owner's only).
+n/a:     the rest (no field, option, request, screen or launch change). Not run live: the TUI's screen, whose
+         code and requests did not change.
+missed:  none known. The black node in the 接続 graph, fixed beside this, is a miss of an earlier walk: the
+         connection role `credential` got a word on every surface and a colour on none, and no item asks about
+         a role's colour. `webui/conn_role_style_test.go` now does.
