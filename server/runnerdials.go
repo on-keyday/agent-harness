@@ -13,6 +13,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/on-keyday/agent-harness/datadir"
 )
 
 // RunnerDialRecord is one runner the server keeps dialing
@@ -68,7 +70,7 @@ func LoadRunnerDialStore(path string) (*RunnerDialStore, error) {
 	if path == "" {
 		return st, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := datadir.At(path).ReadFile()
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return st, nil
@@ -340,11 +342,7 @@ func (st *RunnerDialStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return fmt.Errorf("runner dials: %w", err)
-	}
-	if err := os.Rename(tmp, st.path); err != nil {
+	if err := writeFileAtomic(st.path, append(data, '\n')); err != nil {
 		return fmt.Errorf("runner dials: %w", err)
 	}
 	return nil

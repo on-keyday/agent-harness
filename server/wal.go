@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -554,7 +555,7 @@ type WAL struct {
 
 // OpenWAL opens (creating if necessary) the WAL file at path in append mode.
 func OpenWAL(path string) (*WAL, error) {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := datadir.At(path).OpenFile(os.O_APPEND | os.O_CREATE | os.O_WRONLY)
 	if err != nil {
 		return nil, err
 	}
@@ -643,7 +644,7 @@ func (r WALReport) Empty() bool {
 // end up unreplayed, which is the whole point.
 func ReadWAL(path string) ([]WALEvent, WALReport, error) {
 	var report WALReport
-	f, err := os.Open(path)
+	f, err := datadir.At(path).Open()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, report, nil

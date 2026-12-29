@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -115,7 +116,7 @@ type RunnerKeyStore struct {
 func LoadRunnerKeyStore(path string, initial []RunnerKeyRecord) (*RunnerKeyStore, error) {
 	st := &RunnerKeyStore{path: path, keys: map[string]RunnerKeyRecord{}}
 	if path != "" {
-		data, err := os.ReadFile(path)
+		data, err := datadir.At(path).ReadFile()
 		switch {
 		case err == nil:
 			var rows []runnerKeyJSON
@@ -308,11 +309,7 @@ func (st *RunnerKeyStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return fmt.Errorf("runner keys: %w", err)
-	}
-	if err := os.Rename(tmp, st.path); err != nil {
+	if err := writeFileAtomic(st.path, append(data, '\n')); err != nil {
 		return fmt.Errorf("runner keys: %w", err)
 	}
 	return nil

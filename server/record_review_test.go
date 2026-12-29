@@ -63,7 +63,7 @@ func TestDuplicateSegmentPrefersTheGzip(t *testing.T) {
 	_ = w.Append(recEntry(1, "a"))
 	_ = w.Append(recEntry(2, "b"))
 	_ = w.Flush()
-	run := s.runDir(recTask, 1)
+	run := s.runDir(recTask, 1).String()
 	raw, _ := os.ReadFile(filepath.Join(run, segName(0, false)))
 	_ = w.Close(time.Unix(0, 3))
 	if err := os.WriteFile(filepath.Join(run, segName(0, false)), raw, 0o600); err != nil {
@@ -114,7 +114,7 @@ func TestUnreadableFilesDegradePerSegment(t *testing.T) {
 	w, _ := s.OpenRun(recTask, 1, time.Unix(0, 1))
 	_ = w.Append(recEntry(1, "kept"))
 	_ = w.Close(time.Unix(0, 2))
-	run := s.runDir(recTask, 1)
+	run := s.runDir(recTask, 1).String()
 	if err := os.WriteFile(filepath.Join(run, segName(5, true)), nil, 0o600); err != nil { // an empty .gz
 		t.Fatal(err)
 	}

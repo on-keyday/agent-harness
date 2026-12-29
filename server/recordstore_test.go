@@ -61,7 +61,7 @@ func payloads(es []protocol.RecordEntry) []string {
 
 func segFiles(t *testing.T, s *RecordStore, task string, run uint32) []string {
 	t.Helper()
-	ents, err := os.ReadDir(s.runDir(task, run))
+	ents, err := s.runDir(task, run).ReadDir()
 	if err != nil {
 		t.Fatalf("read run dir: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestReadStopsAtTruncatedTail(t *testing.T) {
 	_ = w.Append(recEntry(1, "whole"))
 	_ = w.Append(recEntry(2, "cut"))
 	_ = w.Detach()
-	seg := filepath.Join(s.runDir(recTask, 1), segFiles(t, s, recTask, 1)[0])
+	seg := s.runDir(recTask, 1).Child(segFiles(t, s, recTask, 1)[0]).String()
 	b, _ := os.ReadFile(seg)
 	if err := os.WriteFile(seg, b[:len(b)-2], 0o600); err != nil {
 		t.Fatal(err)

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -73,7 +74,7 @@ func ResolveNotifyHook(flagVal, envVal, dataDir string) (cmd, source string) {
 		return v, "env"
 	}
 	path := filepath.Join(dataDir, NotifyHookFileName)
-	data, err := os.ReadFile(path)
+	data, err := datadir.At(path).ReadFile()
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("notify hook: config file unreadable — egress disabled", "path", path, "err", err)

@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 )
@@ -102,11 +102,11 @@ func NewRecordStore(cfg RecordConfig) (*RecordStore, error) {
 	if cfg.TotalMax <= 0 {
 		cfg.TotalMax = 1 << 30
 	}
-	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+	if err := datadir.Create(cfg.Dir); err != nil {
 		return nil, err
 	}
 	s := &RecordStore{cfg: cfg, runs: map[string]map[uint32]*recordRun{}}
-	tasks, err := os.ReadDir(cfg.Dir)
+	tasks, err := datadir.In(cfg.Dir, ".").ReadDir()
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func NewRecordStore(cfg RecordConfig) (*RecordStore, error) {
 		if !td.IsDir() || !isTaskHex(td.Name()) {
 			continue
 		}
-		runs, err := os.ReadDir(filepath.Join(cfg.Dir, td.Name()))
+		runs, err := datadir.In(cfg.Dir, td.Name()).ReadDir()
 		if err != nil {
 			return nil, err
 		}
@@ -151,8 +151,8 @@ func (s *RecordStore) runsOf(task string) map[uint32]*recordRun {
 	return m
 }
 
-func (s *RecordStore) runDir(task string, run uint32) string {
-	return filepath.Join(s.cfg.Dir, task, strconv.FormatUint(uint64(run), 10))
+func (s *RecordStore) runDir(task string, run uint32) datadir.File {
+	return datadir.In(s.cfg.Dir, task, strconv.FormatUint(uint64(run), 10))
 }
 
 func segName(seq int, closed bool) string {
@@ -162,14 +162,14 @@ func segName(seq int, closed bool) string {
 	return fmt.Sprintf("%08d.seg", seq)
 }
 
-func (s *RecordStore) segPath(task string, run uint32, seg *recordSegment) string {
-	return filepath.Join(s.runDir(task, run), segName(seg.seq, seg.closed))
+func (s *RecordStore) segPath(task string, run uint32, seg *recordSegment) datadir.File {
+	return s.runDir(task, run).Child(segName(seg.seq, seg.closed))
 }
 
 func (s *RecordStore) loadRun(task string, run uint32) (*recordRun, error) {
 	dir := s.runDir(task, run)
 	rr := &recordRun{task: task, meta: recordMeta{Format: recordFormat, Run: run}}
-	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
+	if b, err := dir.Child("meta.json").ReadFile(); err == nil {
 		// An unreadable meta costs what it held (times, retention), not the
 		// run: the segments are rebuilt from the files (review I5).
 		if err := json.Unmarshal(b, &rr.meta); err != nil {
@@ -182,7 +182,7 @@ func (s *RecordStore) loadRun(task string, run uint32) (*recordRun, error) {
 	for _, sm := range rr.meta.Segments {
 		known[sm.Seq] = sm
 	}
-	ents, err := os.ReadDir(dir)
+	ents, err := dir.ReadDir()
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +202,7 @@ func (s *RecordStore) loadRun(task string, run uint32) (*recordRun, error) {
 			continue
 		}
 		if !closed && gz[name] {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			if err := dir.Child(name).Remove(); err != nil {
 				slog.Warn("record: cannot remove a segment's leftover .seg", "task", task, "run", run, "err", err)
 			}
 			continue
@@ -215,7 +215,7 @@ func (s *RecordStore) loadRun(task string, run uint32) (*recordRun, error) {
 		if sm, ok := known[seq]; ok && closed {
 			seg.entryBytes, seg.diskBytes, seg.firstTs = sm.EntryBytes, sm.DiskBytes, sm.FirstTs
 		} else {
-			sc, err := scanSegment(filepath.Join(dir, name), closed)
+			sc, err := scanSegment(dir.Child(name), closed)
 			if err != nil {
 				// One unreadable segment costs itself, not the run (review I5).
 				slog.Warn("record: skipping an unreadable segment", "task", task, "run", run, "segment", name, "err", err)
@@ -224,7 +224,7 @@ func (s *RecordStore) loadRun(task string, run uint32) (*recordRun, error) {
 			seg.entryBytes, seg.firstTs = sc.valid, sc.firstTs
 			seg.diskBytes = sc.valid
 			if closed {
-				if fi, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				if fi, err := dir.Child(name).Stat(); err == nil {
 					seg.diskBytes = fi.Size()
 				}
 			}
@@ -253,26 +253,15 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// openSegment opens a segment file so that it can still be removed while the
-// handle is open: the store deletes a segment under a reader (rotation, the
-// caps, a run's removal) and a run under its writer. On Windows os.Open and
-// os.OpenFile take no FILE_SHARE_DELETE, so that removal fails; a file opened
-// through an os.Root does. (The run's directory is open without it, but only
-// for the length of this call.)
-func openSegment(path string, flag int, perm os.FileMode) (*os.File, error) {
-	r, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	return r.OpenFile(filepath.Base(path), flag, perm)
-}
+// A segment is removed while a handle on it is open: rotation, the caps and a
+// run's removal do so under a reader, a run under its writer. On Windows that
+// needs a file opened through an os.Root, which datadir does.
 
 // readSegment calls fn for every whole entry of a segment and stops quietly at
 // a cut-off last entry, which is what a crash mid-write leaves (Review Focus
 // 2). fn returning an error stops the read with that error.
-func readSegment(path string, closed bool, fn func(protocol.RecordEntry, int64) error) error {
-	f, err := openSegment(path, os.O_RDONLY, 0)
+func readSegment(path datadir.File, closed bool, fn func(protocol.RecordEntry, int64) error) error {
+	f, err := path.Open()
 	if err != nil {
 		return err
 	}
@@ -304,7 +293,7 @@ func readSegment(path string, closed bool, fn func(protocol.RecordEntry, int64) 
 	}
 }
 
-func scanSegment(path string, closed bool) (segScan, error) {
+func scanSegment(path datadir.File, closed bool) (segScan, error) {
 	var sc segScan
 	err := readSegment(path, closed, func(e protocol.RecordEntry, end int64) error {
 		if sc.firstTs == 0 {
@@ -329,30 +318,7 @@ func (s *RecordStore) saveMetaLocked(rr *recordRun) error {
 	if err != nil {
 		return err
 	}
-	dir := s.runDir(rr.task, rr.meta.Run)
-	tmp := filepath.Join(dir, "meta.json.tmp")
-	if err := writeFileSync(tmp, b); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, "meta.json"))
-}
-
-// writeFileSync writes and fsyncs a file before it is renamed into place, so a
-// power loss cannot leave the new name on an empty file (review I5).
-func writeFileSync(path string, b []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	return s.runDir(rr.task, rr.meta.Run).Child("meta.json").Write(b)
 }
 
 // RunWriter appends one run's entries. It is used by one goroutine at a time
@@ -381,7 +347,7 @@ func (s *RecordStore) OpenRun(task string, run uint32, now time.Time) (*RunWrite
 		return nil, fmt.Errorf("record %s#%d is already being written", task, run)
 	}
 	if rr == nil {
-		if err := os.MkdirAll(s.runDir(task, run), 0o700); err != nil {
+		if err := s.runDir(task, run).MkdirAll(); err != nil {
 			return nil, err
 		}
 		rr = &recordRun{task: task, meta: recordMeta{Format: recordFormat, Run: run, StartedNs: now.UnixNano()}}
@@ -401,10 +367,10 @@ func (s *RecordStore) OpenRun(task string, run uint32, now time.Time) (*RunWrite
 		if err != nil {
 			return nil, err
 		}
-		if err := os.Truncate(path, sc.valid); err != nil {
+		if err := path.Truncate(sc.valid); err != nil {
 			return nil, err
 		}
-		f, err := openSegment(path, os.O_WRONLY|os.O_APPEND, 0o600)
+		f, err := path.OpenFile(os.O_WRONLY | os.O_APPEND)
 		if err != nil {
 			return nil, err
 		}
@@ -470,7 +436,7 @@ func (w *RunWriter) openSegmentLocked() error {
 	}
 	seg := &recordSegment{seq: seq}
 	path := s.segPath(w.task, w.run, seg)
-	f, err := openSegment(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := path.OpenFile(os.O_CREATE | os.O_EXCL | os.O_WRONLY)
 	if err != nil {
 		s.mu.Unlock()
 		return err
@@ -550,50 +516,32 @@ func (s *RecordStore) closeSegmentFileLocked(rr *recordRun, seg *recordSegment) 
 	}
 	if sc.valid == 0 {
 		rr.segs = removeSeg(rr.segs, seg)
-		return os.Remove(path)
+		return path.Remove()
 	}
-	src, err := openSegment(path, os.O_RDONLY, 0)
+	src, err := path.Open()
 	if err != nil {
 		return err
 	}
 	defer src.Close()
 	seg.closed = true
 	gzPath := s.segPath(rr.task, rr.meta.Run, seg)
-	tmp := gzPath + ".tmp"
-	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		seg.closed = false
-		return err
-	}
-	zw := gzip.NewWriter(dst)
-	if _, err := io.Copy(zw, io.LimitReader(src, sc.valid)); err != nil {
-		dst.Close()
-		seg.closed = false
-		return err
-	}
-	if err := zw.Close(); err != nil {
-		dst.Close()
-		seg.closed = false
-		return err
-	}
-	err = dst.Sync()
+	err = gzPath.Rewrite(func(w io.Writer) error {
+		zw := gzip.NewWriter(w)
+		if _, err := io.Copy(zw, io.LimitReader(src, sc.valid)); err != nil {
+			return err
+		}
+		return zw.Close()
+	})
 	var fi os.FileInfo
 	if err == nil {
-		fi, err = dst.Stat()
-	}
-	if cerr := dst.Close(); err == nil {
-		err = cerr
+		fi, err = gzPath.Stat()
 	}
 	if err != nil {
-		seg.closed = false
-		return err
-	}
-	if err := os.Rename(tmp, gzPath); err != nil {
 		seg.closed = false
 		return err
 	}
 	seg.entryBytes, seg.diskBytes, seg.firstTs = sc.valid, fi.Size(), sc.firstTs
-	return os.Remove(path)
+	return path.Remove()
 }
 
 func removeSeg(segs []*recordSegment, seg *recordSegment) []*recordSegment {
@@ -650,7 +598,7 @@ func (s *RecordStore) enforceCapsLocked(rr *recordRun) {
 // dropSegmentLocked deletes one closed segment. A run left with no segment
 // and no writer is deleted whole.
 func (s *RecordStore) dropSegmentLocked(rr *recordRun, seg *recordSegment) {
-	if err := os.Remove(s.segPath(rr.task, rr.meta.Run, seg)); err != nil && !os.IsNotExist(err) {
+	if err := s.segPath(rr.task, rr.meta.Run, seg).Remove(); err != nil && !os.IsNotExist(err) {
 		slog.Warn("record: segment delete failed", "task", rr.task, "run", rr.meta.Run, "err", err)
 	}
 	rr.segs = removeSeg(rr.segs, seg)
@@ -667,14 +615,14 @@ func (s *RecordStore) deleteRunLocked(rr *recordRun) {
 	if rr.writer != nil {
 		rr.writer.gone.Store(true)
 	}
-	if err := os.RemoveAll(s.runDir(rr.task, rr.meta.Run)); err != nil {
+	if err := s.runDir(rr.task, rr.meta.Run).RemoveAll(); err != nil {
 		slog.Warn("record: run delete failed", "task", rr.task, "run", rr.meta.Run, "err", err)
 	}
 	if runs := s.runs[rr.task]; runs != nil {
 		delete(runs, rr.meta.Run)
 		if len(runs) == 0 {
 			delete(s.runs, rr.task)
-			_ = os.Remove(filepath.Join(s.cfg.Dir, rr.task))
+			_ = datadir.In(s.cfg.Dir, rr.task).Remove()
 		}
 	}
 }
@@ -852,7 +800,7 @@ func (s *RecordStore) Read(task string, run uint32, fn func(protocol.RecordEntry
 		return os.ErrNotExist
 	}
 	type segRef struct {
-		path   string
+		path   datadir.File
 		closed bool
 	}
 	var segs []segRef
@@ -867,7 +815,7 @@ func (s *RecordStore) Read(task string, run uint32, fn func(protocol.RecordEntry
 		// (gzipped under a new name) since, and a closed one evicted. Neither
 		// fails a live read (review I1).
 		if errors.Is(err, os.ErrNotExist) && !sg.closed {
-			err = readSegment(sg.path+".gz", true, each)
+			err = readSegment(sg.path.Suffixed(".gz"), true, each)
 		}
 		if errors.Is(err, os.ErrNotExist) {
 			continue

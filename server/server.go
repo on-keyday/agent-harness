@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -25,6 +24,7 @@ import (
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/connauth"
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/hostlog"
 	"github.com/on-keyday/agent-harness/peer"
 	"github.com/on-keyday/agent-harness/pubsub"
@@ -1084,8 +1084,12 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 	s.taskHandler.Ctx = sessionsCtx
 
 	if s.cfg.DataDir != "" {
-		if err := os.MkdirAll(s.cfg.DataDir, 0o755); err != nil {
+		if err := datadir.Create(s.cfg.DataDir); err != nil {
 			return fmt.Errorf("create data dir: %w", err)
+		}
+		// logs/ is what servers before the records store wrote; nothing reads it.
+		if err := datadir.Tighten(s.cfg.DataDir, "events.log", "held", "board", "logs"); err != nil {
+			s.cfg.Logger.Warn("files in the data dir stay readable by other users of this host", "err", err)
 		}
 		walPath := filepath.Join(s.cfg.DataDir, "events.log") // == restoreWALPath
 		// Replay WAL if present. A file that cannot be opened is logged but does

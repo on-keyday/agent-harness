@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/on-keyday/agent-harness/datadir"
 )
 
 // progressSnapshotPath is where a stopping server leaves every task's progress
@@ -25,7 +27,7 @@ func writeProgressSnapshot(dataDir string, store *TaskStore) error {
 	lines := store.progressLines()
 	path := progressSnapshotPath(dataDir)
 	if len(lines) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := datadir.At(path).Remove(); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
@@ -34,11 +36,7 @@ func writeProgressSnapshot(dataDir string, store *TaskStore) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeFileAtomic(path, b)
 }
 
 // loadProgressSnapshot applies the previous server's lines to the tasks the
@@ -48,14 +46,14 @@ func writeProgressSnapshot(dataDir string, store *TaskStore) error {
 // an error — the previous stop was a crash, or nothing had written.
 func loadProgressSnapshot(dataDir string, store *TaskStore) (int, error) {
 	path := progressSnapshotPath(dataDir)
-	b, err := os.ReadFile(path)
+	b, err := datadir.At(path).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	defer os.Remove(path)
+	defer datadir.At(path).Remove()
 	var lines []progressLine
 	if err := json.Unmarshal(b, &lines); err != nil {
 		return 0, err

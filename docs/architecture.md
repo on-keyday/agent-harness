@@ -184,6 +184,14 @@ connection can be replayed on another. A client also says which program it is
   `--dangerously-permit-no-operator-psk` runs without one — operator
   surfaces then prove nothing, and the server says so at startup.
 
+The data dir belongs to the OS user the server runs as: the server makes it
+`0700` and its files `0600`, also those an older server left readable by others.
+That includes `server-key.pub`, so copy it out for a runner that runs as another
+user. The data dir itself, and `board/` and `records/` in it, may be symlinks to
+another disk; any other symlink that leads out of the directory it is in is
+refused. A file named by a flag (`--operator-psk-file`, `--server-key-file`) is
+not subject to this.
+
 The server signs its answer with `<data-dir>/server-key`, so a client
 configured with its public half (`HARNESS_SERVER_PUBKEY`, runners
 `--server-pubkey`) refuses an impostor. There is no fleet-wide shared

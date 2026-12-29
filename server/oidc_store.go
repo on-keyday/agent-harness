@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -152,7 +153,7 @@ func LoadOIDCStore(path string) (*OIDCStore, error) {
 	if path == "" {
 		return st, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := datadir.At(path).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}
@@ -193,11 +194,7 @@ func (o *OIDCStore) save(s oidcState) error {
 	if err != nil {
 		return err
 	}
-	tmp := o.path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return fmt.Errorf("oidc: %w", err)
-	}
-	if err := os.Rename(tmp, o.path); err != nil {
+	if err := writeFileAtomic(o.path, append(data, '\n')); err != nil {
 		return fmt.Errorf("oidc: %w", err)
 	}
 	return nil

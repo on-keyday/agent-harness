@@ -5,12 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -291,7 +293,7 @@ func (s *Server) RunHoldSequence() int {
 	}
 	s.drainHeldSessions(ids)
 	s.detachHeldRecords(ids)
-	if err := os.MkdirAll(holdScreenDir(s.cfg.DataDir), 0o755); err != nil {
+	if err := datadir.At(holdScreenDir(s.cfg.DataDir)).MkdirAll(); err != nil {
 		log.Warn("hold: could not create the screen dir", "err", err)
 	}
 	for _, p := range pairs {
@@ -421,7 +423,7 @@ func (s *Server) captureHeldScreen(taskIDHex string) {
 		return
 	}
 	path := holdScreenPath(s.cfg.DataDir, taskIDHex)
-	if err := os.WriteFile(path, cap, 0o644); err != nil {
+	if err := writeHeldFile(path, cap); err != nil {
 		s.cfg.Logger.Warn("hold: capture failed", "task", taskIDHex, "err", err)
 		return
 	}
@@ -438,6 +440,17 @@ func (s *Server) captureHeldScreen(taskIDHex string) {
 			s.cfg.Logger.Warn("hold: run facts not written", "task", taskIDHex, "err", err)
 		}
 	}
+}
+
+// writeHeldFile does not sync: a stopping server writes one or two of these per
+// session within its stop deadline, and one that is lost costs a repaint.
+func writeHeldFile(path string, b []byte) error {
+	f, err := datadir.At(path).OpenFile(os.O_CREATE | os.O_TRUNC | os.O_WRONLY)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	return errors.Join(err, f.Close())
 }
 
 // heldRunFacts is what a background run carries across a deliberate stop
@@ -466,7 +479,7 @@ func (s *Server) writeHeldRunFacts(taskIDHex string, f heldRunFacts) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(holdRunFactsPath(s.cfg.DataDir, taskIDHex), b, 0o644)
+	return writeHeldFile(holdRunFactsPath(s.cfg.DataDir, taskIDHex), b)
 }
 
 // readHeldRunFacts reads and removes the task's run facts; ok is false when
@@ -477,11 +490,11 @@ func (s *Server) readHeldRunFacts(taskIDHex string) (heldRunFacts, bool) {
 		return heldRunFacts{}, false
 	}
 	path := holdRunFactsPath(s.cfg.DataDir, taskIDHex)
-	b, err := os.ReadFile(path)
+	b, err := datadir.At(path).ReadFile()
 	if err != nil {
 		return heldRunFacts{}, false
 	}
-	_ = os.Remove(path)
+	_ = datadir.At(path).Remove()
 	var f heldRunFacts
 	if err := json.Unmarshal(b, &f); err != nil {
 		return heldRunFacts{}, false
@@ -497,11 +510,11 @@ func (s *Server) readHeldScreen(taskIDHex string) []byte {
 		return nil
 	}
 	path := holdScreenPath(s.cfg.DataDir, taskIDHex)
-	b, err := os.ReadFile(path)
+	b, err := datadir.At(path).ReadFile()
 	if err != nil {
 		return nil
 	}
-	_ = os.Remove(path)
+	_ = datadir.At(path).Remove()
 	return b
 }
 
@@ -513,7 +526,7 @@ func (s *Server) sweepHeldScreens() {
 		return
 	}
 	dir := holdScreenDir(s.cfg.DataDir)
-	entries, err := os.ReadDir(dir)
+	entries, err := datadir.At(dir).ReadDir()
 	if err != nil {
 		return
 	}
@@ -531,7 +544,7 @@ func (s *Server) sweepHeldScreens() {
 		if t, ok := s.tasks.Get(id); ok && t.Status == protocol.TaskStatus_Held {
 			continue
 		}
-		_ = os.Remove(filepath.Join(dir, name))
+		_ = datadir.In(dir, name).Remove()
 	}
 }
 

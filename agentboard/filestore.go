@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -60,6 +61,10 @@ const (
 func storeFileName(topic string) string {
 	sum := sha256.Sum256([]byte(topic))
 	return hex.EncodeToString(sum[:16]) + ".log"
+}
+
+func (s *FileStore) logFile(topic string) datadir.File {
+	return datadir.In(s.dir, storeFileName(topic))
 }
 
 // storeRecord is one line of a topic log. "hdr" opens the log; "msg" is a
@@ -116,12 +121,12 @@ type retentionRecord struct {
 // OpenFileStore opens (creating) dir. Records are buffered and written every
 // flushEvery and on Close; flushEvery <= 0 flushes on Close only.
 func OpenFileStore(dir string, flushEvery time.Duration) (*FileStore, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := datadir.Create(dir); err != nil {
 		return nil, err
 	}
 	s := &FileStore{dir: dir, ret: map[string]Retention{}, logs: map[string]*topicLog{},
 		purged: map[string]map[uint64]bool{}, stop: make(chan struct{}), done: make(chan struct{})}
-	raw, err := os.ReadFile(filepath.Join(dir, storeRetentionFile))
+	raw, err := datadir.In(dir, storeRetentionFile).ReadFile()
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
@@ -186,29 +191,7 @@ func (s *FileStore) writeRetentionLocked() error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(s.dir, storeRetentionFile), raw)
-}
-
-// writeFileAtomic replaces path with data: a crash leaves the old file or the
-// new one, never a mix.
-func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return datadir.In(s.dir, storeRetentionFile).Write(raw)
 }
 
 func headerLine(topic string) []byte {
@@ -221,8 +204,8 @@ func (s *FileStore) logLocked(topic string) (*topicLog, error) {
 	if l, ok := s.logs[topic]; ok {
 		return l, nil
 	}
-	path := filepath.Join(s.dir, storeFileName(topic))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o644)
+	path := s.logFile(topic)
+	f, err := path.OpenFile(os.O_CREATE | os.O_APPEND | os.O_RDWR)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +219,7 @@ func (s *FileStore) logLocked(topic string) (*topicLog, error) {
 			f.Close()
 			return nil, err
 		}
-	} else if err := cutTornTail(f, st.Size()); err != nil {
+	} else if err := cutTornTail(path, f, st.Size()); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -286,7 +269,7 @@ func (s *FileStore) Drop(topic string) error {
 	s.closeLogLocked(topic)
 	delete(s.ret, topic)
 	delete(s.purged, topic)
-	if err := os.Remove(filepath.Join(s.dir, storeFileName(topic))); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := s.logFile(topic).Remove(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return s.writeRetentionLocked()
@@ -296,7 +279,7 @@ func (s *FileStore) Truncate(topic string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closeLogLocked(topic)
-	path := filepath.Join(s.dir, storeFileName(topic))
+	path := s.logFile(topic)
 	meta, err := scanMeta(path, topic)
 	if err != nil {
 		return err
@@ -306,7 +289,7 @@ func (s *FileStore) Truncate(topic string) error {
 	for _, task := range meta.memberList() {
 		out = append(out, memberLine(task, true)...)
 	}
-	return writeFileAtomic(path, out)
+	return path.Write(out)
 }
 
 func (s *FileStore) Append(topic string, m RetainedMessage) error {
@@ -440,15 +423,15 @@ func (s *FileStore) Remove(topic string, seq uint64) (bool, error) {
 	}
 	s.purged[topic][seq] = true
 	s.closeLogLocked(topic)
-	path := filepath.Join(s.dir, storeFileName(topic))
+	path := s.logFile(topic)
 	meta, err := scanMeta(path, topic)
 	if err != nil || !meta.msgs[seq] {
 		return false, err
 	}
 	// Streamed into the replacement line by line: a log may hold far more
 	// than the server can hold in memory.
-	err = rewriteFile(path, func(w io.Writer) error {
-		f, err := os.Open(path)
+	err = path.Rewrite(func(w io.Writer) error {
+		f, err := path.Open()
 		if err != nil {
 			return err
 		}
@@ -484,7 +467,7 @@ func (s *FileStore) Page(topic string, beforeSeq uint64, limit int) ([]RetainedM
 }
 
 // pageFile is Page over one log file, a topic's or an archive's.
-func pageFile(path, topic string, beforeSeq uint64, limit int) ([]RetainedMessage, error) {
+func pageFile(path datadir.File, topic string, beforeSeq uint64, limit int) ([]RetainedMessage, error) {
 	meta, err := scanMeta(path, topic)
 	if err != nil {
 		return nil, err
@@ -516,7 +499,7 @@ func (s *FileStore) Bytes(topic string) int64 {
 	if l, ok := s.logs[topic]; ok {
 		buffered = int64(l.w.Buffered())
 	}
-	st, err := os.Stat(filepath.Join(s.dir, storeFileName(topic)))
+	st, err := s.logFile(topic).Stat()
 	if err != nil {
 		return buffered
 	}
@@ -575,7 +558,7 @@ func (s *FileStore) sweepOrphans(names []string) {
 	for _, n := range names {
 		keep[storeFileName(n)] = true
 	}
-	entries, err := os.ReadDir(s.dir)
+	entries, err := datadir.In(s.dir, ".").ReadDir()
 	if err != nil {
 		slog.Error("agentboard store: list for orphan sweep", "err", err)
 		return
@@ -585,7 +568,7 @@ func (s *FileStore) sweepOrphans(names []string) {
 			continue
 		}
 		slog.Warn("agentboard store: removing a log no retained topic owns", "file", e.Name())
-		if err := os.Remove(filepath.Join(s.dir, e.Name())); err != nil {
+		if err := datadir.In(s.dir, e.Name()).Remove(); err != nil {
 			slog.Error("agentboard store: orphan sweep", "file", e.Name(), "err", err)
 		}
 	}
@@ -663,23 +646,23 @@ type metaRecord struct {
 }
 
 // flushed writes topic's buffered records out and returns its log path.
-func (s *FileStore) flushed(topic string) (string, error) {
+func (s *FileStore) flushed(topic string) (datadir.File, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l, ok := s.logs[topic]; ok {
 		if err := l.w.Flush(); err != nil {
-			return "", err
+			return datadir.File{}, err
 		}
 	}
-	return filepath.Join(s.dir, storeFileName(topic)), nil
+	return s.logFile(topic), nil
 }
 
 // scanMeta indexes one topic log. A line that does not decode — a damaged
 // record — is skipped with a warning; the rest of the log still loads. A
 // missing file is an empty log.
-func scanMeta(path, topic string) (logMeta, error) {
+func scanMeta(path datadir.File, topic string) (logMeta, error) {
 	m := logMeta{msgs: map[uint64]bool{}, retracts: map[uint64]metaRecord{}, shown: map[protocol.TaskID]uint64{}, members: map[protocol.TaskID]bool{}}
-	f, err := os.Open(path)
+	f, err := path.Open()
 	if errors.Is(err, os.ErrNotExist) {
 		return m, nil
 	}
@@ -728,12 +711,12 @@ func scanMeta(path, topic string) (logMeta, error) {
 
 // fetchMessages decodes the msg records whose seq is in want, with their
 // withdrawal from meta applied. Only those bodies are allocated.
-func fetchMessages(path, topic string, want map[uint64]bool, meta logMeta) ([]RetainedMessage, error) {
+func fetchMessages(path datadir.File, topic string, want map[uint64]bool, meta logMeta) ([]RetainedMessage, error) {
 	out := make([]RetainedMessage, 0, len(want))
 	if len(want) == 0 {
 		return out, nil
 	}
-	f, err := os.Open(path)
+	f, err := path.Open()
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
 	}
@@ -761,37 +744,6 @@ func fetchMessages(path, topic string, want map[uint64]bool, meta logMeta) ([]Re
 	return out, err
 }
 
-// rewriteFile replaces path with what write produces, streamed through a
-// temporary file: a crash leaves the old file or the new one, never a mix.
-func rewriteFile(path string, write func(io.Writer) error) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	bw := bufio.NewWriter(f)
-	if err := write(bw); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := bw.Flush(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
 func floorLine(maxSeq uint64, lastAt time.Time) []byte {
 	rec := storeRecord{T: "floor", Seq: maxSeq}
 	if !lastAt.IsZero() {
@@ -806,7 +758,7 @@ func floorLine(maxSeq uint64, lastAt time.Time) []byte {
 // otherwise fuse the two into one unreadable line — and leave the torn bytes
 // where no purge can reach them. It cuts by name: f is open for appending, and
 // Windows lets such a handle add to a file and not shorten it.
-func cutTornTail(f *os.File, size int64) error {
+func cutTornTail(path datadir.File, f *os.File, size int64) error {
 	const chunk = 64 << 10
 	buf := make([]byte, chunk)
 	for end := size; end > 0; {
@@ -821,14 +773,14 @@ func cutTornTail(f *os.File, size int64) error {
 		if i := bytes.LastIndexByte(buf[:n], '\n'); i >= 0 {
 			if cut := start + int64(i) + 1; cut != size {
 				slog.Warn("agentboard store: cutting a torn record", "file", f.Name(), "bytes", size-cut)
-				return os.Truncate(f.Name(), cut)
+				return path.Truncate(cut)
 			}
 			return nil
 		}
 		end = start
 	}
 	// No newline at all: not even the header survived.
-	return os.Truncate(f.Name(), 0)
+	return path.Truncate(0)
 }
 
 // eachLine calls fn for every newline-terminated line and for a final

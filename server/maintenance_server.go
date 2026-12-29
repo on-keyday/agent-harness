@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/hostspawn"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
@@ -54,7 +55,7 @@ type serverMaintConfigJSON struct {
 // nothing. The rules are a roots file's `update` entries' (§4.1) without the
 // target: a valid unique name, restarts default true, an absolute argv[0].
 func LoadServerMaintConfig(path string) ([]ServerMaintEntry, error) {
-	b, err := os.ReadFile(path)
+	b, err := datadir.At(path).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -165,7 +166,7 @@ type serverMaint struct {
 // that does not read is logged and treated as empty: it never stops a server.
 func newServerMaint(dir, rev string, now time.Time) *serverMaint {
 	sm := &serverMaint{dir: dir, rev: rev, spawn: hostspawn.Default, records: map[string]*serverMaintRecord{}}
-	b, err := os.ReadFile(sm.path(serverMaintRecordsName))
+	b, err := datadir.At(sm.path(serverMaintRecordsName)).ReadFile()
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("server maintenance: records unreadable; starting empty", "err", err)
@@ -223,13 +224,7 @@ func (sm *serverMaint) saveLocked() {
 		slog.Error("server maintenance: records do not marshal", "err", err)
 		return
 	}
-	tmp := sm.path(serverMaintRecordsName + ".tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		slog.Warn("server maintenance: records not written", "err", err)
-		return
-	}
-	_ = os.Chmod(tmp, 0o600)
-	if err := os.Rename(tmp, sm.path(serverMaintRecordsName)); err != nil {
+	if err := writeFileAtomic(sm.path(serverMaintRecordsName), append(b, '\n')); err != nil {
 		slog.Warn("server maintenance: records not written", "err", err)
 	}
 }
@@ -366,11 +361,11 @@ func (sm *serverMaint) begin(e ServerMaintEntry) bool {
 
 	logPath := ""
 	logDir := sm.path(serverMaintLogDir)
-	if err := os.MkdirAll(logDir, 0o700); err != nil {
+	if err := datadir.At(logDir).MkdirAll(); err != nil {
 		slog.Warn("server maintenance: log directory", "dir", logDir, "err", err)
 	} else {
 		logPath = filepath.Join(logDir, hostspawn.UnitPart(e.Name)+".log")
-		if f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); err == nil {
+		if f, err := datadir.At(logPath).OpenFile(os.O_WRONLY | os.O_CREATE | os.O_APPEND); err == nil {
 			fmt.Fprintf(f, "== %s server_maint %s: %s\n", time.Now().Format(time.RFC3339), e.Name, strings.Join(e.Argv, " "))
 			f.Close()
 		} else {

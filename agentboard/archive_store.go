@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -43,28 +44,28 @@ const archiveDirName = "archive"
 // so a request cannot name a file outside the archive directory.
 var archiveIDRe = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
-func (s *FileStore) archiveDir() string { return filepath.Join(s.dir, archiveDirName) }
+func (s *FileStore) archiveDir() datadir.File { return datadir.In(s.dir, archiveDirName) }
 
-func (s *FileStore) archivePath(id string) (string, bool) {
+func (s *FileStore) archivePath(id string) (datadir.File, bool) {
 	if !archiveIDRe.MatchString(id) {
-		return "", false
+		return datadir.File{}, false
 	}
-	return filepath.Join(s.archiveDir(), id+".log"), true
+	return s.archiveDir().Child(id + ".log"), true
 }
 
 // newArchiveIDLocked returns an id no archive uses yet.
-func (s *FileStore) newArchiveIDLocked() (string, string, error) {
+func (s *FileStore) newArchiveIDLocked() (string, datadir.File, error) {
 	for {
 		var b [6]byte
 		if _, err := rand.Read(b[:]); err != nil {
-			return "", "", err
+			return "", datadir.File{}, err
 		}
 		id := hex.EncodeToString(b[:])
 		path, _ := s.archivePath(id)
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if _, err := path.Stat(); errors.Is(err, os.ErrNotExist) {
 			return id, path, nil
 		} else if err != nil {
-			return "", "", err
+			return "", datadir.File{}, err
 		}
 	}
 }
@@ -96,7 +97,7 @@ func (s *FileStore) ArchiveLog(topic string, by protocol.TaskID, at time.Time) (
 			return ArchiveInfo{}, err
 		}
 	}
-	src := filepath.Join(s.dir, storeFileName(topic))
+	src := s.logFile(topic)
 	meta, err := scanMeta(src, topic)
 	if err != nil {
 		return ArchiveInfo{}, err
@@ -111,7 +112,7 @@ func (s *FileStore) ArchiveLog(topic string, by protocol.TaskID, at time.Time) (
 		}
 	}
 	return s.writeArchiveLocked(info, func(w io.Writer) error {
-		f, err := os.Open(src)
+		f, err := src.Open()
 		if err != nil {
 			return err
 		}
@@ -164,7 +165,7 @@ func (s *FileStore) ArchiveMessages(topic string, msgs []RetainedMessage, by pro
 func (s *FileStore) writeArchiveLocked(info ArchiveInfo, body func(io.Writer) error) (ArchiveInfo, error) {
 	s.archMu.Lock()
 	defer s.archMu.Unlock()
-	if err := os.MkdirAll(s.archiveDir(), 0o755); err != nil {
+	if err := s.archiveDir().MkdirAll(); err != nil {
 		return ArchiveInfo{}, err
 	}
 	id, path, err := s.newArchiveIDLocked()
@@ -172,7 +173,7 @@ func (s *FileStore) writeArchiveLocked(info ArchiveInfo, body func(io.Writer) er
 		return ArchiveInfo{}, err
 	}
 	info.ID = id
-	if err := rewriteFile(path, func(w io.Writer) error {
+	if err := path.Rewrite(func(w io.Writer) error {
 		if _, err := w.Write(archiveHeader(info)); err != nil {
 			return err
 		}
@@ -180,15 +181,15 @@ func (s *FileStore) writeArchiveLocked(info ArchiveInfo, body func(io.Writer) er
 	}); err != nil {
 		return ArchiveInfo{}, err
 	}
-	if st, err := os.Stat(path); err == nil {
+	if st, err := path.Stat(); err == nil {
 		info.Bytes = st.Size()
 	}
 	return info, nil
 }
 
 // readArchiveInfo reads an archive's header and size.
-func readArchiveInfo(path string) (ArchiveInfo, bool, error) {
-	f, err := os.Open(path)
+func readArchiveInfo(path datadir.File) (ArchiveInfo, bool, error) {
+	f, err := path.Open()
 	if errors.Is(err, os.ErrNotExist) {
 		return ArchiveInfo{}, false, nil
 	}
@@ -202,7 +203,7 @@ func readArchiveInfo(path string) (ArchiveInfo, bool, error) {
 	}
 	var rec metaRecord
 	if err := json.Unmarshal(line, &rec); err != nil || rec.T != "hdr" || rec.Archive == "" {
-		return ArchiveInfo{}, false, errors.New("agentboard store: " + filepath.Base(path) + ": no archive header")
+		return ArchiveInfo{}, false, errors.New("agentboard store: " + filepath.Base(path.String()) + ": no archive header")
 	}
 	info := ArchiveInfo{ID: rec.Archive, Topic: rec.Topic, Through: rec.Seq, Count: rec.Count,
 		CreatedAt: time.UnixMilli(rec.AtMs), CreatedBy: taskFromHex(rec.ByTask)}
@@ -215,7 +216,7 @@ func readArchiveInfo(path string) (ArchiveInfo, bool, error) {
 // Archives lists every archive. One that cannot be read is skipped and
 // logged; it never hides the rest.
 func (s *FileStore) Archives() ([]ArchiveInfo, error) {
-	entries, err := os.ReadDir(s.archiveDir())
+	entries, err := s.archiveDir().ReadDir()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -273,15 +274,15 @@ func (s *FileStore) ArchiveRemove(id string, seq uint64) (bool, error) {
 		return false, err
 	}
 	if seq == 0 {
-		return true, os.Remove(path)
+		return true, path.Remove()
 	}
 	meta, err := scanMeta(path, info.Topic)
 	if err != nil || !meta.msgs[seq] {
 		return false, err
 	}
 	info.Count--
-	err = rewriteFile(path, func(w io.Writer) error {
-		f, err := os.Open(path)
+	err = path.Rewrite(func(w io.Writer) error {
+		f, err := path.Open()
 		if err != nil {
 			return err
 		}

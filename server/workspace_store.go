@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/wsconfig"
 )
@@ -77,7 +78,7 @@ func LoadWorkspaceStore(path string) (*WorkspaceStore, error) {
 	if path == "" {
 		return st, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := datadir.At(path).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}

@@ -25,6 +25,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/agentboard"
 	"github.com/on-keyday/agent-harness/connauth"
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/hostlog"
 	"github.com/on-keyday/agent-harness/server"
 	"github.com/on-keyday/agent-harness/shutdownwatch"
@@ -65,38 +66,50 @@ var (
 	pprofListen = flag.String("pprof-listen", "", "serve net/http/pprof on this host:port (empty = off, the default). Turning it on ALSO enables the block and mutex profilers, which ship off because they sample on every blocking event: a CPU profile alone answers \"where does the CPU go\", which is the wrong question for a process sitting at half a core — the other half is waiting, and only the block profile says on what. Dev-only and unauthenticated: /debug/pprof exposes goroutine stacks and lets anyone who can reach it start a profile, so bind it to loopback or to a namespace nothing else can reach.")
 )
 
+// keyFile is where a secret is kept: a datadir.File in the data dir, or the
+// path a flag names, which may be a symlink to anywhere.
+type keyFile interface {
+	ReadFile() ([]byte, error)
+	Write([]byte) error
+	String() string
+}
+
+type namedFile string
+
+func (f namedFile) ReadFile() ([]byte, error) { return os.ReadFile(string(f)) }
+func (f namedFile) Write(b []byte) error      { return os.WriteFile(string(f), b, 0o600) }
+func (f namedFile) String() string            { return string(f) }
+
 // resolveSecret reads a secret: an explicit value wins; otherwise the file,
-// generated (32 random bytes, hex) when absent or blank.
+// generated (32 random bytes, hex) when absent or blank. With neither there is
+// no secret.
 func resolveSecret(pskVal, pskFile string) ([]byte, error) {
-	// 1. Explicit value wins.
 	if pskVal != "" {
 		return []byte(pskVal), nil
 	}
-	// 2. No file requested → no PSK.
 	if pskFile == "" {
 		return nil, nil
 	}
-	// 3. Attempt to read existing file.
-	data, err := os.ReadFile(pskFile)
-	if err == nil {
-		v := strings.TrimSpace(string(data))
-		if v != "" {
-			return []byte(v), nil
-		}
-		// File exists but is blank — fall through to auto-generate.
-	} else if !errors.Is(err, os.ErrNotExist) {
+	return secretFrom(namedFile(pskFile))
+}
+
+func secretFrom(file keyFile) ([]byte, error) {
+	data, err := file.ReadFile()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("psk-file read: %w", err)
 	}
-	// 4. File absent or blank → generate, write, return.
+	if v := strings.TrimSpace(string(data)); v != "" {
+		return []byte(v), nil
+	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return nil, fmt.Errorf("psk generate: %w", err)
 	}
 	encoded := hex.EncodeToString(raw[:])
-	if err := os.WriteFile(pskFile, []byte(encoded+"\n"), 0o600); err != nil {
+	if err := file.Write([]byte(encoded + "\n")); err != nil {
 		return nil, fmt.Errorf("psk-file write: %w", err)
 	}
-	slog.Info("generated PSK", "path", pskFile)
+	slog.Info("generated PSK", "path", file.String())
 	return []byte(encoded), nil
 }
 
@@ -119,10 +132,10 @@ func resolveOperatorPSK(val, file, dataDir string, permitNone bool) ([]byte, err
 			return nil, errors.New("no operator PSK and no --data-dir to generate one into; pass --operator-psk / HARNESS_OPERATOR_PSK / --operator-psk-file, or --dangerously-permit-no-operator-psk")
 		}
 		// server.Run creates the data dir too, but only after this has run.
-		if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		if err := datadir.Create(dataDir); err != nil {
 			return nil, fmt.Errorf("data-dir for %s: %w", operatorPSKFileName, err)
 		}
-		file = filepath.Join(dataDir, operatorPSKFileName)
+		return secretFrom(datadir.In(dataDir, operatorPSKFileName))
 	}
 	return resolveSecret(val, file)
 }
@@ -186,7 +199,7 @@ func loadRunnerKeys(dataDir string) (*server.RunnerKeyStore, error) {
 		slog.Warn("no --data-dir: runner enrollments will not survive a restart")
 		return server.LoadRunnerKeyStore("", nil)
 	}
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+	if err := datadir.Create(dataDir); err != nil {
 		return nil, err
 	}
 	return server.LoadRunnerKeyStore(filepath.Join(dataDir, runnerKeysFileName), nil)
@@ -202,7 +215,7 @@ func loadActions(dataDir string) (*server.ActionStore, error) {
 		slog.Warn("no --data-dir: actions will not survive a restart")
 		return server.LoadActionStore("")
 	}
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+	if err := datadir.Create(dataDir); err != nil {
 		return nil, err
 	}
 	return server.LoadActionStore(filepath.Join(dataDir, actionsFileName))
@@ -217,7 +230,7 @@ func loadOIDC(dataDir string) (*server.OIDCStore, error) {
 		slog.Warn("no --data-dir: identity providers and logins will not survive a restart")
 		return server.LoadOIDCStore("")
 	}
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+	if err := datadir.Create(dataDir); err != nil {
 		return nil, err
 	}
 	return server.LoadOIDCStore(filepath.Join(dataDir, oidcFileName))
@@ -237,18 +250,19 @@ func loadRunnerDials(dataDir string) (*server.RunnerDialStore, error) {
 // resolveServerKey loads the server's Ed25519 key, generating it on first run
 // the way resolveOperatorPSK does. A file that exists but does not parse is an
 // error: regenerating would silently invalidate every client's pinned key.
-func resolveServerKey(file, dataDir string) (ed25519.PrivateKey, error) {
-	if file == "" {
+func resolveServerKey(path, dataDir string) (ed25519.PrivateKey, error) {
+	var file keyFile = namedFile(path)
+	if path == "" {
 		if dataDir == "" {
 			return nil, errors.New("no --server-key-file and no --data-dir to keep a server key in")
 		}
-		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		if err := datadir.Create(dataDir); err != nil {
 			return nil, fmt.Errorf("data-dir for %s: %w", serverKeyFileName, err)
 		}
-		file = filepath.Join(dataDir, serverKeyFileName)
+		file = datadir.In(dataDir, serverKeyFileName)
 	}
 	var key ed25519.PrivateKey
-	data, err := os.ReadFile(file)
+	data, err := file.ReadFile()
 	switch {
 	case err == nil && strings.TrimSpace(string(data)) != "":
 		if key, err = connauth.ParseServerKeySeed(string(data)); err != nil {
@@ -259,17 +273,16 @@ func resolveServerKey(file, dataDir string) (ed25519.PrivateKey, error) {
 		if err != nil {
 			return nil, fmt.Errorf("server key generate: %w", err)
 		}
-		if err := os.WriteFile(file, []byte(hex.EncodeToString(key.Seed())+"\n"), 0o600); err != nil {
+		if err := file.Write([]byte(hex.EncodeToString(key.Seed()) + "\n")); err != nil {
 			return nil, fmt.Errorf("server key write: %w", err)
 		}
-		slog.Info("generated server key", "path", file)
+		slog.Info("generated server key", "path", file.String())
 	default:
 		return nil, fmt.Errorf("server key read: %w", err)
 	}
 	pubHex := hex.EncodeToString(key.Public().(ed25519.PublicKey))
 	if dataDir != "" {
-		pubPath := filepath.Join(dataDir, serverKeyFileName+".pub")
-		if err := os.WriteFile(pubPath, []byte(pubHex+"\n"), 0o644); err != nil {
+		if err := datadir.In(dataDir, serverKeyFileName+".pub").Write([]byte(pubHex + "\n")); err != nil {
 			return nil, fmt.Errorf("server public key write: %w", err)
 		}
 	}

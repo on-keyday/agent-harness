@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/on-keyday/agent-harness/datadir"
 )
 
 func retainedStore(t *testing.T, dir, topic string, flush time.Duration) *FileStore {
@@ -126,7 +128,7 @@ func TestFileStore_RingFloorAddsNoMessage(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	meta, err := scanMeta(logFileOf(t, dir, "g"), "g")
+	meta, err := scanMeta(datadir.At(logFileOf(t, dir, "g")), "g")
 	if err != nil {
 		t.Fatal(err)
 	}

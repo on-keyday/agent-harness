@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -135,7 +135,7 @@ func LoadScheduleStore(path string) (*ScheduleStore, error) {
 	if path == "" {
 		return st, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := datadir.At(path).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}
@@ -419,39 +419,10 @@ func (st *ScheduleStore) saveLocked() error {
 	return st.writeFn(st.path, append(data, '\n'))
 }
 
-// writeFileAtomic writes data to path+".tmp" (0600), fsyncs it, renames it
-// over path and fsyncs the directory, so a crash leaves the old or the new
-// file, never a torn one.
+// writeFileAtomic replaces the store file at path with data (datadir.File.Write).
 func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("schedules: %w", err)
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return fmt.Errorf("schedules: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return fmt.Errorf("schedules: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("schedules: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("schedules: %w", err)
-	}
-	if runtime.GOOS == "windows" {
-		return nil // a directory cannot be opened for Sync there
-	}
-	d, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return fmt.Errorf("schedules: %w", err)
-	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("schedules: %w", err)
+	if err := datadir.At(path).Write(data); err != nil {
+		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
 	}
 	return nil
 }

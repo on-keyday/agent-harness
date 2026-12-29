@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -149,7 +150,7 @@ func LoadCapsRequestStore(path string) (*CapsRequestStore, error) {
 	if path == "" {
 		return st, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := datadir.At(path).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}

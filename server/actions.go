@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/actiondef"
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -71,7 +72,7 @@ func LoadActionStore(path string) (*ActionStore, error) {
 	if path == "" {
 		return st, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := datadir.At(path).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}
@@ -333,11 +334,7 @@ func (st *ActionStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return fmt.Errorf("actions: %w", err)
-	}
-	if err := os.Rename(tmp, st.path); err != nil {
+	if err := writeFileAtomic(st.path, append(data, '\n')); err != nil {
 		return fmt.Errorf("actions: %w", err)
 	}
 	return nil

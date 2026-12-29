@@ -6,9 +6,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
 	"sync"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -41,7 +41,7 @@ func (x *restoreIndex) list(walPath string, live func(string) bool, log *slog.Lo
 	// Asked BEFORE the read, because a missing file reads as an empty list --
 	// which is how "the server never wrote one" and "no prune is standing"
 	// became the same answer.
-	fi, err := os.Stat(walPath)
+	fi, err := datadir.At(walPath).Stat()
 	if err != nil {
 		return nil, protocol.RestoreWALStatus_Missing
 	}
@@ -70,7 +70,7 @@ func (x *restoreIndex) list(walPath string, live func(string) bool, log *slog.Lo
 // advance applies the events between the consumed offset and the end of the
 // file. It returns how many lines did not parse, and a read error that stopped it.
 func (x *restoreIndex) advance(walPath string, log *slog.Logger) (defects int, err error) {
-	f, err := os.Open(walPath)
+	f, err := datadir.At(walPath).Open()
 	if err != nil {
 		return 0, err
 	}

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/datadir"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -260,7 +261,7 @@ func LoadIssueStore(path string) (*IssueStore, error) {
 	if err := st.loadArchive(); err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := datadir.At(path).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}
@@ -294,7 +295,7 @@ func LoadIssueStore(path string) (*IssueStore, error) {
 // loadArchive reads the archive file (absent = empty), refusing one it cannot
 // read for the reason Load refuses issues.json.
 func (st *IssueStore) loadArchive() error {
-	data, err := os.ReadFile(st.archPath)
+	data, err := datadir.At(st.archPath).ReadFile()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
