@@ -55,7 +55,7 @@ function CredentialList({ onRekey, onNew }) {
   useEffect(() => { reloaders.add(st.reload); return () => reloaders.delete(st.reload); });
   const rows = (st.data && st.data.rows) || [];
   return html`<div>
-    <${ListHead} title="Credentials" count=${st.data ? rows.length : undefined} onNew=${onNew} newLabel="＋ 発行" onReload=${st.reload} />
+    <${ListHead} title="Credentials" count=${st.data ? rows.length : undefined} newNeeds="CredentialIssue" onNew=${onNew} newLabel="＋ 発行" onReload=${st.reload} />
     <${Loading} st=${st} />
     ${st.data && !rows.length ? html`<p class="manage-note">no credentials — ＋ 発行 makes one</p>` : null}
     <div class="manage-list">
@@ -67,8 +67,8 @@ function CredentialList({ onRekey, onNew }) {
             meta=${[`expires=${m.expires}`, `last_used=${m.lastUsed}`, `caps=${m.caps}`, `scope=${m.scope}`].map((t, i) => html`<span key=${i}>${t}</span>`)} />
           <div class="manage-actions">
             <${CopyButton} text=${m.id} />
-            <${Button} size="sm" onClick=${() => onRekey(m.id)}>⟳ Re-key…<//>
-            ${m.live ? html`<${Button} size="sm" variant="danger" onClick=${() => revokeCredential(m.id)}>✕ Revoke<//>` : null}
+            <${Button} size="sm" needs="CredentialRekey" onClick=${() => onRekey(m.id)}>⟳ Re-key…<//>
+            ${m.live ? html`<${Button} size="sm" variant="danger" needs="Cancel" onClick=${() => revokeCredential(m.id)}>✕ Revoke<//>` : null}
           </div>
         </div>`;
       })}
@@ -125,7 +125,7 @@ function CredentialForm({ mode, id, onDone, onCancel }) {
           scopeLabels=${{ ids: "scope に入れるタスク", visIds: "見えるだけのタスク" }} />`}
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     <div class="manage-actions">
-      <${Button} variant="primary" onClick=${submit}>${rekey ? "⟳ Re-key" : "＋ 発行"}<//>
+      <${Button} variant="primary" needs=${rekey ? "CredentialRekey" : "CredentialIssue"} onClick=${submit}>${rekey ? "⟳ Re-key" : "＋ 発行"}<//>
       <${Button} onClick=${onCancel}>キャンセル<//>
     </div>
   </div>`;

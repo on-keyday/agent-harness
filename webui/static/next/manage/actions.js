@@ -36,7 +36,7 @@ function ActionList({ st, current }) {
     if (current === v.id) invoke("navigate", "actions", "");
   };
   return html`<div>
-    <${ListHead} title="Actions" count=${st.data ? views.length : undefined} onNew=${() => invoke("navigate", "actions", "new")} onReload=${st.reload} />
+    <${ListHead} title="Actions" count=${st.data ? views.length : undefined} newNeeds="ActionPut" onNew=${() => invoke("navigate", "actions", "new")} onReload=${st.reload} />
     <${Loading} st=${st} />
     ${st.data && !views.length ? html`<p class="manage-note">no actions — ＋ 新規 defines one</p>` : null}
     <div class="manage-list">
@@ -45,8 +45,8 @@ function ActionList({ st, current }) {
           meta=${[`rev=${v.revision}`, `run: ${v.templateText}`, ...v.params.map(paramLine), `by=${v.editedBy}`,
             ...(v.description ? [`description: ${v.description}`] : [])].map((t, i) => html`<span key=${i}>${t}</span>`)} />
         <div class="manage-actions">
-          <${Button} size="sm" onClick=${() => invoke("navigate", "actions", v.id)}>✎ Edit<//>
-          <${Button} size="sm" variant="danger" onClick=${() => del(v)}>🗑 Delete<//>
+          <${Button} size="sm" needs="ActionPut" onClick=${() => invoke("navigate", "actions", v.id)}>✎ Edit<//>
+          <${Button} size="sm" variant="danger" needs="ActionRemove" onClick=${() => del(v)}>🗑 Delete<//>
         </div>
       </div>`)}
     </div>
@@ -107,7 +107,7 @@ function ActionForm({ view, onSaved }) {
     <${Button} onClick=${() => edit((f) => { f.template.push({ literal: "", ix: -1 }); })}>＋ argument<//>
     ${errs.length || sendErr ? html`<p class="manage-warn" role="alert">${sendErr || errs.join(" / ")}</p>` : null}
     <div class="manage-actions">
-      <${Button} variant="primary" disabled=${errs.length > 0} onClick=${submit}>${view ? "保存" : "作成"}<//>
+      <${Button} variant="primary" needs="ActionPut" disabled=${errs.length > 0} onClick=${submit}>${view ? "保存" : "作成"}<//>
       <${Button} onClick=${() => invoke("navigate", "actions", "")}>キャンセル<//>
     </div>
   </div>`;
@@ -153,7 +153,7 @@ function ActionRun({ task, onClose }) {
   };
   return html`<${Dialog} open size="md" form title=${`action を実行 — ${task.id.slice(0, 12)}…`} onClose=${onClose}
       actions=${[html`<${Button} key="c" onClick=${onClose}>閉じる<//>`,
-        html`<${Button} key="r" variant="primary" disabled=${!a} onClick=${run}>▶ 実行<//>`]}>
+        html`<${Button} key="r" variant="primary" needs="OpenExecRun" disabled=${!a} onClick=${run}>▶ 実行<//>`]}>
     <${Loading} st=${st} />
     ${m && m.empty ? html`<p class="manage-note">no actions — define one in ⚙ Actions</p>` : null}
     ${a ? html`<div class="manage-form">

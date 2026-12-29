@@ -69,7 +69,7 @@ export function RestoreDialog({ open, onClose }) {
             <div class="kit-taskrow-line kit-taskrow-line2"><span class="kit-taskrow-grow">${r.prompt}</span></div>
             <div class="kit-taskrow-line kit-taskrow-line3"><span>${r.id8}</span><span>prune ${r.pruned}</span><span>作成 ${r.created}</span></div>
           </div>
-          <${Button} size="sm" disabled=${!!busy} onClick=${() => restore(r.id, r.id8)}>${busy === r.id ? "復元中…" : "復元"}<//>
+          <${Button} size="sm" needs="RestoreTasks" disabled=${!!busy} onClick=${() => restore(r.id, r.id8)}>${busy === r.id ? "復元中…" : "復元"}<//>
         </div>`)}
       </div>
     </div>

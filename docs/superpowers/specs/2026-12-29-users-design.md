@@ -365,3 +365,22 @@ two bits). The rows below are this spec's.
 - **`user rm` deletes the user's copies.** Nothing sweeps copies of unknown
   owners at start: a user's row lost from the WAL would then lose the copies for
   good.
+
+## 14. Amendment 2026-12-30: the WebUI does not offer what is sure to be refused
+
+Decided by: operator, 2026-12-30 (hide what only the operator uses, dim what a
+missing capability closes with the reason). The rows below are this spec's.
+
+- **One rule, in Go.** `authority.Refused(held)` names every act a caller with
+  those bits cannot do, from the table the server's gate reads (`RequestNeed`).
+  The page gets the answer with each snapshot and holds no rule of its own. A
+  button names its act; a Go test refuses a name the table does not know.
+- **It errs toward offering.** Scope, conditions and what a lookup decides are
+  left to the server, so a press can still be refused. The reverse would hide
+  something that works. `TestAUserIsRefusedWhatIsTheOperators` compares the
+  answer with the server's for every request kind.
+- **A dimmed button still takes a press**, which shows the reason: a phone shows
+  no tooltip.
+- **Screens** are left out of the menus when their list is refused. Users stays:
+  a user sees and ends their own logins there.
+- **Not covered:** typed commands, the old WebUI page (fixes only), and the TUI.

@@ -237,20 +237,20 @@ export function FilesView() {
       </div>
       <div class="data-actions">
         <input ref=${uploadInputRef} type="file" class="data-file-hidden" onChange=${onPushFile} />
-        <${Button} size="sm" disabled=${!taskId} onClick=${() => uploadInputRef.current && uploadInputRef.current.click()}>Push<//>
-        <${Button} size="sm" disabled=${!hasFile} onClick=${onPull}>Pull<//>
-        <${Button} size="sm" variant="primary" disabled=${!hasFile}
+        <${Button} size="sm" needs="file push" disabled=${!taskId} onClick=${() => uploadInputRef.current && uploadInputRef.current.click()}>Push<//>
+        <${Button} size="sm" needs="file pull" disabled=${!hasFile} onClick=${onPull}>Pull<//>
+        <${Button} size="sm" variant="primary" needs="file pull" disabled=${!hasFile}
           onClick=${() => hasFile && openPreviewOverlay({ taskId, rel: joinPath(dir, selected.name) })}>Preview<//>
-        <${Button} size="sm" disabled=${!hasFile}
+        <${Button} size="sm" needs="file push" disabled=${!hasFile}
           onClick=${() => hasFile && openEditorOverlay(taskId, joinPath(dir, selected.name), false)}>Edit<//>
-        <${Button} size="sm" variant="danger" disabled=${!(taskId && selected)} onClick=${onDelete}>削除<//>
+        <${Button} size="sm" variant="danger" needs="file delete" disabled=${!(taskId && selected)} onClick=${onDelete}>削除<//>
       </div>
     <//>
     <${Dialog} open=${moreOpen} size="sm" title="ファイル操作" onClose=${() => setMoreOpen(false)}>
       <div class="data-menu">
-        <${Button} onClick=${onMkdir}>📁 フォルダ作成<//>
-        <${Button} onClick=${onNewFile}>📄 新規テキストファイル<//>
-        <${Button} onClick=${onPullDir}>⤓ 現在ディレクトリを .tar で取得<//>
+        <${Button} needs="file mkdir" onClick=${onMkdir}>📁 フォルダ作成<//>
+        <${Button} needs="file push" onClick=${onNewFile}>📄 新規テキストファイル<//>
+        <${Button} needs="file pull" onClick=${onPullDir}>⤓ 現在ディレクトリを .tar で取得<//>
       </div>
     <//>
   </div>`;

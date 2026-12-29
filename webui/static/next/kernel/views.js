@@ -13,6 +13,9 @@
 // decides: N2 (the hub's contents), N5 / §9 W1 (the wide nav), N7 (the ⋯
 // menu), N8 (command also from the header ›_).
 //
+// needs is the request a screen is drawn from: a caller sure to be refused it
+// is not offered the screen in the navs and the hub (kit/refused.js).
+//
 // Overlays (preview, grid, file preview) and dialogs are not views: they are
 // opened through intents (kernel/intents.js) and draw over the current view.
 
@@ -26,15 +29,15 @@ export const VIEWS = {
   compose:     { title: "新規作成",    icon: "＋", owner: "manage" },
   hub:         { title: "その他",      icon: "⋯",  owner: "kernel" },
   schedules:   { title: "Schedules",   icon: "⏱",  owner: "manage" },
-  issues:      { title: "Issues",      icon: "⚑",  owner: "manage" },
+  issues:      { title: "Issues",      icon: "⚑",  owner: "manage", needs: "IssueList" },
   // Reached from the Issues screen's 📈 統計 (issue-tracker spec, Amendment 10);
   // in no nav of its own, so the nav keeps Issues lit (back).
   issuestats:  { title: "Issue 統計",  icon: "📈", owner: "manage", back: "issues" },
-  workspaces:  { title: "Workspaces",  icon: "🗂", owner: "manage" },
+  workspaces:  { title: "Workspaces",  icon: "🗂", owner: "manage", needs: "WorkspaceList" },
   credentials: { title: "Credentials", icon: "🔑", owner: "manage" },
   users:       { title: "Users",       icon: "👥", owner: "manage" },
-  oidc:        { title: "ログイン(IdP)", icon: "🪪", owner: "manage" },
-  actions:     { title: "Actions",     icon: "⚙",  owner: "manage" },
+  oidc:        { title: "ログイン(IdP)", icon: "🪪", owner: "manage", needs: "OidcShow" },
+  actions:     { title: "Actions",     icon: "⚙",  owner: "manage", needs: "ActionList" },
   runners:     { title: "Runners",     icon: "🖥",  owner: "manage" },
   perms:       { title: "権限",        icon: "🛡",  owner: "manage" },
   files:       { title: "ファイル",    icon: "📁", owner: "data" },
@@ -43,7 +46,7 @@ export const VIEWS = {
   // Which machine runs which runner and task, and how each reaches the server;
   // 接続 is the logical connections.
   machines:    { title: "機械",        icon: "🗺",  owner: "data" },
-  board:       { title: "Board",       icon: "💬", owner: "data" },
+  board:       { title: "Board",       icon: "💬", owner: "data", needs: "BoardTopics" },
 };
 
 // The groups both the wide nav and the hub show (IA §6.1, §9).

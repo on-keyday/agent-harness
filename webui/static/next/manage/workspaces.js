@@ -49,7 +49,7 @@ function WorkspaceList({ current }) {
     await invoke("navigate", "workspaces", draft.name);
   };
   return html`<div>
-    <${ListHead} title="Workspaces (server copy)" count=${st.data ? rows.length : undefined} onNew=${create} onReload=${st.reload} />
+    <${ListHead} title="Workspaces (server copy)" count=${st.data ? rows.length : undefined} newNeeds="WorkspacePush" onNew=${create} onReload=${st.reload} />
     <${Loading} st=${st} />
     ${st.data && !rows.length ? html`<p class="manage-note">${st.data.text}</p>` : null}
     <div class="manage-list">
@@ -185,10 +185,10 @@ function EditorBody({ name, isNew, base, reload }) {
     ${problem ? html`<p class="manage-warn" role="alert">${problem}</p>` : null}
     ${conflict ? html`<p class="manage-warn" role="alert">${conflict}</p>` : null}
     <div class="manage-actions">
-      <${Button} variant="primary" disabled=${!!problem} onClick=${() => push(false)}>💾 Save (push)<//>
-      ${conflict ? html`<${Button} variant="danger" disabled=${!!problem} onClick=${overwrite}>⚠ Overwrite<//>` : null}
-      ${isNew ? null : html`<${Button} onClick=${rename}>✎ Rename<//>`}
-      ${isNew ? null : html`<${Button} variant="danger" onClick=${del}>🗑 Delete<//>`}
+      <${Button} variant="primary" needs="WorkspacePush" disabled=${!!problem} onClick=${() => push(false)}>💾 Save (push)<//>
+      ${conflict ? html`<${Button} variant="danger" needs="WorkspacePush" disabled=${!!problem} onClick=${overwrite}>⚠ Overwrite<//>` : null}
+      ${isNew ? null : html`<${Button} needs="WorkspaceRename" onClick=${rename}>✎ Rename<//>`}
+      ${isNew ? null : html`<${Button} variant="danger" needs="WorkspaceRm" onClick=${del}>🗑 Delete<//>`}
     </div>
   </div>`;
 }

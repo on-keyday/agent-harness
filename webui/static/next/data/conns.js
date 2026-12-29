@@ -227,7 +227,7 @@ export function ConnsView() {
               meta=${m.meta.map((x, i) => html`<span key=${i}>${x}</span>`)}
               actions=${[
                 html`<${Button} key="tap" size="sm" pressed=${!!(t && t.open)} onClick=${() => toggleForwardTap(f)}>Tap<//>`,
-                html`<${Button} key="kill" size="sm" variant="danger" onClick=${async () => {
+                html`<${Button} key="kill" size="sm" variant="danger" needs="KillPortForward" onClick=${async () => {
                   const ok = await askConfirm({ title: "Forward 終了", message: `Forward #${m.id} を終了しますか?`, danger: true, confirmLabel: "Kill" });
                   if (!ok) return;
                   await harness.forwardKill(m.id);
@@ -250,7 +250,7 @@ export function ConnsView() {
               ].filter(Boolean)}
               actions=${[
                 html`<${Button} key="tap" size="sm" pressed=${!!(t && t.open)} onClick=${() => toggleExecTap(e)}>Tap<//>`,
-                html`<${Button} key="kill" size="sm" variant="danger" onClick=${async () => {
+                html`<${Button} key="kill" size="sm" variant="danger" needs="ExecRunKill" onClick=${async () => {
                   const ok = await askConfirm({ title: "Exec 終了", message: `Exec #${m.id} を終了しますか?`, danger: true, confirmLabel: "Kill" });
                   if (!ok) return;
                   await harness.execRunKill(m.id);
@@ -293,9 +293,9 @@ export function ConnsView() {
         <label class="data-check"><input type="checkbox" checked=${rawOnHost}
           onChange=${(e) => setRawOnHost(e.currentTarget.checked)} /> runner のホストから接続 (forward_local_host; 既定は task の環境 = forward_local)</label>
         <div class="data-bar">
-          <${Button} size="sm" variant="primary" disabled=${!rawTask} onClick=${connectRaw}>Connect<//>
+          <${Button} size="sm" variant="primary" needs="OpenPortForward" disabled=${!rawTask} onClick=${connectRaw}>Connect<//>
           <input class="kit-input data-grow" value=${rawPagePath} placeholder="/path" onInput=${(e) => setRawPagePath(e.currentTarget.value)} />
-          <${Button} size="sm" disabled=${!rawTask || !Number(rawPort)} onClick=${() => openPreviewOverlay({
+          <${Button} size="sm" needs="OpenPortForward" disabled=${!rawTask || !Number(rawPort)} onClick=${() => openPreviewOverlay({
             http: { taskId: rawTask, host: rawHost || "127.0.0.1", port: Number(rawPort), path: rawPagePath || "/", onHost: rawOnHost },
             title: `${rawHost}:${rawPort}${rawPagePath || "/"}`,
           })}>ページをプレビュー<//>

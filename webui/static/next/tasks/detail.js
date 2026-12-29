@@ -141,14 +141,14 @@ function ResumePair({ t, runners, guard }) {
     setBusy(r === "busy" ? conversation : null);
   };
   return html`
-    <${Button} variant="primary" disabled=${guard} onClick=${go(true, target.anyRunner)}>${ACTIONS.resumeContinue.label} → ${target.label}<//>
-    <${Button} variant="primary" disabled=${guard} onClick=${go(false, target.anyRunner)}>${ACTIONS.resumeFresh.label} → ${target.label}<//>
-    ${busy !== null ? html`<${Button} onClick=${go(busy, true)}>runner が満杯: any runner で再開<//>` : null}`;
+    <${Button} variant="primary" needs=${ACTIONS.resumeContinue.needs} disabled=${guard} onClick=${go(true, target.anyRunner)}>${ACTIONS.resumeContinue.label} → ${target.label}<//>
+    <${Button} variant="primary" needs=${ACTIONS.resumeFresh.needs} disabled=${guard} onClick=${go(false, target.anyRunner)}>${ACTIONS.resumeFresh.label} → ${target.label}<//>
+    ${busy !== null ? html`<${Button} needs="resume" onClick=${go(busy, true)}>runner が満杯: any runner で再開<//>` : null}`;
 }
 
 function ActionButton({ id, t, guard, extra }) {
   const a = ACTIONS[id];
-  return html`<${Button} variant=${a.danger ? "danger" : "default"} disabled=${guard} title=${`tasks:${a.src}`}
+  return html`<${Button} variant=${a.danger ? "danger" : "default"} needs=${a.needs} disabled=${guard} title=${`tasks:${a.src}`}
     onClick=${() => run(id, t, extra)}>${a.label}<//>`;
 }
 

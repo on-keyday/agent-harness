@@ -97,7 +97,8 @@
   bottom: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-flow: column; /* five, fewer when the caller is not offered one */
+  grid-auto-columns: minmax(0, 1fr);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--surface);
   border-top: 1px solid var(--border);

@@ -8,7 +8,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { render } from "preact";
 import { html } from "../kit/html.js";
-import { Button } from "../kit/button.js";
+import { Button, useRefusal } from "../kit/button.js";
 import { Dialog, DialogHost, askConfirm } from "../kit/dialog.js";
 import { Row } from "../kit/row.js";
 import { Card } from "../kit/card.js";
@@ -192,14 +192,19 @@ function HubCount({ id }) {
   return text ? html`<span class="shell-hub-count">${text}</span>` : null;
 }
 
+function HubRow({ id }) {
+  const v = VIEWS[id];
+  if (useRefusal(v.needs)) return null;
+  return html`<${Row} title=${`${v.icon} ${v.title}`} meta=${[html`<${HubCount} id=${id} />`]} onOpen=${() => navigate(id)} />`;
+}
+
 // The hub: a table of contents with counts the poll already has, no RPC of its
 // own (IA §6.1).
 function Hub() {
   return html`<div class="shell-hub">
     ${HUB.map((g) => html`<section key=${g.title} class="shell-hub-group">
       <h2 class="shell-hub-title">${g.title}</h2>
-      ${g.items.map((id) => html`<${Row} key=${id} title=${`${VIEWS[id].icon} ${VIEWS[id].title}`}
-          meta=${[html`<${HubCount} id=${id} />`]} onOpen=${() => navigate(id)} />`)}
+      ${g.items.map((id) => html`<${HubRow} key=${id} id=${id} />`)}
     </section>`)}
   </div>`;
 }
@@ -221,9 +226,11 @@ function ViewHost() {
 // (and on the narrow nav's hub, which leads there): kernel/caps_requests.js.
 function NavItem({ id, current, narrow }) {
   const v = VIEWS[id];
+  const refusal = useRefusal(v.needs);
   const active = current === id || VIEWS[current]?.back === id;
   const badge = useStore((s) => navBadge(id, s.capsReq, narrow));
   const label = badge ? `${v.title}(承認待ちの caps request ${badge})` : undefined;
+  if (refusal) return null;
   return html`<button type="button" class=${`shell-nav-item${active ? " shell-nav-active" : ""}`}
     aria-current=${active ? "page" : undefined} aria-label=${label} title=${label} onClick=${() => navigate(id)}>
     <span class="shell-nav-icon" aria-hidden="true">${v.icon}</span>

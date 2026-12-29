@@ -1420,6 +1420,31 @@ func harnessPrincipal(this js.Value, args []js.Value) any {
 	return js.ValueOf(map[string]any{"kind": "credential", "taskId": hex.EncodeToString(tid.Id[:])})
 }
 
+// refusedJS is what the page's own caller is sure to be refused, by act
+// (authority.Refused): {act: {operator, needs}}. Empty for the operator, and
+// while the caller's own row is not in the listing: the page then offers
+// everything and the server answers.
+func refusedJS(tasks []protocol.TaskInfo) map[string]any {
+	out := map[string]any{}
+	kind, tid := connauth.EffectiveCaller()
+	if kind != protocol.CallerKind_Credential {
+		return out
+	}
+	for i := range tasks {
+		if tasks[i].Id != tid {
+			continue
+		}
+		for act, r := range authority.Refused(tasks[i].Capabilities) {
+			needs := ""
+			if !r.Operator {
+				needs = authority.CapsLabel(r.Needs)
+			}
+			out[act] = map[string]any{"operator": r.Operator, "needs": needs}
+		}
+	}
+	return out
+}
+
 // lastListing is the listing the last snapshot drew the tree from.
 var lastListing []protocol.TaskInfo
 
@@ -2531,6 +2556,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				"idle_watchers": idleWatchers,
 				// float64: syscall/js takes no uint32.
 				"finishedOmitted": float64(lr.FinishedOmitted),
+				"refused":         refusedJS(lr.Tasks),
 				// runners is empty because the caller lacks runner_view
 				// (runner-view spec D7), not because none is connected.
 				"runnersWithheld": lr.RunnersWithheld(),

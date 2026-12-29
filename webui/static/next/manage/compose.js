@@ -24,7 +24,7 @@ import { compose, spawnDefaults, capDefs, scopeSpec, report, errorText } from ".
 import { authorityFlags, authoritySummary, applyParsedDefaults, newAuthority, parseOverride } from "./caps_model.js";
 import { repoOptions, repoPick, hostOptions, agentOptions, runnersEmptyText } from "./runners_model.js";
 import {
-  TABS, parseComposeParam, newComposeForm, fieldsOf, buttonLabel, rawForm, formFor, sessionOpts,
+  TABS, parseComposeParam, newComposeForm, fieldsOf, buttonLabel, submitNeeds, rawForm, formFor, sessionOpts,
   formFromSchedule, selFromSchedule, scheduleEditForm, createdId,
 } from "./compose_model.js";
 import { sessionReq, openAndReport } from "./session_open.js";
@@ -329,7 +329,7 @@ export function ComposeView({ param }) {
 
     ${error ? html`<p class="manage-warn" role="alert">${error}</p>` : null}
     <div class="manage-submit">
-      <${Button} variant="primary" onClick=${submit}>${buttonLabel(tab, form, editing && editing.kind)}<//>
+      <${Button} variant="primary" needs=${submitNeeds(tab, editing && editing.kind)} onClick=${submit}>${buttonLabel(tab, form, editing && editing.kind)}<//>
     </div>
   </div>`;
 }

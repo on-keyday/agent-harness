@@ -68,11 +68,11 @@ export function MasterDetail({ view, detailId, list, detail }) {
 }
 
 // ListHead: the list screen's top line — the count, ＋ 新規, ↻.
-export function ListHead({ title, count, onNew, newLabel = "＋ 新規", onReload }) {
+export function ListHead({ title, count, onNew, newLabel = "＋ 新規", newNeeds, onReload }) {
   return html`<div class="manage-listhead">
     <span class="manage-label">${title}${count === undefined ? "" : ` (${count})`}</span>
     <span class="manage-actions">
-      ${onNew ? html`<${Button} variant="primary" onClick=${onNew}>${newLabel}<//>` : null}
+      ${onNew ? html`<${Button} variant="primary" needs=${newNeeds} onClick=${onNew}>${newLabel}<//>` : null}
       ${onReload ? html`<${RefreshButton} size="md" onRefresh=${onReload} />` : null}
     </span>
   </div>`;

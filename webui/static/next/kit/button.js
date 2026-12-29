@@ -8,16 +8,36 @@
 // Promise) recorded <body> as where focus goes back, and closing it left focus
 // nowhere (measured at 390px, architecture spec §17 A24). On a narrow screen
 // the button is at least 44px tall (kit.css).
-import { useState } from "preact/hooks";
+//
+// needs names the act the button sends (kit/refused.js). While the caller is
+// sure to be refused it, the button is dimmed and a press says why instead of
+// sending: aria-disabled and not disabled, because a phone shows no title and a
+// disabled button takes no press.
+import { useEffect, useState } from "preact/hooks";
 import { html } from "./html.js";
+import { pushNotice } from "./notice.js";
+import { refusalOf, subscribeRefused } from "./refused.js";
 import { refreshLabel, REFRESH_MIN_BUSY_MS, REFRESH_DONE_SHOW_MS } from "./refresh_label.js";
 
 export const VARIANTS = ["default", "primary", "danger", "ghost"];
 export const SIZES = ["md", "sm"];
 
-export function Button({ variant = "default", size = "md", onClick, disabled = false, title, busyLabel, pressed, children, class: extra }) {
+// useRefusal is refusalOf(act), kept current with the snapshots.
+export function useRefusal(act) {
+  const [text, setText] = useState(() => refusalOf(act));
+  useEffect(() => {
+    const read = () => setText(refusalOf(act));
+    read();
+    return subscribeRefused(read);
+  }, [act]);
+  return text;
+}
+
+export function Button({ variant = "default", size = "md", onClick, disabled = false, title, busyLabel, pressed, needs, children, class: extra }) {
+  const refusal = useRefusal(needs);
   const [busy, setBusy] = useState(false);
   const click = async (ev) => {
+    if (refusal) { pushNotice({ level: "warn", text: refusal }); return; }
     if (!onClick || busy) return;
     const r = onClick(ev);
     if (r && typeof r.then === "function") {
@@ -25,10 +45,10 @@ export function Button({ variant = "default", size = "md", onClick, disabled = f
       try { await r; } catch (e) { console.error("button", e); } finally { setBusy(false); }
     }
   };
-  const cls = `kit-btn kit-btn-${variant} kit-btn-${size}${extra ? ` ${extra}` : ""}`;
-  return html`<button type="button" class=${cls} disabled=${disabled} title=${title}
+  const cls = `kit-btn kit-btn-${variant} kit-btn-${size}${refusal ? " kit-btn-refused" : ""}${extra ? ` ${extra}` : ""}`;
+  return html`<button type="button" class=${cls} disabled=${disabled} title=${refusal || title}
     aria-pressed=${pressed === undefined ? undefined : String(!!pressed)}
-    aria-disabled=${busy ? "true" : undefined}
+    aria-disabled=${busy || refusal ? "true" : undefined}
     aria-busy=${busy ? "true" : undefined} onClick=${click}>${busy && busyLabel ? busyLabel : children}</button>`;
 }
 

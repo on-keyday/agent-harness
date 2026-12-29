@@ -161,7 +161,7 @@ function MaintMenu({ machine, runners, tasks }) {
   };
   const who = machine.server ? "server" : (machine.runner.hostname || String(machine.runner.id || "").slice(0, 8));
   return html`<span class="manage-maint">
-    <${Button} size="sm" title="this machine's maintenance operations (runner maint / server maint)" onClick=${click}>⟳ Maintenance…<//>
+    <${Button} size="sm" needs=${machine.server ? "ServerMaint" : "RunnerMaint"} title="this machine's maintenance operations (runner maint / server maint)" onClick=${click}>⟳ Maintenance…<//>
     <${Dialog} open=${open} onClose=${() => setOpen(false)} title=${`maintenance — ${who}`} size="sm">
       <div class="manage-list">${c.ops.map((op) => html`<div key=${op.name} class="manage-row-inline">
         <${Button} size="sm" variant=${op.restarts ? "danger" : undefined}
@@ -228,10 +228,10 @@ function RunnerCard({ r, tasks, runners, onLog }) {
     ]} actions=${[
       html`<${MaintMenu} key="maint" machine=${{ runner: r }} runners=${runners} tasks=${tasks} />`,
       html`<${Button} key="roots" size="sm" title="this runner's roots and max tasks (runner roots / runner max-tasks)" onClick=${() => setRoots(true)}>📁 Roots…<//>`,
-      html`<${Button} key="serves" size="sm" title="whose tasks this runner takes (runner serves)" onClick=${() => setServes(true)}>👥 Serves…<//>`,
-      html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
-      html`<${Button} key="drain" size="sm" title=${m.drainTitle} onClick=${drain}>${m.drainLabel}<//>`,
-      html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
+      html`<${Button} key="serves" size="sm" needs="RunnerServes" title="whose tasks this runner takes (runner serves)" onClick=${() => setServes(true)}>👥 Serves…<//>`,
+      html`<${Button} key="log" size="sm" needs="HostLog" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
+      html`<${Button} key="drain" size="sm" needs="RunnerDrain" title=${m.drainTitle} onClick=${drain}>${m.drainLabel}<//>`,
+      html`<${Button} key="kick" size="sm" variant="danger" needs="RunnerKick" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
     ]}>
     <${MachineGauges} machine=${m.machine} />
     <div class="manage-chips-static">${m.agents.map((a) => html`<${Badge} key=${a} tone="info">${a}<//>`)}</div>
@@ -278,8 +278,8 @@ function KeyCard({ k, onChanged }) {
       html`<${Badge} key="r" tone=${m.active ? "ok" : "muted"}>${m.active ? `● ${m.runners.length} ${m.runners.length === 1 ? "runner" : "runners"}` : "0 runners"}<//>`,
     ]} actions=${[
       ...(m.key ? [html`<${Button} key="c" size="sm" onClick=${copy}>${said || "⧉ Copy key"}<//>`] : []),
-      html`<${Button} key="s" size="sm" title="whose tasks the runners on this key take (runner serves)" onClick=${() => setServes(true)}>👥 Serves…<//>`,
-      html`<${Button} key="u" size="sm" variant="danger" onClick=${unenroll}>✕ Unenroll<//>`,
+      html`<${Button} key="s" size="sm" needs="RunnerServes" title="whose tasks the runners on this key take (runner serves)" onClick=${() => setServes(true)}>👥 Serves…<//>`,
+      html`<${Button} key="u" size="sm" variant="danger" needs="RunnerUnenroll" onClick=${unenroll}>✕ Unenroll<//>`,
     ]}>
     <p class="manage-note">Serves: ${m.serves.join(", ") || "nobody"}</p>
     ${serves ? html`<${ServesDialog} keyHex=${m.key} title=${m.hasLabel ? m.label : m.prefix} serves=${m.serves} onClose=${() => setServes(false)}
@@ -300,7 +300,7 @@ function DialCard({ d, keys, onChanged }) {
   };
   const tone = m.stateKind === "ok" ? "ok" : m.stateKind === "warn" ? "warn" : "muted";
   return html`<${Card} title=${m.label || m.id} badges=${[html`<${Badge} key="s" tone=${tone}>● ${m.state}<//>`, ...(m.label ? [html`<code key="i">${m.id}</code>`] : [])]}
-      actions=${[html`<${Button} key="r" size="sm" variant="danger" onClick=${remove}>✕ Remove<//>`]}>
+      actions=${[html`<${Button} key="r" size="sm" variant="danger" needs="RunnerDialRemove" onClick=${remove}>✕ Remove<//>`]}>
     <p class="manage-note">Key: <code title=${m.keyPrefix}>${m.keyDisplay}</code></p>
     ${m.viaRecord ? html`<p class="manage-note">Via record: <code>${m.viaRecord}</code></p>` : null}
     ${m.candidates.length ? html`<p class="manage-note">Candidates: ${m.candidates.map((c) => html`<code key=${c}>${c} </code>`)}</p>` : null}
@@ -412,7 +412,7 @@ export function RunnersView() {
   return html`<div class="manage-screen">
     <div class="manage-listhead">
       <span class="manage-label">接続中 (${runners.length})</span>
-      <span class="manage-actions"><${Button} title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
+      <span class="manage-actions"><${Button} needs="HostLog" title="read the server's process log (needs host_log)" onClick=${() => setLog({ runner: null })}>📜 Server log<//></span>
     </div>
     ${limited ? html`<p class="manage-note">${limited}</p>` : null}
     ${page ? html`<div title=${`${page.revDetail}\n${page.revOrder}\n${pageBadge.title}`}>
@@ -438,7 +438,7 @@ export function RunnersView() {
     <div class="manage-listhead">
       <span class="manage-label">登録鍵 (${keyViews.length})</span>
       <span class="manage-actions">
-        <${Button} variant="primary" onClick=${() => setForm("enroll")}>＋ Enroll<//>
+        <${Button} variant="primary" needs="RunnerEnroll" onClick=${() => setForm("enroll")}>＋ Enroll<//>
         <${Button} onClick=${reload}>↻ 更新<//>
       </span>
     </div>
@@ -449,8 +449,8 @@ export function RunnersView() {
     <div class="manage-listhead">
       <span class="manage-label">dial (${dialViews.length})</span>
       <span class="manage-actions">
-        <${Button} variant="primary" onClick=${() => setForm("dial")}>＋ Dial record<//>
-        <${Button} onClick=${() => setForm("once")}>⇄ Dial once<//>
+        <${Button} variant="primary" needs="RunnerDialAdd" onClick=${() => setForm("dial")}>＋ Dial record<//>
+        <${Button} needs="DialRunner" onClick=${() => setForm("once")}>⇄ Dial once<//>
       </span>
     </div>
     <${Loading} st=${dials} />

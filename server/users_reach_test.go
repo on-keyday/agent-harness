@@ -614,9 +614,17 @@ func TestAUserIsRefusedWhatIsTheOperators(t *testing.T) {
 		}
 		return false
 	}
+	// What the page draws as unavailable to a user is what the server refuses.
+	refused := authority.Refused(authority.UserDefaultCaps)
 	for k, c := range reachCases {
 		if c.class != operatorsOnly {
+			if r, ok := refused[k.String()]; ok {
+				t.Errorf("%v: authority.Refused says %+v, so a page withholds what a user may do", k, r)
+			}
 			continue
+		}
+		if _, ok := refused[k.String()]; !ok {
+			t.Errorf("%v: authority.Refused leaves it out, so a page offers it", k)
 		}
 		if raw, ok := f.ask(t, bob, k, c, ""); !ok || !denied(raw) {
 			t.Errorf("%v: bob got %q (answered %v), want permission_denied", k, raw, ok)

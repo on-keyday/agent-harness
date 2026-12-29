@@ -733,18 +733,7 @@ func Possible(kind protocol.TaskControlKind) protocol.Capability {
 // tool the caller could use -- a model does not call what it was not shown.
 func MaySatisfy(kind protocol.TaskControlKind, held protocol.Capability) bool {
 	for _, r := range Variants(kind) {
-		n := RequestNeed(r)
-		if n.Class != NeedBits {
-			return true
-		}
-		ok := true
-		for _, c := range n.Clauses {
-			if c.AnyOf&held == 0 {
-				ok = false
-				break
-			}
-		}
-		if ok {
+		if satisfies(RequestNeed(r), held) {
 			return true
 		}
 	}

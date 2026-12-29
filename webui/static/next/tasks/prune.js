@@ -47,7 +47,7 @@ export function PruneDialog({ open, onClose }) {
   };
 
   return html`<${Dialog} open=${open} size="md" title="終了済みの task を整理(prune)" onClose=${onClose}
-      actions=${[html`<${Button} key="p" variant="primary" disabled=${!ids.length || busy} onClick=${run}>選択した ${ids.length} 件を忘れる<//>`]}>
+      actions=${[html`<${Button} key="p" variant="primary" needs="PruneTasks" disabled=${!ids.length || busy} onClick=${run}>選択した ${ids.length} 件を忘れる<//>`]}>
     <p class="tasks-note">忘れた task は「🗑 削除済み」から戻せます。worktree は消えません。</p>
     <${TaskPick} tasks=${shown} value=${picked} onChange=${setPicked} filter=${pruneOffered} label="整理する task を検索"
       tools=${html`<${Button} size="sm" onClick=${() => setPicked(addPicks(picked, olderThan(shown, 7, Date.now())))}>7 日より前を選ぶ<//>`} />

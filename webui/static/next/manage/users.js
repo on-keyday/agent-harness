@@ -65,7 +65,7 @@ function Access({ u }) {
       <summary>ログイン手段: ${ways.join("、") || "なし"} · ログイン中 ${a.logins.length}${a.inviteExpires ? ` · 招待中(${a.inviteExpires} まで)` : ""}</summary>
       ${a.links.map((l) => html`<div key=${l.issuer} class="manage-row-inline">
         <span>🔗 ${l.provider || l.issuer} ${l.email || l.subject}(${l.linkedAt} から)</span>
-        <${Button} size="sm" variant="danger" onClick=${() => unlink(l)}>紐づけを外す…<//>
+        <${Button} size="sm" variant="danger" needs="UserUnlink" onClick=${() => unlink(l)}>紐づけを外す…<//>
       </div>`)}
       ${a.logins.map((l) => html`<div key=${l.id} class="manage-row-inline">
         <span><code>${l.id}</code> ${l.provider} · ${l.surface} · ${l.createdAt} から ${l.expiresAt} まで</span>
@@ -89,7 +89,7 @@ function UserList({ onAdd, onRekey, onShown }) {
     changed();
   };
   return html`<div>
-    <${ListHead} title="Users" count=${st.data ? rows.length : undefined} onNew=${onAdd} newLabel="＋ 追加" onReload=${st.reload} />
+    <${ListHead} title="Users" count=${st.data ? rows.length : undefined} newNeeds="operator" onNew=${onAdd} newLabel="＋ 追加" onReload=${st.reload} />
     <${Loading} st=${st} />
     ${st.data && !rows.length ? html`<p class="manage-note">ユーザーはいない。タスクはすべて operator のもの</p>` : null}
     <div class="manage-list">
@@ -101,12 +101,12 @@ function UserList({ onAdd, onRekey, onShown }) {
         <${Access} u=${u} />
         <div class="manage-actions">
           <${Button} size="sm" onClick=${() => invoke("showUserTasks", u.id)}>☰ タスク<//>
-          <${Button} size="sm" onClick=${() => onRekey(u)}>⟳ 鍵を作り直す…<//>
-          ${u.live ? html`<${Button} size="sm" onClick=${() => invite(u)}>✉ 招待<//>
-            <${Button} size="sm" onClick=${() => regrant(u.id)}>🔑 caps/scope…<//>
-            <${Button} size="sm" variant="danger" onClick=${() => setDisabling(u)}>無効にする…<//>`
-            : html`<${Button} size="sm" onClick=${() => run(() => harness.userEnable([u.id]))}>有効に戻す<//>
-            <${Button} size="sm" variant="danger" onClick=${() => remove(u)}>✕ 削除<//>`}
+          <${Button} size="sm" needs="operator" onClick=${() => onRekey(u)}>⟳ 鍵を作り直す…<//>
+          ${u.live ? html`<${Button} size="sm" needs="UserInvite" onClick=${() => invite(u)}>✉ 招待<//>
+            <${Button} size="sm" needs="operator" onClick=${() => regrant(u.id)}>🔑 caps/scope…<//>
+            <${Button} size="sm" variant="danger" needs="operator" onClick=${() => setDisabling(u)}>無効にする…<//>`
+            : html`<${Button} size="sm" needs="UserEnable" onClick=${() => run(() => harness.userEnable([u.id]))}>有効に戻す<//>
+            <${Button} size="sm" variant="danger" needs="operator" onClick=${() => remove(u)}>✕ 削除<//>`}
         </div>
       </div>`)}
     </div>
@@ -152,7 +152,7 @@ function UserForm({ user, onDone, onCancel }) {
     ${user ? null : html`<p class="manage-note">持てる caps はすべて付く。絞るときは追加した後に 🔑 caps/scope…</p>`}
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     <div class="manage-actions">
-      <${Button} variant="primary" onClick=${submit}>${user ? "⟳ 作り直す" : "＋ 追加"}<//>
+      <${Button} variant="primary" needs="operator" onClick=${submit}>${user ? "⟳ 作り直す" : "＋ 追加"}<//>
       <${Button} onClick=${onCancel}>キャンセル<//>
     </div>
   </div>`;

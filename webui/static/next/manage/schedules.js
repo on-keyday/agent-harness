@@ -38,7 +38,7 @@ function ScheduleList({ current }) {
   const rows = (st.data && st.data.rows) || [];
   return html`<div>
     <${ListHead} title="Schedules" count=${st.data ? rows.length : undefined}
-      onNew=${() => invoke("navigate", "compose", "schedule")} onReload=${st.reload} />
+      newNeeds="ScheduleCreate" onNew=${() => invoke("navigate", "compose", "schedule")} onReload=${st.reload} />
     <${Loading} st=${st} />
     ${st.data && !rows.length ? html`<p class="manage-note">no schedules</p>` : null}
     <div class="manage-list">
@@ -80,11 +80,11 @@ function ScheduleDetail({ id }) {
       <h3 class="manage-h3">${m.historyTitle}</h3>
       <div class="manage-history">${m.history.map((h) => html`<div key=${h.n} class="manage-mono">${h.text}</div>`)}</div>` : null}
     <div class="manage-actions">
-      <${Button} variant="primary" onClick=${run}>▶ Run now<//>
-      <${Button} onClick=${() => invoke("navigate", "compose", `edit-schedule:${id}`)}>✎ Edit<//>
+      <${Button} variant="primary" needs="ScheduleRun" onClick=${run}>▶ Run now<//>
+      <${Button} needs="ScheduleEdit" onClick=${() => invoke("navigate", "compose", `edit-schedule:${id}`)}>✎ Edit<//>
       ${row && row.taskLink ? html`<${Button} title="紐づいた task の詳細" onClick=${() => invoke("navigate", "task", row.taskId)}>task →<//>` : null}
       <${Button} onClick=${() => { st.reload(); list.reload(); }}>↻ 更新<//>
-      <${Button} variant="danger" onClick=${del}>🗑 Delete<//>
+      <${Button} variant="danger" needs="ScheduleDelete" onClick=${del}>🗑 Delete<//>
     </div>
   </div>`;
 }

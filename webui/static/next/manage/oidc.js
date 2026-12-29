@@ -57,7 +57,7 @@ function SettingsForm({ conf, onDone, onCancel }) {
     <${Field} label="ログイン期限" hint="例: 7d、12h。短くすると今のログインも縮む。長くしても今のログインは延びない">${text(ttl, setTtl)}<//>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     <div class="manage-actions">
-      <${Button} variant="primary" onClick=${submit}>保存<//>
+      <${Button} variant="primary" needs="OidcSet" onClick=${submit}>保存<//>
       <${Button} onClick=${onCancel}>キャンセル<//>
     </div>
   </div>`;
@@ -93,7 +93,7 @@ function ProviderForm({ provider, onDone, onCancel }) {
     <label class="manage-choice"><input type="checkbox" checked=${f.check} onChange=${(e) => set("check")(e.currentTarget.checked)} /><span>保存する前に discovery document を読んで確かめる</span></label>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     <div class="manage-actions">
-      <${Button} variant="primary" disabled=${busy} onClick=${submit}>${busy ? "確認中…" : "保存"}<//>
+      <${Button} variant="primary" needs="OidcProviderSet" disabled=${busy} onClick=${submit}>${busy ? "確認中…" : "保存"}<//>
       <${Button} onClick=${onCancel}>キャンセル<//>
     </div>
   </div>`;
@@ -104,14 +104,14 @@ function ProviderList({ onSettings, onProvider }) {
   useEffect(() => { reloaders.add(st.reload); return () => reloaders.delete(st.reload); });
   const conf = st.data && st.data.conf;
   return html`<div>
-    <${ListHead} title="ログインに使う IdP" count=${conf ? conf.providers.length : undefined} onNew=${() => onProvider(null)} newLabel="＋ 追加" onReload=${st.reload} />
+    <${ListHead} title="ログインに使う IdP" count=${conf ? conf.providers.length : undefined} newNeeds="OidcProviderSet" onNew=${() => onProvider(null)} newLabel="＋ 追加" onReload=${st.reload} />
     <${Loading} st=${st} />
     ${conf ? html`<div class="manage-card-row">
       ${conf.publicUrl ? html`<p>公開 URL <code>${conf.publicUrl}</code></p>
         <p>リダイレクト URI(IdP 側に登録する) <code>${conf.redirectUri}</code></p>`
         : html`<p class="manage-warn">公開 URL が未設定なので、誰も IdP からログインできない</p>`}
       <p>ログイン期限 ${conf.loginTtl}</p>
-      <div class="manage-actions"><${Button} size="sm" onClick=${() => onSettings(conf)}>公開 URL・期限を変更…<//></div>
+      <div class="manage-actions"><${Button} size="sm" needs="OidcSet" onClick=${() => onSettings(conf)}>公開 URL・期限を変更…<//></div>
     </div>
     ${conf.providers.length ? null : html`<p class="manage-note">IdP は設定されていない。ユーザーは鍵だけでログインする</p>`}
     <div class="manage-list">
@@ -120,8 +120,8 @@ function ProviderList({ onSettings, onProvider }) {
           badges=${[html`<${Badge} key="s" tone=${p.confidential ? "ok" : "muted"}>${p.confidential ? "シークレットあり" : "シークレットなし"}<//>`]}
           meta=${[p.issuer, `client_id=${p.clientId}`, `scopes=${p.scopes}`, `ユーザー ${p.users.length}${p.users.length ? `: ${p.users.map((u) => `${u.name}(ログイン ${u.logins})`).join("、")}` : ""}`].map((t, i) => html`<span key=${i}>${t}</span>`)} />
         <div class="manage-actions">
-          <${Button} size="sm" onClick=${() => onProvider(p)}>変更…<//>
-          <${Button} size="sm" variant="danger" onClick=${() => removeProvider(p)}>✕ 削除…<//>
+          <${Button} size="sm" needs="OidcProviderSet" onClick=${() => onProvider(p)}>変更…<//>
+          <${Button} size="sm" variant="danger" needs="OidcProviderRm" onClick=${() => removeProvider(p)}>✕ 削除…<//>
         </div>
       </div>`)}
     </div>` : null}

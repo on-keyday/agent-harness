@@ -176,7 +176,7 @@ function SendForm() {
       <textarea rows="4" maxlength="4000" value=${text} placeholder="notification body"
         onInput=${(e) => setText(e.currentTarget.value)}></textarea><//>
     <div class="session-pane-bar">
-      <${Button} variant="primary" onClick=${send}>Send<//>
+      <${Button} variant="primary" needs="Notify" onClick=${send}>Send<//>
       <span class="session-muted">${result}</span>
     </div>
     <label class="session-check"><input type="checkbox" checked=${sound}

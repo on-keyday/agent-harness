@@ -5974,3 +5974,14 @@ n/a:     the rest (no field, option, request, screen or launch change). Not run 
 missed:  none known. The black node in the 接続 graph, fixed beside this, is a miss of an earlier walk: the
          connection role `credential` got a word on every surface and a colour on none, and no item asks about
          a role's colour. `webui/conn_role_style_test.go` now does.
+
+## 2026-12-30 — the new WebUI page dims or leaves out what its caller is sure to be refused
+
+done:    6 (each button that sends a request names its act; dialogs' submit buttons too), 23 (`refused` in the
+         snapshot), 30 (the reason is a notice), 32 (`authority.Refused` is the one rule), 35 (webui.md), 37 (users
+         spec §14), 39 (dummy harness: a user and the operator over nine screens at 1200 px, a user at 390 px, and
+         a `caps set` while the page was open).
+omitted: 4 and 5 (the TUI's keys still send and show the refusal; reported to the operator), 6 on the old page
+         (fixes only), 7 (a typed command is answered by the server).
+n/a:     the rest (no field, option, capability, request or launch change).
+missed:  none known.

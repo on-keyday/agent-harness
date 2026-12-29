@@ -13,48 +13,48 @@ import {
 import { isTerminal, isLive, isPTYKind, isStreamKind } from "./list_model.js";
 
 // Every action of the detail, with its inventory row (tasks:C<n>). label is
-// what the button says. The two resume buttons of a finished task are not
-// inventory rows of their own: each sends one of C19-C22, chosen by
-// resumeTarget (IA §5.2 D3).
+// what the button says; needs, the act it leads to (kit/refused.js). The two
+// resume buttons of a finished task are not inventory rows of their own: each
+// sends one of C19-C22, chosen by resumeTarget (IA §5.2 D3).
 export const ACTIONS = {
   copy:              { src: "C1",  label: "⧉ Copy id" },
   schedule:          { src: "C2",  label: "⏱ Schedule" },
-  issue:             { src: "C3",  label: "⚑ Issue" },
+  issue:             { src: "C3",  label: "⚑ Issue", needs: "IssueList" },
   credentials:       { src: "C4",  label: "🔑 Credentials" },
-  rekey:             { src: "C5",  label: "⟳ Re-key…" },
-  revoke:            { src: "C6",  label: "✕ Revoke", danger: true },
+  rekey:             { src: "C5",  label: "⟳ Re-key…", needs: "CredentialRekey" },
+  revoke:            { src: "C6",  label: "✕ Revoke", danger: true, needs: "Cancel" },
   users:             { src: "-",   label: "👥 Users" }, // re-key and disable are there: a user's take no ttl
-  chat:              { src: "C7",  label: "💬 チャット" },
-  board:             { src: "C36", label: "💬 Board のやり取り" },
-  reattach:          { src: "C8",  label: "↪ Reattach" },
-  preview:           { src: "C9",  label: "🔍 プレビュー" },
+  chat:              { src: "C7",  label: "💬 チャット", needs: "AttachSession" },
+  board:             { src: "C36", label: "💬 Board のやり取り", needs: "BoardRead" },
+  reattach:          { src: "C8",  label: "↪ Reattach", needs: "AttachSession" },
+  preview:           { src: "C9",  label: "🔍 プレビュー", needs: "AttachSession" },
   watch:             { src: "C11", label: "🔔 知らせる…" },
-  clearProgress:     { src: "C12", label: "🧹 進捗を消す" },
-  toForeground:      { src: "C13", label: "⇄ foreground に切替" },
-  toBackground:      { src: "C14", label: "⇄ background に切替…" },
-  records:           { src: "C15", label: "▤ PTY 記録" },
-  transcripts:       { src: "C16", label: "✎ 会話記録" },
-  gridSubtree:       { src: "C17", label: "▦ この配下をグリッド" },
-  gridDescendants:   { src: "C18", label: "▦ 配下のみ (自分を除く)" },
-  resumeAssigned:    { src: "C19", label: "▶ Resume assigned" },
-  resumeConvAssigned:{ src: "C20", label: "▶ Resume conversation assigned" },
-  resumeAny:         { src: "C21", label: "▶ Resume any runner" },
-  resumeConvAny:     { src: "C22", label: "▶ Resume conversation any runner" },
-  resumeDialog:      { src: "C23", label: "▶ Resume…" },
+  clearProgress:     { src: "C12", label: "🧹 進捗を消す", needs: "ProgressClear" },
+  toForeground:      { src: "C13", label: "⇄ foreground に切替", needs: "SessionMode" },
+  toBackground:      { src: "C14", label: "⇄ background に切替…", needs: "SessionMode" },
+  records:           { src: "C15", label: "▤ PTY 記録", needs: "RecordList" },
+  transcripts:       { src: "C16", label: "✎ 会話記録", needs: "TranscriptList" },
+  gridSubtree:       { src: "C17", label: "▦ この配下をグリッド", needs: "AttachSession" },
+  gridDescendants:   { src: "C18", label: "▦ 配下のみ (自分を除く)", needs: "AttachSession" },
+  resumeAssigned:    { src: "C19", label: "▶ Resume assigned", needs: "resume" },
+  resumeConvAssigned:{ src: "C20", label: "▶ Resume conversation assigned", needs: "resume" },
+  resumeAny:         { src: "C21", label: "▶ Resume any runner", needs: "resume" },
+  resumeConvAny:     { src: "C22", label: "▶ Resume conversation any runner", needs: "resume" },
+  resumeDialog:      { src: "C23", label: "▶ Resume…", needs: "resume" },
   tree:              { src: "C25", label: "🌳 ツリーで見る" },
   reach:             { src: "C26", label: "🎯 到達範囲を見る" },
   around:            { src: "new", label: "⇅ 影響の上下を見る" },
   whatIf:            { src: "C27", label: "🔮 caps set / spawn をプレビュー" },
   regrant:           { src: "C28", label: "🔑 caps/scope 再付与…" },
-  parent:            { src: "C29", label: "⇄ 親タスク変更…" },
+  parent:            { src: "C29", label: "⇄ 親タスク変更…", needs: "SetParent" },
   rename:            { src: "C30", label: "✎ 名前を変える…" },
-  actionRun:         { src: "C31", label: "▶ action を実行…" },
-  exec:              { src: "C32", label: "⌨ コマンド実行…" },
-  files:             { src: "C33", label: "📁 ファイル" },
-  git:               { src: "C34", label: "⎇ Git" },
-  cancel:            { src: "C35", label: "✕ Cancel", danger: true },
-  resumeContinue:    { src: "C20/C22", label: "▶ 会話を継いで再開" },
-  resumeFresh:       { src: "C19/C21", label: "▶ 新しく再開" },
+  actionRun:         { src: "C31", label: "▶ action を実行…", needs: "OpenExecRun" },
+  exec:              { src: "C32", label: "⌨ コマンド実行…", needs: "OpenExecRun" },
+  files:             { src: "C33", label: "📁 ファイル", needs: "ListFiles" },
+  git:               { src: "C34", label: "⎇ Git", needs: "GitQuery" },
+  cancel:            { src: "C35", label: "✕ Cancel", danger: true, needs: "Cancel" },
+  resumeContinue:    { src: "C20/C22", label: "▶ 会話を継いで再開", needs: "resume" },
+  resumeFresh:       { src: "C19/C21", label: "▶ 新しく再開", needs: "resume" },
 };
 
 // The headings of 「その他の操作」 and their order (IA §5.3). C1 sits by the

@@ -216,7 +216,7 @@ export function FilePreviewHost() {
     actions.push(html`<${Button} key="copy" size="sm" onClick=${copyContent}>⧉ コピー<//>`);
   }
   if (req && !req.http && req.taskId && req.rel && view && (view.kind === "text" || view.kind === "html")) {
-    actions.push(html`<${Button} key="edit" size="sm" onClick=${() => { const { taskId, rel } = req; close(); openEditorOverlay(taskId, rel, false); }}>✎ 編集<//>`);
+    actions.push(html`<${Button} key="edit" size="sm" needs="file push" onClick=${() => { const { taskId, rel } = req; close(); openEditorOverlay(taskId, rel, false); }}>✎ 編集<//>`);
   }
 
   return html`<${Dialog} open=${!!req} size="full" title=${html`<${TitleOfTask} text=${(req && (req.title || req.rel)) || "プレビュー"} taskId=${req ? (req.http ? req.http.taskId : req.taskId) : ""} />`} onClose=${close} actions=${actions}>
@@ -311,7 +311,7 @@ export function FileEditorHost({ onSaved }) {
   return html`<${Dialog} open=${!!req} form size="lg" title=${html`<${TitleOfTask} text=${req && req.isNew ? "新規テキストファイル" : "ファイル編集"} taskId=${req ? req.taskId : ""} />`} onClose=${close}
       actions=${[
         html`<${Button} key="cancel" onClick=${close}>キャンセル<//>`,
-        html`<${Button} key="save" variant="primary" disabled=${loading} onClick=${save}>保存<//>`,
+        html`<${Button} key="save" variant="primary" needs="file push" disabled=${loading} onClick=${save}>保存<//>`,
       ]}>
     ${loading ? html`<p class="data-muted">読み込み中…</p>` : null}
     ${err ? html`<p class="data-error">${err}</p>` : null}

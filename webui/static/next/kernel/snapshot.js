@@ -19,6 +19,7 @@
 // unread.
 import { getState, kernelWrite } from "./store.js";
 import { singleFlight, taskEventRefreshes } from "./classic.js";
+import { setRefused } from "../kit/refused.js";
 import { capsRequestSummary, capsRequestUnread } from "./caps_requests.js";
 
 export const POLL_MS = 5000;
@@ -35,6 +36,7 @@ export function createSnapshotPoll({ bridge, connection, onTaskEvent, write = ke
     const s = await bridge.snapshot({ allFinished: read().allFinished });
     seq += 1;
     write("snap", { ...s, seq, at: Date.now() });
+    setRefused(s.refused);
     try {
       write("capsReq", capsRequestSummary(await bridge.capsRequestList({})));
     } catch (e) {

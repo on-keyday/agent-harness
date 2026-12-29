@@ -36,6 +36,13 @@ export function buttonLabel(tab, form, editing) {
   return composeTabModel(tab, { kind: form.kind, runMode: form.runMode }).label;
 }
 
+// submitNeeds is the act the submit button sends (kit/refused.js).
+export function submitNeeds(tab, editing) {
+  if (editing === "schedule") return "ScheduleEdit";
+  if (editing === "issue") return "IssueEdit";
+  return { session: "spawn", schedule: "ScheduleCreate", issue: "IssueNew" }[tab];
+}
+
 // rawForm: the old composeForm() shape (main.js:5835-5864) from the form, the
 // shared selects and the authority flags, before composeFormFor resets what
 // the tab does not read. task is the resolved schedule target ("" = new).

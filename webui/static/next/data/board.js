@@ -457,14 +457,14 @@ export function BoardView({ param = "" } = {}) {
           <${Button} size="sm" onClick=${() => setOpsOpen(true)}>⋯ 運用<//>
         </div>
         ${subsOpen ? html`<${Card} title="購読者" actions=${joinable ? [
-          html`<${Button} key="j" size="sm" onClick=${() => { setMemberOp("join"); setMemberOpen(true); }}>＋ 参加<//>`,
+          html`<${Button} key="j" size="sm" needs="BoardMembership" onClick=${() => { setMemberOp("join"); setMemberOpen(true); }}>＋ 参加<//>`,
         ] : []}>
           ${subs.length === 0 ? html`<p class="data-muted">購読者なし</p>` : subs.map((s) => html`<${Row} key=${s.taskId}
             title=${`${String(s.taskId || "").slice(0, 8)} ${s.hostname || ""} ${s.agentProfile || ""}`}
             meta=${[
               ...(s.patterns || []).map((p, idx) => html`<${Badge} key=${idx} tone="neutral">${boardPatternLabel(p)}<//>`),
               html`<${Badge} key="ct" tone=${(s.contacts || []).length ? "info" : "neutral"}>${contactsLabel(s.contacts)}<//>`,
-              ...(s.contacts || []).map((ct) => html`<${Button} key=${`c-${ct}`} size="sm" variant="ghost" onClick=${() => clearContacts(s.taskId, ct)}>${ct} ×<//>`),
+              ...(s.contacts || []).map((ct) => html`<${Button} key=${`c-${ct}`} size="sm" variant="ghost" needs="BoardContactsClear" onClick=${() => clearContacts(s.taskId, ct)}>${ct} ×<//>`),
             ]}
             actions=${[
               // A member leaves (membership and subscription); anyone else is
@@ -472,7 +472,7 @@ export function BoardView({ param = "" } = {}) {
               // classic panel did.
               (() => {
                 const removal = boardRowRemoval(s, activeTopic);
-                return html`<${Button} key="rm" size="sm" variant="ghost"
+                return html`<${Button} key="rm" size="sm" variant="ghost" needs="BoardMembership"
                   title=${removal.op === "leave"
                     ? `End ${s.taskId}'s membership of ${activeTopic} and its subscription (board leave)`
                     : `Unsubscribe ${s.taskId} from ${activeTopic} (board unsubscribe)`}
@@ -481,7 +481,7 @@ export function BoardView({ param = "" } = {}) {
                     await loadTopic(activeTopic);
                   }}>${removal.label}<//>`;
               })(),
-              (s.contacts && s.contacts.length) ? html`<${Button} key="cl" size="sm" variant="danger" onClick=${() => clearContacts(s.taskId, "")}>全消去 (${s.contacts.length})<//>` : null,
+              (s.contacts && s.contacts.length) ? html`<${Button} key="cl" size="sm" variant="danger" needs="BoardContactsClear" onClick=${() => clearContacts(s.taskId, "")}>全消去 (${s.contacts.length})<//>` : null,
             ].filter(Boolean)} />`)}
         <//>` : null}
         <div class="data-bar">
@@ -499,8 +499,8 @@ export function BoardView({ param = "" } = {}) {
               ].filter(Boolean)}
               actions=${[
                 html`<${Button} key="rep" size="sm" variant="ghost" onClick=${() => setReplySeq(s)}>↩ 返信<//>`,
-                !m.retracted ? html`<${Button} key="ret" size="sm" variant="ghost" onClick=${() => retractMsg(s)}>取り下げ<//>` : null,
-                html`<${Button} key="prg" size="sm" variant="danger" onClick=${() => purgeMsg(s)}>Purge<//>`,
+                !m.retracted ? html`<${Button} key="ret" size="sm" variant="ghost" needs="BoardRetract" onClick=${() => retractMsg(s)}>取り下げ<//>` : null,
+                html`<${Button} key="prg" size="sm" variant="danger" needs="BoardPurge" onClick=${() => purgeMsg(s)}>Purge<//>`,
               ].filter(Boolean)}>
               <pre class="data-pre">${topicMessageText(m)}</pre>
             <//>`;
@@ -519,7 +519,7 @@ export function BoardView({ param = "" } = {}) {
             <label class="data-check" title="返事の届け先 (--reply-to)。空なら返事を求めない">reply-to <input class="kit-input" value=${replyTo} placeholder="なし" onInput=${(e) => setReplyTo(e.currentTarget.value)} /></label>
             <label class="data-check"><input type="checkbox" checked=${wakeChecked} onChange=${(e) => setWakeChecked(e.currentTarget.checked)} /> wake</label>
             <label class="data-check"><input type="checkbox" checked=${keepChecked} onChange=${(e) => setKeepChecked(e.currentTarget.checked)} /> 返信後も残す</label>
-            <${Button} size="sm" variant="primary" disabled=${!composeBody.trim()} onClick=${sendMsg}>送信<//>
+            <${Button} size="sm" variant="primary" needs="BoardSend" disabled=${!composeBody.trim()} onClick=${sendMsg}>送信<//>
           </div>
         </div>
       </div>` : null}
@@ -531,8 +531,8 @@ export function BoardView({ param = "" } = {}) {
           title=${c.header}
           badges=${[html`<${Badge} key="n" tone="info">${c.rows.length} msgs<//>`]}
           actions=${[
-            html`<${Button} key="rt" size="sm" onClick=${() => threadOp(c.key, "retract")}>スレッド取り下げ<//>`,
-            html`<${Button} key="pg" size="sm" variant="danger" onClick=${() => threadOp(c.key, "purge")}>スレッド Purge<//>`,
+            html`<${Button} key="rt" size="sm" needs="BoardRetract" onClick=${() => threadOp(c.key, "retract")}>スレッド取り下げ<//>`,
+            html`<${Button} key="pg" size="sm" variant="danger" needs="BoardPurge" onClick=${() => threadOp(c.key, "purge")}>スレッド Purge<//>`,
           ]}>
           ${c.rows.map((r) => html`<div key=${r.topic + "#" + r.seq} class=${"data-chain-row" + (r.retracted ? " is-retracted" : "")}>
             <div class="data-chain-head">
@@ -555,7 +555,7 @@ export function BoardView({ param = "" } = {}) {
           meta=${[a.atMs ? html`<span key="t">${boardTimeLabel(a.atMs)}</span>` : null].filter(Boolean)}
           onOpen=${() => openArchive(a)}
           actions=${[
-            html`<${Button} key="p" size="sm" variant="danger" onClick=${async () => {
+            html`<${Button} key="p" size="sm" variant="danger" needs="BoardArchivePurge" onClick=${async () => {
               const ok = await askConfirm({ title: "Archive Purge", message: `アーカイブ ${a.id} を削除しますか?`, danger: true, confirmLabel: "削除" });
               if (!ok) return;
               try {
@@ -589,20 +589,20 @@ export function BoardView({ param = "" } = {}) {
 
     <${Dialog} open=${opsOpen} size="sm" title=${`Topic 運用: ${activeTopic}`} onClose=${() => setOpsOpen(false)}>
       <div class="data-menu">
-        ${retainable ? html`<${Button} onClick=${doRetain}>⏳ ${boardRetainButtonLabel(!!(topicMeta && topicMeta.retain))}<//>` : null}
-        ${retainable && topicMeta && topicMeta.retain ? html`<${Button} onClick=${doUnretain}>Retain 解除<//>` : null}
-        <${Button} onClick=${doFlush}>Flush (既読掃除)<//>
-        <${Button} onClick=${doArchive}>🗄 Archive 作成<//>
+        ${retainable ? html`<${Button} needs="BoardRetain" onClick=${doRetain}>⏳ ${boardRetainButtonLabel(!!(topicMeta && topicMeta.retain))}<//>` : null}
+        ${retainable && topicMeta && topicMeta.retain ? html`<${Button} needs="BoardRetain" onClick=${doUnretain}>Retain 解除<//>` : null}
+        <${Button} needs="BoardFlush" onClick=${doFlush}>Flush (既読掃除)<//>
+        <${Button} needs="BoardArchive" onClick=${doArchive}>🗄 Archive 作成<//>
         <${Button} onClick=${() => { setOpsOpen(false); setMode("archives"); setArchiveFilter(activeTopic); loadArchives(activeTopic); }}>アーカイブ一覧<//>
-        <${Button} onClick=${doWake}>⏰ Wake<//>
-        <${Button} variant="danger" onClick=${doPurgeTopic}>Purge topic<//>
+        <${Button} needs="BoardWake" onClick=${doWake}>⏰ Wake<//>
+        <${Button} variant="danger" needs="BoardPurge" onClick=${doPurgeTopic}>Purge topic<//>
       </div>
     <//>
 
     <${Dialog} open=${memberOpen} form size="md" title="購読者の追加" onClose=${() => setMemberOpen(false)}
         actions=${[
           html`<${Button} key="no" onClick=${() => setMemberOpen(false)}>キャンセル<//>`,
-          html`<${Button} key="ok" variant="primary" disabled=${!memberTaskId} onClick=${submitMember}>適用<//>`,
+          html`<${Button} key="ok" variant="primary" needs="BoardMembership" disabled=${!memberTaskId} onClick=${submitMember}>適用<//>`,
         ]}>
       <${TaskPick} tasks=${allTasks} mode="radio" frozen value=${memberTaskId ? [memberTaskId] : []}
         onChange=${(ids) => setMemberTaskId(ids[0] || "")} />

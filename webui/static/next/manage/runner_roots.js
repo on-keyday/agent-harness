@@ -47,7 +47,7 @@ function RootForm({ r, row, onClose }) {
   const set = (name) => (on) => setSw((s) => addSwitches(s, name, on));
   return html`<${Dialog} open form size="md" title=${row ? `change root — ${r.hostname}` : `add root — ${r.hostname}`} onClose=${onClose}
       actions=${[html`<${Button} key="c" onClick=${onClose}>キャンセル<//>`,
-        html`<${Button} key="g" variant="primary" disabled=${busy || (!row && !path.trim())} onClick=${send}>${busy ? "runner の応答待ち…" : row ? "変更" : "追加"}<//>`]}>
+        html`<${Button} key="g" variant="primary" needs="RunnerRootsEdit" disabled=${busy || (!row && !path.trim())} onClick=${send}>${busy ? "runner の応答待ち…" : row ? "変更" : "追加"}<//>`]}>
     ${row ? html`<p class="manage-mono">${row.path}</p>`
       : html`<${Field} label="path" hint="an absolute path on the runner's machine: an existing directory; with worktree on, the top of a git repository with a commit">
         <input type="text" value=${path} autocomplete="off" spellcheck="false" onInput=${(e) => setPath(e.currentTarget.value)} /><//>`}
@@ -87,20 +87,20 @@ export function RootsDialog({ r, tasks, onClose }) {
     if (v != null) await send(() => harness.runnerMaxTasks(r.id, v.trim()));
   };
   return html`<${Dialog} open size="lg" title=${`roots — ${r.hostname}`} onClose=${onClose}
-      actions=${[...(editable ? [html`<${Button} key="a" variant="primary" disabled=${busy} onClick=${() => { setSaid(null); setForm({ row: null }); }}>＋ Add root<//>`] : []),
+      actions=${[...(editable ? [html`<${Button} key="a" variant="primary" needs="RunnerRootsEdit" disabled=${busy} onClick=${() => { setSaid(null); setForm({ row: null }); }}>＋ Add root<//>`] : []),
         html`<${Button} key="c" onClick=${onClose}>閉じる<//>`]}>
     ${editable ? null : html`<p class="manage-warn">${r.remoteEditHelp}</p>`}
     <div class="manage-list">${rows.map((row) => html`<div key=${row.path} class="manage-root-row">
       <div class="manage-root-text"><span class="manage-mono">${row.path}</span>
         <span class="manage-note">${row.text} · ${row.live} live task(s)</span></div>
       ${editable ? html`<span class="manage-actions">
-        <${Button} size="sm" disabled=${busy} onClick=${() => { setSaid(null); setForm({ row }); }}>✎ Change<//>
-        <${Button} size="sm" variant="danger" disabled=${busy} onClick=${() => remove(row)}>✕ Remove<//>
+        <${Button} size="sm" needs="RunnerRootsEdit" disabled=${busy} onClick=${() => { setSaid(null); setForm({ row }); }}>✎ Change<//>
+        <${Button} size="sm" variant="danger" needs="RunnerRootsEdit" disabled=${busy} onClick=${() => remove(row)}>✕ Remove<//>
       </span>` : null}
     </div>`)}</div>
     <div class="manage-root-row">
       <div class="manage-root-text"><span>max tasks: <strong>${r.maxTasks}</strong></span><span class="manage-note">${r.tasks} running</span></div>
-      ${editable ? html`<span class="manage-actions"><${Button} size="sm" disabled=${busy} onClick=${max}>✎ Change<//></span>` : null}
+      ${editable ? html`<span class="manage-actions"><${Button} size="sm" needs="RunnerRootsEdit" disabled=${busy} onClick=${max}>✎ Change<//></span>` : null}
     </div>
     ${said ? html`<p class=${said.ok ? "manage-note" : "manage-warn"} role="status">${said.text}</p>` : null}
     ${form ? html`<${RootForm} r=${r} row=${form.row} onClose=${() => setForm(null)} />` : null}

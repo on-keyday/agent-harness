@@ -101,9 +101,9 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
           onChange=${(e) => setUi({ order: e.currentTarget.value })}>
         ${ORDERS.map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
       </select>
-      <${Button} size="sm" title="live な session をグリッドで見る" onClick=${() => invoke("openGridSet", { mode: "all" }).catch(() => {})}>▦ グリッド<//>
-      <${Button} size="sm" title="prune で忘れた task を見て、戻す" onClick=${() => setRestoreOpen(true)}>🗑 削除済み<//>
-      <${Button} size="sm" title="終了済みの task を選んで忘れる" onClick=${() => setPruneOpen(true)}>🧹 整理<//>
+      <${Button} size="sm" needs="AttachSession" title="live な session をグリッドで見る" onClick=${() => invoke("openGridSet", { mode: "all" }).catch(() => {})}>▦ グリッド<//>
+      <${Button} size="sm" needs="RestoreTasks" title="prune で忘れた task を見て、戻す" onClick=${() => setRestoreOpen(true)}>🗑 削除済み<//>
+      <${Button} size="sm" needs="PruneTasks" title="終了済みの task を選んで忘れる" onClick=${() => setPruneOpen(true)}>🧹 整理<//>
     </div>
     <${PruneDialog} open=${pruneOpen} onClose=${() => setPruneOpen(false)} />
     <${RestoreDialog} open=${restoreOpen} onClose=${() => setRestoreOpen(false)} />

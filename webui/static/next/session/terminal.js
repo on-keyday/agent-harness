@@ -458,8 +458,8 @@ function Empty() {
     ${rows.map((t) => html`<div key=${t.id} class="session-empty-row" title=${`${t.id}\n${t.repoPath || ""}`}>
       <${TaskRowBody} r=${rowModel(t, Date.now(), repoPaths)} />
       <div class="session-empty-actions">
-        <${Button} onClick=${() => reattach(t.id)}>↪ Reattach<//>
-        <${Button} onClick=${() => invoke("openSessionPreview", t.id)}>🔍 プレビュー<//>
+        <${Button} needs="AttachSession" onClick=${() => reattach(t.id)}>↪ Reattach<//>
+        <${Button} needs="AttachSession" onClick=${() => invoke("openSessionPreview", t.id)}>🔍 プレビュー<//>
       </div>
     </div>`)}
     ${all.length > rows.length ? html`<${Button} onClick=${() => setPicking(true)}>他の session を選ぶ (全 ${all.length} 件)<//>` : null}
@@ -493,8 +493,8 @@ function TerminalView() {
         ${a.taskId && !chatMode && wasUsed ? html`<${Button} title="選択中の文字、なければ見えている画面をコピー" onClick=${() => copyScreen(term)}>⧉ コピー<//>` : null}
         ${a.taskId ? html`<${Button} onClick=${detach}>切断<//>` : null}
         ${a.taskId ? html`<${Button} onClick=${() => openWatch(a.taskId)}>🔔 知らせる…<//>` : null}
-        ${task && isLive(task) ? html`<${Button} onClick=${() => switchRunMode(task)}>${task.runMode === "background" ? "⇄ foreground に切替" : "⇄ background に切替…"}<//>` : null}
-        ${q ? html`<${Button} variant="primary" onClick=${() => reattach(q)}>↪ このセッションに再アタッチ<//>` : null}
+        ${task && isLive(task) ? html`<${Button} needs="SessionMode" onClick=${() => switchRunMode(task)}>${task.runMode === "background" ? "⇄ foreground に切替" : "⇄ background に切替…"}<//>` : null}
+        ${q ? html`<${Button} variant="primary" needs="AttachSession" onClick=${() => reattach(q)}>↪ このセッションに再アタッチ<//>` : null}
       </div>
     </div>
     ${a.taskId && !chatMode && n ? html`<div class="session-muted">${n}</div>` : null}

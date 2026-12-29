@@ -43,6 +43,14 @@ WebSocket upgrades on `/ws` to the server. Before putting one on the internet:
   ([Architecture](architecture.md)), and a login page on the front stops the
   CLI and the TUI, which cannot answer it.
 
+On the new page (`/static/next/index.html`), a login that is not the operator's
+is not offered what it is sure to be refused. A button it may not use is dimmed,
+and pressing it says which capability is missing, or that only the operator may.
+A screen whose list it may not read is left out of the menus. This follows a
+`caps set` with the next refresh. A button that is not dimmed can still be
+refused, because the page does not work out scope or conditions; nor does it
+check a typed command. The server decides either way.
+
 The page is organised into tabs (概要 / 端末 / タスク / ファイル / 通知). A
 reload returns to the tab last shown in this browser (kept in `localStorage`;
 タスク when none is kept, it names no tab, or storage is blocked):

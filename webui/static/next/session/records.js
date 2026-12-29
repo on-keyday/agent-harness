@@ -70,7 +70,7 @@ function RecordsSection({ task }) {
   };
   const label = { raw: "⤓ raw", asciicast: "⤓ .cast", text: "⤓ .txt", keep: "⏲ 期限", delete: "🗑 削除" };
   return html`<${Card} title="▤ PTY 記録" actions=${[
-      m.switchTo ? html`<${Button} key="sw" onClick=${swap}>${m.switchTo === "on" ? "● PTY 記録を開始" : "■ PTY 記録を停止"}<//>` : null,
+      m.switchTo ? html`<${Button} key="sw" needs=${m.switchTo === "on" ? "record on" : "record off"} onClick=${swap}>${m.switchTo === "on" ? "● PTY 記録を開始" : "■ PTY 記録を停止"}<//>` : null,
       html`<${RefreshButton} key="re" onRefresh=${load} />`,
     ].filter(Boolean)}>
     ${error ? html`<p class="session-muted">${error}</p>` : recs === null ? html`<p class="session-muted">読み込み中…</p>`
@@ -78,7 +78,7 @@ function RecordsSection({ task }) {
     ${m.rows.map((row) => html`<div key=${row.run} class="session-record">
       <div class="session-mono session-record-row">${row.text}</div>
       <div class="session-record-actions">
-        ${row.actions.map((a) => html`<${Button} key=${a} size="sm" variant=${a === "delete" ? "danger" : "default"}
+        ${row.actions.map((a) => html`<${Button} key=${a} size="sm" needs=${{ delete: "RecordDelete", keep: "RecordKeep" }[a] || "RecordGet"} variant=${a === "delete" ? "danger" : "default"}
             onClick=${() => act(row, a)}>${label[a] || a}<//>`)}
       </div>
     </div>`)}

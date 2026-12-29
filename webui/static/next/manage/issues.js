@@ -105,7 +105,7 @@ function IssueList({ current }) {
   };
   return html`<div>
     <${ListHead} title=${archived ? "Issues (archive)" : "Issues"} count=${st.data ? rows.length : undefined}
-      onNew=${() => invoke("navigate", "compose", "issue")} onReload=${st.reload} />
+      newNeeds="IssueNew" onNew=${() => invoke("navigate", "compose", "issue")} onReload=${st.reload} />
     <div class="manage-row-inline"><${Button} size="sm" title="起票・解決・残数の推移 (issue stats)"
       onClick=${() => invoke("navigate", "issuestats", "")}>📈 統計<//>
       <${Button} size="sm" pressed=${archived}
@@ -255,11 +255,11 @@ function DecideForm({ id, d, onDone }) {
       <${Button} size="sm" title="spawn 既定の権限を変える(権限の画面)" onClick=${() => invoke("navigate", "perms", "")}>変更<//></p>
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     <div class="manage-actions">
-      <${Button} variant="primary" title=${task ? "resumes the chosen ended task now, with the authority above (needs resume)" : "starts a task now, with the authority above"}
+      <${Button} variant="primary" needs=${task ? "decide resume" : "decide start"} title=${task ? "resumes the chosen ended task now, with the authority above (needs resume)" : "starts a task now, with the authority above"}
         onClick=${() => send({ proposal: pick, text, deadline, deliver, seenEditedAt: d.row.editedAtNs, task, resumeConversation: conv }, "issue decide")}>${task ? `Decide and resume ${task.slice(0, 8)}` : "Decide and start"}<//>
-      <${Button} title="close it as dropped, starting nothing; the text is kept as the reason (required)"
+      <${Button} needs="IssueDecide" title="close it as dropped, starting nothing; the text is kept as the reason (required)"
         onClick=${() => send({ drop: true, text, seenEditedAt: d.row.editedAtNs }, "issue decide")}>Drop<//>
-      <${Button} title="add the text as a proposal instead of deciding" onClick=${propose}>Propose<//>
+      <${Button} needs="IssuePropose" title="add the text as a proposal instead of deciding" onClick=${propose}>Propose<//>
     </div>
   </div>`;
 }
@@ -305,13 +305,13 @@ function IssueDetail({ id }) {
       ${d.actions.includes("decide") ? html`<${DecideForm} id=${id} d=${d} onDone=${() => { st.reload(); issuesChanged(); }} />`
         : html`<h3 class="manage-h3">proposals</h3>${d.proposals.length ? d.proposals.map((p) => html`<div key=${p.n} class="manage-mono">[${p.n}] ${p.text} (by ${p.by})</div>`) : html`<p class="manage-note">(none)</p>`}`}
       <div class="manage-actions">
-        ${d.actions.includes("edit") ? html`<${Button} onClick=${() => invoke("navigate", "compose", `edit-issue:${id}`)}>✎ Edit<//>` : null}
-        ${d.actions.includes("reopen") ? html`<${Button} onClick=${reopen}>↺ Reopen<//>` : null}
-        ${d.actions.includes("archive") ? html`<${Button} title="issue archive: out of the live list (and its 1000 cap); issue ls --archived still lists it"
+        ${d.actions.includes("edit") ? html`<${Button} needs="IssueEdit" onClick=${() => invoke("navigate", "compose", `edit-issue:${id}`)}>✎ Edit<//>` : null}
+        ${d.actions.includes("reopen") ? html`<${Button} needs="IssueReopen" onClick=${reopen}>↺ Reopen<//>` : null}
+        ${d.actions.includes("archive") ? html`<${Button} needs="IssueArchive" title="issue archive: out of the live list (and its 1000 cap); issue ls --archived still lists it"
           onClick=${archive}>📦 Archive<//>` : null}
-        ${d.actions.includes("unarchive") ? html`<${Button} title="issue unarchive: back in the live list, closed" onClick=${unarchive}>↩ Unarchive<//>` : null}
+        ${d.actions.includes("unarchive") ? html`<${Button} needs="IssueUnarchive" title="issue unarchive: back in the live list, closed" onClick=${unarchive}>↩ Unarchive<//>` : null}
         <${Button} onClick=${st.reload}>↻ 更新<//>
-        ${d.actions.includes("rm") ? html`<${Button} variant="danger" onClick=${rm}>🗑 Delete<//>` : null}
+        ${d.actions.includes("rm") ? html`<${Button} variant="danger" needs="IssueRm" onClick=${rm}>🗑 Delete<//>` : null}
       </div>
       <h3 class="manage-h3">history</h3>
       <div class="manage-history">${d.history.map((h) => html`<div key=${h.n} class="manage-mono">${h.text}</div>`)}</div>
