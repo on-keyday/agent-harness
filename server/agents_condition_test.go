@@ -93,20 +93,20 @@ func TestNewSessionUnderAnAgentSet(t *testing.T) {
 		},
 		"oneshot": func(a string) *protocol.OpenInteractiveRequest {
 			oi := detachedOpen(0, 0)
-			oi.Kind = protocol.TaskKind_Oneshot
+			oi.Run.PutKind(protocol.TaskKind_Oneshot)
 			oi.SetAgentProfile([]byte(a))
 			return oi
 		},
 		"stream": func(a string) *protocol.OpenInteractiveRequest {
 			oi := detachedOpen(0, 0)
-			oi.Kind = protocol.TaskKind_Stream
+			oi.Run.PutKind(protocol.TaskKind_Stream)
 			oi.SetAgentProfile([]byte(a))
 			return oi
 		},
 		"background": bgOpen,
 		"background oneshot": func(a string) *protocol.OpenInteractiveRequest {
 			oi := bgOpen(a)
-			oi.Kind = protocol.TaskKind_Oneshot
+			oi.Run.PutKind(protocol.TaskKind_Oneshot)
 			return oi
 		},
 	}
@@ -275,7 +275,7 @@ func TestScheduleUnderAnAgentSet(t *testing.T) {
 	all := []protocol.Capability{agSpawn, agResume, agExact}
 	spec := func(agent string, args ...string) *protocol.ScheduleSpec {
 		sp := createSpec()
-		sp.SetRequestedCaps(protocol.Capability_None)
+		sp.Grant.PutCaps(protocol.Capability_None)
 		sp.SetAgentProfile([]byte(agent))
 		if len(args) > 0 {
 			sp.SetExtraArgsPresent(true)

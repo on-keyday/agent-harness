@@ -222,7 +222,7 @@ func (h *TaskHandler) handleSchedule(who caller, conn ConnHandle, req *protocol.
 // (readOpenPrompt); a refusal is answered, nothing is created or changed, and
 // the streams not yet read are cancelled (Review Focus 5, grant conditions C6).
 func (h *TaskHandler) withSpecBodies(conn ConnHandle, spec *protocol.ScheduleSpec, send func(protocol.ScheduleResponse), then func(*protocol.ScheduleSpec, string, protocol.GrantConditions)) {
-	condStream := spec.GrantConditionsStreamId
+	condStream := part(spec.Grant.GrantConditionsStreamId())
 	if !spec.PromptPresent() && condStream == 0 {
 		then(spec, "", protocol.GrantConditions{})
 		return
@@ -360,70 +360,18 @@ func scheduleGrantRefusal(err error) protocol.ScheduleResponse {
 	return scheduleRefusal(protocol.ScheduleStatus_ScopeNotPermitted, "%s", err.Error())
 }
 
-// grantSpec is the authority half a request carries as presence-bit fields: a
-// schedule's spec and an issue's decide read alike, field for field.
-type grantSpec interface {
-	RequestedCapsPresent() bool
-	RequestedCaps() *protocol.Capability
-	ScopePresent() bool
-	Scope() *protocol.TaskScope
-	Overrides() *[]protocol.ScopeOverride
-	DelegateCapsPresent() bool
-	DelegateCaps() *protocol.Capability
-	DelegateScopePresent() bool
-	DelegateScope() *protocol.TaskScope
-	SpawnDepthPresent() bool
-	SpawnDepth() *protocol.SpawnLimit
-	MaxDescendantsPresent() bool
-	MaxDescendants() *protocol.SpawnLimit
-}
-
-// specGrantRequest is the authority half of a spec, as grantFor reads an
-// open's: a half the spec does not carry is zero with its presence bit off.
-// conds attach to the scope the spec writes; a refused body is a
-// *BadGrantConditionsError.
-func specGrantRequest(spec grantSpec, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
-	var r grantRequest
-	if spec.RequestedCapsPresent() && spec.RequestedCaps() != nil {
-		r.Caps, r.CapsPresent = *spec.RequestedCaps(), true
-	}
-	if spec.ScopePresent() && spec.Scope() != nil {
-		var ov []protocol.ScopeOverride
-		if o := spec.Overrides(); o != nil {
-			ov = *o
-		}
-		r.Scope, r.ScopePresent = authority.ScopeFromWire(*spec.Scope(), ov), true
-	}
-	if spec.DelegateCapsPresent() && spec.DelegateCaps() != nil {
-		r.DelegateCaps, r.DelegateCapsPresent = *spec.DelegateCaps(), true
-	}
-	if spec.DelegateScopePresent() && spec.DelegateScope() != nil {
-		r.DelegateScope, r.DelegateScopePresent = authority.ScopeFromWire(*spec.DelegateScope(), nil), true
-	}
-	if spec.SpawnDepthPresent() && spec.SpawnDepth() != nil {
-		r.SpawnDepth, r.SpawnDepthPresent = *spec.SpawnDepth(), true
-	}
-	if spec.MaxDescendantsPresent() && spec.MaxDescendants() != nil {
-		r.MaxDescendants, r.MaxDescendantsPresent = *spec.MaxDescendants(), true
-	}
-	if err := conditionsOnto(&r.Scope, conds, r.ScopePresent, namer); err != nil {
-		return grantRequest{}, err
-	}
-	return r, nil
-}
-
 // grantRequestOver is the request an edit makes: the stored grant, every half
-// present, with the halves the spec names replaced. An edit always recomputes
+// present, with the halves the block names replaced. An edit always recomputes
 // the grant with the editor as granter (S-D16), so the stored one is the
 // request, not the result.
-func grantRequestOver(stored authority.Grant, spec *protocol.ScheduleSpec, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
+func grantRequestOver(stored authority.Grant, g *protocol.GrantBlock, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
 	r := grantRequest{
 		Caps: stored.Caps, Scope: stored.Scope, DelegateCaps: stored.DelegateCaps, DelegateScope: stored.DelegateScope,
 		SpawnDepth: stored.SpawnDepth, MaxDescendants: stored.MaxDescendants,
 		CapsPresent: true, ScopePresent: true, DelegateCapsPresent: true, DelegateScopePresent: true,
 		SpawnDepthPresent: true, MaxDescendantsPresent: true,
 	}
-	n, err := specGrantRequest(spec, conds, namer)
+	n, err := grantFromBlock(g, conds, namer)
 	if err != nil {
 		return grantRequest{}, err
 	}
@@ -508,6 +456,7 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 		return scheduleDraft{}, &r
 	}
 	held := who.Held()
+	run := &spec.Run
 
 	// Time (S-D1..S-D3): the expression and the zone, bounded before parsed.
 	switch {
@@ -596,12 +545,9 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	kindChanged := false
 	prevKind := sc.runKind()
 	switch {
-	case spec.KindPresent():
-		k := protocol.TaskKind(255)
-		if v := spec.Kind(); v != nil {
-			k = *v
-		}
-		if !protocol.IsSessionKind(k) {
+	case run.KindPresent():
+		k, ok := interactiveKind(run)
+		if !ok {
 			return refuse(protocol.ScheduleStatus_KindUnsupported, "kind %s: a schedule runs oneshot, interactive or stream", k)
 		}
 		kindChanged = create || k != prevKind
@@ -610,17 +556,17 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 		sc.Kind = protocol.TaskKind_Interactive
 	}
 	switch {
-	case spec.PtySet():
-		sc.Run.NoPTY = !spec.Pty()
+	case run.PtySet():
+		sc.Run.NoPTY = !run.Pty()
 	case create || (kindChanged && (sc.Kind == protocol.TaskKind_Oneshot || prevKind == protocol.TaskKind_Oneshot)):
 		sc.Run.NoPTY = sc.Kind == protocol.TaskKind_Oneshot // the mode's default (A-D33)
 	}
 	switch {
-	case spec.RecordSet():
-		sc.Run.Record = spec.Record()
+	case run.RecordSet():
+		sc.Run.Record = run.Record()
 		// Saying on needs record_persist, within the bit's scope over a bound
 		// task (the open's rule); off, and saying nothing, need nothing.
-		if authority.SpecAsksRecord(spec) {
+		if authority.AsksRecord(run) {
 			if !held.Has(authority.RecordOnCap) {
 				return refuse(protocol.ScheduleStatus_RecordNotPermitted, "recording a session needs record_persist")
 			}
@@ -635,7 +581,7 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	// D11): naming one needs worktree_mode, as an open's does; an edit that
 	// says nothing keeps the stored choice, and one naming a half keeps the
 	// other.
-	if l := layoutChoiceOf(authority.SpecLayout(spec)); l != nil {
+	if l := layoutChoiceOf(authority.Layout(run)); l != nil {
 		if !held.Has(authority.WorktreeModeCap) {
 			return refuse(protocol.ScheduleStatus_WorktreeModeNotPermitted, "choosing a task's worktree mode or skill injection needs worktree_mode")
 		}
@@ -651,42 +597,20 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	// old kind's default (any / lifecycle), so the new kind's default applies
 	// and a switch back restores the old one. A turn-end the edit names, or one
 	// that differs from the old default, is kept and judged below.
-	if kindChanged && !create && !spec.TurnEndPresent() &&
+	if kindChanged && !create && !run.TurnEndPresent() &&
 		sc.Run.Cond.TurnEnd == (RunConditions{}).WithDefaults(prevKind).TurnEnd {
 		sc.Run.Cond.TurnEnd = protocol.TurnEndSignal_Unset
 	}
-	if spec.DeadlinePresent() || spec.QuietPresent() || spec.BlockedPresent() || spec.QueueTimeoutPresent() || spec.TurnEndPresent() {
-		cond := sc.Run.Cond
-		ms := func(p *uint64) time.Duration {
-			if p == nil {
-				return 0
-			}
-			return time.Duration(*p) * time.Millisecond
-		}
-		if spec.DeadlinePresent() {
-			cond.Deadline = ms(spec.DeadlineMs())
-		}
-		if spec.QuietPresent() {
-			cond.Quiet = ms(spec.QuietMs())
-		}
-		if spec.BlockedPresent() {
-			cond.Blocked = ms(spec.BlockedMs())
-		}
-		if spec.QueueTimeoutPresent() {
-			cond.QueueTimeout = ms(spec.QueueTimeoutMs())
-		}
-		if spec.TurnEndPresent() {
-			cond.TurnEnd = protocol.TurnEndSignal_Unset
-			if v := spec.TurnEnd(); v != nil {
-				cond.TurnEnd = *v
-			}
-		}
+	if run.ConditionsNamed() {
+		wc := overlayConditions(sc.Run.Cond.Wire(), run)
+		cond := ConditionsFromWire(&wc)
+		cond.Rows, cond.Cols = sc.Run.Cond.Rows, sc.Run.Cond.Cols
 		sc.Run.Cond = cond.WithDefaults(sc.runKind())
 	} else if kindChanged {
 		sc.Run.Cond = sc.Run.Cond.WithDefaults(sc.runKind())
 	}
-	if spec.SizePresent() && spec.InitialRows() != nil && spec.InitialCols() != nil {
-		r, c := *spec.InitialRows(), *spec.InitialCols()
+	if run.SizePresent() {
+		r, c := part(run.InitialRows()), part(run.InitialCols())
 		if r == 0 || c == 0 {
 			r, c = 0, 0
 		}
@@ -703,7 +627,7 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	// indistinguishable from the interactive default; it is kept as it is (a
 	// switch back restores it) and the firing runs a stream with no PTY.
 	if sc.runKind() == protocol.TaskKind_Stream {
-		if spec.PtySet() && spec.Pty() {
+		if run.PtySet() && run.Pty() {
 			return refuse(protocol.ScheduleStatus_PtyStream, "--pty: an event-stream session has no PTY")
 		}
 	}
@@ -844,12 +768,12 @@ func (h *TaskHandler) scheduleCreateChecked(state gate.Permit[gate.ScheduleState
 	// Authority (S-D16): as for a new child of the creator, or as a resume over
 	// the bound task.
 	g := who.Granter(who.Held())
-	req, err := specGrantRequest(spec, conds, h.runnerNamer(who.Principal))
+	req, err := grantFromBlock(&spec.Grant, conds, h.runnerNamer(who.Principal))
 	if err == nil && d.bindTask != "" {
 		// Every half present (R15): the task's own grant is only the starting
 		// point, so the stored grant is bounded by the creator.
 		rec, _ := taskFor(h, bind)
-		req, err = grantRequestOver(rec.Grant(), spec, conds, h.runnerNamer(who.Principal))
+		req, err = grantRequestOver(rec.Grant(), &spec.Grant, conds, h.runnerNamer(who.Principal))
 	}
 	if err != nil {
 		return scheduleRefusal(protocol.ScheduleStatus_BadGrantConditions, "%s", err.Error())
@@ -995,7 +919,7 @@ func (h *TaskHandler) scheduleEditChecked(state gate.Permit[gate.ScheduleState],
 	if next.State == protocol.ScheduleTaskState_Bound {
 		boundHex = next.TaskID // the task the grant is written over: the new one on a rebind
 	}
-	greq, err := grantRequestOver(cur.Grant, spec, conds, h.runnerNamer(who.Principal))
+	greq, err := grantRequestOver(cur.Grant, &spec.Grant, conds, h.runnerNamer(who.Principal))
 	if err != nil {
 		return scheduleRefusal(protocol.ScheduleStatus_BadGrantConditions, "%s", err.Error())
 	}

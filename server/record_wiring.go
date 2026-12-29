@@ -27,8 +27,9 @@ type RecordSettings struct {
 // rec is the authority the store takes for the flag (nil when the run does
 // not record): the open's record permit, or the server default's.
 func (h *TaskHandler) recordForOpen(p gate.Principal, req *protocol.OpenInteractiveRequest, held gate.Held, resumeHex string) (record bool, rec gate.RecordAuth, ok bool) {
-	stream := req.Kind == protocol.TaskKind_Stream
-	if ext := req.Ext(); authority.OpenAsksRecord(req) {
+	kind, _ := interactiveKind(&req.Run)
+	stream := kind == protocol.TaskKind_Stream
+	if authority.AsksRecord(&req.Run) {
 		if !held.Has(authority.RecordOnCap) {
 			return false, nil, false
 		}
@@ -40,7 +41,7 @@ func (h *TaskHandler) recordForOpen(p gate.Principal, req *protocol.OpenInteract
 			return false, nil, false
 		}
 		return true, gate.RecordOnBy(permit), true
-	} else if req.ExtPresent() && ext != nil && ext.RecordSet() {
+	} else if req.Run.RecordSet() {
 		return false, nil, true // said off
 	}
 	if !h.RecordDefault || stream {
@@ -102,14 +103,13 @@ func (h *TaskHandler) finishRecording(taskID string) {
 	}
 }
 
-// ptyOpen reports the open's own --pty / --no-pty (A-D33): set is false when
-// it says neither, carried in the open's second flag byte.
-func ptyOpen(req *protocol.OpenInteractiveRequest) (pty, set bool) {
-	ext := req.Ext()
-	if !req.ExtPresent() || ext == nil || !ext.PtySet() {
+// ptyChoice reports the --pty / --no-pty a run names (A-D33): set is false when
+// it names neither.
+func ptyChoice(run *protocol.RunOptions) (pty, set bool) {
+	if !run.PtySet() {
 		return false, false
 	}
-	return ext.Pty(), true
+	return run.Pty(), true
 }
 
 // resolveNoPTY is whether the run's child goes without a PTY (A-D33): what
@@ -119,11 +119,11 @@ func ptyOpen(req *protocol.OpenInteractiveRequest) (pty, set bool) {
 // interactive open and none for a oneshot one. A plain resume reuses
 // nothing (A-D7). A stream session never has one, and its kind says so: it is
 // stored false there.
-func resolveNoPTY(req *protocol.OpenInteractiveRequest, kind protocol.TaskKind, exactRec *TaskEntry) bool {
+func resolveNoPTY(run *protocol.RunOptions, kind protocol.TaskKind, exactRec *TaskEntry) bool {
 	if kind == protocol.TaskKind_Stream {
 		return false
 	}
-	if pty, set := ptyOpen(req); set {
+	if pty, set := ptyChoice(run); set {
 		return !pty
 	}
 	if exactRec != nil {

@@ -895,44 +895,50 @@ func scopeFromOpts(opts js.Value) (protocol.TaskScope, error) {
 	return sc, nil
 }
 
-// boundFromOpts reads the delegation bound a spawn carries: delegateCaps (a
-// mask, or the caps grammar), delegateScope (the --scope grammar; "" or absent
-// is the default bound's subtree), and the two resume-only presence bits.
-func boundFromOpts(opts js.Value) (bound cli.SessionOpts, err error) {
-	switch cv := opts.Get("delegateCaps"); cv.Type() {
-	case js.TypeNumber:
-		bound.DelegateCaps = protocol.Capability(uint64(cv.Int()))
-	case js.TypeString:
-		if bound.DelegateCaps, err = cli.ParseCaps(cv.String()); err != nil {
-			return bound, fmt.Errorf("delegate-caps: %w", err)
-		}
+// boundFromOpts names the delegation bound and the spawn limits a spawn carries
+// on g: delegateCaps (a mask, or the caps grammar), delegateScope (the --scope
+// grammar; "" or absent is the default bound's subtree) and the two limits (the
+// flags' grammar, "unbounded" or a number; "" or absent is unbounded). A fresh
+// spawn names all four; a resume only those whose …Present key is true.
+func boundFromOpts(opts js.Value, fresh bool, g *cli.GrantOpts) error {
+	named := func(key string) bool {
+		v := opts.Get(key)
+		return fresh || (v.Type() == js.TypeBoolean && v.Bool())
 	}
+	caps, err := optionalCapsFromOpts(opts, "delegateCaps")
+	if err != nil {
+		return fmt.Errorf("delegate-caps: %w", err)
+	}
+	if caps == nil {
+		caps = cli.CapsPtr(protocol.Capability_None)
+	}
+	var scope protocol.TaskScope
 	if sv := opts.Get("delegateScope"); sv.Type() == js.TypeString && sv.String() != "" {
-		if bound.DelegateScope, err = cli.ParseScope(sv.String()); err != nil {
-			return bound, fmt.Errorf("delegate-scope: %w", err)
+		if scope, err = cli.ParseScope(sv.String()); err != nil {
+			return fmt.Errorf("delegate-scope: %w", err)
 		}
 	}
-	if v := opts.Get("delegateCapsPresent"); v.Type() == js.TypeBoolean {
-		bound.DelegateCapsPresent = v.Bool()
+	depth, err := limitFromOpts(opts, "spawnDepth")
+	if err != nil {
+		return fmt.Errorf("spawn-depth: %w", err)
 	}
-	if v := opts.Get("delegateScopePresent"); v.Type() == js.TypeBoolean {
-		bound.DelegateScopePresent = v.Bool()
+	maxDesc, err := limitFromOpts(opts, "maxDescendants")
+	if err != nil {
+		return fmt.Errorf("max-descendants: %w", err)
 	}
-	// The spawn limits, in the flags' grammar ("unbounded" or a number);
-	// "" or absent is unbounded, the default.
-	if bound.SpawnDepth, err = limitFromOpts(opts, "spawnDepth"); err != nil {
-		return bound, fmt.Errorf("spawn-depth: %w", err)
+	if named("delegateCapsPresent") {
+		g.DelegateCaps = caps
 	}
-	if bound.MaxDescendants, err = limitFromOpts(opts, "maxDescendants"); err != nil {
-		return bound, fmt.Errorf("max-descendants: %w", err)
+	if named("delegateScopePresent") {
+		g.DelegateScope = &scope
 	}
-	if v := opts.Get("spawnDepthPresent"); v.Type() == js.TypeBoolean {
-		bound.SpawnDepthPresent = v.Bool()
+	if named("spawnDepthPresent") {
+		g.SpawnDepth = &depth
 	}
-	if v := opts.Get("maxDescendantsPresent"); v.Type() == js.TypeBoolean {
-		bound.MaxDescendantsPresent = v.Bool()
+	if named("maxDescendantsPresent") {
+		g.MaxDescendants = &maxDesc
 	}
-	return bound, nil
+	return nil
 }
 
 // limitFromOpts reads one spawn limit given as the flags' grammar; "" or an
@@ -4742,9 +4748,18 @@ func harnessStartInteractive(this js.Value, args []js.Value) any {
 			// returns the id and mounts nothing; the size above travels in the
 			// request, as it does for a background open.
 			detached := opts.Get("detached").Type() == js.TypeBoolean && opts.Get("detached").Bool()
-			bound, boundErr := boundFromOpts(opts)
-			if boundErr != nil {
-				rejectErr(reject, fmt.Errorf("interactive: %w", boundErr))
+			// A fresh task is given the whole authority; a resume names only what
+			// the page marked as typed, and keeps the task's own otherwise.
+			fresh := resumeTaskID == ""
+			grant := cli.GrantOpts{GrantConditions: grantConds}
+			if fresh || resumeCapsOverride {
+				grant.Caps = &caps
+			}
+			if fresh || scopePresent {
+				grant.Scope, grant.Overrides = &scope, overrides
+			}
+			if err := boundFromOpts(opts, fresh, &grant); err != nil {
+				rejectErr(reject, fmt.Errorf("interactive: %w", err))
 				return
 			}
 			runMode, rmErr := runModeFromOpts(opts)
@@ -4762,16 +4777,10 @@ func harnessStartInteractive(this js.Value, args []js.Value) any {
 			}
 			sopts := cli.SessionOpts{
 				Selector: sel, ExtraArgs: extraArgs, ResumeTaskID: resumeTaskID,
-				Caps: caps, Scope: scope, Overrides: overrides, GrantConditions: grantConds,
-				ScopePresent: scopePresent, ResumeCapsOverride: resumeCapsOverride,
 				ResumeConversation: resumeConversation, AgentProfile: agentProfile,
-				ResumeExact: resumeExact,
-				InitialRows: initRows, InitialCols: initCols,
-				Kind: kind, Detached: detached,
-				DelegateCaps: bound.DelegateCaps, DelegateScope: bound.DelegateScope,
-				DelegateCapsPresent: bound.DelegateCapsPresent, DelegateScopePresent: bound.DelegateScopePresent,
-				SpawnDepth: bound.SpawnDepth, MaxDescendants: bound.MaxDescendants,
-				SpawnDepthPresent: bound.SpawnDepthPresent, MaxDescendantsPresent: bound.MaxDescendantsPresent,
+				ResumeExact: resumeExact, Detached: detached,
+				GrantOpts: grant,
+				RunOpts:   cli.RunOpts{Kind: &kind, SizeSet: true, Rows: initRows, Cols: initCols},
 			}
 			// A background open is detached: no xterm, the id comes back.
 			runMode.Apply(&sopts)

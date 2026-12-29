@@ -113,53 +113,15 @@ func TestScopeOverrideConditionedBitRoundTrip(t *testing.T) {
 	}
 }
 
-// The open names its grant-conditions stream in the ext byte's block; absent
-// when the bit is clear (no invisible bytes).
-func TestOpenInteractiveExtCarriesGrantConditionsStream(t *testing.T) {
-	var ext OpenInteractiveExt
-	plain, err := ext.Append(nil)
-	if err != nil {
-		t.Fatalf("append: %v", err)
-	}
-	if len(plain) != 1 {
-		t.Fatalf("ext without grant conditions = %d bytes, want 1", len(plain))
-	}
-	ext.SetGrantConditionsPresent(true)
-	ext.SetGrantConditionsStreamId(77)
-	buf, err := ext.Append(nil)
-	if err != nil {
-		t.Fatalf("append: %v", err)
-	}
-	if len(buf) != 9 {
-		t.Fatalf("ext with grant conditions = %d bytes, want 9", len(buf))
-	}
-	var got OpenInteractiveExt
-	if err := got.DecodeExact(buf); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if !got.GrantConditionsPresent() || got.GrantConditionsStreamId() == nil || *got.GrantConditionsStreamId() != 77 {
-		t.Fatalf("got present=%v id=%v", got.GrantConditionsPresent(), got.GrantConditionsStreamId())
-	}
-}
-
-// The other four grant-writing requests carry the stream id unconditionally
-// (0 = none); the two streamed reads carry the bodies.
+// A grant-writing request names its conditions' stream in its GrantBlock; the
+// two streamed reads carry the bodies.
 func TestGrantWritersAndReadersCarryConditions(t *testing.T) {
-	sc := SetCapsRequest{GrantConditionsStreamId: 5}
-	ci := CredentialIssueRequest{GrantConditionsStreamId: 6}
-	cr := CredentialRekeyRequest{GrantConditionsStreamId: 7}
-	ss := ScheduleSpec{GrantConditionsStreamId: 8}
-	for _, m := range []interface {
-		Append([]byte) ([]byte, error)
-	}{&sc, &ci, &cr, &ss} {
-		if _, err := m.Append(nil); err != nil {
-			t.Fatalf("append %T: %v", m, err)
-		}
-	}
+	var ss ScheduleSpec
+	ss.Grant.PutConditionsStream(8)
 	var spec ScheduleSpec
 	b, _ := ss.Append(nil)
-	if err := spec.DecodeExact(b); err != nil || spec.GrantConditionsStreamId != 8 {
-		t.Fatalf("ScheduleSpec stream id = %d (%v)", spec.GrantConditionsStreamId, err)
+	if err := spec.DecodeExact(b); err != nil || *spec.Grant.GrantConditionsStreamId() != 8 {
+		t.Fatalf("ScheduleSpec stream id = %d (%v)", *spec.Grant.GrantConditionsStreamId(), err)
 	}
 
 	pr := GrantCondition{Caps: Capability_ForwardRemote, Kind: ConditionKind_PortRange}

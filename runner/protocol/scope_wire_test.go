@@ -87,10 +87,7 @@ func TestZeroTaskScopeIsSubtree(t *testing.T) {
 func TestSetCapsRequestPresenceBitsRoundTrip(t *testing.T) {
 	var req SetCapsRequest
 	req.TaskId = TaskID{Id: [16]byte{9}}
-	req.Caps = Capability_Spawn
-	req.Scope = TaskScope{Base: ScopeBase_None}
-	req.SetCapsPresent(true)
-	req.SetScopePresent(false)
+	req.Grant.PutCaps(Capability_Spawn)
 	req.SetCascade(true)
 	req.SetKeepConns(false)
 	buf, err := req.Append(nil)
@@ -101,12 +98,12 @@ func TestSetCapsRequestPresenceBitsRoundTrip(t *testing.T) {
 	if err := got.DecodeExact(buf); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if !got.CapsPresent() || got.ScopePresent() || !got.Cascade() || got.KeepConns() {
+	if !got.Grant.CapsPresent() || got.Grant.ScopePresent() || !got.Cascade() || got.KeepConns() {
 		t.Fatalf("bits: caps=%v scope=%v cascade=%v keep=%v, want true/false/true/false",
-			got.CapsPresent(), got.ScopePresent(), got.Cascade(), got.KeepConns())
+			got.Grant.CapsPresent(), got.Grant.ScopePresent(), got.Cascade(), got.KeepConns())
 	}
-	if got.Caps != Capability_Spawn || got.Scope.Base != ScopeBase_None {
-		t.Fatalf("payload = caps %v scope %v", got.Caps, got.Scope.Base)
+	if *got.Grant.Caps() != Capability_Spawn || got.Grant.Scope() != nil {
+		t.Fatalf("payload = caps %v scope %v", *got.Grant.Caps(), got.Grant.Scope())
 	}
 }
 
@@ -183,9 +180,7 @@ func TestScopeOverrideCarriesAMask(t *testing.T) {
 func TestOpenInteractiveRequestCarriesOverrides(t *testing.T) {
 	var req OpenInteractiveRequest
 	req.SetRepoPath([]byte("/r"))
-	req.Scope = TaskScope{Base: ScopeBase_Subtree}
-	req.Overrides = []ScopeOverride{{Caps: Capability_Cancel, Base: ScopeBase_None}}
-	req.OverridesLen = uint8(len(req.Overrides))
+	req.Grant.PutScope(TaskScope{Base: ScopeBase_Subtree}, []ScopeOverride{{Caps: Capability_Cancel, Base: ScopeBase_None}})
 
 	buf, err := req.Append(nil)
 	if err != nil {
@@ -195,11 +190,11 @@ func TestOpenInteractiveRequestCarriesOverrides(t *testing.T) {
 	if err := got.DecodeExact(buf); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if got.OverridesLen != 1 || len(got.Overrides) != 1 {
-		t.Fatalf("overrides = %d / %d, want one", got.OverridesLen, len(got.Overrides))
+	if *got.Grant.OverridesLen() != 1 || len(*got.Grant.Overrides()) != 1 {
+		t.Fatalf("overrides = %d / %d, want one", *got.Grant.OverridesLen(), len(*got.Grant.Overrides()))
 	}
-	if got.Overrides[0].Caps != Capability_Cancel {
-		t.Errorf("override caps = %v, want cancel", got.Overrides[0].Caps)
+	if (*got.Grant.Overrides())[0].Caps != Capability_Cancel {
+		t.Errorf("override caps = %v, want cancel", (*got.Grant.Overrides())[0].Caps)
 	}
 }
 
@@ -229,12 +224,11 @@ func TestTaskScopeIDsRoundTrip(t *testing.T) {
 func TestScopeOverrideDisjointnessIsNotAWireConcern(t *testing.T) {
 	in := OpenInteractiveRequest{}
 	in.SetRepoPath([]byte("/r"))
-	in.Overrides = []ScopeOverride{
+	in.Grant.PutScope(TaskScope{}, []ScopeOverride{
 		{Caps: Capability_Cancel | Capability_BoardPurge},
 		{Caps: Capability_BoardPurge}, // intersects the first
 		{Caps: Capability_None},       // empty mask
-	}
-	in.OverridesLen = uint8(len(in.Overrides))
+	})
 
 	buf, err := in.Append(nil)
 	if err != nil {
@@ -245,8 +239,8 @@ func TestScopeOverrideDisjointnessIsNotAWireConcern(t *testing.T) {
 		t.Fatalf("decode: %v — the wire must carry what it is given; the REJECTION "+
 			"belongs to the handler, which can name the offending bit", err)
 	}
-	if got.OverridesLen != 3 {
-		t.Errorf("overrides = %d, want all three carried through", got.OverridesLen)
+	if *got.Grant.OverridesLen() != 3 {
+		t.Errorf("overrides = %d, want all three carried through", *got.Grant.OverridesLen())
 	}
 }
 

@@ -89,7 +89,7 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 		return refuse(protocol.OpenInteractiveStatus_InternalError,
 			"x11 forwarding needs a live client to host the tunnel, and a background session has none")
 	}
-	kind, kindOK := interactiveKind(req)
+	kind, kindOK := interactiveKind(&req.Run)
 	if !kindOK {
 		return refuse(protocol.OpenInteractiveStatus_KindUnsupported, "kind "+kind.String()+": a session opens as oneshot, interactive or stream")
 	}
@@ -105,22 +105,17 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 			profile = t.AgentProfile // which agent's conversation the task holds (A-D5)
 		}
 	}
-	wc := req.Conditions()
-	if !req.ConditionsPresent() {
-		wc = nil
-	}
+	wc := overlayConditions(protocol.BackgroundConditions{}, &req.Run)
 	placed := h.Tasks.placing(b.resumeHex, b.creator)
-	if st, msg := h.checkBackgroundRun(kind, profile, wc, b.prompt, b.repo, req.Selector, placed, b.view); st != protocol.OpenInteractiveStatus_Ok {
+	if st, msg := h.checkBackgroundRun(kind, profile, &wc, b.prompt, b.repo, req.Selector, placed, b.view); st != protocol.OpenInteractiveStatus_Ok {
 		return refuse(st, msg)
 	}
 	if msg, ok := h.pinnedDrainRefusal(b.view, b.repo, req.Selector, placed, profile, kind); ok {
 		return refuse(protocol.OpenInteractiveStatus_RunnerDraining, msg)
 	}
 
-	cond := ConditionsFromWire(wc).WithDefaults(kind)
-	if r, c := req.InitialRows(), req.InitialCols(); r != nil && c != nil {
-		cond.Rows, cond.Cols = *r, *c
-	}
+	cond := ConditionsFromWire(&wc).WithDefaults(kind)
+	cond.Rows, cond.Cols = part(req.Run.InitialRows()), part(req.Run.InitialCols())
 	run := RunSpec{Mode: protocol.RunMode_Background, Cond: cond, Record: b.record, NoPTY: b.noPTY, Layout: b.layout}
 
 	var taskIDHex string

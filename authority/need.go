@@ -373,6 +373,14 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	protocol.TaskControlKind_RetiredSubmit:      NeedRetired,
 	protocol.TaskControlKind_RetiredGetTaskLog:  NeedRetired,
 	protocol.TaskControlKind_RetiredClientHello: NeedRetired,
+	// The start parameters' old layouts, before GrantBlock and RunOptions.
+	protocol.TaskControlKind_RetiredOpenInteractive: NeedRetired,
+	protocol.TaskControlKind_RetiredSetCaps:         NeedRetired,
+	protocol.TaskControlKind_RetiredScheduleCreate:  NeedRetired,
+	protocol.TaskControlKind_RetiredScheduleEdit:    NeedRetired,
+	protocol.TaskControlKind_RetiredCredentialIssue: NeedRetired,
+	protocol.TaskControlKind_RetiredCredentialRekey: NeedRetired,
+	protocol.TaskControlKind_RetiredIssueDecide:     NeedRetired,
 
 	// A RESPONSE kind that never arrives as a request.
 	protocol.TaskControlKind_PermissionDenied: NeedNotRequest,
@@ -511,7 +519,7 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 		// decision's spawn and resume: IssueStatus has no record status. The
 		// scope over a resumed task is the handler's check. A drop starts
 		// nothing and the server refuses the field.
-		if d := bodyOf(req.IssueDecide()); !d.Drop() && IssueDecideAsksRecord(d) {
+		if d := bodyOf(req.IssueDecide()); !d.Drop() && AsksRecord(&d.Run) {
 			n.Clauses = append(n.Clauses, same(ClauseRecordOn, RecordOnCap))
 		}
 	case protocol.TaskControlKind_RegisterPortForward:
@@ -528,7 +536,7 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 			n.Clauses = append(n.Clauses, same(ClauseControlSeat, AttachModeCap(protocol.AttachMode_Control)))
 		}
 		// Refused with RecordNotPermitted, not PermissionDenied.
-		if OpenAsksRecord(oi) {
+		if AsksRecord(&oi.Run) {
 			n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordOn, AnyOf: RecordOnCap})
 		}
 		if oi.ResumeTaskId.Id != ([16]byte{}) {
@@ -558,12 +566,12 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 	case protocol.TaskControlKind_ScheduleCreate:
 		s := bodyOf(req.ScheduleCreate()).Spec
 		n.Clauses = append(n.Clauses, SchedulePower(true, false, SpecBinds(&s))...)
-		if SpecAsksRecord(&s) {
+		if AsksRecord(&s.Run) {
 			n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordOn, AnyOf: RecordOnCap})
 		}
 	case protocol.TaskControlKind_ScheduleEdit:
 		s := bodyOf(req.ScheduleEdit()).Spec
-		if SpecAsksRecord(&s) {
+		if AsksRecord(&s.Run) {
 			n.Clauses = append(n.Clauses, Clause{ID: ClauseRecordOn, AnyOf: RecordOnCap})
 		}
 		n.Later = append(n.Later, scheduleState(protocol.Capability_Spawn|protocol.Capability_Resume))
@@ -612,41 +620,17 @@ func awaitNeed(n Need, sink protocol.AwaitSink) Need {
 	return n
 }
 
-// OpenAsksRecord reports whether an open says "record this session" (the
-// --record on of A-D22), which needs RecordOnCap. Off and saying nothing need
-// nothing.
-func OpenAsksRecord(oi *protocol.OpenInteractiveRequest) bool {
-	ext := oi.Ext()
-	return oi.ExtPresent() && ext != nil && ext.RecordSet() && ext.Record()
-}
+// AsksRecord reports whether a request's run options say "record this run"
+// (the --record on of A-D22), which needs RecordOnCap. Off and saying nothing
+// need nothing.
+func AsksRecord(run *protocol.RunOptions) bool { return run.RecordSet() && run.Record() }
 
-// OpenLayout is the open's layout choice (roots-file spec D10), nil when the
-// open names none.
-func OpenLayout(oi *protocol.OpenInteractiveRequest) *protocol.OpenLayout {
-	ext := oi.Ext()
-	if !oi.ExtPresent() || ext == nil || !ext.LayoutPresent() {
-		return nil
-	}
-	return ext.Layout()
-}
-
-// SpecLayout is OpenLayout for a schedule spec.
-func SpecLayout(s *protocol.ScheduleSpec) *protocol.OpenLayout {
-	if !s.LayoutPresent() {
-		return nil
-	}
-	return s.Layout()
-}
-
-// IssueDecideAsksRecord reports whether a decide says "record the run".
-func IssueDecideAsksRecord(d *protocol.IssueDecideRequest) bool { return d.RecordSet() && d.Record() }
+// Layout is the layout choice a request's run options name (roots-file spec
+// D10), nil when they name none.
+func Layout(run *protocol.RunOptions) *protocol.OpenLayout { return run.Layout() }
 
 // SpecBinds reports whether a schedule spec binds a task (--task).
 func SpecBinds(s *protocol.ScheduleSpec) bool { return s.TaskPresent() && s.TaskId() != nil }
-
-// SpecAsksRecord reports whether a schedule spec says "record its sessions",
-// which needs RecordOnCap as an open saying it does.
-func SpecAsksRecord(s *protocol.ScheduleSpec) bool { return s.RecordSet() && s.Record() }
 
 // bodyOf reads an absent body as the zero one.
 func bodyOf[T any](p *T) *T {
@@ -819,11 +803,7 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 							oi.SetResumeExact(exact)
 							oi.SetDetached(detached)
 							if record {
-								var ext protocol.OpenInteractiveExt
-								ext.SetRecordSet(true)
-								ext.SetRecord(true)
-								oi.SetExtPresent(true)
-								oi.SetExt(ext)
+								oi.Run.PutRecord(true)
 							}
 							r.SetOpenInteractive(oi)
 						}))
@@ -844,15 +824,15 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 				var d protocol.IssueDecideRequest
 				d.SetTaskPresent(true)
 				d.SetTaskId(protocol.TaskID{Id: [16]byte{1}})
-				d.SetRecordSet(record)
-				d.SetRecord(record)
+				if record {
+					d.Run.PutRecord(true)
+				}
 				r.SetIssueDecide(d)
 			}))
 		}
 		out = append(out, mk(func(r *protocol.TaskControlRequest) {
 			var d protocol.IssueDecideRequest
-			d.SetRecordSet(true)
-			d.SetRecord(true)
+			d.Run.PutRecord(true)
 			r.SetIssueDecide(d)
 		}))
 	case protocol.TaskControlKind_ScheduleCreate, protocol.TaskControlKind_ScheduleEdit:
@@ -864,8 +844,7 @@ func Variants(k protocol.TaskControlKind) []*protocol.TaskControlRequest {
 					s.SetTaskId(protocol.TaskID{Id: [16]byte{1}})
 				}
 				if record {
-					s.SetRecordSet(true)
-					s.SetRecord(true)
+					s.Run.PutRecord(true)
 				}
 				out = append(out, mk(func(r *protocol.TaskControlRequest) {
 					if k == protocol.TaskControlKind_ScheduleCreate {

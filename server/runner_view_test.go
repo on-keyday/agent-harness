@@ -158,7 +158,7 @@ func TestProfileAmbiguityWithoutRunnerView(t *testing.T) {
 	h.Registry.Add(&RunnerEntry{ID: tcid("P"), Identity: testRunnerID("P"), Hostname: "private-host", AllowedRoots: []string{"/private/repo"},
 		AgentProfiles: []string{"codex", "claude"}, MaxTasks: 4, ActiveTasks: map[string]struct{}{}, Conn: newOpenableConn(t)})
 	open := func(cid objproto.ConnectionID, agent string) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
-		r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+		r := protocol.OpenInteractiveRequest{}
 		r.SetRepoPath([]byte("/private/repo"))
 		r.SetDetached(true)
 		r.SetAgentProfile([]byte(agent))

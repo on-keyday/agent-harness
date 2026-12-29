@@ -131,8 +131,7 @@ func withBodyPointed(t *testing.T, req *protocol.TaskControlRequest, point func(
 		probe := out
 		if reflect.ValueOf(&probe).MethodByName(m.Name).Call([]reflect.Value{body})[0].Bool() {
 			if oi := probe.OpenInteractive(); oi != nil && oi.Detached() {
-				oi.SetInitialRows(24) // a detached open carries its size
-				oi.SetInitialCols(80)
+				oi.Run.PutSize(24, 80) // a detached open carries its size
 			}
 			if _, err := probe.Append(nil); err == nil {
 				return &probe

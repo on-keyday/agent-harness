@@ -14,8 +14,7 @@ import (
 // kindSpec is createSpec with the kind set.
 func kindSpec(k protocol.TaskKind) *protocol.ScheduleSpec {
 	sp := createSpec()
-	sp.SetKindPresent(true)
-	sp.SetKind(k)
+	sp.Run.PutKind(k)
 	return sp
 }
 
@@ -51,8 +50,7 @@ func TestScheduleCreateStreamWithPtyRefused(t *testing.T) {
 	e := newSchedEnv(t)
 	e.addCandidate("claude")
 	sp := kindSpec(protocol.TaskKind_Stream)
-	sp.SetPtySet(true)
-	sp.SetPty(true)
+	sp.Run.PutPty(true)
 	if r := e.create(t, objproto.ConnectionID{}, sp, "p"); r.Status != protocol.ScheduleStatus_PtyStream {
 		t.Errorf("stream+pty: %v %s", r.Status, r.Message)
 	}
@@ -70,8 +68,7 @@ func TestScheduleEditStreamOverOneshotSwitchesKind(t *testing.T) {
 	}
 	id := schedIDHex(r.Id)
 	edit := &protocol.ScheduleSpec{}
-	edit.SetKindPresent(true)
-	edit.SetKind(protocol.TaskKind_Stream)
+	edit.Run.PutKind(protocol.TaskKind_Stream)
 	if r := e.edit(t, objproto.ConnectionID{}, id, edit, ""); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
@@ -86,16 +83,14 @@ func TestScheduleEditStreamKeepsCheckingConditions(t *testing.T) {
 	e := newSchedEnv(t)
 	e.addCandidate("claude")
 	sp := createSpec()
-	sp.SetTurnEndPresent(true)
-	sp.SetTurnEnd(protocol.TurnEndSignal_Program)
+	sp.Run.PutTurnEnd(protocol.TurnEndSignal_Program)
 	r := e.create(t, objproto.ConnectionID{}, sp, "p")
 	if r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
 	id := schedIDHex(r.Id)
 	edit := &protocol.ScheduleSpec{}
-	edit.SetKindPresent(true)
-	edit.SetKind(protocol.TaskKind_Stream)
+	edit.Run.PutKind(protocol.TaskKind_Stream)
 	if r := e.edit(t, objproto.ConnectionID{}, id, edit, ""); r.Status != protocol.ScheduleStatus_TurnEndUnsupported {
 		t.Errorf("%v %s", r.Status, r.Message)
 	}
@@ -110,8 +105,7 @@ func TestScheduleEditKindBack(t *testing.T) {
 	r := e.create(t, objproto.ConnectionID{}, kindSpec(protocol.TaskKind_Stream), "p")
 	id := schedIDHex(r.Id)
 	edit := &protocol.ScheduleSpec{}
-	edit.SetKindPresent(true)
-	edit.SetKind(protocol.TaskKind_Interactive)
+	edit.Run.PutKind(protocol.TaskKind_Interactive)
 	if r := e.edit(t, objproto.ConnectionID{}, id, edit, ""); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
@@ -216,8 +210,7 @@ func TestScheduleKindRoundTripKeepsInteractiveSettings(t *testing.T) {
 	e := newSchedEnv(t)
 	e.addCandidate("claude")
 	sp := createSpec()
-	sp.SetPtySet(true)
-	sp.SetPty(false)
+	sp.Run.PutPty(false)
 	r := e.create(t, objproto.ConnectionID{}, sp, "p")
 	id := schedIDHex(r.Id)
 	before := e.stored(t, id)
@@ -227,8 +220,7 @@ func TestScheduleKindRoundTripKeepsInteractiveSettings(t *testing.T) {
 	kind := func(k protocol.TaskKind) {
 		t.Helper()
 		ed := &protocol.ScheduleSpec{}
-		ed.SetKindPresent(true)
-		ed.SetKind(k)
+		ed.Run.PutKind(k)
 		if r := e.edit(t, objproto.ConnectionID{}, id, ed, ""); r.Status != protocol.ScheduleStatus_Ok {
 			t.Fatalf("%v %s", r.Status, r.Message)
 		}

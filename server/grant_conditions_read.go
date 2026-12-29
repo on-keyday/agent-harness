@@ -7,10 +7,9 @@ import (
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
-// Grant conditions arrive on a client-created send stream that the five
-// grant-writing requests name (grant conditions spec C6): the open (in
-// OpenInteractiveExt), credential issue and rekey, set_caps and a schedule's
-// spec. A body never travels inline, so no datagram carries one.
+// Grant conditions arrive on a client-created send stream that a
+// grant-writing request names in its GrantBlock (grant conditions spec C6). A
+// body never travels inline, so no datagram carries one.
 
 // grantConditionsMax bounds a body read: MaxGrantConditions conditions of the
 // their largest forms (three host_port_sets of eight 255-byte names, one

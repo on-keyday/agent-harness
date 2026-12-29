@@ -46,7 +46,7 @@ type delegReq struct {
 	scope  authority.Scope
 	dcaps  protocol.Capability
 	dscope authority.Scope
-	// resume only
+	// which parts the request names
 	capsPresent, scopePresent, dcapsPresent, dscopePresent bool
 }
 
@@ -59,21 +59,32 @@ func entryOf(t *testing.T, h *TaskHandler, tid protocol.TaskID) TaskEntry {
 	return e
 }
 
+// named is a with every part named, as a client sends a fresh open.
+func (a delegReq) named() delegReq {
+	a.capsPresent, a.scopePresent, a.dcapsPresent, a.dscopePresent = true, true, true, true
+	return a
+}
+
 func openReq(a delegReq) *protocol.OpenInteractiveRequest {
 	req := detachedOpen(0, 0)
-	req.RequestedCaps, req.DelegateCaps = a.caps, a.dcaps
-	req.Scope, req.DelegateScope = a.scope.ToWire(), a.dscope.ToWire()
-	req.SetOverrides(a.scope.OverridesToWire())
-	req.SetResumeCapsOverride(a.capsPresent)
-	req.SetScopePresent(a.scopePresent)
-	req.SetDelegateCapsPresent(a.dcapsPresent)
-	req.SetDelegateScopePresent(a.dscopePresent)
+	if a.capsPresent {
+		req.Grant.PutCaps(a.caps)
+	}
+	if a.scopePresent {
+		req.Grant.PutScope(a.scope.ToWire(), a.scope.OverridesToWire())
+	}
+	if a.dcapsPresent {
+		req.Grant.PutDelegateCaps(a.dcaps)
+	}
+	if a.dscopePresent {
+		req.Grant.PutDelegateScope(a.dscope.ToWire())
+	}
 	return req
 }
 
 var spawnSites = []spawnSite{
 	{"open", func(t *testing.T, h *TaskHandler, cid objproto.ConnectionID, _ string, cc protocol.Capability, a delegReq) (TaskEntry, string, bool) {
-		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, cc), nil, openReq(a), protocol.CallerOf(protocol.CallerKind_Agent), "")
+		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, cc), nil, openReq(a.named()), protocol.CallerOf(protocol.CallerKind_Agent), "")
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			return TaskEntry{}, string(resp.ErrorMsg), false
 		}

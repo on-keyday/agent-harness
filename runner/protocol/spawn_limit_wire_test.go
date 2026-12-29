@@ -19,9 +19,8 @@ func TestSpawnLimitWireRoundTrip(t *testing.T) {
 
 	t.Run("OpenInteractiveRequest", func(t *testing.T) {
 		var in OpenInteractiveRequest
-		in.SpawnDepth, in.MaxDescendants = depth, max
-		in.SetSpawnDepthPresent(true)
-		in.SetMaxDescendantsPresent(true)
+		in.Grant.PutSpawnDepth(depth)
+		in.Grant.PutMaxDescendants(max)
 		in.SetX11Enabled(true)
 		x11 := X11Forward{Display: 10}
 		x11.SetCookie([]uint8{1, 2, 3})
@@ -30,22 +29,21 @@ func TestSpawnLimitWireRoundTrip(t *testing.T) {
 		if err := got.DecodeExact(in.MustAppend(nil)); err != nil {
 			t.Fatal(err)
 		}
-		if !sameLimit(got.SpawnDepth, depth) || !sameLimit(got.MaxDescendants, max) ||
-			!got.SpawnDepthPresent() || !got.MaxDescendantsPresent() || got.X11() == nil {
+		if !sameLimit(*got.Grant.SpawnDepth(), depth) || !sameLimit(*got.Grant.MaxDescendants(), max) ||
+			!got.Grant.SpawnDepthPresent() || !got.Grant.MaxDescendantsPresent() || got.X11() == nil {
 			t.Errorf("round trip lost the limits or the x11 block: %+v", got)
 		}
 	})
 	t.Run("SetCapsRequest", func(t *testing.T) {
 		var in SetCapsRequest
-		in.SpawnDepth, in.MaxDescendants = depth, max
-		in.SetSpawnDepthPresent(true)
-		in.SetMaxDescendantsPresent(true)
+		in.Grant.PutSpawnDepth(depth)
+		in.Grant.PutMaxDescendants(max)
 		var got SetCapsRequest
 		if err := got.DecodeExact(in.MustAppend(nil)); err != nil {
 			t.Fatal(err)
 		}
-		if !sameLimit(got.SpawnDepth, depth) || !sameLimit(got.MaxDescendants, max) ||
-			!got.SpawnDepthPresent() || !got.MaxDescendantsPresent() {
+		if !sameLimit(*got.Grant.SpawnDepth(), depth) || !sameLimit(*got.Grant.MaxDescendants(), max) ||
+			!got.Grant.SpawnDepthPresent() || !got.Grant.MaxDescendantsPresent() {
 			t.Errorf("round trip lost the limits: %+v", got)
 		}
 	})

@@ -219,7 +219,7 @@ func TestAPinToARunnerNotServingTheOwnerIsExplainedToTheOperatorOnly(t *testing.
 	f := newUsersFixture(t)
 	h := f.s.taskHandler
 	open := func(c *fakeConn, host string) (protocol.OpenInteractiveStatus, string) {
-		req := &protocol.OpenInteractiveRequest{Selector: hostSel(t, host), Kind: protocol.TaskKind_Interactive, ResumeTaskId: taskIDFromHex(f.his.ended)}
+		req := &protocol.OpenInteractiveRequest{Selector: hostSel(t, host), ResumeTaskId: taskIDFromHex(f.his.ended)}
 		p := pOf(h, c.id)
 		resp, _ := h.handleOpenInteractive(p, p.Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 		return resp.Status, string(resp.ErrorMsg)

@@ -74,13 +74,13 @@ type Authority struct {
 	// one by its exact capability list, and travels with it.
 	GrantConditions []protocol.GrantCondition
 	// ScopePresent, on a resume, re-grants Scope onto the task instead of
-	// keeping its persisted one (SessionOpts.ScopePresent). Ignored on
+	// keeping its persisted one (SessionOpts.Scope named). Ignored on
 	// create. Set only when the command line named --scope explicitly —
 	// the session default must never silently rewrite a resumed task.
 	ScopePresent bool
 	// DelegateCaps / DelegateScope are the delegation bound the spawned task
 	// gets; the two presence bits re-grant each half on a resume, set only
-	// when the command line named that flag (SessionOpts.DelegateCapsPresent).
+	// when the command line named that flag (SessionOpts.DelegateCaps named).
 	DelegateCaps         protocol.Capability
 	DelegateScope        protocol.TaskScope
 	DelegateCapsPresent  bool
@@ -110,7 +110,7 @@ type sessionRequest struct {
 	ResumeConversation bool
 	AgentProfile       string
 	// InitialRows / InitialCols size a detached session's PTY at open time;
-	// both must be non-zero to take effect (cli.SessionOpts.InitialRows).
+	// both must be non-zero to take effect (cli.SessionOpts' size).
 	InitialRows uint16
 	InitialCols uint16
 	// Kind is the TaskKind the open creates or resumes as: TaskKind_Interactive
@@ -134,7 +134,7 @@ type sessionRequest struct {
 // here, and TestSessionOptsIsBuiltInOnePlace fails if a second cli.SessionOpts
 // literal appears in the package.
 //
-// It exists because the comment on cli.SessionOpts.Overrides — "a field set in
+// It exists because the comment on cli.GrantOpts.Overrides — "a field set in
 // one caller and missed in the others is the established failure mode on these
 // routes" — described this package while six literals in interactive.go were
 // dropping that exact field. `--scope-for` parsed, rode SessionNewAction and
@@ -146,29 +146,36 @@ func (a Authority) opts(r sessionRequest) cli.SessionOpts {
 		Selector:           r.Selector,
 		ExtraArgs:          r.ExtraArgs,
 		ResumeTaskID:       r.ResumeTaskID,
-		ResumeCapsOverride: r.ResumeCapsOverride,
 		ResumeConversation: r.ResumeConversation,
 		AgentProfile:       r.AgentProfile,
-		InitialRows:        r.InitialRows,
-		InitialCols:        r.InitialCols,
-		Kind:               r.Kind,
 		ResumeExact:        r.ResumeExact,
 		Detached:           r.Detached,
-		Caps:               a.Caps,
-		Scope:              a.Scope,
-		Overrides:          a.Overrides,
-		GrantConditions:    a.GrantConditions,
-		ScopePresent:       a.ScopePresent,
-
-		DelegateCaps:         a.DelegateCaps,
-		DelegateScope:        a.DelegateScope,
-		DelegateCapsPresent:  a.DelegateCapsPresent,
-		DelegateScopePresent: a.DelegateScopePresent,
-
-		SpawnDepth:            a.SpawnDepth,
-		MaxDescendants:        a.MaxDescendants,
-		SpawnDepthPresent:     a.SpawnDepthPresent,
-		MaxDescendantsPresent: a.MaxDescendantsPresent,
+		RunOpts:            cli.RunOpts{SizeSet: true, Rows: r.InitialRows, Cols: r.InitialCols},
+	}
+	if r.Kind != 0 {
+		o.Kind = &r.Kind
+	}
+	// A fresh task is given the whole authority. A resume names only the parts
+	// the command line typed: the rest here is the session default, which must
+	// never rewrite a resumed task.
+	fresh := r.ResumeTaskID == ""
+	if fresh || r.ResumeCapsOverride {
+		o.Caps = &a.Caps
+	}
+	if fresh || a.ScopePresent {
+		o.Scope, o.Overrides, o.GrantConditions = &a.Scope, a.Overrides, a.GrantConditions
+	}
+	if fresh || a.DelegateCapsPresent {
+		o.DelegateCaps = &a.DelegateCaps
+	}
+	if fresh || a.DelegateScopePresent {
+		o.DelegateScope = &a.DelegateScope
+	}
+	if fresh || a.SpawnDepthPresent {
+		o.SpawnDepth = &a.SpawnDepth
+	}
+	if fresh || a.MaxDescendantsPresent {
+		o.MaxDescendants = &a.MaxDescendants
 	}
 	r.RunMode.Apply(&o)
 	return o

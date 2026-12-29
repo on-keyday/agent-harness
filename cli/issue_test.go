@@ -135,7 +135,7 @@ func TestIssueDecideReturnsTaskID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	taskHex, err := c.IssueDecide(ctx, id, cli.IssueOpts{Proposal: 1, ProposalPresent: true, Deadline: 30 * time.Minute})
+	taskHex, err := c.IssueDecide(ctx, id, cli.IssueOpts{Proposal: 1, ProposalPresent: true, RunOpts: cli.RunOpts{Deadline: new(30 * time.Minute)}})
 	if err != nil || len(taskHex) != 32 {
 		t.Fatalf("decide: task %q err %v", taskHex, err)
 	}
@@ -359,9 +359,9 @@ func TestIssueRendersStripControlCharacters(t *testing.T) {
 // --deadline 500us is not "no deadline": rounding it to 0 ms made the server
 // read the default hour.
 func TestIssueDecideRequestKeepsASubMillisecondDeadline(t *testing.T) {
-	req := cli.IssueDecideRequestForTest(protocol.IssueID{}, cli.IssueOpts{Text: "x", Deadline: 500 * time.Microsecond})
+	req := cli.IssueDecideRequestForTest(protocol.IssueID{}, cli.IssueOpts{Text: "x", RunOpts: cli.RunOpts{Deadline: new(500 * time.Microsecond)}})
 	d := req.IssueDecide()
-	if d == nil || !d.DeadlinePresent() || d.DeadlineMs() == nil || *d.DeadlineMs() < 1 {
+	if d == nil || !d.Run.DeadlinePresent() || *d.Run.DeadlineMs() < 1 {
 		t.Fatalf("deadline on the wire = %+v, want at least 1 ms", d)
 	}
 }

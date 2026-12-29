@@ -21,33 +21,6 @@ func TestRecordEntryRoundTrip(t *testing.T) {
 	}
 }
 
-func TestOpenInteractiveExtRoundTrip(t *testing.T) {
-	var with OpenInteractiveRequest
-	with.SetExtPresent(true)
-	var ext OpenInteractiveExt
-	ext.SetRecordSet(true)
-	ext.SetRecord(false)
-	if !with.SetExt(ext) {
-		t.Fatal("SetExt returned false")
-	}
-	b := with.MustAppend(nil)
-	var out OpenInteractiveRequest
-	if err := out.DecodeExact(b); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	got := out.Ext()
-	if !out.ExtPresent() || got == nil || !got.RecordSet() || got.Record() {
-		t.Fatalf("ext after round trip: present=%v ext=%+v", out.ExtPresent(), got)
-	}
-
-	// Without the bit the byte is not on the wire: an open that says nothing
-	// about recording is exactly one byte shorter than one that does.
-	var without OpenInteractiveRequest
-	if n, m := len(without.MustAppend(nil)), len(b); n != m-1 {
-		t.Fatalf("no-ext request is %d bytes, ext request %d; want exactly one byte apart", n, m)
-	}
-}
-
 // Every new request and its fixed-size response is one control message; the
 // variable-length parts (a record list, a record's entries) ride streams.
 func TestRecordRequestsFitOneDatagram(t *testing.T) {

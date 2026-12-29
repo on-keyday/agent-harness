@@ -161,8 +161,8 @@ func TestProvenanceSurvivesReplay(t *testing.T) {
 func TestSetCapsWritesProvenance(t *testing.T) {
 	h, _, c, g, _ := scopeFixture(t)
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9930-1")}
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire()}
-	req.SetScopePresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	req.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire(), nil)
 	req.SetCascade(true)
 	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
@@ -185,8 +185,7 @@ func TestResumeWritesResumer(t *testing.T) {
 	resumeWith := func(conn *fakeConn, id string) {
 		oi := detachedOpen(40, 120)
 		oi.ResumeTaskId = hexToTaskID(t, id)
-		oi.RequestedCaps = protocol.Capability_FileRead
-		oi.SetResumeCapsOverride(true)
+		oi.Grant.PutCaps(protocol.Capability_FileRead)
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 9}}
 		req.SetOpenInteractive(*oi)
 		f.h.Handle(conn, encodeTaskControlRequest(t, req))
@@ -212,8 +211,8 @@ func TestListHidesUnseenActor(t *testing.T) {
 	setScope(t, h, g, authority.Scope{Base: protocol.ScopeBase_None})
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9932-1")}
 	recordOperator(h, opConn.ConnectionID())
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, p), Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire()}
-	req.SetScopePresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, p)}
+	req.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire(), nil)
 	req.SetCascade(true)
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v", got.Status)

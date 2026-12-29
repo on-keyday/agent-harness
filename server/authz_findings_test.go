@@ -108,12 +108,10 @@ func TestAuthzFindingF3ResumeGateBeforeGrant(t *testing.T) {
 	missing.Id[0] = 0xff
 	var statuses []protocol.OpenInteractiveStatus
 	for _, target := range []protocol.TaskID{hexToTaskID(t, other), missing} {
-		r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive, ResumeTaskId: target}
+		r := protocol.OpenInteractiveRequest{ResumeTaskId: target}
 		r.SetDetached(true)
-		r.SetInitialRows(0)
-		r.SetInitialCols(0)
-		r.SetScopePresent(true)
-		r.Scope = (authority.Scope{IDs: []string{viewOnly}}).ToWire()
+		r.Run.PutSize(0, 0)
+		r.Grant.PutScope((authority.Scope{IDs: []string{viewOnly}}).ToWire(), nil)
 		conn := &fakeConn{id: cid}
 		request := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive}}
 		request.SetOpenInteractive(r)
@@ -150,7 +148,7 @@ func TestAuthzFindingF4CandidateMetadata(t *testing.T) {
 		t.Fatal("fixture: runners must be hidden")
 	}
 	open := func() (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
-		r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+		r := protocol.OpenInteractiveRequest{}
 		r.SetRepoPath([]byte("/private/repo"))
 		r.SetDetached(true)
 		p := pOf(h, cid)

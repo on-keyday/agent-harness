@@ -236,8 +236,8 @@ func TestOpenRejectsUnpermittedScope(t *testing.T) {
 
 	oi := detachedOpen(40, 120)
 	oi.SetRepoPath([]byte("/r"))
-	oi.RequestedCaps = protocol.Capability_None // the caps half is not under test; c may delegate none
-	oi.Scope = authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{u}}.ToWire()
+	oi.Grant.PutCaps(protocol.Capability_None) // the caps half is not under test; c may delegate none
+	oi.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{u}}.ToWire(), nil)
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 1}}
 	req.SetOpenInteractive(*oi)
 	h.Handle(conn, encodeTaskControlRequest(t, req))
@@ -267,7 +267,7 @@ func TestResumeOfOutOfScopeTaskIsNotFound(t *testing.T) {
 
 	oi := detachedOpen(40, 120)
 	oi.ResumeTaskId = hexToTaskID(t, u)
-	oi.RequestedCaps = protocol.Capability_All
+	oi.Grant.PutCaps(protocol.Capability_All)
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 2}}
 	req.SetOpenInteractive(*oi)
 	h.Handle(conn, encodeTaskControlRequest(t, req))

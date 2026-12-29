@@ -92,7 +92,7 @@ func TestFreshAttachedOpenAttachesUnderTheBoundSeat(t *testing.T) {
 				protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_Spawn | protocol.Capability_ExecControl, Scope: scope}, "")
 			conn := &fakeConn{id: tcid("confined-opener-" + name), nextBidi: newFakeStream(t)}
 			recordTask(t, h, conn.ConnectionID(), opener)
-			oi := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+			oi := protocol.OpenInteractiveRequest{}
 			oi.SetRepoPath([]byte("/r"))
 			req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 1}}
 			req.SetOpenInteractive(oi)

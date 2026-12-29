@@ -157,14 +157,14 @@ func TestForwardLinkBit(t *testing.T) {
 
 func TestRequestedCapsRoundTrip(t *testing.T) {
 	in := OpenInteractiveRequest{}
-	in.RequestedCaps = Capability_Spawn | Capability_FileRead // 0x9, not a single member
+	in.Grant.PutCaps(Capability_Spawn | Capability_FileRead) // 0x9, not a single member
 	b := in.MustAppend(nil)
 	var out OpenInteractiveRequest
 	if err := out.DecodeExact(b); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if out.RequestedCaps != in.RequestedCaps {
-		t.Fatalf("round-trip caps = %#x, want %#x", out.RequestedCaps, in.RequestedCaps)
+	if *out.Grant.Caps() != *in.Grant.Caps() {
+		t.Fatalf("round-trip caps = %#x, want %#x", *out.Grant.Caps(), *in.Grant.Caps())
 	}
 }
 
@@ -181,37 +181,10 @@ func TestTaskInfoCapabilitiesRoundTrip(t *testing.T) {
 	}
 }
 
-func TestResumeCapsOverrideRoundTrip(t *testing.T) {
-	// override = true: bit survives encode/decode
-	in := OpenInteractiveRequest{}
-	in.SetResumeCapsOverride(true)
-	in.RequestedCaps = Capability_Spawn
-	b := in.MustAppend(nil)
-	var out OpenInteractiveRequest
-	if err := out.DecodeExact(b); err != nil {
-		t.Fatal(err)
-	}
-	if !out.ResumeCapsOverride() {
-		t.Fatalf("ResumeCapsOverride = false, want true")
-	}
-
-	// override = false (zero value): bit is clear after round-trip
-	in2 := OpenInteractiveRequest{}
-	in2.RequestedCaps = Capability_Spawn
-	b2 := in2.MustAppend(nil)
-	var out2 OpenInteractiveRequest
-	if err := out2.DecodeExact(b2); err != nil {
-		t.Fatal(err)
-	}
-	if out2.ResumeCapsOverride() {
-		t.Fatalf("ResumeCapsOverride = true, want false")
-	}
-}
-
 func TestResumeConversationRoundTrip(t *testing.T) {
 	open := OpenInteractiveRequest{}
 	open.SetX11Enabled(true)
-	open.SetResumeCapsOverride(true)
+	open.Grant.PutCaps(Capability_None)
 	open.SetResumeConversation(true)
 	open.SetX11(X11Forward{Display: 10})
 	openBytes := open.MustAppend(nil)
@@ -219,9 +192,9 @@ func TestResumeConversationRoundTrip(t *testing.T) {
 	if err := openOut.DecodeExact(openBytes); err != nil {
 		t.Fatal(err)
 	}
-	if !openOut.X11Enabled() || !openOut.ResumeCapsOverride() || !openOut.ResumeConversation() {
+	if !openOut.X11Enabled() || !openOut.Grant.CapsPresent() || !openOut.ResumeConversation() {
 		t.Fatalf("OpenInteractive flags lost: x11=%v caps=%v conversation=%v",
-			openOut.X11Enabled(), openOut.ResumeCapsOverride(), openOut.ResumeConversation())
+			openOut.X11Enabled(), openOut.Grant.CapsPresent(), openOut.ResumeConversation())
 	}
 
 	assign := AssignTaskBody{}

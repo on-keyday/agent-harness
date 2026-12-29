@@ -48,43 +48,16 @@ type ScheduleSpecOpts struct {
 	ExtraArgs []string // nil = not named; named ones replace the stored list
 
 	ResumeConversation *bool
-	Oneshot            *bool
-	Kind               *protocol.TaskKind // --stream: stream, --stream=false: interactive; nil = not named
-	Record             *bool              // --record true, --no-record false
-	Pty                *bool              // --pty true, --no-pty false
-	Worktree           *bool              // --worktree true, --no-worktree false (roots-file spec D10)
-	Inject             *bool              // --inject true, --no-inject false
 
-	// The authority block, as OpenInteractiveRequest's: Scope gates Overrides
-	// too (ScopePresent), exactly as --scope / --scope-for do.
-	Caps         *protocol.Capability
-	ScopePresent bool
-	Scope        protocol.TaskScope
-	Overrides    []protocol.ScopeOverride
-	// GrantConditions name overrides by their exact capability list (grant
-	// conditions C4); the bodies ride their own stream beside the prompt's.
-	GrantConditions []protocol.GrantCondition
-	DelegateCaps    *protocol.Capability
-	DelegateScope   *protocol.TaskScope
-	SpawnDepth      *protocol.SpawnLimit
-	MaxDescendants  *protocol.SpawnLimit
-	// grantConditionsStream is the stream scheduleBodies named for the
-	// conditions; buildScheduleSpec writes it onto the spec.
-	grantConditionsStream uint64
-
-	// The run's conditions, each present only when named, so a zero is an
+	// The authority, and the run: on an edit a part that is not named keeps the
+	// stored one. A create always sends the background open's 40x120 size
+	// default; an edit only when both halves were named. A named zero is an
 	// answer the server reads (R17): QueueTimeout 0 = none, Quiet / Blocked 0 =
-	// the default, TurnEnd unset = any, Deadline 0 refused. The server overlays
-	// only the present ones.
-	Deadline, Quiet, Blocked, QueueTimeout *time.Duration
-	TurnEnd                                *protocol.TurnEndSignal
+	// the default, TurnEnd unset = any, Deadline 0 refused.
+	GrantOpts
+	RunOpts
 
 	Prompt string // "" = not named
-
-	// SizeSet: Rows and Cols are sent. A create always sends the background
-	// open's 40x120 default; an edit only when both were named.
-	SizeSet    bool
-	Rows, Cols uint16
 }
 
 // ScheduleSpecOptsFromAction is THE builder: the one place a schedule new /
@@ -95,8 +68,8 @@ func ScheduleSpecOptsFromAction(a verb.ScheduleSpecAction) (ScheduleSpecOpts, er
 	o := ScheduleSpecOpts{
 		Cron: a.Cron, Tz: a.Tz, Repo: a.Repo, TaskID: a.TaskID, Agent: a.Agent,
 		Prompt: a.Prompt, ExtraArgs: nonEmpty(a.ExtraArgs),
-		Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
-		SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants,
+		GrantOpts: GrantOpts{Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
+			SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants},
 	}
 	if a.TaskID != "" {
 		if _, err := parseTaskIDHex(a.TaskID); err != nil {
@@ -173,9 +146,9 @@ func ScheduleSpecOptsFromAction(a verb.ScheduleSpecAction) (ScheduleSpecOpts, er
 		o.Inject = &v
 	}
 	if a.ScopePresent {
-		o.ScopePresent = true
+		o.Scope = &protocol.TaskScope{} // --scope-for alone names the default scope
 		if a.Scope != nil {
-			o.Scope = *a.Scope
+			o.Scope = a.Scope
 		}
 		o.Overrides = a.Overrides
 	}
@@ -274,99 +247,11 @@ func buildScheduleSpec(o ScheduleSpecOpts, promptStreamID uint64) protocol.Sched
 		s.SetResumeConversationSet(true)
 		s.SetResumeConversation(*o.ResumeConversation)
 	}
-	if o.Kind != nil {
-		s.SetKindPresent(true)
-		s.SetKind(*o.Kind)
-	} else if o.Oneshot != nil {
-		k := protocol.TaskKind_Interactive
-		if *o.Oneshot {
-			k = protocol.TaskKind_Oneshot
-		}
-		s.SetKindPresent(true)
-		s.SetKind(k)
-	}
-	if o.Record != nil {
-		s.SetRecordSet(true)
-		s.SetRecord(*o.Record)
-	}
-	if o.Pty != nil {
-		s.SetPtySet(true)
-		s.SetPty(*o.Pty)
-	}
-	if o.Worktree != nil || o.Inject != nil {
-		var l protocol.OpenLayout
-		if o.Worktree != nil {
-			l.SetWorktreeSet(true)
-			l.SetWorktree(*o.Worktree)
-		}
-		if o.Inject != nil {
-			l.SetInjectSet(true)
-			l.SetInject(*o.Inject)
-		}
-		s.SetLayoutPresent(true)
-		s.SetLayout(l)
-	}
-	if o.Caps != nil {
-		s.SetRequestedCapsPresent(true)
-		s.SetRequestedCaps(*o.Caps)
-	}
-	if o.ScopePresent {
-		s.SetScopePresent(true)
-		s.SetScope(o.Scope)
-		s.SetOverrides(o.Overrides)
-	}
-	if o.DelegateCaps != nil {
-		s.SetDelegateCapsPresent(true)
-		s.SetDelegateCaps(*o.DelegateCaps)
-	}
-	if o.DelegateScope != nil {
-		s.SetDelegateScopePresent(true)
-		s.SetDelegateScope(*o.DelegateScope)
-	}
-	if o.SpawnDepth != nil {
-		s.SetSpawnDepthPresent(true)
-		s.SetSpawnDepth(*o.SpawnDepth)
-	}
-	if o.MaxDescendants != nil {
-		s.SetMaxDescendantsPresent(true)
-		s.SetMaxDescendants(*o.MaxDescendants)
-	}
-	ms := func(d time.Duration) uint64 {
-		if d < 0 {
-			return 0
-		}
-		return uint64(d / time.Millisecond)
-	}
-	if o.Deadline != nil {
-		s.SetDeadlinePresent(true)
-		s.SetDeadlineMs(ms(*o.Deadline))
-	}
-	if o.Quiet != nil {
-		s.SetQuietPresent(true)
-		s.SetQuietMs(ms(*o.Quiet))
-	}
-	if o.Blocked != nil {
-		s.SetBlockedPresent(true)
-		s.SetBlockedMs(ms(*o.Blocked))
-	}
-	if o.QueueTimeout != nil {
-		s.SetQueueTimeoutPresent(true)
-		s.SetQueueTimeoutMs(ms(*o.QueueTimeout))
-	}
-	if o.TurnEnd != nil {
-		s.SetTurnEndPresent(true)
-		s.SetTurnEnd(*o.TurnEnd)
-	}
 	if o.Prompt != "" {
 		s.SetPromptPresent(true)
 		s.SetPromptStreamId(promptStreamID)
 	}
-	if o.SizeSet {
-		s.SetSizePresent(true)
-		s.SetInitialRows(o.Rows)
-		s.SetInitialCols(o.Cols)
-	}
-	s.GrantConditionsStreamId = o.grantConditionsStream
+	s.Grant, s.Run = o.GrantOpts.block(), o.RunOpts.block()
 	return s
 }
 
@@ -545,14 +430,11 @@ func scheduleBodies(o ScheduleSpecOpts, build func(o ScheduleSpecOpts, promptStr
 		}
 		payloads = append(payloads, enc)
 	}
-	if len(o.GrantConditions) != 0 && !o.ScopePresent {
-		return nil, nil, fmt.Errorf("--grant-condition attaches to a --scope-for override")
-	}
-	condBody, overrides, err := grantConditionsBody(o.Overrides, o.GrantConditions)
+	grant, condBody, err := o.withConditionsBody()
 	if err != nil {
 		return nil, nil, err
 	}
-	o.Overrides = overrides
+	o.GrantOpts = grant
 	if condBody != nil {
 		payloads = append(payloads, condBody)
 	}
@@ -564,7 +446,7 @@ func scheduleBodies(o ScheduleSpecOpts, build func(o ScheduleSpecOpts, promptStr
 			next++
 		}
 		if condBody != nil {
-			o.grantConditionsStream = ids[next]
+			o.conditionsStream = ids[next]
 		}
 		return build(o, promptID)
 	}, nil
@@ -812,7 +694,7 @@ func scheduleChangeList(o ScheduleSpecOpts) string {
 	add(o.Selector != nil, "runner")
 	add(o.ExtraArgs != nil, "agent-arg")
 	add(o.ResumeConversation != nil, "resume-conversation")
-	add(o.Oneshot != nil || (o.Kind != nil && *o.Kind == protocol.TaskKind_Oneshot), "oneshot")
+	add(o.Kind != nil && *o.Kind == protocol.TaskKind_Oneshot, "oneshot")
 	add(o.Kind != nil && *o.Kind != protocol.TaskKind_Oneshot, "stream")
 	add(o.Record != nil, "record")
 	add(o.Pty != nil, "pty")
@@ -826,7 +708,7 @@ func scheduleChangeList(o ScheduleSpecOpts) string {
 	add(o.TurnEnd != nil, "turn-end")
 	add(o.SizeSet, "size")
 	add(o.Caps != nil, "caps")
-	add(o.ScopePresent, "scope")
+	add(o.Scope != nil, "scope")
 	add(o.DelegateCaps != nil, "delegate-caps")
 	add(o.DelegateScope != nil, "delegate-scope")
 	add(o.SpawnDepth != nil, "spawn-depth")

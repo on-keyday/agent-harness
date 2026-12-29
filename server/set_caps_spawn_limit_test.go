@@ -12,12 +12,10 @@ func limitReq(t *testing.T, target string, depth, max *protocol.SpawnLimit) prot
 	t.Helper()
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, target)}
 	if depth != nil {
-		req.SpawnDepth = *depth
-		req.SetSpawnDepthPresent(true)
+		req.Grant.PutSpawnDepth(*depth)
 	}
 	if max != nil {
-		req.MaxDescendants = *max
-		req.SetMaxDescendantsPresent(true)
+		req.Grant.PutMaxDescendants(*max)
 	}
 	return req
 }
@@ -51,8 +49,8 @@ func TestCascadeLeavesLimits(t *testing.T) {
 	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), g, GrantUpdate{SpawnDepth: true, MaxDescendants: true,
 		To: authority.Grant{SpawnDepth: authority.LimitOf(2), MaxDescendants: authority.LimitOf(4)}}, AuthorityWrite{})
 
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_FileRead}
-	req.SetCapsPresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	req.Grant.PutCaps(protocol.Capability_FileRead)
 	req.SetCascade(true)
 	sendSetCaps(t, h, opConnAt(h, "9982"), req)
 

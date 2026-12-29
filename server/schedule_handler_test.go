@@ -118,10 +118,8 @@ func createSpec() *protocol.ScheduleSpec {
 	sp.SetRepoPath([]byte("/r"))
 	sp.SetAgentPresent(true)
 	sp.SetAgentProfile([]byte("claude"))
-	sp.SetDeadlinePresent(true)
-	sp.SetDeadlineMs(3600000)
-	sp.SetRequestedCapsPresent(true)
-	sp.SetRequestedCaps(protocol.Capability_FileRead)
+	sp.Run.PutDeadlineMs(3600000)
+	sp.Grant.PutCaps(protocol.Capability_FileRead)
 	return sp
 }
 
@@ -406,7 +404,7 @@ func TestCreateStoresGrantFromFlagsAndCreator(t *testing.T) {
 	// A request beyond the creator's caps (schedAgentGrant has no exec_run) is
 	// refused whole: nothing is stored and the scheduler is not poked.
 	wide := createSpec()
-	wide.SetRequestedCaps(protocol.Capability_FileRead | protocol.Capability_Cancel | protocol.Capability_ExecRun)
+	wide.Grant.PutCaps(protocol.Capability_FileRead | protocol.Capability_Cancel | protocol.Capability_ExecRun)
 	r := e.create(t, e.connIDOf(conn), wide, "triage")
 	if r.Status != protocol.ScheduleStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "exec_run not held by you") {
 		t.Fatalf("wide create: %v %q, want ScopeNotPermitted naming exec_run", r.Status, r.Message)
@@ -416,7 +414,7 @@ func TestCreateStoresGrantFromFlagsAndCreator(t *testing.T) {
 	}
 	// Exactly the permitted subset is stored as asked.
 	sp := createSpec()
-	sp.SetRequestedCaps(protocol.Capability_FileRead | protocol.Capability_Cancel)
+	sp.Grant.PutCaps(protocol.Capability_FileRead | protocol.Capability_Cancel)
 	r = e.create(t, e.connIDOf(conn), sp, "triage")
 	if r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("status %v %s", r.Status, r.Message)
@@ -696,8 +694,8 @@ func TestCreateSharesBackgroundChecks(t *testing.T) {
 		want  protocol.ScheduleStatus
 	}{
 		{"no candidate", nil, nil, "go", protocol.ScheduleStatus_NoCandidate},
-		{"no deadline", e.addCandidateOnce, func(sp *protocol.ScheduleSpec) { sp.SetDeadlineMs(0) }, "go", protocol.ScheduleStatus_DeadlineRequired},
-		{"no conditions", nil, func(sp *protocol.ScheduleSpec) { sp.SetDeadlinePresent(false) }, "go", protocol.ScheduleStatus_DeadlineRequired},
+		{"no deadline", e.addCandidateOnce, func(sp *protocol.ScheduleSpec) { sp.Run.PutDeadlineMs(0) }, "go", protocol.ScheduleStatus_DeadlineRequired},
+		{"no conditions", nil, func(sp *protocol.ScheduleSpec) { sp.Run.SetDeadlinePresent(false) }, "go", protocol.ScheduleStatus_DeadlineRequired},
 		{"no prompt", nil, nil, "", protocol.ScheduleStatus_PromptRequired},
 		{"no agent", nil, func(sp *protocol.ScheduleSpec) { sp.SetAgentPresent(false) }, "go", protocol.ScheduleStatus_ProfileRequired},
 		{"profile no candidate offers", nil, func(sp *protocol.ScheduleSpec) { sp.SetAgentProfile([]byte("codex")) }, "go", protocol.ScheduleStatus_ProfileUnavailable},
@@ -813,13 +811,10 @@ func TestEditMergesOnlyWhatItNames(t *testing.T) {
 	sp.SetPromptPresent(true)
 	sp.SetExtraArgsPresent(true)
 	sp.SetExtraArgs(protocol.AgentArgsFromStrings(nil))
-	sp.SetKindPresent(true)
-	sp.SetKind(protocol.TaskKind_Oneshot)
+	sp.Run.PutKind(protocol.TaskKind_Oneshot)
 	sp.SetResumeConversationSet(true)
 	sp.SetResumeConversation(false)
-	sp.SetSizePresent(true)
-	sp.SetInitialRows(30)
-	sp.SetInitialCols(100)
+	sp.Run.PutSize(30, 100)
 	if r := e.edit(t, objproto.ConnectionID{}, sc.ID, sp, "fresh prompt"); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
@@ -1244,7 +1239,7 @@ func TestCreateWithTaskGrantBoundedByCreator(t *testing.T) {
 	// nothing is stored.
 	wide := mkTask(authority.Grant{Caps: protocol.Capability_All, Scope: global, DelegateCaps: protocol.Capability_All, DelegateScope: global})
 	sp := bindSpec(t, createSpec(), wide)
-	sp.SetRequestedCapsPresent(false) // no authority flags at all
+	sp.Grant.SetCapsPresent(false) // no authority flags at all
 	r := e.create(t, e.connIDOf(conn), sp, "go")
 	if r.Status != protocol.ScheduleStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "cancel") || !strings.Contains(string(r.Message), "not held by you") ||
 		!strings.Contains(string(r.Message), "spawn,resume,schedule_edit outside what you may delegate") {
@@ -1257,7 +1252,7 @@ func TestCreateWithTaskGrantBoundedByCreator(t *testing.T) {
 	// above its delegate-scope: refused naming both, not narrowed (2026-12-15).
 	ranked := mkTask(authority.Grant{Caps: protocol.Capability_FileRead, Scope: global, DelegateCaps: protocol.Capability_FileRead, DelegateScope: global})
 	sp = bindSpec(t, createSpec(), ranked)
-	sp.SetRequestedCapsPresent(false)
+	sp.Grant.SetCapsPresent(false)
 	r = e.create(t, e.connIDOf(conn), sp, "go")
 	if r.Status != protocol.ScheduleStatus_ScopeNotPermitted || !strings.Contains(string(r.Message), "scope refused: action base global") ||
 		!strings.Contains(string(r.Message), "delegate-scope refused: action base global") {
@@ -1271,7 +1266,7 @@ func TestCreateWithTaskGrantBoundedByCreator(t *testing.T) {
 	subtree := authority.Scope{Base: protocol.ScopeBase_Subtree}
 	task := mkTask(authority.Grant{Caps: protocol.Capability_FileRead, Scope: subtree, DelegateCaps: protocol.Capability_FileRead, DelegateScope: subtree})
 	sp = bindSpec(t, createSpec(), task)
-	sp.SetRequestedCapsPresent(false)
+	sp.Grant.SetCapsPresent(false)
 	r = e.create(t, e.connIDOf(conn), sp, "go")
 	if r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
@@ -1340,22 +1335,18 @@ func TestScheduleRefusalStatuses(t *testing.T) {
 		Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}, DelegateCaps: protocol.Capability_All,
 		DelegateScope: authority.Scope{Base: protocol.ScopeBase_Subtree}})
 	sp = createSpec()
-	sp.SetScopePresent(true)
 	var ts protocol.TaskScope
 	ts.Base = protocol.ScopeBase_None
 	ts.Ids = []protocol.TaskID{hexToTaskID(t, task)}
-	sp.SetScope(ts)
-	sp.SetOverrides(nil)
+	sp.Grant.PutScope(ts, nil)
 	want("scope id out of reach", e.create(t, e.connIDOf(conn), sp, "go"), protocol.ScheduleStatus_ScopeNotPermitted)
 	// record_not_permitted
 	rsp := createSpec()
-	rsp.SetRecordSet(true)
-	rsp.SetRecord(true)
+	rsp.Run.PutRecord(true)
 	want("record without the bit", e.create(t, e.connIDOf(conn), rsp, "go"), protocol.ScheduleStatus_RecordNotPermitted)
 	// turn_end_unsupported
 	tsp := createSpec()
-	tsp.SetTurnEndPresent(true)
-	tsp.SetTurnEnd(protocol.TurnEndSignal(99))
+	tsp.Run.PutTurnEnd(protocol.TurnEndSignal(99))
 	want("turn end", e.create(t, objproto.ConnectionID{}, tsp, "go"), protocol.ScheduleStatus_TurnEndUnsupported)
 	// task_already_bound
 	want("second binding", e.create(t, objproto.ConnectionID{}, bindSpec(t, createSpec(), task), "go"), protocol.ScheduleStatus_TaskAlreadyBound)
@@ -1402,8 +1393,7 @@ func TestEditChecksRecordOnlyWhenNamed(t *testing.T) {
 	}
 	_ = creator
 	rsp := &protocol.ScheduleSpec{}
-	rsp.SetRecordSet(true)
-	rsp.SetRecord(true)
+	rsp.Run.PutRecord(true)
 	if r := e.edit(t, cid, sc.ID, rsp, ""); r.Status != protocol.ScheduleStatus_RecordNotPermitted {
 		t.Fatalf("--record without the bit: %v", r.Status)
 	}
@@ -1531,7 +1521,7 @@ func TestEditOverlaysOnlyNamedConditions(t *testing.T) {
 	}
 	base := sc.Run.Cond
 
-	if r := edit(func(sp *protocol.ScheduleSpec) { sp.SetQuietPresent(true); sp.SetQuietMs(3 * 60000) }); r.Status != protocol.ScheduleStatus_Ok {
+	if r := edit(func(sp *protocol.ScheduleSpec) { sp.Run.PutQuietMs(3 * 60000) }); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
 	c := base
@@ -1539,7 +1529,7 @@ func TestEditOverlaysOnlyNamedConditions(t *testing.T) {
 	want("only --quiet", c)
 
 	// A present zero: queue_timeout 0 is "no queue timeout".
-	if r := edit(func(sp *protocol.ScheduleSpec) { sp.SetQueueTimeoutPresent(true); sp.SetQueueTimeoutMs(0) }); r.Status != protocol.ScheduleStatus_Ok {
+	if r := edit(func(sp *protocol.ScheduleSpec) { sp.Run.PutQueueTimeoutMs(0) }); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
 	c.QueueTimeout = 0
@@ -1547,10 +1537,8 @@ func TestEditOverlaysOnlyNamedConditions(t *testing.T) {
 
 	// deadline and queue_timeout together: the deadline changes and the zero stays a zero.
 	if r := edit(func(sp *protocol.ScheduleSpec) {
-		sp.SetDeadlinePresent(true)
-		sp.SetDeadlineMs(2 * 3600000)
-		sp.SetQueueTimeoutPresent(true)
-		sp.SetQueueTimeoutMs(0)
+		sp.Run.PutDeadlineMs(2 * 3600000)
+		sp.Run.PutQueueTimeoutMs(0)
 	}); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
@@ -1559,12 +1547,9 @@ func TestEditOverlaysOnlyNamedConditions(t *testing.T) {
 
 	// quiet / blocked 0 = back to the default; turn_end unset = any.
 	if r := edit(func(sp *protocol.ScheduleSpec) {
-		sp.SetQuietPresent(true)
-		sp.SetQuietMs(0)
-		sp.SetBlockedPresent(true)
-		sp.SetBlockedMs(0)
-		sp.SetTurnEndPresent(true)
-		sp.SetTurnEnd(protocol.TurnEndSignal_Unset)
+		sp.Run.PutQuietMs(0)
+		sp.Run.PutBlockedMs(0)
+		sp.Run.PutTurnEnd(protocol.TurnEndSignal_Unset)
 	}); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("%v %s", r.Status, r.Message)
 	}
@@ -1572,7 +1557,7 @@ func TestEditOverlaysOnlyNamedConditions(t *testing.T) {
 	want("zeros back to defaults", c)
 
 	// deadline 0 is refused (G41) and changes nothing.
-	r := edit(func(sp *protocol.ScheduleSpec) { sp.SetDeadlinePresent(true); sp.SetDeadlineMs(0) })
+	r := edit(func(sp *protocol.ScheduleSpec) { sp.Run.PutDeadlineMs(0) })
 	if r.Status != protocol.ScheduleStatus_DeadlineRequired {
 		t.Errorf("--deadline 0: %v", r.Status)
 	}
@@ -1590,11 +1575,9 @@ func TestTwoEditsOfDifferentConditionsBothSurvive(t *testing.T) {
 	e.addCandidate("claude")
 	sc := e.seed(t, 1, protocol.ScheduleTaskState_PendingCreate, "", "")
 	a := &protocol.ScheduleSpec{}
-	a.SetBlockedPresent(true)
-	a.SetBlockedMs(11 * 60000)
+	a.Run.PutBlockedMs(11 * 60000)
 	b := &protocol.ScheduleSpec{}
-	b.SetTurnEndPresent(true)
-	b.SetTurnEnd(protocol.TurnEndSignal_Lifecycle)
+	b.Run.PutTurnEnd(protocol.TurnEndSignal_Lifecycle)
 	for _, sp := range []*protocol.ScheduleSpec{a, b} {
 		if r := e.edit(t, objproto.ConnectionID{}, sc.ID, sp, ""); r.Status != protocol.ScheduleStatus_Ok {
 			t.Fatalf("%v %s", r.Status, r.Message)

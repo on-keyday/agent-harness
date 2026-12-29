@@ -277,7 +277,7 @@ func TestHandleOpenInteractiveSubdirOfRootIsNoRunner(t *testing.T) {
 	now := time.Now()
 	h.Registry.Add(&RunnerEntry{ID: tcid("A"), Identity: testRunnerID("A"), Hostname: "h", AllowedRoots: []string{"/x"}, MaxTasks: 1, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/x/repo"))
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
 	if resp.Status != protocol.OpenInteractiveStatus_NoRunnerForRepo {
@@ -441,7 +441,7 @@ func TestOpenInteractivePinnedResumeEmptyProfileReusesOriginal(t *testing.T) {
 func TestHandleOpenInteractiveNoRunnerForRepo(t *testing.T) {
 	h := newTestHandler(t) // empty registry
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/x/repo"))
 
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
@@ -469,7 +469,7 @@ func TestHandleOpenInteractiveResumeNoRunnerNamesTaskRepo(t *testing.T) {
 	var tid protocol.TaskID
 	raw, _ := hex.DecodeString(taskIDHex)
 	copy(tid.Id[:], raw)
-	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Kind: protocol.TaskKind_Interactive}, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
+	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, &protocol.OpenInteractiveRequest{ResumeTaskId: tid}, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status != protocol.OpenInteractiveStatus_NoRunnerForRepo {
 		t.Fatalf("status=%v want NoRunnerForRepo", resp.Status)
 	}
@@ -485,7 +485,7 @@ func TestHandleOpenInteractiveBusy(t *testing.T) {
 	h.Registry.Add(&RunnerEntry{ID: tcid("A"), Identity: testRunnerID("A"), Hostname: "h", AllowedRoots: []string{"/x/repo"}, MaxTasks: 1,
 		ActiveTasks: map[string]struct{}{"existing": {}}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/x/repo"))
 
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
@@ -500,7 +500,7 @@ func TestHandleOpenInteractiveAmbiguous(t *testing.T) {
 	h.Registry.Add(&RunnerEntry{ID: tcid("ws:10.0.0.1:1-1"), Identity: testRunnerID("ws:10.0.0.1:1-1"), Hostname: "h1", AllowedRoots: []string{"/shared/repo"}, MaxTasks: 8, ActiveTasks: map[string]struct{}{"t": {}}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 	h.Registry.Add(&RunnerEntry{ID: tcid("ws:10.0.0.2:1-1"), Identity: testRunnerID("ws:10.0.0.2:1-1"), Hostname: "h2", AllowedRoots: []string{"/shared/repo"}, MaxTasks: 8, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/shared/repo"))
 
 	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
@@ -534,7 +534,7 @@ func TestHandleOpenInteractivePinnedNotFound(t *testing.T) {
 
 	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_ByHostname}
 	sel.SetHostname(mustHostname(t, "raspi")) // hostname not present
-	req := &protocol.OpenInteractiveRequest{Selector: sel, Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{Selector: sel}
 	req.SetRepoPath([]byte("/x/repo"))
 
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
@@ -562,7 +562,7 @@ func TestHandleOpenInteractiveOkSetsRepoPathOnOpenExec(t *testing.T) {
 
 	tuiConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9101-2"), nextBidi: liveStream(t, 7)}
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/shared/repo"))
 
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
@@ -609,7 +609,7 @@ func TestOpenInteractiveMultiProfileIsOneRowWithBoth(t *testing.T) {
 	now := time.Now()
 	h.Registry.Add(&RunnerEntry{ID: tcid("A"), Identity: testRunnerID("A"), Hostname: "h1", AllowedRoots: []string{"/repo"}, MaxTasks: 1, AgentProfiles: []string{"claude", "codex"}, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/repo"))
 
 	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
@@ -653,7 +653,7 @@ func TestHandleSendsCandidatesOnAStream(t *testing.T) {
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9200-1"), autoSendStreams: true}
 	recordOperator(h, conn.ConnectionID())
 
-	oi := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	oi := protocol.OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/repo"))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 9}}
 	req.SetOpenInteractive(oi)
@@ -679,7 +679,7 @@ func TestOpenInteractiveAgentFilterPicksProfile(t *testing.T) {
 	now := time.Now()
 	h.Registry.Add(&RunnerEntry{ID: tcid("A"), Identity: testRunnerID("A"), Hostname: "h1", AllowedRoots: []string{"/"}, MaxTasks: 1, AgentProfiles: []string{"claude", "codex"}, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/repo"))
 	req.SetAgentProfile([]byte("codex"))
 
@@ -699,7 +699,7 @@ func TestOpenInteractiveAgentUnavailable(t *testing.T) {
 	now := time.Now()
 	h.Registry.Add(&RunnerEntry{ID: tcid("A"), Identity: testRunnerID("A"), Hostname: "h1", AllowedRoots: []string{"/repo"}, MaxTasks: 1, AgentProfiles: []string{"claude"}, ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: stubConn{}})
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/repo"))
 	req.SetAgentProfile([]byte("gemini")) // not advertised
 
@@ -722,7 +722,7 @@ func TestOpenInteractivePinnedEmptyProfileUsesDefault(t *testing.T) {
 	sel.SetHostname(mustHostname(t, "pinhost"))
 	tuiConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9301-2"), nextBidi: liveStream(t, 12)}
 
-	req := &protocol.OpenInteractiveRequest{Selector: sel, Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{Selector: sel}
 	req.SetRepoPath([]byte("/repo")) // empty agent_profile
 
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
@@ -772,7 +772,7 @@ func TestOpenInteractiveUnpinnedResumeExpandsToPicker(t *testing.T) {
 	copy(tid.Id[:], raw)
 
 	// Selector left at its zero value: Kind == RunnerSelectorKind_Any (unpinned).
-	req := &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{ResumeTaskId: tid}
 
 	resp, body := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status != protocol.OpenInteractiveStatus_AmbiguousRunner || body == nil {
@@ -818,7 +818,7 @@ func TestOpenInteractivePinnedResumeStillDefaultsProfile(t *testing.T) {
 	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_ByRunnerId}
 	sel.SetRunnerId(runnerIdentity)
 
-	req := &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Selector: sel, Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Selector: sel}
 
 	// tuiConn is nil: fine for asserting non-ambiguity — the Ok path itself
 	// would hit the nil-tuiConn InternalError guard, but that only proves
@@ -858,7 +858,7 @@ func TestHandleOpenInteractive_RegistersSessionMux(t *testing.T) {
 
 	tuiConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9201-2"), nextBidi: liveStream(t, 11)}
 
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{}
 	req.SetRepoPath([]byte("/repo"))
 
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")
@@ -945,7 +945,7 @@ func TestOpenInteractiveResumeCrossModeNotRejected(t *testing.T) {
 	raw, _ := hex.DecodeString(taskIDHex)
 	copy(tid.Id[:], raw)
 
-	req := &protocol.OpenInteractiveRequest{ResumeTaskId: tid, Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{ResumeTaskId: tid}
 
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, req, protocol.OperatorOn(protocol.ClientSurface_Tui), "")
 	if resp.Status == protocol.OpenInteractiveStatus_ResumeNotFound {

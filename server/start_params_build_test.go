@@ -24,311 +24,104 @@ type runParts struct {
 	turnEnd                           *protocol.TurnEndSignal
 }
 
-func (p runParts) layout() *protocol.OpenLayout {
-	if p.worktree == nil && p.inject == nil {
-		return nil
-	}
-	var l protocol.OpenLayout
-	if p.worktree != nil {
-		l.SetWorktreeSet(true)
-		l.SetWorktree(*p.worktree)
-	}
-	if p.inject != nil {
-		l.SetInjectSet(true)
-		l.SetInject(*p.inject)
-	}
-	return &l
-}
-
-func (p grantParts) onOpen(r *protocol.OpenInteractiveRequest) {
+func (p grantParts) block() protocol.GrantBlock {
+	var g protocol.GrantBlock
 	if p.caps != nil {
-		r.SetResumeCapsOverride(true)
-		r.RequestedCaps = *p.caps
+		g.PutCaps(*p.caps)
 	}
 	if p.scope != nil {
-		r.SetScopePresent(true)
-		r.Scope = p.scope.ToWire()
-		r.SetOverrides(p.scope.OverridesToWire())
+		g.PutScope(p.scope.ToWire(), p.scope.OverridesToWire())
 	}
 	if p.dcaps != nil {
-		r.SetDelegateCapsPresent(true)
-		r.DelegateCaps = *p.dcaps
+		g.PutDelegateCaps(*p.dcaps)
 	}
 	if p.dscope != nil {
-		r.SetDelegateScopePresent(true)
-		r.DelegateScope = p.dscope.ToWire()
+		g.PutDelegateScope(p.dscope.ToWire())
 	}
 	if p.depth != nil {
-		r.SetSpawnDepthPresent(true)
-		r.SpawnDepth = *p.depth
+		g.PutSpawnDepth(*p.depth)
 	}
 	if p.max != nil {
-		r.SetMaxDescendantsPresent(true)
-		r.MaxDescendants = *p.max
+		g.PutMaxDescendants(*p.max)
 	}
+	return g
 }
 
-func (p grantParts) onSpec(r *protocol.ScheduleSpec) {
-	if p.caps != nil {
-		r.SetRequestedCapsPresent(true)
-		r.SetRequestedCaps(*p.caps)
-	}
-	if p.scope != nil {
-		r.SetScopePresent(true)
-		r.SetScope(p.scope.ToWire())
-		r.SetOverrides(p.scope.OverridesToWire())
-	}
-	if p.dcaps != nil {
-		r.SetDelegateCapsPresent(true)
-		r.SetDelegateCaps(*p.dcaps)
-	}
-	if p.dscope != nil {
-		r.SetDelegateScopePresent(true)
-		r.SetDelegateScope(p.dscope.ToWire())
-	}
-	if p.depth != nil {
-		r.SetSpawnDepthPresent(true)
-		r.SetSpawnDepth(*p.depth)
-	}
-	if p.max != nil {
-		r.SetMaxDescendantsPresent(true)
-		r.SetMaxDescendants(*p.max)
-	}
-}
+func (p grantParts) onOpen(r *protocol.OpenInteractiveRequest)  { r.Grant = p.block() }
+func (p grantParts) onSpec(r *protocol.ScheduleSpec)            { r.Grant = p.block() }
+func (p grantParts) onDecide(r *protocol.IssueDecideRequest)    { r.Grant = p.block() }
+func (p grantParts) onSetCaps(r *protocol.SetCapsRequest)       { r.Grant = p.block() }
+func (p grantParts) onIssue(r *protocol.CredentialIssueRequest) { r.Grant = p.block() }
+func (p grantParts) onRekey(r *protocol.CredentialRekeyRequest) { r.Grant = p.block() }
 
-func (p grantParts) onDecide(r *protocol.IssueDecideRequest) {
-	if p.caps != nil {
-		r.SetRequestedCapsPresent(true)
-		r.SetRequestedCaps(*p.caps)
-	}
-	if p.scope != nil {
-		r.SetScopePresent(true)
-		r.SetScope(p.scope.ToWire())
-		r.SetOverrides(p.scope.OverridesToWire())
-	}
-	if p.dcaps != nil {
-		r.SetDelegateCapsPresent(true)
-		r.SetDelegateCaps(*p.dcaps)
-	}
-	if p.dscope != nil {
-		r.SetDelegateScopePresent(true)
-		r.SetDelegateScope(p.dscope.ToWire())
-	}
-	if p.depth != nil {
-		r.SetSpawnDepthPresent(true)
-		r.SetSpawnDepth(*p.depth)
-	}
-	if p.max != nil {
-		r.SetMaxDescendantsPresent(true)
-		r.SetMaxDescendants(*p.max)
-	}
-}
-
-func (p grantParts) onSetCaps(r *protocol.SetCapsRequest) {
-	if p.caps != nil {
-		r.SetCapsPresent(true)
-		r.Caps = *p.caps
-	}
-	if p.scope != nil {
-		r.SetScopePresent(true)
-		r.Scope = p.scope.ToWire()
-		r.SetOverrides(p.scope.OverridesToWire())
-	}
-	if p.dcaps != nil {
-		r.SetDelegateCapsPresent(true)
-		r.DelegateCaps = *p.dcaps
-	}
-	if p.dscope != nil {
-		r.SetDelegateScopePresent(true)
-		r.DelegateScope = p.dscope.ToWire()
-	}
-	if p.depth != nil {
-		r.SetSpawnDepthPresent(true)
-		r.SpawnDepth = *p.depth
-	}
-	if p.max != nil {
-		r.SetMaxDescendantsPresent(true)
-		r.MaxDescendants = *p.max
-	}
-}
-
-func (p grantParts) onIssue(r *protocol.CredentialIssueRequest) {
-	if p.caps != nil {
-		r.RequestedCaps = *p.caps
-	}
-	if p.scope != nil {
-		r.Scope = p.scope.ToWire()
-		r.SetOverrides(p.scope.OverridesToWire())
-	}
-	if p.dcaps != nil {
-		r.DelegateCaps = *p.dcaps
-	}
-	if p.dscope != nil {
-		r.DelegateScope = p.dscope.ToWire()
-	}
-	if p.depth != nil {
-		r.SpawnDepth = *p.depth
-	}
-	if p.max != nil {
-		r.MaxDescendants = *p.max
-	}
-}
-
-func (p grantParts) onRekey(r *protocol.CredentialRekeyRequest) {
-	if p.caps != nil {
-		r.SetCapsPresent(true)
-		r.RequestedCaps = *p.caps
-	}
-	if p.scope != nil {
-		r.SetScopePresent(true)
-		r.Scope = p.scope.ToWire()
-		r.SetOverrides(p.scope.OverridesToWire())
-	}
-	if p.dcaps != nil {
-		r.SetDelegateCapsPresent(true)
-		r.DelegateCaps = *p.dcaps
-	}
-	if p.dscope != nil {
-		r.SetDelegateScopePresent(true)
-		r.DelegateScope = p.dscope.ToWire()
-	}
-	if p.depth != nil {
-		r.SetSpawnDepthPresent(true)
-		r.SpawnDepth = *p.depth
-	}
-	if p.max != nil {
-		r.SetMaxDescendantsPresent(true)
-		r.MaxDescendants = *p.max
-	}
-}
-
-func (p runParts) onOpen(r *protocol.OpenInteractiveRequest) {
+// put writes the named parts onto r, leaving what is there otherwise.
+func (p runParts) put(r *protocol.RunOptions) {
 	if p.kind != nil {
-		r.Kind = *p.kind
+		r.PutKind(*p.kind)
 	}
 	if p.size != nil {
-		r.SetInitialRows(p.size[0])
-		r.SetInitialCols(p.size[1])
-	}
-	var ext protocol.OpenInteractiveExt
-	if p.record != nil {
-		ext.SetRecordSet(true)
-		ext.SetRecord(*p.record)
-	}
-	if p.pty != nil {
-		ext.SetPtySet(true)
-		ext.SetPty(*p.pty)
-	}
-	if l := p.layout(); l != nil {
-		ext.SetLayoutPresent(true)
-		ext.SetLayout(*l)
-	}
-	if ext != (protocol.OpenInteractiveExt{}) {
-		r.SetExtPresent(true)
-		r.SetExt(ext)
-	}
-	if p.deadline != nil || p.quiet != nil || p.blocked != nil || p.queueMs != nil || p.turnEnd != nil {
-		var c protocol.BackgroundConditions
-		for _, f := range []struct {
-			to   *uint64
-			from *uint64
-		}{{&c.DeadlineMs, p.deadline}, {&c.QuietMs, p.quiet}, {&c.BlockedMs, p.blocked}, {&c.QueueTimeoutMs, p.queueMs}} {
-			if f.from != nil {
-				*f.to = *f.from
-			}
-		}
-		if p.turnEnd != nil {
-			c.TurnEnd = *p.turnEnd
-		}
-		r.SetConditionsPresent(true)
-		r.SetConditions(c)
-	}
-}
-
-func (p runParts) onSpec(r *protocol.ScheduleSpec) {
-	if p.kind != nil {
-		r.SetKindPresent(true)
-		r.SetKind(*p.kind)
-	}
-	if p.size != nil {
-		r.SetSizePresent(true)
-		r.SetInitialRows(p.size[0])
-		r.SetInitialCols(p.size[1])
+		r.PutSize(p.size[0], p.size[1])
 	}
 	if p.record != nil {
-		r.SetRecordSet(true)
-		r.SetRecord(*p.record)
+		r.PutRecord(*p.record)
 	}
 	if p.pty != nil {
-		r.SetPtySet(true)
-		r.SetPty(*p.pty)
+		r.PutPty(*p.pty)
 	}
-	if l := p.layout(); l != nil {
-		r.SetLayoutPresent(true)
-		r.SetLayout(*l)
+	if p.worktree != nil || p.inject != nil {
+		var l protocol.OpenLayout
+		if p.worktree != nil {
+			l.SetWorktreeSet(true)
+			l.SetWorktree(*p.worktree)
+		}
+		if p.inject != nil {
+			l.SetInjectSet(true)
+			l.SetInject(*p.inject)
+		}
+		r.PutLayout(l)
 	}
 	if p.deadline != nil {
-		r.SetDeadlinePresent(true)
-		r.SetDeadlineMs(*p.deadline)
+		r.PutDeadlineMs(*p.deadline)
 	}
 	if p.quiet != nil {
-		r.SetQuietPresent(true)
-		r.SetQuietMs(*p.quiet)
+		r.PutQuietMs(*p.quiet)
 	}
 	if p.blocked != nil {
-		r.SetBlockedPresent(true)
-		r.SetBlockedMs(*p.blocked)
+		r.PutBlockedMs(*p.blocked)
 	}
 	if p.queueMs != nil {
-		r.SetQueueTimeoutPresent(true)
-		r.SetQueueTimeoutMs(*p.queueMs)
+		r.PutQueueTimeoutMs(*p.queueMs)
 	}
 	if p.turnEnd != nil {
-		r.SetTurnEndPresent(true)
-		r.SetTurnEnd(*p.turnEnd)
+		r.PutTurnEnd(*p.turnEnd)
 	}
 }
 
-func (p runParts) onDecide(r *protocol.IssueDecideRequest) {
-	if p.kind != nil {
-		r.SetKindPresent(true)
-		r.SetKind(*p.kind)
+func (p runParts) onOpen(r *protocol.OpenInteractiveRequest) { p.put(&r.Run) }
+func (p runParts) onSpec(r *protocol.ScheduleSpec)           { p.put(&r.Run) }
+func (p runParts) onDecide(r *protocol.IssueDecideRequest)   { p.put(&r.Run) }
+
+// putConditions makes c's non-zero conditions the ones r names, and no others.
+func putConditions(r *protocol.RunOptions, c protocol.BackgroundConditions) {
+	for _, f := range []struct {
+		ms   uint64
+		put  func(uint64)
+		drop func(bool) bool
+	}{
+		{c.DeadlineMs, r.PutDeadlineMs, r.SetDeadlinePresent},
+		{c.QuietMs, r.PutQuietMs, r.SetQuietPresent},
+		{c.BlockedMs, r.PutBlockedMs, r.SetBlockedPresent},
+		{c.QueueTimeoutMs, r.PutQueueTimeoutMs, r.SetQueueTimeoutPresent},
+	} {
+		if f.ms != 0 {
+			f.put(f.ms)
+		} else {
+			f.drop(false)
+		}
 	}
-	if p.size != nil {
-		r.SetSizePresent(true)
-		r.SetInitialRows(p.size[0])
-		r.SetInitialCols(p.size[1])
-	}
-	if p.record != nil {
-		r.SetRecordSet(true)
-		r.SetRecord(*p.record)
-	}
-	if p.pty != nil {
-		r.SetPtySet(true)
-		r.SetPty(*p.pty)
-	}
-	if l := p.layout(); l != nil {
-		r.SetLayoutPresent(true)
-		r.SetLayout(*l)
-	}
-	if p.deadline != nil {
-		r.SetDeadlinePresent(true)
-		r.SetDeadlineMs(*p.deadline)
-	}
-	if p.quiet != nil {
-		r.SetQuietPresent(true)
-		r.SetQuietMs(*p.quiet)
-	}
-	if p.blocked != nil {
-		r.SetBlockedPresent(true)
-		r.SetBlockedMs(*p.blocked)
-	}
-	if p.queueMs != nil {
-		r.SetQueueTimeoutPresent(true)
-		r.SetQueueTimeoutMs(*p.queueMs)
-	}
-	if p.turnEnd != nil {
-		r.SetTurnEndPresent(true)
-		r.SetTurnEnd(*p.turnEnd)
+	if c.TurnEnd != protocol.TurnEndSignal_Unset {
+		r.PutTurnEnd(c.TurnEnd)
+	} else {
+		r.SetTurnEndPresent(false)
 	}
 }

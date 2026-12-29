@@ -1181,8 +1181,9 @@ func (a *App) inAuthorityPicker(msg tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 		opts := cli.SetCapsOpts{
-			TaskID: target, Caps: &caps, Scope: &sc, Overrides: overrides, GrantConditions: grantConds,
-			Cascade: cascade, KeepConns: keep, ScheduleWrite: schedWrite,
+			TaskID:    target,
+			GrantOpts: cli.GrantOpts{Caps: &caps, Scope: &sc, Overrides: overrides, GrantConditions: grantConds},
+			Cascade:   cascade, KeepConns: keep, ScheduleWrite: schedWrite,
 		}
 		// The bound is written only when the operator changed it: with
 		// --cascade, writing it clamps every descendant to it, and an

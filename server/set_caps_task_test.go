@@ -29,8 +29,8 @@ func taskCaller(t *testing.T, h *TaskHandler, taskHex string, dcaps protocol.Cap
 
 func capsReq(t *testing.T, target string, caps protocol.Capability) protocol.SetCapsRequest {
 	t.Helper()
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, target), Caps: caps}
-	req.SetCapsPresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, target)}
+	req.Grant.PutCaps(caps)
 	return req
 }
 
@@ -122,8 +122,7 @@ func TestTaskSetCapsRefusesScopePastOwnReach(t *testing.T) {
 	h, _, c, g, u := scopeFixture(t)
 	conn := taskCaller(t, h, c, protocol.Capability_All)
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, g)}
-	req.SetScopePresent(true)
-	req.Scope = authority.Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{u}}.ToWire()
+	req.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_Subtree, IDs: []string{u}}.ToWire(), nil)
 	got := sendSetCaps(t, h, conn, req)
 	if got.Status != protocol.SetCapsStatus_InvalidScope {
 		t.Fatalf("status = %v, want invalid_scope", got.Status)
@@ -197,8 +196,8 @@ func TestTaskSetCapsCannotWidenSpawnDepth(t *testing.T) {
 	}
 	_ = c
 	conn := taskCaller(t, h, p, protocol.Capability_All)
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, g), SpawnDepth: authority.LimitOf(1)}
-	req.SetSpawnDepthPresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, g)}
+	req.Grant.PutSpawnDepth(authority.LimitOf(1))
 	if got := sendSetCaps(t, h, conn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v", got.Status)
 	}

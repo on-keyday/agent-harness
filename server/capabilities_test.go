@@ -113,7 +113,7 @@ func TestSpawnAttenuation(t *testing.T) {
 		t.Helper()
 		req := detachedOpen(0, 0)
 		req.SetRepoPath([]byte("/x/repo"))
-		req.RequestedCaps = requested
+		req.Grant.PutCaps(requested)
 		resp, _ := h.handleOpenInteractive(pOf(h, cid), heldOf(h, cid, pOf(h, cid).Held().Caps()), nil, req, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			return TaskEntry{}, resp

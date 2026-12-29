@@ -42,11 +42,10 @@ func recordedTask(t *testing.T, h *TaskHandler, kind protocol.TaskKind, prompt s
 // exactOpen is a detached exact-resume open of id.
 func exactOpen(t *testing.T, id string) *protocol.OpenInteractiveRequest {
 	t.Helper()
-	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, id), Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, id)}
 	oi.SetResumeExact(true)
 	oi.SetDetached(true)
-	oi.SetInitialRows(0)
-	oi.SetInitialCols(0)
+	oi.Run.PutSize(0, 0)
 	return oi
 }
 
@@ -61,8 +60,8 @@ func TestExactMismatchEachField(t *testing.T) {
 	}{
 		{"--agent-arg", func(r *protocol.OpenInteractiveRequest) { r.ExtraArgs = protocol.AgentArgsFromStrings([]string{"--y"}) }},
 		{"--agent", func(r *protocol.OpenInteractiveRequest) { r.SetAgentProfile([]byte("bash")) }},
-		{"--caps", func(r *protocol.OpenInteractiveRequest) { r.SetResumeCapsOverride(true) }},
-		{"--scope", func(r *protocol.OpenInteractiveRequest) { r.SetScopePresent(true) }},
+		{"--caps", func(r *protocol.OpenInteractiveRequest) { r.Grant.PutCaps(protocol.Capability_None) }},
+		{"--scope", func(r *protocol.OpenInteractiveRequest) { r.Grant.PutScope(protocol.TaskScope{}, nil) }},
 	} {
 		t.Run(c.field, func(t *testing.T) {
 			h := newTestHandler(t)
@@ -86,7 +85,7 @@ func TestExactKindMismatch(t *testing.T) {
 	exactRunner(t, h, "A", nil, "bash")
 
 	stream := recordedTask(t, h, protocol.TaskKind_Stream, "", nil, "bash", "A")
-	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, stream), Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, stream)}
 	oi.SetResumeExact(true)
 	oresp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 	if oresp.Status != protocol.OpenInteractiveStatus_ResumeExactMismatch {
@@ -95,7 +94,8 @@ func TestExactKindMismatch(t *testing.T) {
 
 	// Explicit kind=stream against a recorded interactive task mismatches.
 	inter := recordedTask(t, h, protocol.TaskKind_Interactive, "", nil, "bash", "A")
-	oi3 := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, inter), Kind: protocol.TaskKind_Stream}
+	oi3 := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, inter)}
+	oi3.Run.PutKind(protocol.TaskKind_Stream)
 	oi3.SetResumeExact(true)
 	if r, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi3, protocol.OperatorOn(protocol.ClientSurface_Cli), ""); r.Status != protocol.OpenInteractiveStatus_ResumeExactMismatch {
 		t.Fatalf("open of an interactive task with kind=stream: status %v, want resume_exact_mismatch", r.Status)
@@ -115,11 +115,11 @@ func TestOpenInteractiveKindUnsupported(t *testing.T) {
 		h := newTestHandler(t)
 		exactRunner(t, h, "A", nil, "bash")
 		for _, tc := range badKinds {
-			oi := &protocol.OpenInteractiveRequest{Kind: tc.kind}
+			oi := &protocol.OpenInteractiveRequest{}
+			oi.Run.PutKind(tc.kind)
 			oi.SetRepoPath([]byte("/shared/repo"))
 			oi.SetDetached(true)
-			oi.SetInitialRows(0)
-			oi.SetInitialCols(0)
+			oi.Run.PutSize(0, 0)
 			resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 			if resp.Status != protocol.OpenInteractiveStatus_KindUnsupported {
 				t.Errorf("%s (%v): status %v msg %q, want kind_unsupported", tc.name, tc.kind, resp.Status, resp.ErrorMsg)
@@ -129,11 +129,10 @@ func TestOpenInteractiveKindUnsupported(t *testing.T) {
 			t.Fatalf("refused foreground opens created %d tasks", n)
 		}
 		// Control: interactive succeeds through the same path.
-		okReq := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+		okReq := &protocol.OpenInteractiveRequest{}
 		okReq.SetRepoPath([]byte("/shared/repo"))
 		okReq.SetDetached(true)
-		okReq.SetInitialRows(0)
-		okReq.SetInitialCols(0)
+		okReq.Run.PutSize(0, 0)
 		if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, okReq, protocol.OperatorOn(protocol.ClientSurface_Cli), ""); resp.Status != protocol.OpenInteractiveStatus_Ok {
 			t.Fatalf("control interactive: status %v msg %q, want ok", resp.Status, resp.ErrorMsg)
 		}
@@ -143,7 +142,7 @@ func TestOpenInteractiveKindUnsupported(t *testing.T) {
 		h := newTestHandler(t)
 		for _, tc := range badKinds {
 			oi := bgOpen("claude")
-			oi.Kind = tc.kind
+			oi.Run.PutKind(tc.kind)
 			// Test both via handleOpenInteractive and direct openBackground.
 			if r := openBG(h, oi, "p"); r.Status != protocol.OpenInteractiveStatus_KindUnsupported {
 				t.Errorf("openBG %s (%v): status %v msg %q, want kind_unsupported", tc.name, tc.kind, r.Status, r.ErrorMsg)
@@ -158,7 +157,7 @@ func TestOpenInteractiveKindUnsupported(t *testing.T) {
 		// Control: interactive and oneshot succeed through the same path.
 		for _, k := range []protocol.TaskKind{protocol.TaskKind_Interactive, protocol.TaskKind_Oneshot} {
 			oi := bgOpen("claude")
-			oi.Kind = k
+			oi.Run.PutKind(k)
 			if r := h.openBackground(backgroundOpen{req: oi, repo: "/r", prompt: "p"}); r.Status != protocol.OpenInteractiveStatus_Ok || !r.Queued() {
 				t.Fatalf("control background %v: status %v queued %v msg %q, want ok+queued", k, r.Status, r.Queued(), r.ErrorMsg)
 			}
@@ -169,7 +168,7 @@ func TestOpenInteractiveKindUnsupported(t *testing.T) {
 func TestExactWithoutResumeID(t *testing.T) {
 	h := newTestHandler(t)
 	exactRunner(t, h, "A", nil, "bash")
-	oi := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/shared/repo"))
 	oi.SetResumeExact(true)
 	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), ""); resp.Status != protocol.OpenInteractiveStatus_ResumeExactMismatch {
@@ -213,7 +212,7 @@ func TestExactOpenSendsRecordedArgsToRunner(t *testing.T) {
 	runnerConn.nextBidi = newFakeStream(t)
 	tuiConn.nextBidi = newFakeStream(t)
 
-	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, id), Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, id)}
 	oi.SetResumeExact(true)
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tuiConn, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
@@ -293,11 +292,10 @@ func TestExactPrefersProfileOverLastRunner(t *testing.T) {
 	bConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9122-1"), nextBidi: newFakeStream(t)}
 	exactRunner(t, h, "B", bConn, "bash")
 	inter := recordedTask(t, h, protocol.TaskKind_Interactive, "", nil, "bash", "A")
-	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, inter), Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, inter)}
 	oi.SetResumeExact(true)
 	oi.SetDetached(true)
-	oi.SetInitialRows(0)
-	oi.SetInitialCols(0)
+	oi.Run.PutSize(0, 0)
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("open: status %v, want ok on B", resp.Status)
@@ -379,8 +377,7 @@ func TestExactBackgroundUsesRecordedPrompt(t *testing.T) {
 	req := exactOpen(t, id)
 	req.SetRunModeSet(true)
 	req.SetBackground(true)
-	req.SetConditionsPresent(true)
-	req.SetConditions(protocol.BackgroundConditions{DeadlineMs: 3600000})
+	putConditions(&req.Run, protocol.BackgroundConditions{DeadlineMs: 3600000})
 	resp, _ := openExact(h, req)
 	if resp.Status != protocol.OpenInteractiveStatus_Ok || !resp.Queued() {
 		t.Fatalf("status %v (%q) queued %v, want queued", resp.Status, resp.ErrorMsg, resp.Queued())

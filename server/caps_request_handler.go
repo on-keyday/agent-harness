@@ -335,7 +335,10 @@ func (h *TaskHandler) capsRequestDecide(who caller, conn ConnHandle, task protoc
 			send(capsRequestRefusal(protocol.CapsRequestStatus_BadScope, "a --grant-condition attaches to a --scope-for override, and the approval names none"))
 			return
 		}
-		sc.SetOverrides(scope.Overrides)
+		if len(scope.Overrides) != 0 {
+			// The overrides alone; approvalScope puts the task's own scope under them.
+			sc.Grant.PutScope(protocol.TaskScope{}, scope.Overrides)
+		}
 		conds = scope.GrantConditions
 	}
 	var status protocol.SetCapsStatus

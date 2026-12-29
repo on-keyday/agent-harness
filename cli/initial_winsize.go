@@ -8,7 +8,7 @@ type windowSizeSetter interface {
 }
 
 // applyInitialWindowSize sends one TerminalWindowSize control frame for
-// opts.InitialRows/InitialCols, or nothing when either is zero.
+// opts.Rows/Cols, or nothing when either is zero.
 //
 // Both-or-nothing rather than "fill the missing one with a default": a PTY
 // sized 40x0 is not a smaller terminal, it is a broken one, and guessing the
@@ -19,8 +19,8 @@ type windowSizeSetter interface {
 // the session is unusable — reporting it as a warning would leave the caller
 // holding something that cannot work.
 func applyInitialWindowSize(s windowSizeSetter, opts SessionOpts) error {
-	if opts.InitialRows == 0 || opts.InitialCols == 0 {
+	if opts.Rows == 0 || opts.Cols == 0 {
 		return nil
 	}
-	return s.SetTerminalWindowSize(opts.InitialRows, opts.InitialCols, 0, 0)
+	return s.SetTerminalWindowSize(opts.Rows, opts.Cols, 0, 0)
 }

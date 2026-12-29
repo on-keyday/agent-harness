@@ -16,7 +16,7 @@ import (
 // A3 (A-D29): `session new --oneshot`.
 
 func withOneshot(oi *protocol.OpenInteractiveRequest) *protocol.OpenInteractiveRequest {
-	oi.Kind = protocol.TaskKind_Oneshot
+	oi.Run.PutKind(protocol.TaskKind_Oneshot)
 	return oi
 }
 

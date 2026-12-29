@@ -82,7 +82,7 @@ type InteractiveDoneMsg struct {
 // resumeTaskID may be "" for a fresh session, or a 32-hex task id to resume
 // an existing terminal interactive task's worktree and branch.
 // selOpts pins the runner; zero-value SelectorOpts selects any matching runner.
-// auth carries RequestedCaps and the target scope; pass
+// auth carries the caps and the target scope; pass
 // Authority{Caps: protocol.Capability_All} for the inherit-all behaviour.
 // resumeCapsOverride, when true, signals the server to re-grant caps from
 // the resumer's caps rather than keeping the persisted caps of the resumed task.
@@ -440,7 +440,7 @@ func startDetachedWithRetry(c *cli.Client, repo string, selOpts cli.SelectorOpts
 // attaching to it, and returns SessionStartedMsg with the task id.
 // Equivalent to `harness-cli session new -d`.
 // selOpts pins the runner; zero-value SelectorOpts selects any matching runner.
-// auth carries RequestedCaps and the target scope; pass
+// auth carries the caps and the target scope; pass
 // Authority{Caps: protocol.Capability_All} for the inherit-all behaviour.
 // resumeCapsOverride, when true, signals the server to re-grant caps from
 // the resumer's caps rather than keeping the persisted caps of the resumed task.

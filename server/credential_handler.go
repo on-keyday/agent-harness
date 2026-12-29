@@ -25,11 +25,11 @@ import (
 func (h *TaskHandler) handleCredentialIssue(conn ConnHandle, requestID uint32, cid objproto.ConnectionID, p gate.Principal, req *protocol.CredentialIssueRequest) {
 	own, err := ownCopy(req)
 	if err != nil {
-		discardStream(conn, req.GrantConditionsStreamId)
+		discardStream(conn, part(req.Grant.GrantConditionsStreamId()))
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error()))
 		return
 	}
-	withGrantConditions(conn, own.GrantConditionsStreamId, func(err error) {
+	withGrantConditions(conn, part(own.Grant.GrantConditionsStreamId()), func(err error) {
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error()))
 	}, func(conds protocol.GrantConditions) {
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialIssue, requestID, h.credentialIssue(p, h.lookupCaller(cid), own, time.Now(), conds))
@@ -39,11 +39,11 @@ func (h *TaskHandler) handleCredentialIssue(conn ConnHandle, requestID uint32, c
 func (h *TaskHandler) handleCredentialRekey(conn ConnHandle, requestID uint32, p gate.Principal, req *protocol.CredentialRekeyRequest) {
 	own, err := ownCopy(req)
 	if err != nil {
-		discardStream(conn, req.GrantConditionsStreamId)
+		discardStream(conn, part(req.Grant.GrantConditionsStreamId()))
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialRekey, requestID, credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error()))
 		return
 	}
-	withGrantConditions(conn, own.GrantConditionsStreamId, func(err error) {
+	withGrantConditions(conn, part(own.Grant.GrantConditionsStreamId()), func(err error) {
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialRekey, requestID, credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error()))
 	}, func(conds protocol.GrantConditions) {
 		h.sendCredential(conn, protocol.TaskControlKind_CredentialRekey, requestID, h.credentialRekey(p, own, time.Now(), conds))
@@ -124,36 +124,6 @@ func maskedRefusal(caps protocol.Capability) *protocol.CredentialResponse {
 	return nil
 }
 
-// issueGrantRequest / rekeyGrantRequest read the request as a grant request
-// with its grant conditions on the scope it writes (an issue always does, a
-// rekey behind scope_present). A refused body is a *BadGrantConditionsError.
-func issueGrantRequest(req *protocol.CredentialIssueRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
-	r := grantRequest{
-		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
-		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
-		SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants,
-	}
-	if err := conditionsOnto(&r.Scope, conds, true, namer); err != nil {
-		return grantRequest{}, err
-	}
-	return r, nil
-}
-
-func rekeyGrantRequest(req *protocol.CredentialRekeyRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
-	r := grantRequest{
-		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
-		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
-		CapsPresent: req.CapsPresent(), ScopePresent: req.ScopePresent(),
-		DelegateCapsPresent: req.DelegateCapsPresent(), DelegateScopePresent: req.DelegateScopePresent(),
-		SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants,
-		SpawnDepthPresent: req.SpawnDepthPresent(), MaxDescendantsPresent: req.MaxDescendantsPresent(),
-	}
-	if err := conditionsOnto(&r.Scope, conds, req.ScopePresent(), namer); err != nil {
-		return grantRequest{}, err
-	}
-	return r, nil
-}
-
 func credentialOK(id string, expiresAt time.Time) protocol.CredentialResponse {
 	return protocol.CredentialResponse{Status: protocol.CredentialStatus_Ok, TaskId: taskIDFromHex(id), ExpiresAt: unixNano(expiresAt)}
 }
@@ -176,10 +146,10 @@ func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.Caller, 
 	if refusal := credentialNameRefusal(req.Name); refusal != nil {
 		return *refusal
 	}
-	if refusal := maskedRefusal(req.RequestedCaps | req.DelegateCaps); refusal != nil {
+	if refusal := maskedRefusal(namedCaps(&req.Grant)); refusal != nil {
 		return *refusal
 	}
-	greq, err := issueGrantRequest(req, conds, h.runnerNamer(p))
+	greq, err := grantFromBlock(&req.Grant, conds, h.runnerNamer(p))
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}
@@ -265,7 +235,7 @@ func (h *TaskHandler) userAdd(p gate.Principal, origin protocol.Caller, req *pro
 	if why := userNameProblem(string(req.Name)); why != "" {
 		return credentialRefusal(protocol.CredentialStatus_BadName, "%s", why)
 	}
-	greq, err := issueGrantRequest(req, conds, h.runnerNamer(p))
+	greq, err := grantFromBlock(&req.Grant, conds, h.runnerNamer(p))
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}
@@ -335,20 +305,13 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 		// A re-key always takes a new key: one replaced is never valid again.
 		return credentialRefusal(protocol.CredentialStatus_BadPubkey, "the credential already holds this key; a re-key takes a new one")
 	}
-	var written protocol.Capability
-	if req.CapsPresent() {
-		written |= req.RequestedCaps
-	}
-	if req.DelegateCapsPresent() {
-		written |= req.DelegateCaps
-	}
 	if !rec.IsUser {
-		if refusal := maskedRefusal(written); refusal != nil {
+		if refusal := maskedRefusal(namedCaps(&req.Grant)); refusal != nil {
 			return *refusal
 		}
 	}
 
-	greq, err := rekeyGrantRequest(req, conds, h.runnerNamer(p))
+	greq, err := grantFromBlock(&req.Grant, conds, h.runnerNamer(p))
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
 	}

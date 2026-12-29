@@ -129,8 +129,8 @@ func TestUnrecordedConnectionIsNotTheOperatorForIdentityKinds(t *testing.T) {
 	vid := hexToTaskID(t, victim)
 
 	sc := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SetCaps, RequestId: 1}}
-	body := protocol.SetCapsRequest{TaskId: vid, Caps: protocol.Capability_All}
-	body.SetCapsPresent(true)
+	body := protocol.SetCapsRequest{TaskId: vid}
+	body.Grant.PutCaps(protocol.Capability_All)
 	sc.SetSetCaps(body)
 	h.Handle(conn, encodeTaskControlRequest(t, sc))
 	if r, ok := awaitResponse(t, conn); !ok || r.SetCaps() == nil || r.SetCaps().Status != protocol.SetCapsStatus_NotFound {

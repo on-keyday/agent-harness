@@ -71,12 +71,12 @@ func TestScheduleSpecPresenceBits(t *testing.T) {
 	for name, v := range map[string]bool{
 		"tz": got.TzPresent(), "repo": got.RepoPresent(), "task": got.TaskPresent(),
 		"agent": got.AgentPresent(), "selector": got.SelectorPresent(), "extra_args": got.ExtraArgsPresent(),
-		"requested_caps": got.RequestedCapsPresent(), "resume_conversation": got.ResumeConversationSet(),
-		"kind": got.KindPresent(), "record": got.RecordSet(), "pty": got.PtySet(),
-		"scope": got.ScopePresent(), "delegate_caps": got.DelegateCapsPresent(),
-		"delegate_scope": got.DelegateScopePresent(), "spawn_depth": got.SpawnDepthPresent(),
-		"max_descendants": got.MaxDescendantsPresent(), "deadline": got.DeadlinePresent(), "quiet": got.QuietPresent(), "blocked": got.BlockedPresent(),
-		"queue_timeout": got.QueueTimeoutPresent(), "turn_end": got.TurnEndPresent(),
+		"requested_caps": got.Grant.CapsPresent(), "resume_conversation": got.ResumeConversationSet(),
+		"kind": got.Run.KindPresent(), "record": got.Run.RecordSet(), "pty": got.Run.PtySet(),
+		"scope": got.Grant.ScopePresent(), "delegate_caps": got.Grant.DelegateCapsPresent(),
+		"delegate_scope": got.Grant.DelegateScopePresent(), "spawn_depth": got.Grant.SpawnDepthPresent(),
+		"max_descendants": got.Grant.MaxDescendantsPresent(), "deadline": got.Run.DeadlinePresent(), "quiet": got.Run.QuietPresent(), "blocked": got.Run.BlockedPresent(),
+		"queue_timeout": got.Run.QueueTimeoutPresent(), "turn_end": got.Run.TurnEndPresent(),
 		"prompt": got.PromptPresent(),
 	} {
 		if v {
@@ -171,31 +171,22 @@ func realisticSpec(scopeIDs int) ScheduleSpec {
 	s.SetSelector(sel)
 	s.SetExtraArgsPresent(true)
 	s.SetExtraArgs(AgentArgsFromStrings([]string{"--model", "opus", "--add-dir", "/srv/data"}))
-	s.SetRequestedCapsPresent(true)
-	s.SetRequestedCaps(Capability_All)
-	s.SetScopePresent(true)
+	s.Grant.PutCaps(Capability_All)
 	var sc TaskScope
 	ids := make([]TaskID, scopeIDs)
 	for i := range ids {
 		ids[i].Id[0], ids[i].Id[1] = byte(i), byte(i>>8)
 	}
 	sc.SetIds(ids)
-	s.SetScope(sc)
-	s.SetDeadlinePresent(true)
-	s.SetDeadlineMs(^uint64(0))
-	s.SetQuietPresent(true)
-	s.SetQuietMs(0)
-	s.SetBlockedPresent(true)
-	s.SetBlockedMs(0)
-	s.SetQueueTimeoutPresent(true)
-	s.SetQueueTimeoutMs(0)
-	s.SetTurnEndPresent(true)
-	s.SetTurnEnd(TurnEndSignal_Any)
+	s.Grant.PutScope(sc, nil)
+	s.Run.PutDeadlineMs(^uint64(0))
+	s.Run.PutQuietMs(0)
+	s.Run.PutBlockedMs(0)
+	s.Run.PutQueueTimeoutMs(0)
+	s.Run.PutTurnEnd(TurnEndSignal_Any)
 	s.SetPromptPresent(true)
 	s.SetPromptStreamId(^uint64(0))
-	s.SetSizePresent(true)
-	s.SetInitialRows(24)
-	s.SetInitialCols(80)
+	s.Run.PutSize(24, 80)
 	return s
 }
 
@@ -239,13 +230,13 @@ func TestScheduleSpecInitialSizeAndDetailRecordSet(t *testing.T) {
 	if err := got.DecodeExact(func() []byte { s := realisticSpec(0); return s.MustAppend(nil) }()); err != nil {
 		t.Fatal(err)
 	}
-	if !got.SizePresent() || got.InitialRows() == nil || *got.InitialRows() != 24 || *got.InitialCols() != 80 {
+	if !got.Run.SizePresent() || got.Run.InitialRows() == nil || *got.Run.InitialRows() != 24 || *got.Run.InitialCols() != 80 {
 		t.Fatalf("initial size lost: %+v", got)
 	}
 	var none ScheduleSpec
 	var back ScheduleSpec
-	if err := back.DecodeExact(none.MustAppend(nil)); err != nil || back.SizePresent() {
-		t.Fatalf("absent size: %v present=%v", err, back.SizePresent())
+	if err := back.DecodeExact(none.MustAppend(nil)); err != nil || back.Run.SizePresent() {
+		t.Fatalf("absent size: %v present=%v", err, back.Run.SizePresent())
 	}
 	// record_set separates "server default" from "off".
 	var def, off ScheduleDetail
@@ -265,16 +256,15 @@ func TestScheduleSpecInitialSizeAndDetailRecordSet(t *testing.T) {
 // wire (an edit's `--queue-timeout 0`), while a field not named stays absent.
 func TestScheduleSpecConditionBitsAreIndependent(t *testing.T) {
 	var s ScheduleSpec
-	s.SetQueueTimeoutPresent(true)
-	s.SetQueueTimeoutMs(0)
+	s.Run.PutQueueTimeoutMs(0)
 	var got ScheduleSpec
 	if err := got.DecodeExact(s.MustAppend(nil)); err != nil {
 		t.Fatal(err)
 	}
-	if !got.QueueTimeoutPresent() || got.QueueTimeoutMs() == nil || *got.QueueTimeoutMs() != 0 {
+	if !got.Run.QueueTimeoutPresent() || got.Run.QueueTimeoutMs() == nil || *got.Run.QueueTimeoutMs() != 0 {
 		t.Fatalf("a present zero queue_timeout was lost: %+v", got)
 	}
-	if got.DeadlinePresent() || got.QuietPresent() || got.BlockedPresent() || got.TurnEndPresent() {
+	if got.Run.DeadlinePresent() || got.Run.QuietPresent() || got.Run.BlockedPresent() || got.Run.TurnEndPresent() {
 		t.Fatalf("naming queue_timeout set another condition bit: %+v", got)
 	}
 }

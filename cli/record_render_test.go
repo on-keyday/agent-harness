@@ -139,17 +139,15 @@ func TestParseRecordRef(t *testing.T) {
 	}
 }
 
-func TestSessionNewRecordFlagsSetExt(t *testing.T) {
-	on := buildOpenInteractiveRequest("/r", SessionOpts{RecordSet: true, Record: true})
-	if ext := on.Ext(); !on.ExtPresent() || ext == nil || !ext.RecordSet() || !ext.Record() {
-		t.Fatalf("--record: ext %+v present %v", ext, on.ExtPresent())
+func TestSessionNewRecordFlagsReachTheRequest(t *testing.T) {
+	for _, want := range []bool{true, false} {
+		oi := buildOpenInteractiveRequest("/r", SessionOpts{RunOpts: RunOpts{Record: &want}})
+		if !oi.Run.RecordSet() || oi.Run.Record() != want {
+			t.Fatalf("record %v: set=%v record=%v", want, oi.Run.RecordSet(), oi.Run.Record())
+		}
 	}
-	off := buildOpenInteractiveRequest("/r", SessionOpts{RecordSet: true, Record: false})
-	if ext := off.Ext(); ext == nil || !ext.RecordSet() || ext.Record() {
-		t.Fatalf("--no-record: ext %+v", ext)
-	}
-	if none := buildOpenInteractiveRequest("/r", SessionOpts{}); none.ExtPresent() {
-		t.Fatal("an open that says nothing put the ext byte on the wire")
+	if none := buildOpenInteractiveRequest("/r", SessionOpts{}); none.Run.RecordSet() {
+		t.Fatal("an open that says nothing about recording named it")
 	}
 }
 
@@ -186,44 +184,38 @@ func TestRecordRunRowNamesThePendingPeriod(t *testing.T) {
 	}
 }
 
-// --oneshot sets Kind=TaskKind_Oneshot on the open request, independent of
-// the ext byte.
+// --oneshot is Kind=TaskKind_Oneshot on the open request, independent of the
+// record switch.
 func TestOneshotRidesTheOpenRequest(t *testing.T) {
-	only := buildOpenInteractiveRequest("/r", SessionOpts{Oneshot: true})
-	if only.Kind != protocol.TaskKind_Oneshot || only.ExtPresent() {
-		t.Fatalf("--oneshot: kind=%v extPresent=%v", only.Kind, only.ExtPresent())
-	}
-	both := buildOpenInteractiveRequest("/r", SessionOpts{Oneshot: true, RecordSet: true, Record: true})
-	if ext := both.Ext(); both.Kind != protocol.TaskKind_Oneshot || ext == nil || !ext.RecordSet() || !ext.Record() {
-		t.Fatalf("--oneshot --record: kind=%v ext %+v", both.Kind, ext)
-	}
 	var o SessionOpts
 	RunModeFlags{Oneshot: true, Prompt: "p"}.Apply(&o)
-	if !o.Oneshot {
-		t.Fatal("RunModeFlags.Apply dropped Oneshot")
+	only := buildOpenInteractiveRequest("/r", o)
+	if *only.Run.Kind() != protocol.TaskKind_Oneshot || only.Run.RecordSet() {
+		t.Fatalf("--oneshot: kind=%v record_set=%v", *only.Run.Kind(), only.Run.RecordSet())
+	}
+	RunModeFlags{Oneshot: true, Prompt: "p", RecordSet: true, Record: true}.Apply(&o)
+	both := buildOpenInteractiveRequest("/r", o)
+	if *both.Run.Kind() != protocol.TaskKind_Oneshot || !both.Run.RecordSet() || !both.Run.Record() {
+		t.Fatalf("--oneshot --record: %+v", both.Run)
 	}
 }
 
-// A-D33: --pty / --no-pty share the ext byte; neither leaves it to the server,
-// which resolves the mode's default. The run-mode flags carry the choice to
-// every surface.
+// A-D33: --pty / --no-pty; neither leaves it to the server, which resolves the
+// mode's default. The run-mode flags carry the choice to every surface.
 func TestPtyChoiceRidesTheOpenRequest(t *testing.T) {
-	none := buildOpenInteractiveRequest("/r", SessionOpts{})
-	if none.ExtPresent() {
-		t.Fatal("an open that says nothing put the ext byte on the wire")
+	build := func(f RunModeFlags) protocol.OpenInteractiveRequest {
+		var o SessionOpts
+		f.Apply(&o)
+		return buildOpenInteractiveRequest("/r", o)
 	}
-	noPTY := buildOpenInteractiveRequest("/r", SessionOpts{PtySet: true})
-	if ext := noPTY.Ext(); !noPTY.ExtPresent() || ext == nil || !ext.PtySet() || ext.Pty() || noPTY.Kind != protocol.TaskKind_Interactive {
-		t.Fatalf("--no-pty: kind=%v ext %+v present %v", noPTY.Kind, ext, noPTY.ExtPresent())
+	if none := build(RunModeFlags{}); none.Run.PtySet() {
+		t.Fatal("an open that says nothing about the PTY named it")
 	}
-	pty := buildOpenInteractiveRequest("/r", SessionOpts{PtySet: true, Pty: true, Oneshot: true})
-	if ext := pty.Ext(); ext == nil || !ext.PtySet() || !ext.Pty() || pty.Kind != protocol.TaskKind_Oneshot {
-		t.Fatalf("--oneshot --pty: kind=%v ext %+v", pty.Kind, ext)
+	if noPTY := build(RunModeFlags{PtySet: true}); !noPTY.Run.PtySet() || noPTY.Run.Pty() || *noPTY.Run.Kind() != protocol.TaskKind_Interactive {
+		t.Fatalf("--no-pty: %+v", noPTY.Run)
 	}
-	var o SessionOpts
-	RunModeFlags{PtySet: true, Pty: true}.Apply(&o)
-	if !o.PtySet || !o.Pty {
-		t.Fatal("RunModeFlags.Apply dropped the PTY choice")
+	if pty := build(RunModeFlags{PtySet: true, Pty: true, Oneshot: true}); !pty.Run.PtySet() || !pty.Run.Pty() || *pty.Run.Kind() != protocol.TaskKind_Oneshot {
+		t.Fatalf("--oneshot --pty: %+v", pty.Run)
 	}
 }
 

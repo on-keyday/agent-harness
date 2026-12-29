@@ -34,7 +34,7 @@ func hostSel(t *testing.T, name string) protocol.RunnerSelector {
 func TestOpenPinnedToRunnerWithoutTheRepoSaysSo(t *testing.T) {
 	h := newTestHandler(t)
 	cloudVM(h)
-	req := &protocol.OpenInteractiveRequest{Selector: hostSel(t, "cloud-vm"), Kind: protocol.TaskKind_Interactive}
+	req := &protocol.OpenInteractiveRequest{Selector: hostSel(t, "cloud-vm")}
 	req.SetRepoPath([]byte("/x/repo"))
 
 	p := pOf(h, objproto.ConnectionID{})

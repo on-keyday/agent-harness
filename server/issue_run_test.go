@@ -25,24 +25,16 @@ func TestIssueDecideHandlerReadsRunOptions(t *testing.T) {
 	op := e.operator()
 	id := e.seedIssue(t, "t", "")
 	r := issueResp(t, e.decideWith(t, op, id, func(r *protocol.IssueDecideRequest) {
-		r.SetKindPresent(true)
-		r.SetKind(protocol.TaskKind_Stream)
-		r.SetTurnEndPresent(true)
-		r.SetTurnEnd(protocol.TurnEndSignal_Off)
-		r.SetBlockedPresent(true)
-		r.SetBlockedMs(uint64((20 * time.Minute).Milliseconds()))
-		r.SetQueueTimeoutPresent(true)
-		r.SetQueueTimeoutMs(0)
-		r.SetSizePresent(true)
-		r.SetInitialRows(50)
-		r.SetInitialCols(200)
-		r.SetRecordSet(true)
-		r.SetRecord(false)
+		r.Run.PutKind(protocol.TaskKind_Stream)
+		r.Run.PutTurnEnd(protocol.TurnEndSignal_Off)
+		r.Run.PutBlockedMs(uint64((20 * time.Minute).Milliseconds()))
+		r.Run.PutQueueTimeoutMs(0)
+		r.Run.PutSize(50, 200)
+		r.Run.PutRecord(false)
 		var l protocol.OpenLayout
 		l.SetWorktreeSet(true)
 		l.SetWorktree(true)
-		r.SetLayoutPresent(true)
-		r.SetLayout(l)
+		r.Run.PutLayout(l)
 	}))
 	if r.Status != protocol.IssueStatus_Ok {
 		t.Fatalf("decide = %v %q", r.Status, r.Message)
@@ -100,28 +92,21 @@ func TestIssueDecideHandlerRefusesWhatABackgroundOpenRefuses(t *testing.T) {
 	op := e.operator()
 	for name, tweak := range map[string]func(*protocol.IssueDecideRequest){
 		"a PTY on a stream session": func(r *protocol.IssueDecideRequest) {
-			r.SetKindPresent(true)
-			r.SetKind(protocol.TaskKind_Stream)
-			r.SetPtySet(true)
-			r.SetPty(true)
+			r.Run.PutKind(protocol.TaskKind_Stream)
+			r.Run.PutPty(true)
 		},
 		"a credential kind": func(r *protocol.IssueDecideRequest) {
-			r.SetKindPresent(true)
-			r.SetKind(protocol.TaskKind_Credential)
+			r.Run.PutKind(protocol.TaskKind_Credential)
 		},
 		"a quiet turn end on a stream session": func(r *protocol.IssueDecideRequest) {
-			r.SetKindPresent(true)
-			r.SetKind(protocol.TaskKind_Stream)
-			r.SetTurnEndPresent(true)
-			r.SetTurnEnd(protocol.TurnEndSignal_Quiet)
+			r.Run.PutKind(protocol.TaskKind_Stream)
+			r.Run.PutTurnEnd(protocol.TurnEndSignal_Quiet)
 		},
 		"an undefined turn end": func(r *protocol.IssueDecideRequest) {
-			r.SetTurnEndPresent(true)
-			r.SetTurnEnd(protocol.TurnEndSignal(9))
+			r.Run.PutTurnEnd(protocol.TurnEndSignal(9))
 		},
 		"a quiet out of range": func(r *protocol.IssueDecideRequest) {
-			r.SetQuietPresent(true)
-			r.SetQuietMs(maxConditionMs + 1)
+			r.Run.PutQuietMs(maxConditionMs + 1)
 		},
 	} {
 		id := e.seedIssue(t, name, "")
@@ -146,13 +131,12 @@ func TestIssueDecideRecordAndLayoutNeedTheirBits(t *testing.T) {
 		tweak func(*protocol.IssueDecideRequest)
 		want  protocol.Capability
 	}{
-		"--record": {func(r *protocol.IssueDecideRequest) { r.SetRecordSet(true); r.SetRecord(true) }, protocol.Capability_RecordPersist},
+		"--record": {func(r *protocol.IssueDecideRequest) { r.Run.PutRecord(true) }, protocol.Capability_RecordPersist},
 		"--worktree": {func(r *protocol.IssueDecideRequest) {
 			var l protocol.OpenLayout
 			l.SetWorktreeSet(true)
 			l.SetWorktree(false)
-			r.SetLayoutPresent(true)
-			r.SetLayout(l)
+			r.Run.PutLayout(l)
 		}, protocol.Capability_WorktreeMode},
 	} {
 		id := e.seedIssue(t, name, filer)
@@ -164,7 +148,7 @@ func TestIssueDecideRecordAndLayoutNeedTheirBits(t *testing.T) {
 	}
 	// --no-record and a decider with nothing to add need nothing more.
 	id := e.seedIssue(t, "off", filer)
-	if r := issueResp(t, e.decideWith(t, deciderConn, id, func(r *protocol.IssueDecideRequest) { r.SetRecordSet(true) })); r.Status != protocol.IssueStatus_Ok {
+	if r := issueResp(t, e.decideWith(t, deciderConn, id, func(r *protocol.IssueDecideRequest) { r.Run.PutRecord(false) })); r.Status != protocol.IssueStatus_Ok {
 		t.Errorf("--no-record: %v %q", r.Status, r.Message)
 	}
 }

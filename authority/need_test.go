@@ -9,14 +9,14 @@ import (
 
 // lastKind is the highest TaskControlKind the protocol defines. The test below
 // fails when a kind is added past it, so the bound cannot go stale silently.
-const lastKind = protocol.TaskControlKind_UserExpiry
+const lastKind = protocol.TaskControlKind_IssueDecide
 
 func reqOf(k protocol.TaskControlKind) *protocol.TaskControlRequest {
 	return &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: k}}
 }
 
 func TestEveryKindIsClassified(t *testing.T) {
-	if s := (lastKind + 1).String(); s != "TaskControlKind(132)" {
+	if s := (lastKind + 1).String(); s != "TaskControlKind(139)" {
 		t.Fatalf("kind %d is now %q: a kind was added past lastKind; classify it in RequestNeed and move lastKind", lastKind+1, s)
 	}
 	for k := protocol.TaskControlKind(0); k <= lastKind; k++ {
@@ -131,7 +131,9 @@ func TestNoBitKinds(t *testing.T) {
 			protocol.TaskControlKind_ScheduleList,
 			protocol.TaskControlKind_ScheduleShow,
 		},
-		NeedRetired:    {protocol.TaskControlKind_RetiredSubmit, protocol.TaskControlKind_RetiredGetTaskLog, protocol.TaskControlKind_RetiredClientHello},
+		NeedRetired: {protocol.TaskControlKind_RetiredSubmit, protocol.TaskControlKind_RetiredGetTaskLog, protocol.TaskControlKind_RetiredClientHello,
+			protocol.TaskControlKind_RetiredOpenInteractive, protocol.TaskControlKind_RetiredSetCaps, protocol.TaskControlKind_RetiredScheduleCreate, protocol.TaskControlKind_RetiredScheduleEdit,
+			protocol.TaskControlKind_RetiredCredentialIssue, protocol.TaskControlKind_RetiredCredentialRekey, protocol.TaskControlKind_RetiredIssueDecide},
 		NeedNotRequest: {protocol.TaskControlKind_PermissionDenied},
 		NeedIdentity:   {protocol.TaskControlKind_SetCaps, protocol.TaskControlKind_TaskRename},
 	}
@@ -206,8 +208,7 @@ func TestIssueNeeds(t *testing.T) {
 	// does (Amendment 14); --no-record needs nothing.
 	for _, on := range []bool{false, true} {
 		var recBody protocol.IssueDecideRequest
-		recBody.SetRecordSet(true)
-		recBody.SetRecord(on)
+		recBody.Run.PutRecord(on)
 		recReq := reqOf(protocol.TaskControlKind_IssueDecide)
 		recReq.SetIssueDecide(recBody)
 		wantRec := want

@@ -104,7 +104,7 @@ func TestSetCapsWarning(t *testing.T) {
 	stored := protocol.TaskInfo{Capabilities: startCaps, Scope: sub, Overrides: ovs}
 	bound := stored
 	bound.Capabilities = protocol.Capability_Spawn
-	both := SetCapsOpts{TaskID: id, Caps: &all, Scope: &sub}
+	both := SetCapsOpts{TaskID: id, GrantOpts: GrantOpts{Caps: &all, Scope: &sub}}
 	for _, c := range []struct {
 		name string
 		opts SetCapsOpts
@@ -113,8 +113,8 @@ func TestSetCapsWarning(t *testing.T) {
 	}{
 		{"inherited, so stored though not asked for", both, rowFake{row: stored, listed: true}, unboundWarn},
 		{"stored bound, whatever was asked for", both, rowFake{row: bound, listed: true}, ""},
-		{"caps alone", SetCapsOpts{TaskID: id, Caps: &all}, rowFake{row: stored, listed: true}, unboundWarn},
-		{"scope alone", SetCapsOpts{TaskID: id, Scope: &sub}, rowFake{row: stored, listed: true}, unboundWarn},
+		{"caps alone", SetCapsOpts{TaskID: id, GrantOpts: GrantOpts{Caps: &all}}, rowFake{row: stored, listed: true}, unboundWarn},
+		{"scope alone", SetCapsOpts{TaskID: id, GrantOpts: GrantOpts{Scope: &sub}}, rowFake{row: stored, listed: true}, unboundWarn},
 		{"the read fails", both, rowFake{err: errors.New("gone")}, "could not read the task back to check its grant: gone"},
 		{"no row comes back", both, rowFake{}, "could not read the task back to check its grant: it is not listed to you"},
 	} {

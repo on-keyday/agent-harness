@@ -90,8 +90,7 @@ func TestDecideTaskWritesOnlyTheNamedLimits(t *testing.T) {
 			req.SetTaskPresent(true)
 			req.SetTaskId(taskIDFromHex(task))
 			if c.max != nil {
-				req.SetMaxDescendantsPresent(true)
-				req.SetMaxDescendants(*c.max)
+				req.Grant.PutMaxDescendants(*c.max)
 			}
 			op := caller{Principal: gate.Resolve(gateFacts{s.taskHandler}, gate.OperatorIdentity())}
 			r, deny := s.taskHandler.issueDecide(op, issueIDOf(t, id), &req, "go", protocol.GrantConditions{})

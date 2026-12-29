@@ -47,7 +47,7 @@ func TestOpenClauseIDsInCheckOrder(t *testing.T) {
 	oi := Variants(protocol.TaskControlKind_OpenInteractive)
 	for _, r := range oi {
 		o := r.OpenInteractive()
-		if o.ResumeTaskId.Id != ([16]byte{}) || o.Detached() || !OpenAsksRecord(o) {
+		if o.ResumeTaskId.Id != ([16]byte{}) || o.Detached() || !AsksRecord(&o.Run) {
 			continue
 		}
 		got := RequestNeed(r).Clauses

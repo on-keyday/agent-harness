@@ -110,14 +110,14 @@ func TestBothSpawnBuildersCarryScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := SessionOpts{Scope: sc, Overrides: []protocol.ScopeOverride{ov}}
+	opts := SessionOpts{GrantOpts: GrantOpts{Scope: &sc, Overrides: []protocol.ScopeOverride{ov}}}
 
 	oi := buildOpenInteractiveRequest("/r", opts)
-	if oi.Scope.Base != sc.Base || oi.Scope.IdsLen != 1 {
-		t.Errorf("open-interactive request scope = %+v, want %+v", oi.Scope, sc)
+	if oi.Grant.Scope().Base != sc.Base || oi.Grant.Scope().IdsLen != 1 {
+		t.Errorf("open-interactive request scope = %+v, want %+v", *oi.Grant.Scope(), sc)
 	}
-	if oi.OverridesLen != 1 || len(oi.Overrides) != 1 {
-		t.Errorf("open-interactive request overrides = %d/%d, want one", oi.OverridesLen, len(oi.Overrides))
+	if *oi.Grant.OverridesLen() != 1 || len(*oi.Grant.Overrides()) != 1 {
+		t.Errorf("open-interactive request overrides = %d/%d, want one", *oi.Grant.OverridesLen(), len(*oi.Grant.Overrides()))
 	}
 }
 

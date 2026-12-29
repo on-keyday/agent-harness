@@ -338,7 +338,7 @@ func TestAmbiguousOpenUnderARunnerSet(t *testing.T) {
 	h.Registry.Add(in)
 	h.Registry.Add(out)
 	open := func(cid objproto.ConnectionID, sel protocol.RunnerSelector, agent string) (protocol.OpenInteractiveResponse, *protocol.RunnerCandidatesBody) {
-		r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive, Selector: sel}
+		r := protocol.OpenInteractiveRequest{Selector: sel}
 		r.SetRepoPath([]byte("/r"))
 		r.SetDetached(true)
 		r.SetAgentProfile([]byte(agent))

@@ -136,41 +136,20 @@ func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey)
 	}
 	var pk [32]byte
 	copy(pk[:], pub)
-	var scope protocol.TaskScope
-	var overrides []protocol.ScopeOverride
+	// Each part is named only behind its presence bit (a typed flag), so a
+	// re-key narrows only what it names and an issue's unnamed parts are the
+	// spawn defaults (no caps, subtree scope, nothing delegated).
+	grant := GrantOpts{
+		Caps: typed(a.CapsPresent, a.Caps), Scope: typed(a.ScopePresent, a.Scope), GrantConditions: a.GrantConditions,
+		DelegateCaps: typed(a.DelegateCapsPresent, a.DelegateCaps), DelegateScope: typed(a.DelegateScopePresent, a.DelegateScope),
+		SpawnDepth: typed(a.SpawnDepthPresent, a.SpawnDepth), MaxDescendants: typed(a.MaxDescendantsPresent, a.MaxDescendants),
+	}
 	if a.ScopePresent {
-		if a.Scope != nil {
-			scope = *a.Scope
-		}
-		overrides = a.Overrides
+		grant.Overrides = a.Overrides
 	}
-	if len(a.GrantConditions) != 0 && !a.ScopePresent {
-		return nil, nil, fmt.Errorf("--grant-condition attaches to a --scope-for override")
-	}
-	condBody, overrides, err := grantConditionsBody(overrides, a.GrantConditions)
+	grant, condBody, err := grant.withConditionsBody()
 	if err != nil {
 		return nil, nil, err
-	}
-	// Each half is written only behind its presence bit (a typed flag), so a
-	// re-key narrows only what it names and an issue's unnamed halves are the
-	// spawn defaults (no caps, subtree scope, nothing delegated).
-	var caps, dcaps protocol.Capability
-	if a.CapsPresent && a.Caps != nil {
-		caps = *a.Caps
-	}
-	if a.DelegateCapsPresent && a.DelegateCaps != nil {
-		dcaps = *a.DelegateCaps
-	}
-	var dscope protocol.TaskScope
-	if a.DelegateScopePresent && a.DelegateScope != nil {
-		dscope = *a.DelegateScope
-	}
-	var depth, desc protocol.SpawnLimit
-	if a.SpawnDepthPresent && a.SpawnDepth != nil {
-		depth = *a.SpawnDepth
-	}
-	if a.MaxDescendantsPresent && a.MaxDescendants != nil {
-		desc = *a.MaxDescendants
 	}
 
 	if rekeys(a) {
@@ -178,31 +157,15 @@ func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey)
 		if err != nil {
 			return nil, nil, fmt.Errorf("credential id: %w", err)
 		}
-		rk := protocol.CredentialRekeyRequest{
-			TaskId: tid, Pubkey: pk, TtlMs: ttl,
-			RequestedCaps: caps, Scope: scope, DelegateCaps: dcaps, DelegateScope: dscope,
-			SpawnDepth: depth, MaxDescendants: desc,
-		}
-		rk.SetOverrides(overrides)
-		rk.SetCapsPresent(a.CapsPresent)
-		rk.SetScopePresent(a.ScopePresent)
-		rk.SetDelegateCapsPresent(a.DelegateCapsPresent)
-		rk.SetDelegateScopePresent(a.DelegateScopePresent)
-		rk.SetSpawnDepthPresent(a.SpawnDepthPresent)
-		rk.SetMaxDescendantsPresent(a.MaxDescendantsPresent)
+		rk := protocol.CredentialRekeyRequest{TaskId: tid, Pubkey: pk, TtlMs: ttl, Grant: grant.block()}
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialRekey}}
 		req.SetCredentialRekey(rk)
 		return req, condBody, nil
 	}
-	is := protocol.CredentialIssueRequest{
-		Pubkey: pk, TtlMs: ttl,
-		RequestedCaps: caps, Scope: scope, DelegateCaps: dcaps, DelegateScope: dscope,
-		SpawnDepth: depth, MaxDescendants: desc,
-	}
+	is := protocol.CredentialIssueRequest{Pubkey: pk, TtlMs: ttl, Grant: grant.block()}
 	if !is.SetName([]byte(a.Name)) || len(a.Name) > 64 {
 		return nil, nil, fmt.Errorf("--name is %d bytes, at most 64", len(a.Name))
 	}
-	is.SetOverrides(overrides)
 	is.SetUser(user)
 	is.SetNoKey(a.Invite)
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialIssue}}
@@ -210,14 +173,26 @@ func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey)
 	return req, condBody, nil
 }
 
+// typed is a flag's value when it was typed (present), nil when it was not. A
+// typed flag that parsed to nothing names the zero value.
+func typed[T any](present bool, v *T) *T {
+	switch {
+	case !present:
+		return nil
+	case v == nil:
+		return new(T)
+	}
+	return v
+}
+
 // setGrantConditionsStream names the grant-conditions stream on a credential
 // issue or rekey request.
 func setGrantConditionsStream(req *protocol.TaskControlRequest, id uint64) {
 	if is := req.CredentialIssue(); is != nil {
-		is.GrantConditionsStreamId = id
+		is.Grant.PutConditionsStream(id)
 	}
 	if rk := req.CredentialRekey(); rk != nil {
-		rk.GrantConditionsStreamId = id
+		rk.Grant.PutConditionsStream(id)
 	}
 }
 

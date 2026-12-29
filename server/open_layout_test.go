@@ -12,10 +12,6 @@ import (
 // The open's layout choice (roots-file spec D10, D11).
 
 func withLayout(oi *protocol.OpenInteractiveRequest, worktree, inject *bool) *protocol.OpenInteractiveRequest {
-	ext := protocol.OpenInteractiveExt{}
-	if e := oi.Ext(); oi.ExtPresent() && e != nil {
-		ext = *e
-	}
 	var l protocol.OpenLayout
 	if worktree != nil {
 		l.SetWorktreeSet(true)
@@ -25,10 +21,7 @@ func withLayout(oi *protocol.OpenInteractiveRequest, worktree, inject *bool) *pr
 		l.SetInjectSet(true)
 		l.SetInject(*inject)
 	}
-	ext.SetLayoutPresent(true)
-	ext.SetLayout(l)
-	oi.SetExtPresent(true)
-	oi.SetExt(ext)
+	oi.Run.PutLayout(l)
 	return oi
 }
 
@@ -117,8 +110,7 @@ func TestScheduleLayoutNeedsTheBitAndIsStored(t *testing.T) {
 	sp := createSpec()
 	var l protocol.OpenLayout
 	l.SetWorktreeSet(true)
-	sp.SetLayoutPresent(true)
-	sp.SetLayout(l)
+	sp.Run.PutLayout(l)
 	if r := e.create(t, e.connIDOf(conn), sp, "go"); r.Status != protocol.ScheduleStatus_WorktreeModeNotPermitted {
 		t.Fatalf("layout without worktree_mode: %v", r.Status)
 	}
@@ -126,8 +118,7 @@ func TestScheduleLayoutNeedsTheBitAndIsStored(t *testing.T) {
 	// would need a runner for its repo, which this env has none of).
 	sc := e.seed(t, 3, protocol.ScheduleTaskState_Unbound, "", "")
 	esp := &protocol.ScheduleSpec{}
-	esp.SetLayoutPresent(true)
-	esp.SetLayout(l)
+	esp.Run.PutLayout(l)
 	if r := e.edit(t, objproto.ConnectionID{}, sc.ID, esp, ""); r.Status != protocol.ScheduleStatus_Ok {
 		t.Fatalf("operator edit: %v", r.Status)
 	}
@@ -160,8 +151,7 @@ func TestScheduleEditLayoutOverlays(t *testing.T) {
 			l.SetInject(*inject)
 		}
 		sp := &protocol.ScheduleSpec{}
-		sp.SetLayoutPresent(true)
-		sp.SetLayout(l)
+		sp.Run.PutLayout(l)
 		if r := e.edit(t, objproto.ConnectionID{}, sc.ID, sp, ""); r.Status != protocol.ScheduleStatus_Ok {
 			t.Fatalf("edit: %v", r.Status)
 		}

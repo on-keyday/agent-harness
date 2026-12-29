@@ -21,8 +21,7 @@ func bgOpen(agent string) *protocol.OpenInteractiveRequest {
 	oi.SetRunModeSet(true)
 	oi.SetBackground(true)
 	oi.SetAgentProfile([]byte(agent))
-	oi.SetConditionsPresent(true)
-	oi.SetConditions(protocol.BackgroundConditions{DeadlineMs: 3600000})
+	putConditions(&oi.Run, protocol.BackgroundConditions{DeadlineMs: 3600000})
 	return oi
 }
 
@@ -71,7 +70,7 @@ func TestBackgroundCreateRequiresProfileDeadlinePrompt(t *testing.T) {
 		t.Errorf("no profile: %v", r.Status)
 	}
 	noDeadline := bgOpen("claude")
-	noDeadline.SetConditions(protocol.BackgroundConditions{})
+	putConditions(&noDeadline.Run, protocol.BackgroundConditions{})
 	if r := openBG(h, noDeadline, "p"); r.Status != protocol.OpenInteractiveStatus_DeadlineRequired {
 		t.Errorf("no deadline: %v", r.Status)
 	}
@@ -87,13 +86,12 @@ func TestBackgroundCreateRequiresProfileDeadlinePrompt(t *testing.T) {
 // refused rather than queued with no size and no client stream.
 func TestBackgroundOpenMustBeDetached(t *testing.T) {
 	h := newTestHandler(t)
-	oi := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/r"))
 	oi.SetRunModeSet(true)
 	oi.SetBackground(true)
 	oi.SetAgentProfile([]byte("claude"))
-	oi.SetConditionsPresent(true)
-	oi.SetConditions(protocol.BackgroundConditions{DeadlineMs: 1000})
+	putConditions(&oi.Run, protocol.BackgroundConditions{DeadlineMs: 1000})
 	if r := openBG(h, oi, "p"); r.Status != protocol.OpenInteractiveStatus_DetachRequired {
 		t.Fatalf("status %v, want detach_required", r.Status)
 	}
@@ -149,14 +147,14 @@ func TestBackgroundStreamRefusesQuietTurnEnd(t *testing.T) {
 	h := newTestHandler(t)
 	for _, te := range []protocol.TurnEndSignal{protocol.TurnEndSignal_Quiet, protocol.TurnEndSignal_Program} {
 		oi := bgOpen("claude")
-		oi.Kind = protocol.TaskKind_Stream
-		oi.SetConditions(protocol.BackgroundConditions{DeadlineMs: 1000, TurnEnd: te})
+		oi.Run.PutKind(protocol.TaskKind_Stream)
+		putConditions(&oi.Run, protocol.BackgroundConditions{DeadlineMs: 1000, TurnEnd: te})
 		if r := openBG(h, oi, "p"); r.Status != protocol.OpenInteractiveStatus_TurnEndUnsupported {
 			t.Errorf("%v: %v", te, r.Status)
 		}
 	}
 	oi := bgOpen("claude")
-	oi.Kind = protocol.TaskKind_Stream
+	oi.Run.PutKind(protocol.TaskKind_Stream)
 	r := openBG(h, oi, "p")
 	if r.Status != protocol.OpenInteractiveStatus_Ok || taskOf(t, h, r).Cond.TurnEnd != protocol.TurnEndSignal_Lifecycle {
 		t.Fatalf("stream default: %v %+v", r.Status, taskOf(t, h, r).Cond)

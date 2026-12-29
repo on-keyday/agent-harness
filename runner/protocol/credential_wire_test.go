@@ -56,8 +56,8 @@ func TestCredentialIssueAndRekeyRoundTrip(t *testing.T) {
 	issue.Pubkey = key
 	issue.TtlMs = 3600_000
 	issue.SetName([]byte("nightly-ci"))
-	issue.RequestedCaps = Capability_Spawn | Capability_ScheduleRun
-	issue.DelegateCaps = Capability_Spawn
+	issue.Grant.PutCaps(Capability_Spawn | Capability_ScheduleRun)
+	issue.Grant.PutDelegateCaps(Capability_Spawn)
 	var req TaskControlRequest
 	req.Header.Kind = TaskControlKind_CredentialIssue
 	req.Header.RequestId = 7
@@ -70,7 +70,7 @@ func TestCredentialIssueAndRekeyRoundTrip(t *testing.T) {
 		func() []byte { return gotReq.MustAppend(nil) })
 	gi := gotReq.CredentialIssue()
 	if gi == nil || gi.Pubkey != key || gi.TtlMs != 3600_000 || string(gi.Name) != "nightly-ci" ||
-		gi.RequestedCaps != issue.RequestedCaps || gi.DelegateCaps != Capability_Spawn {
+		*gi.Grant.Caps() != *issue.Grant.Caps() || *gi.Grant.DelegateCaps() != Capability_Spawn {
 		t.Fatalf("issue = %+v", gi)
 	}
 
@@ -78,8 +78,7 @@ func TestCredentialIssueAndRekeyRoundTrip(t *testing.T) {
 	rekey.TaskId.Id[3] = 0x33
 	rekey.Pubkey = key
 	rekey.TtlMs = 1000
-	rekey.SetCapsPresent(true)
-	rekey.RequestedCaps = Capability_ScheduleRun
+	rekey.Grant.PutCaps(Capability_ScheduleRun)
 	var req2 TaskControlRequest
 	req2.Header.Kind = TaskControlKind_CredentialRekey
 	if !req2.SetCredentialRekey(rekey) {
@@ -90,8 +89,8 @@ func TestCredentialIssueAndRekeyRoundTrip(t *testing.T) {
 		func(b []byte) error { return gotReq2.DecodeExact(b) },
 		func() []byte { return gotReq2.MustAppend(nil) })
 	gr := gotReq2.CredentialRekey()
-	if gr == nil || gr.TaskId != rekey.TaskId || gr.TtlMs != 1000 || !gr.CapsPresent() ||
-		gr.ScopePresent() || gr.RequestedCaps != Capability_ScheduleRun {
+	if gr == nil || gr.TaskId != rekey.TaskId || gr.TtlMs != 1000 || !gr.Grant.CapsPresent() ||
+		gr.Grant.ScopePresent() || *gr.Grant.Caps() != Capability_ScheduleRun {
 		t.Fatalf("rekey = %+v", gr)
 	}
 }

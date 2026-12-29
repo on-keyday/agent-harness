@@ -34,8 +34,7 @@ func TestConditionsWithoutBackgroundRefused(t *testing.T) {
 	h := newTestHandler(t)
 	openRunner(t, h)
 	oi := detachedOpen(0, 0)
-	oi.SetConditionsPresent(true)
-	oi.SetConditions(protocol.BackgroundConditions{DeadlineMs: 3600000})
+	putConditions(&oi.Run, protocol.BackgroundConditions{DeadlineMs: 3600000})
 	if r := openBG(h, oi, "p"); r.Status != protocol.OpenInteractiveStatus_ConditionsWithoutBackground {
 		t.Fatalf("conditions without run mode: %v", r.Status)
 	}
@@ -76,13 +75,13 @@ func TestConditionsOutOfRangeRefused(t *testing.T) {
 		"queue timeout overflow": {DeadlineMs: 1000, QueueTimeoutMs: 1 << 62},
 	} {
 		oi := bgOpen("claude")
-		oi.SetConditions(c)
+		putConditions(&oi.Run, c)
 		if r := openBG(h, oi, "p"); r.Status != protocol.OpenInteractiveStatus_DeadlineRequired {
 			t.Errorf("%s: %v", name, r.Status)
 		}
 	}
 	oi := bgOpen("claude")
-	oi.SetConditions(protocol.BackgroundConditions{DeadlineMs: 1000, TurnEnd: protocol.TurnEndSignal(99)})
+	putConditions(&oi.Run, protocol.BackgroundConditions{DeadlineMs: 1000, TurnEnd: protocol.TurnEndSignal(99)})
 	if r := openBG(h, oi, "p"); r.Status != protocol.OpenInteractiveStatus_TurnEndUnsupported {
 		t.Errorf("undefined turn end: %v", r.Status)
 	}

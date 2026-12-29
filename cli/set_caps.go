@@ -20,29 +20,15 @@ import (
 // caps_present / scope_present bits.
 type SetCapsOpts struct {
 	TaskID string // hex
-	Caps   *protocol.Capability
-	Scope  *protocol.TaskScope
-	// Overrides travels with Scope under the same presence bit: they are one
-	// half of the authority, so a request that set the scope and kept the old
-	// overrides would write an authority the operator never described. Sending
-	// a non-nil Scope with an empty Overrides is therefore the only way to
-	// CLEAR them -- the same shape as writing an empty ids list.
-	Overrides []protocol.ScopeOverride
-	// GrantConditions bound which object an override's bits reach (grant
-	// conditions C4); each names one of Overrides by its exact capability
-	// list, and so needs Scope. The bodies travel on their own stream.
-	GrantConditions []protocol.GrantCondition
-	// DelegateCaps / DelegateScope rewrite the delegation bound; nil keeps
-	// it. Either set with Cascade also clamps the descendants to the new
-	// bound; a cascade naming neither clamps caps and scope only.
-	DelegateCaps  *protocol.Capability
-	DelegateScope *protocol.TaskScope
-	// SpawnDepth / MaxDescendants rewrite a spawn limit on the target only;
-	// nil keeps it. A cascade never changes either.
-	SpawnDepth     *protocol.SpawnLimit
-	MaxDescendants *protocol.SpawnLimit
-	Cascade        bool
-	KeepConns      bool
+	// GrantOpts is what the re-grant writes; a part that is not named is kept. A
+	// non-nil Scope with an empty Overrides is the only way to CLEAR them, the
+	// same shape as writing an empty ids list. Either bound half set with
+	// Cascade also clamps the descendants to the new bound; a cascade naming
+	// neither clamps caps and scope only. SpawnDepth / MaxDescendants are
+	// written on the target only: a cascade never changes either.
+	GrantOpts
+	Cascade   bool
+	KeepConns bool
 	// ScheduleWrite is what to do about the schedule the task is bound to
 	// (--also-schedule / --task-only): a bound task is refused without one,
 	// an unbound one with one. ScheduleWriteOf builds it from the two flags.
@@ -93,47 +79,19 @@ func SetCapsWith(ctx context.Context, c taskControlClient, opts SetCapsOpts) (Se
 		return SetCapsResult{}, fmt.Errorf("set-caps: %w", err)
 	}
 
-	if len(opts.GrantConditions) != 0 && opts.Scope == nil {
-		return SetCapsResult{}, fmt.Errorf("set-caps: --grant-condition attaches to a --scope-for override, which is written with --scope")
-	}
-	condBody, overrides, err := grantConditionsBody(opts.Overrides, opts.GrantConditions)
+	grant, condBody, err := opts.withConditionsBody()
 	if err != nil {
 		return SetCapsResult{}, fmt.Errorf("set-caps: %w", err)
 	}
 
 	body := protocol.SetCapsRequest{TaskId: tid}
-	if opts.Caps != nil {
-		body.Caps = *opts.Caps
-		body.SetCapsPresent(true)
-	}
-	if opts.Scope != nil {
-		body.Scope = *opts.Scope
-		body.Overrides = overrides
-		body.OverridesLen = uint8(len(overrides))
-		body.SetScopePresent(true)
-	}
-	if opts.DelegateCaps != nil {
-		body.DelegateCaps = *opts.DelegateCaps
-		body.SetDelegateCapsPresent(true)
-	}
-	if opts.DelegateScope != nil {
-		body.DelegateScope = *opts.DelegateScope
-		body.SetDelegateScopePresent(true)
-	}
-	if opts.SpawnDepth != nil {
-		body.SpawnDepth = *opts.SpawnDepth
-		body.SetSpawnDepthPresent(true)
-	}
-	if opts.MaxDescendants != nil {
-		body.MaxDescendants = *opts.MaxDescendants
-		body.SetMaxDescendantsPresent(true)
-	}
+	body.Grant = grant.block()
 	body.SetCascade(opts.Cascade)
 	body.SetKeepConns(opts.KeepConns)
 	body.ScheduleWrite = opts.ScheduleWrite
 
 	resp, err := roundTripWithBody(ctx, c, condBody, func(streamID uint64) *protocol.TaskControlRequest {
-		body.GrantConditionsStreamId = streamID
+		body.Grant.PutConditionsStream(streamID)
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SetCaps}}
 		req.SetSetCaps(body)
 		return req

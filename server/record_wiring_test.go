@@ -16,11 +16,7 @@ import (
 // The record switch on an open (pillar A spec, A-D22).
 
 func withRecordExt(oi *protocol.OpenInteractiveRequest, on bool) *protocol.OpenInteractiveRequest {
-	oi.SetExtPresent(true)
-	var ext protocol.OpenInteractiveExt
-	ext.SetRecordSet(true)
-	ext.SetRecord(on)
-	oi.SetExt(ext)
+	oi.Run.PutRecord(on)
 	return oi
 }
 
@@ -78,7 +74,7 @@ func TestOpenWithRecordOnNeedsRecordPersist(t *testing.T) {
 func TestStreamKindIsNeverRecorded(t *testing.T) {
 	h := newTestHandler(t)
 	oi := withRecordExt(bgOpen("claude"), true)
-	oi.Kind = protocol.TaskKind_Stream
+	oi.Run.PutKind(protocol.TaskKind_Stream)
 	resp := openBG(h, oi, "p")
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("stream open with record on: %v", resp.Status)

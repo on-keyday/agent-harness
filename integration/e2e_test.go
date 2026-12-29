@@ -29,8 +29,8 @@ import (
 // bit and the PTY size are set here.
 func openOneshotWith(ctx context.Context, c *cli.Client, repo, prompt string, opts cli.SessionOpts) (string, error) {
 	opts.Prompt = prompt
-	opts.Oneshot = true
-	opts.InitialRows, opts.InitialCols = 40, 120
+	opts.Kind = new(protocol.TaskKind_Oneshot)
+	opts.SizeSet, opts.Rows, opts.Cols = true, 40, 120
 	return c.OpenDetached(ctx, repo, opts)
 }
 

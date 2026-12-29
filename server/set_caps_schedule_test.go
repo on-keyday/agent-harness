@@ -15,8 +15,7 @@ import (
 func boundCapsReq(t *testing.T, task string, w protocol.ScheduleGrantWrite) protocol.SetCapsRequest {
 	t.Helper()
 	req := limitReq(t, task, nil, limitPtr(authority.LimitOf(1)))
-	req.Caps = protocol.Capability_FileRead | protocol.Capability_FileWrite
-	req.SetCapsPresent(true)
+	req.Grant.PutCaps(protocol.Capability_FileRead | protocol.Capability_FileWrite)
 	req.ScheduleWrite = w
 	return req
 }
@@ -52,7 +51,7 @@ func TestSetCapsOnABoundTask(t *testing.T) {
 	// --also-schedule: the named halves land in the stored grant too; the
 	// halves it does not name stay the schedule's.
 	req := boundCapsReq(t, task, protocol.ScheduleGrantWrite_AlsoSchedule)
-	req.Caps = protocol.Capability_FileRead
+	req.Grant.PutCaps(protocol.Capability_FileRead)
 	if got := sendSetCaps(t, e.h, op, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("also_schedule: %v %q", got.Status, got.Message)
 	}

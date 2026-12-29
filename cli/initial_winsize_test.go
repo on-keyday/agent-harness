@@ -25,10 +25,10 @@ func TestApplyInitialWindowSize(t *testing.T) {
 		opts      SessionOpts
 		wantCalls int
 	}{
-		{"both set sends one frame", SessionOpts{InitialRows: 40, InitialCols: 150}, 1},
+		{"both set sends one frame", SessionOpts{RunOpts: RunOpts{Rows: 40, Cols: 150}}, 1},
 		{"unset sends nothing", SessionOpts{}, 0},
-		{"rows only sends nothing", SessionOpts{InitialRows: 40}, 0},
-		{"cols only sends nothing", SessionOpts{InitialCols: 150}, 0},
+		{"rows only sends nothing", SessionOpts{RunOpts: RunOpts{Rows: 40}}, 0},
+		{"cols only sends nothing", SessionOpts{RunOpts: RunOpts{Cols: 150}}, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,7 +52,7 @@ func TestApplyInitialWindowSize(t *testing.T) {
 func TestApplyInitialWindowSizePropagatesError(t *testing.T) {
 	sentinel := errors.New("stream is dead")
 	f := &fakeWinsizeSetter{err: sentinel}
-	err := applyInitialWindowSize(f, SessionOpts{InitialRows: 24, InitialCols: 80})
+	err := applyInitialWindowSize(f, SessionOpts{RunOpts: RunOpts{Rows: 24, Cols: 80}})
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("error not propagated: %v", err)
 	}

@@ -385,8 +385,7 @@ func TestIssueDecideGrantBoundedByDecider(t *testing.T) {
 
 	decide := func(caps protocol.Capability) protocol.IssueResponse {
 		req := protocol.IssueDecideRequest{Id: issueIDOf(t, id)}
-		req.SetRequestedCapsPresent(true)
-		req.SetRequestedCaps(caps)
+		req.Grant.PutCaps(caps)
 		req.SetProposalPresent(false)
 		req.BodyStreamId = issueBodyID
 		resp := e.send(t, parentConn, protocol.TaskControlKind_IssueDecide, func(r *protocol.TaskControlRequest) { r.SetIssueDecide(req) }, issueBody("", "", "", "go"))
@@ -763,7 +762,7 @@ func TestIssuePayloadStreamsAreNamed(t *testing.T) {
 	var n protocol.IssueNewRequest
 	n.BodyStreamId = 7
 	var d protocol.IssueDecideRequest
-	d.BodyStreamId, d.GrantConditionsStreamId = 8, 9
+	d.BodyStreamId, d.Grant = 8, condStream(9)
 	for _, c := range []struct {
 		kind protocol.TaskControlKind
 		set  func(*protocol.TaskControlRequest)
@@ -810,8 +809,7 @@ func TestIssueDecideRefusesAnAbsurdDeadline(t *testing.T) {
 	req := protocol.IssueDecideRequest{Id: issueIDOf(t, id)}
 	req.SetProposalPresent(true)
 	req.SetProposal(0)
-	req.SetDeadlinePresent(true)
-	req.SetDeadlineMs(uint64(366 * 24 * time.Hour / time.Millisecond))
+	req.Run.PutDeadlineMs(uint64(366 * 24 * time.Hour / time.Millisecond))
 	r := issueResp(t, e.send(t, op, protocol.TaskControlKind_IssueDecide, func(r *protocol.TaskControlRequest) { r.SetIssueDecide(req) }, nil))
 	if r.Status != protocol.IssueStatus_BadBody {
 		t.Errorf("a one-year deadline: %v, want bad_body", r.Status)

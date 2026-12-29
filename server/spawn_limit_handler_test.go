@@ -72,7 +72,8 @@ func TestOpenInteractiveRefusedLeavesNoTask(t *testing.T) {
 func TestSpawnWritesChildLimits(t *testing.T) {
 	h, _, cid, _, _ := limitFixture(t, authority.LimitOf(3), authority.Unbounded(), 0)
 	req := openReq(delegReq{})
-	req.SpawnDepth, req.MaxDescendants = authority.LimitOf(5), authority.LimitOf(4)
+	req.Grant.PutSpawnDepth(authority.LimitOf(5))
+	req.Grant.PutMaxDescendants(authority.LimitOf(4))
 	resp := agentOpen(h, cid, req)
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("open with limits: %v %s", resp.Status, resp.ErrorMsg)
@@ -100,8 +101,7 @@ func TestResumeNotCheckedAndRegrants(t *testing.T) {
 	h, p, cid, _, kids := limitFixture(t, authority.LimitOf(3), authority.LimitOf(1), 1)
 	req := openReq(delegReq{})
 	req.ResumeTaskId = hexToTaskID(t, kids[0])
-	req.SpawnDepth = authority.LimitOf(5)
-	req.SetSpawnDepthPresent(true)
+	req.Grant.PutSpawnDepth(authority.LimitOf(5))
 	resp := agentOpen(h, cid, req)
 	if resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("resume under a full parent: %v %s", resp.Status, resp.ErrorMsg)
@@ -119,8 +119,8 @@ func TestExactResumeRefusesLimitBits(t *testing.T) {
 		flag string
 		set  func(*protocol.OpenInteractiveRequest)
 	}{
-		{"--spawn-depth", func(r *protocol.OpenInteractiveRequest) { r.SetSpawnDepthPresent(true) }},
-		{"--max-descendants", func(r *protocol.OpenInteractiveRequest) { r.SetMaxDescendantsPresent(true) }},
+		{"--spawn-depth", func(r *protocol.OpenInteractiveRequest) { r.Grant.PutSpawnDepth(authority.Unbounded()) }},
+		{"--max-descendants", func(r *protocol.OpenInteractiveRequest) { r.Grant.PutMaxDescendants(authority.Unbounded()) }},
 	} {
 		h, _, cid, _, kids := limitFixture(t, authority.Unbounded(), authority.Unbounded(), 1)
 		req := openReq(delegReq{})
@@ -177,7 +177,7 @@ func TestResumeRegrantCannotWidenAncestorLimit(t *testing.T) {
 	}
 	req := openReq(delegReq{})
 	req.ResumeTaskId = hexToTaskID(t, a)
-	req.SetMaxDescendantsPresent(true) // the zero value: unbounded
+	req.Grant.PutMaxDescendants(authority.Unbounded())
 	if resp := agentOpen(h, cid, req); resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("resume of A: %v %s", resp.Status, resp.ErrorMsg)
 	}
@@ -206,7 +206,7 @@ func TestResumeRegrantMayWidenADescendantsLimit(t *testing.T) {
 	cid := bindPrincipal(t, h, r)
 	req := openReq(delegReq{})
 	req.ResumeTaskId = hexToTaskID(t, d)
-	req.SetMaxDescendantsPresent(true) // the zero value: unbounded
+	req.Grant.PutMaxDescendants(authority.Unbounded())
 	if resp := agentOpen(h, cid, req); resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("resume of D: %v %s", resp.Status, resp.ErrorMsg)
 	}
@@ -241,7 +241,7 @@ func TestHandlerDepthChain(t *testing.T) {
 	for gen, want := range []uint32{2, 1, 0} {
 		cid := bindPrincipal(t, h, cur)
 		rearmRunner(t, h)
-		resp := agentOpen(h, cid, openReq(delegReq{caps: delegHeld, dcaps: delegHeld}))
+		resp := agentOpen(h, cid, openReq(delegReq{caps: delegHeld, dcaps: delegHeld}.named()))
 		if resp.Status != protocol.OpenInteractiveStatus_Ok {
 			t.Fatalf("generation %d: %v %s", gen+1, resp.Status, resp.ErrorMsg)
 		}

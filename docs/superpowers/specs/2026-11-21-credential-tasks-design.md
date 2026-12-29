@@ -246,6 +246,11 @@ expiry / last used / name. The runner decodes `PskAuthRequest` on its
 data-plane listener; a credential arm there is refused. Run
 `scripts/wire-skew-check.sh`.
 
+**Amendment (2026-12-30): the issue and re-key requests carry the authority as a
+`GrantBlock`**, the format every request with an authority uses, and have new
+kind numbers. A part not named is the zero value at issue and the recorded value
+at re-key, as before. Design: `2026-12-30-shared-start-parameters-design.md`.
+
 ## Approaches considered
 
 - **A. Server-minted ticket, persisted.** One string to hand over, closest to

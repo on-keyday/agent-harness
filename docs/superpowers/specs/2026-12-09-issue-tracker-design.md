@@ -1611,3 +1611,11 @@ later grouping is a new word. The operator could not read a long list by kind
   the bridge: `--repo`, `--key-prefix`, `--group` and `--archived` were accepted
   and ignored since they were added. All six are passed now.
 - Not built: an order by importance. It needs a stored field (wire and WAL).
+
+## Amendment — 2026-12-30: the authority and run fields of `IssueDecideRequest`
+
+**Replaces:** Amendment 14's "*Wire*" item (a flag group and the fields it
+gates). `IssueDecideRequest` carries its authority as a `GrantBlock` and its run
+options as a `RunOptions`, the formats an open and a schedule use too, and
+`issue_decide` has a new kind number. The defaults of an option that is not
+named are unchanged. Design: `2026-12-30-shared-start-parameters-design.md`.

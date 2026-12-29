@@ -143,11 +143,7 @@ func openReq(attached, record bool) *protocol.TaskControlRequest {
 	var oi protocol.OpenInteractiveRequest
 	oi.SetDetached(!attached)
 	if record {
-		var ext protocol.OpenInteractiveExt
-		ext.SetRecordSet(true)
-		ext.SetRecord(true)
-		oi.SetExtPresent(true)
-		oi.SetExt(ext)
+		oi.Run.PutRecord(true)
 	}
 	r := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive}}
 	r.SetOpenInteractive(oi)

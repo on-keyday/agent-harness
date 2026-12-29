@@ -10,18 +10,17 @@ import (
 )
 
 func TestBuildOpenInteractiveRequestCarriesRunModeConditions(t *testing.T) {
-	cond := protocol.BackgroundConditions{DeadlineMs: 3600000, TurnEnd: protocol.TurnEndSignal_Quiet}
 	oi := buildOpenInteractiveRequest("/r", SessionOpts{
-		RunModeSet: true, Background: true, Conditions: &cond,
-		Detached: true, InitialRows: 40, InitialCols: 120,
+		RunModeSet: true, Background: true, Detached: true,
+		RunOpts: RunOpts{Deadline: new(time.Hour), TurnEnd: new(protocol.TurnEndSignal_Quiet), SizeSet: true, Rows: 40, Cols: 120},
 	})
-	if !oi.RunModeSet() || !oi.Background() || !oi.ConditionsPresent() || oi.Conditions() == nil ||
-		oi.Conditions().DeadlineMs != 3600000 || oi.Conditions().TurnEnd != protocol.TurnEndSignal_Quiet {
+	if !oi.RunModeSet() || !oi.Background() || !oi.Run.DeadlinePresent() || !oi.Run.TurnEndPresent() ||
+		*oi.Run.DeadlineMs() != 3600000 || *oi.Run.TurnEnd() != protocol.TurnEndSignal_Quiet || oi.Run.QuietPresent() {
 		t.Fatalf("request %+v", oi)
 	}
 	// Nothing set: none of the new bits.
 	plain := buildOpenInteractiveRequest("/r", SessionOpts{})
-	if plain.RunModeSet() || plain.Background() || plain.ConditionsPresent() || plain.PromptPresent() {
+	if plain.RunModeSet() || plain.Background() || plain.Run.ConditionsNamed() || plain.PromptPresent() {
 		t.Fatalf("zero opts set run-mode bits: %+v", plain)
 	}
 }
@@ -189,31 +188,31 @@ func TestRunStr(t *testing.T) {
 func TestRunModeFlagsApply(t *testing.T) {
 	var o SessionOpts
 	RunModeFlags{Background: true, Prompt: "p", Deadline: time.Hour}.Apply(&o)
-	if !o.RunModeSet || !o.Background || !o.Detached || o.Prompt != "p" || o.Conditions == nil || o.Conditions.DeadlineMs != 3600000 {
+	if !o.RunModeSet || !o.Background || !o.Detached || o.Prompt != "p" || o.Deadline == nil || *o.Deadline != time.Hour || o.Quiet != nil {
 		t.Fatalf("background: %+v", o)
 	}
 	// A resume naming no mode but carrying conditions: detached, mode unset.
 	var r SessionOpts
 	RunModeFlags{Deadline: time.Minute}.Apply(&r)
-	if r.RunModeSet || !r.Detached || r.Conditions == nil {
+	if r.RunModeSet || !r.Detached || r.Deadline == nil {
 		t.Fatalf("conditions only: %+v", r)
 	}
 	var f SessionOpts
 	RunModeFlags{Foreground: true}.Apply(&f)
-	if !f.RunModeSet || f.Background || f.Conditions != nil || f.Detached {
+	if !f.RunModeSet || f.Background || f.conditionsNamed() || f.Detached {
 		t.Fatalf("foreground: %+v", f)
 	}
 	var none SessionOpts
 	RunModeFlags{}.Apply(&none)
-	if none.RunModeSet || none.Conditions != nil || none.Detached {
+	if none.RunModeSet || none.RunOpts.named() || none.Detached {
 		t.Fatalf("nothing set changed opts: %+v", none)
 	}
 }
 
 // --rows 0 --cols 0 sends no size: a detached open's 0x0 stays possible.
 func TestRowsColsZeroSendsNoSize(t *testing.T) {
-	oi := buildOpenInteractiveRequest("/r", SessionOpts{Detached: true})
-	if r, c := oi.InitialRows(), oi.InitialCols(); r == nil || c == nil || *r != 0 || *c != 0 {
+	oi := buildOpenInteractiveRequest("/r", SessionOpts{Detached: true, RunOpts: RunOpts{SizeSet: true}})
+	if r, c := oi.Run.InitialRows(), oi.Run.InitialCols(); r == nil || c == nil || *r != 0 || *c != 0 {
 		t.Fatalf("size %v x %v, want 0 x 0 (the server applies none)", r, c)
 	}
 }

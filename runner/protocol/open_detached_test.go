@@ -7,8 +7,8 @@ import (
 )
 
 // A detached open carries its initial PTY size in the request, because there is
-// no client stream to carry the window-size frame. The size block exists only
-// under detached == 1, so an attached open puts no size bytes on the wire.
+// no client stream to carry the window-size frame. The size is on the wire
+// only when named, which a client does under detached == 1 only.
 func TestOpenInteractiveRequestDetachedRoundTrip(t *testing.T) {
 	build := func(detached bool) protocol.OpenInteractiveRequest {
 		r := protocol.OpenInteractiveRequest{}
@@ -16,8 +16,7 @@ func TestOpenInteractiveRequestDetachedRoundTrip(t *testing.T) {
 		r.SetResumeExact(true)
 		r.SetDetached(detached)
 		if detached {
-			r.SetInitialRows(40)
-			r.SetInitialCols(150)
+			r.Run.PutSize(40, 150)
 		}
 		return r
 	}
@@ -31,7 +30,7 @@ func TestOpenInteractiveRequestDetachedRoundTrip(t *testing.T) {
 	if !got.Detached() || !got.ResumeExact() {
 		t.Fatalf("flags lost: detached=%v resume_exact=%v", got.Detached(), got.ResumeExact())
 	}
-	if r, c := got.InitialRows(), got.InitialCols(); r == nil || c == nil || *r != 40 || *c != 150 {
+	if r, c := got.Run.InitialRows(), got.Run.InitialCols(); r == nil || c == nil || *r != 40 || *c != 150 {
 		t.Fatalf("initial size = %v x %v, want 40 x 150", r, c)
 	}
 

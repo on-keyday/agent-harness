@@ -380,9 +380,10 @@ func runSessionNewWith(ctx context.Context, cid objproto.ConnectionID, a verb.Sp
 		return err
 	}
 	if a.Stream {
-		sopts.Kind = protocol.TaskKind_Stream
+		kind := protocol.TaskKind_Stream
+		sopts.Kind = &kind
 	}
-	sopts.InitialRows, sopts.InitialCols = uint16(a.Rows), uint16(a.Cols)
+	sopts.SizeSet, sopts.Rows, sopts.Cols = true, uint16(a.Rows), uint16(a.Cols)
 	turnEnd, err := verb.ParseTurnEnd(a.TurnEnd)
 	if err != nil {
 		return err

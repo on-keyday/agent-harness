@@ -90,12 +90,10 @@ func TestWhatIfAgreesWithSetCaps(t *testing.T) {
 
 			req := boundReq(t, p, tc.dcaps, tc.dscope)
 			if tc.caps != nil {
-				req.Caps = *tc.caps
-				req.SetCapsPresent(true)
+				req.Grant.PutCaps(*tc.caps)
 			}
 			if tc.scope != nil {
-				req.Scope = tc.scope.ToWire()
-				req.SetScopePresent(true)
+				req.Grant.PutScope(tc.scope.ToWire(), nil)
 			}
 			req.SetCascade(tc.cascade)
 			if got := sendSetCaps(t, h, opConnAt(h, string(rune('0'+i))+"990"), req); got.Status != protocol.SetCapsStatus_Ok {

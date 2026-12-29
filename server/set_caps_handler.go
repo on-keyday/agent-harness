@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"math"
 
 	"github.com/on-keyday/agent-harness/appwire"
 	"github.com/on-keyday/agent-harness/authority"
@@ -60,7 +61,7 @@ type setCapsSink = func(status protocol.SetCapsStatus, affected []string, connsC
 // add, when non-zero, makes it the approval of a caps request (caps-request
 // spec D9): the caps written are the target's current caps with add, read
 // under the same permit, and nothing else is written -- unless the approval
-// carries --scope-for overrides in req.Overrides (with their bodies in
+// carries --scope-for overrides in req.Grant (with their bodies in
 // conds): then the scope half is written too, as the target's current scope
 // with those overrides added (approvalScope). An approval that would
 // leave the target without any of those bits -- a regranter whose own bound
@@ -92,9 +93,8 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 		return 0
 	}
 	if add != 0 {
-		req.SetCapsPresent(true)
-		req.Caps = before.Capabilities | add
-		if len(req.Overrides) != 0 {
+		req.Grant.PutCaps(before.Capabilities | add)
+		if req.Grant.ScopePresent() {
 			var msg string
 			if conds, msg = approvalScope(req, before.Capabilities, before.Scope, conds); msg != "" {
 				slog.Warn("caps request approval refused: its scope", "cid", cid, "task", targetHex, "err", msg)
@@ -107,13 +107,7 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 	// Naming one is refused rather than left to the store's mask, which would
 	// answer ok to a grant that did not take effect.
 	if before.Kind == protocol.TaskKind_Credential && !before.IsUser {
-		var named protocol.Capability
-		if req.CapsPresent() {
-			named |= req.Caps
-		}
-		if req.DelegateCapsPresent() {
-			named |= req.DelegateCaps
-		}
+		named := namedCaps(&req.Grant)
 		if named&CredentialMaskedCaps != 0 {
 			slog.Warn("set_caps denied: a masked bit on a credential", "cid", cid, "task", targetHex,
 				"masked", authority.CapsLabel(named&CredentialMaskedCaps))
@@ -124,9 +118,8 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 
 	// A user, and every task a user owns, is bounded whoever grants (users §4.2).
 	if !isZeroOwner(before.Owner) {
-		masked, why := ownedGrantProblem(orZero(req.CapsPresent(), req.Caps), orZero(req.DelegateCapsPresent(), req.DelegateCaps),
-			orZero(req.ScopePresent(), authority.ScopeFromWire(req.Scope, req.Overrides)),
-			orZero(req.DelegateScopePresent(), authority.ScopeFromWire(req.DelegateScope, nil)))
+		masked, why := ownedGrantProblem(part(req.Grant.Caps()), part(req.Grant.DelegateCaps()),
+			blockScope(&req.Grant), authority.ScopeFromWire(part(req.Grant.DelegateScope()), nil))
 		if why != "" {
 			slog.Warn("set_caps denied: not for a user's task", "cid", cid, "task", targetHex, "why", why)
 			st := protocol.SetCapsStatus_InvalidScope
@@ -158,7 +151,7 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 			return 0
 		}
 	} else {
-		greq, err := setCapsGrantRequest(req, conds, h.runnerNamer(p))
+		greq, err := grantFromBlock(&req.Grant, conds, h.runnerNamer(p))
 		if err != nil {
 			slog.Warn("set_caps denied: grant conditions", "cid", cid, "task", targetHex, "err", err)
 			respondMsg(protocol.SetCapsStatus_BadGrantConditions, nil, 0, err.Error())
@@ -197,7 +190,7 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 	return written.Capabilities
 }
 
-// approvalScope turns an approval's --scope-for overrides (req.Overrides,
+// approvalScope turns an approval's --scope-for overrides (req.Grant's,
 // their bodies in conds) into a scope write: the target's current scope with
 // them added, its own overrides and their condition bodies kept as they are.
 // The write then goes through the caps set's own checks -- Validate for the
@@ -212,7 +205,8 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 // refusal, "" when the request was rewritten.
 func approvalScope(req *protocol.SetCapsRequest, held protocol.Capability, cur authority.Scope, conds protocol.GrantConditions) (protocol.GrantConditions, string) {
 	exercised := authority.ExercisedBits(held)
-	for _, o := range req.Overrides {
+	added := part(req.Grant.Overrides())
+	for _, o := range added {
 		if meet := o.Caps & exercised; meet != 0 {
 			return conds, fmt.Sprintf("the task already holds %s: an approval's override narrows only bits it grants; `caps set` narrows a held one",
 				authority.CapsLabel(meet))
@@ -224,11 +218,10 @@ func approvalScope(req *protocol.SetCapsRequest, held protocol.Capability, cur a
 			}
 		}
 	}
-	req.SetScopePresent(true)
-	req.Scope = cur.ToWire()
-	if !req.SetOverrides(append(cur.OverridesToWire(), req.Overrides...)) {
-		return conds, fmt.Sprintf("the task's overrides and the approval's are %d, more than one scope holds", len(cur.Overrides)+len(req.Overrides))
+	if n := len(cur.Overrides) + len(added); n > math.MaxUint8 { // overrides_len
+		return conds, fmt.Sprintf("the task's overrides and the approval's are %d, more than one scope holds", n)
 	}
+	req.Grant.PutScope(cur.ToWire(), append(cur.OverridesToWire(), added...))
 	all := protocol.GrantConditions{}
 	all.SetConditions(append(cur.ConditionsToWire(), conds.Conditions...))
 	return all, ""
@@ -270,32 +263,8 @@ func setCapsScheduleChoice(h *TaskHandler, permit gate.Permit[gate.Regrant], tar
 // reports refused once a refusal (or a denial) was sent.
 func (h *TaskHandler) setCapsScheduleEdit(who caller, schedHex string, req *protocol.SetCapsRequest, conds protocol.GrantConditions,
 	respondMsg setCapsSink, deny func(protocol.Capability)) (refused bool) {
-	var spec protocol.ScheduleSpec
-	if req.CapsPresent() {
-		spec.SetRequestedCapsPresent(true)
-		spec.SetRequestedCaps(req.Caps)
-	}
-	if req.ScopePresent() {
-		spec.SetScopePresent(true)
-		spec.SetScope(req.Scope)
-		spec.SetOverrides(req.Overrides)
-	}
-	if req.DelegateCapsPresent() {
-		spec.SetDelegateCapsPresent(true)
-		spec.SetDelegateCaps(req.DelegateCaps)
-	}
-	if req.DelegateScopePresent() {
-		spec.SetDelegateScopePresent(true)
-		spec.SetDelegateScope(req.DelegateScope)
-	}
-	if req.SpawnDepthPresent() {
-		spec.SetSpawnDepthPresent(true)
-		spec.SetSpawnDepth(req.SpawnDepth)
-	}
-	if req.MaxDescendantsPresent() {
-		spec.SetMaxDescendantsPresent(true)
-		spec.SetMaxDescendants(req.MaxDescendants)
-	}
+	// The grant-conditions stream was read already: conds carries its body.
+	spec := protocol.ScheduleSpec{Grant: req.Grant}
 	id := scheduleIDFromHex(schedHex)
 	// The bits the router checks before a schedule edit's handler (the
 	// central schedule_edit first): scheduleEdit itself checks only what is
@@ -342,22 +311,22 @@ func (h *TaskHandler) setCapsScheduleEdit(who caller, schedHex string, req *prot
 // past its own reach). refused reports that a response was already sent.
 func (h *TaskHandler) operatorCapsUpdate(cid objproto.ConnectionID, p gate.Principal, req *protocol.SetCapsRequest, conds protocol.GrantConditions,
 	respondMsg func(protocol.SetCapsStatus, []string, uint32, string)) (GrantUpdate, bool) {
-	// The spawn limits are written on the target only: the cascade below
-	// never sets their bits, so no descendant's limits change (spec D13).
-	u := GrantUpdate{
-		Caps: req.CapsPresent(), Scope: req.ScopePresent(),
-		DelegateCaps: req.DelegateCapsPresent(), DelegateScope: req.DelegateScopePresent(),
-		SpawnDepth: req.SpawnDepthPresent(), MaxDescendants: req.MaxDescendantsPresent(),
-		To: authority.Grant{Caps: req.Caps, DelegateCaps: req.DelegateCaps,
-			SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants},
-	}
-	newScope := authority.ScopeFromWire(req.Scope, req.Overrides)
-	if err := conditionsOnto(&newScope, conds, req.ScopePresent(), h.runnerNamer(p)); err != nil {
+	r, err := grantFromBlock(&req.Grant, conds, h.runnerNamer(p))
+	if err != nil {
 		slog.Warn("set_caps denied: grant conditions", "cid", cid, "err", err)
 		respondMsg(protocol.SetCapsStatus_BadGrantConditions, nil, 0, err.Error())
 		return GrantUpdate{}, true
 	}
-	if req.ScopePresent() {
+	// The spawn limits are written on the target only: the cascade below
+	// never sets their bits, so no descendant's limits change (spec D13).
+	u := GrantUpdate{
+		Caps: r.CapsPresent, Scope: r.ScopePresent,
+		DelegateCaps: r.DelegateCapsPresent, DelegateScope: r.DelegateScopePresent,
+		SpawnDepth: r.SpawnDepthPresent, MaxDescendants: r.MaxDescendantsPresent,
+		To: authority.Grant{Caps: r.Caps, DelegateCaps: r.DelegateCaps,
+			SpawnDepth: r.SpawnDepth, MaxDescendants: r.MaxDescendants},
+	}
+	if r.ScopePresent {
 		// Operator identity is a licence to grant any AUTHORITY, not to store
 		// an incoherent value: an empty or overlapping override mask would
 		// make ForCap's "at most one entry matches" false, and a non-canonical
@@ -366,44 +335,24 @@ func (h *TaskHandler) operatorCapsUpdate(cid objproto.ConnectionID, p gate.Princ
 		//
 		// This path had no validation at all, which is how live tasks ended up
 		// carrying scopes the spawn path would have refused.
-		if err := authority.Validate(newScope); err != nil {
+		if err := authority.Validate(r.Scope); err != nil {
 			slog.Warn("set_caps denied: inconsistent scope", "cid", cid, "err", err)
 			respondMsg(protocol.SetCapsStatus_InvalidScope, nil, 0, "")
 			return GrantUpdate{}, true
 		}
-		u.To.Scope = newScope
+		u.To.Scope = r.Scope
 	}
 	// The bound is validated like any scope and otherwise written as given:
 	// the operator may grant any bound. It carries no overrides on the wire.
-	if req.DelegateScopePresent() {
-		bound := authority.ScopeFromWire(req.DelegateScope, nil)
-		if err := authority.Validate(bound); err != nil {
+	if r.DelegateScopePresent {
+		if err := authority.Validate(r.DelegateScope); err != nil {
 			slog.Warn("set_caps denied: inconsistent delegate scope", "cid", cid, "err", err)
 			respondMsg(protocol.SetCapsStatus_InvalidScope, nil, 0, "")
 			return GrantUpdate{}, true
 		}
-		u.To.DelegateScope = bound
+		u.To.DelegateScope = r.DelegateScope
 	}
 	return u, false
-}
-
-// setCapsGrantRequest reads a set_caps request as the re-grant request a
-// resume carries: each half behind its own presence bit, the grant conditions
-// on the scope when scope_present writes it. A refused body is a
-// *BadGrantConditionsError.
-func setCapsGrantRequest(req *protocol.SetCapsRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
-	r := grantRequest{
-		Caps: req.Caps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
-		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
-		CapsPresent: req.CapsPresent(), ScopePresent: req.ScopePresent(),
-		DelegateCapsPresent: req.DelegateCapsPresent(), DelegateScopePresent: req.DelegateScopePresent(),
-		SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants,
-		SpawnDepthPresent: req.SpawnDepthPresent(), MaxDescendantsPresent: req.MaxDescendantsPresent(),
-	}
-	if err := conditionsOnto(&r.Scope, conds, req.ScopePresent(), namer); err != nil {
-		return grantRequest{}, err
-	}
-	return r, nil
 }
 
 // setCapsWarning is the warning of an ok answer. The answer is one datagram and

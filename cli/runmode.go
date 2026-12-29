@@ -61,12 +61,16 @@ func openBodies(oi protocol.OpenInteractiveRequest, prompt string, conds []proto
 		}
 		payloads = append(payloads, enc)
 	}
-	condBody, overrides, err := grantConditionsBody(oi.Overrides, conds)
+	var overrides []protocol.ScopeOverride
+	if ov := oi.Grant.Overrides(); ov != nil {
+		overrides = *ov
+	}
+	condBody, overrides, err := grantConditionsBody(overrides, conds)
 	if err != nil {
 		return nil, nil, err
 	}
-	oi.Overrides = overrides
 	if condBody != nil {
+		oi.Grant.SetOverrides(overrides)
 		payloads = append(payloads, condBody)
 	}
 	build := func(ids []uint64) (*protocol.TaskControlRequest, error) {
@@ -77,14 +81,7 @@ func openBodies(oi protocol.OpenInteractiveRequest, prompt string, conds []proto
 			next++
 		}
 		if condBody != nil {
-			var ext protocol.OpenInteractiveExt
-			if oi.ExtPresent() && oi.Ext() != nil {
-				ext = *oi.Ext()
-			}
-			ext.SetGrantConditionsPresent(true)
-			ext.SetGrantConditionsStreamId(ids[next])
-			oi.SetExtPresent(true)
-			oi.SetExt(ext)
+			oi.Grant.PutConditionsStream(ids[next])
 		}
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive}}
 		req.SetOpenInteractive(oi)
@@ -333,13 +330,31 @@ func (f RunModeFlags) Apply(o *SessionOpts) {
 		o.RunModeSet = true
 		o.Background = f.Background
 	}
-	o.Conditions = f.Conditions()
-	if f.Background || o.Conditions != nil {
+	// Zero is a condition's default, so only the others are named.
+	name := func(d time.Duration) *time.Duration {
+		if d == 0 {
+			return nil
+		}
+		return &d
+	}
+	o.Deadline, o.Quiet, o.Blocked, o.QueueTimeout = name(f.Deadline), name(f.Quiet), name(f.Blocked), name(f.QueueTimeout)
+	o.TurnEnd = nil
+	if f.TurnEnd != protocol.TurnEndSignal_Unset {
+		o.TurnEnd = &f.TurnEnd
+	}
+	if f.Background || o.conditionsNamed() {
 		o.Detached = true
 	}
-	o.RecordSet, o.Record = f.RecordSet, f.RecordSet && f.Record
-	o.Oneshot = f.Oneshot
-	o.PtySet, o.Pty = f.PtySet, f.PtySet && f.Pty
-	o.WorktreeSet, o.Worktree = f.WorktreeSet, f.WorktreeSet && f.Worktree
-	o.InjectSet, o.Inject = f.InjectSet, f.InjectSet && f.Inject
+	set := func(named, v bool) *bool {
+		if !named {
+			return nil
+		}
+		return &v
+	}
+	o.Record, o.Pty = set(f.RecordSet, f.Record), set(f.PtySet, f.Pty)
+	o.Worktree, o.Inject = set(f.WorktreeSet, f.Worktree), set(f.InjectSet, f.Inject)
+	if f.Oneshot {
+		kind := protocol.TaskKind_Oneshot
+		o.Kind = &kind
+	}
 }

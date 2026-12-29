@@ -93,29 +93,32 @@ func TestPayloadStreamsOf(t *testing.T) {
 	oi := protocol.OpenInteractiveRequest{}
 	oi.SetPromptPresent(true)
 	oi.SetPromptStreamId(3)
-	var ext protocol.OpenInteractiveExt
-	ext.SetGrantConditionsPresent(true)
-	ext.SetGrantConditionsStreamId(4)
-	oi.SetExtPresent(true)
-	oi.SetExt(ext)
+	oi.Grant.PutConditionsStream(4)
 	op := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive}}
 	op.SetOpenInteractive(oi)
 	one("open", op, 3, 4)
 	sc := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SetCaps}}
-	sc.SetSetCaps(protocol.SetCapsRequest{GrantConditionsStreamId: 5})
+	sc.SetSetCaps(protocol.SetCapsRequest{Grant: condStream(5)})
 	one("set_caps", sc, 5)
 	ci := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialIssue}}
-	ci.SetCredentialIssue(protocol.CredentialIssueRequest{GrantConditionsStreamId: 6})
+	ci.SetCredentialIssue(protocol.CredentialIssueRequest{Grant: condStream(6)})
 	one("credential issue", ci, 6)
 	cr := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialRekey}}
-	cr.SetCredentialRekey(protocol.CredentialRekeyRequest{GrantConditionsStreamId: 7})
+	cr.SetCredentialRekey(protocol.CredentialRekeyRequest{Grant: condStream(7)})
 	one("credential rekey", cr, 7)
-	spec := protocol.ScheduleSpec{GrantConditionsStreamId: 9}
+	spec := protocol.ScheduleSpec{Grant: condStream(9)}
 	spec.SetPromptPresent(true)
 	spec.SetPromptStreamId(8)
 	se := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ScheduleEdit}}
 	se.SetScheduleEdit(protocol.ScheduleEditRequest{Spec: spec})
 	one("schedule edit", se, 8, 9)
+}
+
+// condStream is an authority naming only its conditions' stream.
+func condStream(id uint64) protocol.GrantBlock {
+	var g protocol.GrantBlock
+	g.PutConditionsStream(id)
+	return g
 }
 
 // fakeSend fails AppendData and records Close.

@@ -21,11 +21,11 @@ func TestSetCapsMessageNamesTheChange(t *testing.T) {
 		res  SetCapsResult
 		want string
 	}{
-		{"caps only", SetCapsOpts{TaskID: id, Caps: &caps}, SetCapsResult{Affected: []string{id}},
+		{"caps only", SetCapsOpts{TaskID: id, GrantOpts: GrantOpts{Caps: &caps}}, SetCapsResult{Affected: []string{id}},
 			"caps set abcdef01: caps=spawn,file_read"},
-		{"bound only", SetCapsOpts{TaskID: id, DelegateCaps: &dc, DelegateScope: &ds}, SetCapsResult{},
+		{"bound only", SetCapsOpts{TaskID: id, GrantOpts: GrantOpts{DelegateCaps: &dc, DelegateScope: &ds}}, SetCapsResult{},
 			"caps set abcdef01: delegate=file_read  delegate-scope=none"},
-		{"cascade and closed conns", SetCapsOpts{TaskID: id, Caps: &dc, Cascade: true},
+		{"cascade and closed conns", SetCapsOpts{TaskID: id, GrantOpts: GrantOpts{Caps: &dc}, Cascade: true},
 			SetCapsResult{Affected: []string{id, "x", "y"}, ConnsClosed: 2},
 			"caps set abcdef01: caps=file_read  (+2 descendant(s) clamped), 2 connection(s) closed"},
 	}

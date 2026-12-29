@@ -15,7 +15,7 @@ import (
 func (f *resumeFixture) openAttached(t *testing.T, resume string) protocol.TaskControlResponse {
 	t.Helper()
 	f.reqID++
-	oi := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	oi := protocol.OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/r"))
 	if resume != "" {
 		oi.ResumeTaskId = hexToTaskID(t, resume)
@@ -111,7 +111,7 @@ func TestOperatorAttachedOpenStillWorks(t *testing.T) {
 	openRunner(t, h)
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9131-1"), nextBidi: newFakeStream(t)}
 	recordOperator(h, conn.ConnectionID())
-	oi := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	oi := protocol.OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/r"))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 1}}
 	req.SetOpenInteractive(oi)
@@ -128,7 +128,7 @@ func TestAttachedOpenFirstStreamIdZero(t *testing.T) {
 	h := newTestHandler(t)
 	openRunner(t, h)
 	tui := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9132-1"), nextBidi: newFakeStream(t)} // id 0
-	oi := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/r"))
 	resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), tui, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), "")
 	if id := resp.StreamId(); resp.Status != protocol.OpenInteractiveStatus_Ok || !resp.Attached() || id == nil || *id != 0 {
@@ -137,11 +137,10 @@ func TestAttachedOpenFirstStreamIdZero(t *testing.T) {
 }
 
 func detachedOpen(rows, cols uint16) *protocol.OpenInteractiveRequest {
-	oi := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/r"))
 	oi.SetDetached(true)
-	oi.SetInitialRows(rows)
-	oi.SetInitialCols(cols)
+	oi.Run.PutSize(rows, cols)
 	return oi
 }
 

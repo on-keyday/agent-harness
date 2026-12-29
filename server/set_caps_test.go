@@ -30,8 +30,8 @@ func TestSetCapsTaskCallerOutsideItsSubtreeIsNotFound(t *testing.T) {
 	conn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9900-1")}
 	h.recordIdentity(conn.ConnectionID(), h.connGenOf(conn.ConnectionID()), gate.TaskIdentity(hexToTaskID(t, c), [32]byte{}))
 
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, u), Caps: protocol.Capability_All}
-	req.SetCapsPresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, u)}
+	req.Grant.PutCaps(protocol.Capability_All)
 	got := sendSetCaps(t, h, conn, req)
 	if got.Status != protocol.SetCapsStatus_NotFound {
 		t.Fatalf("status = %v, want not_found", got.Status)
@@ -51,8 +51,8 @@ func TestSetCapsIsLive(t *testing.T) {
 	if !hasCap(pOf(h, victimCID).Held().Caps(), protocol.Capability_Cancel) {
 		t.Fatal("fixture precondition: the task should start with cancel")
 	}
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_None}
-	req.SetCapsPresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	req.Grant.PutCaps(protocol.Capability_None)
 	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v, want ok", got.Status)
@@ -69,8 +69,8 @@ func TestSetCapsCascadeClampsDescendants(t *testing.T) {
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9902-1")}
 
 	// Without cascade the grandchild keeps what it was given.
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_FileRead}
-	req.SetCapsPresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	req.Grant.PutCaps(protocol.Capability_FileRead)
 	recordOperator(h, opConn.ConnectionID())
 	got := sendSetCaps(t, h, opConn, req)
 	if len(got.Affected) != 1 {
@@ -81,13 +81,9 @@ func TestSetCapsCascadeClampsDescendants(t *testing.T) {
 	}
 
 	// With cascade it is AND'd down and the base is clamped.
-	req = protocol.SetCapsRequest{
-		TaskId: hexToTaskID(t, c),
-		Caps:   protocol.Capability_FileRead,
-		Scope:  authority.Scope{Base: protocol.ScopeBase_None}.ToWire(),
-	}
-	req.SetCapsPresent(true)
-	req.SetScopePresent(true)
+	req = protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	req.Grant.PutCaps(protocol.Capability_FileRead)
+	req.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_None}.ToWire(), nil)
 	req.SetCascade(true)
 	got = sendSetCaps(t, h, opConn, req)
 	if got.Status != protocol.SetCapsStatus_Ok {
@@ -115,8 +111,8 @@ func TestSetCapsDropsConnsOnlyWhenNarrowing(t *testing.T) {
 	// Start narrow so the next call is unambiguously a widening.
 	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: true, Scope: false, To: authority.Grant{Caps: protocol.Capability_FileRead, Scope: authority.Scope{}}}, AuthorityWrite{}) //nolint:errcheck
 
-	widen := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_All}
-	widen.SetCapsPresent(true)
+	widen := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	widen.Grant.PutCaps(protocol.Capability_All)
 	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, widen); got.ConnsClosed != 0 {
 		t.Errorf("conns_closed = %d on a pure widening, want 0", got.ConnsClosed)
@@ -125,8 +121,8 @@ func TestSetCapsDropsConnsOnlyWhenNarrowing(t *testing.T) {
 		t.Fatalf("dropped %v on a widening", dropped)
 	}
 
-	narrow := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_None}
-	narrow.SetCapsPresent(true)
+	narrow := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	narrow.Grant.PutCaps(protocol.Capability_None)
 	got := sendSetCaps(t, h, opConn, narrow)
 	if got.ConnsClosed != 2 || len(dropped) != 1 || dropped[0] != c {
 		t.Fatalf("narrowing: conns_closed=%d dropped=%v, want 2 and [%s]", got.ConnsClosed, dropped, c)
@@ -134,9 +130,8 @@ func TestSetCapsDropsConnsOnlyWhenNarrowing(t *testing.T) {
 
 	// --keep-conns opts out.
 	dropped = nil
-	keep := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_None,
-		Scope: authority.Scope{Base: protocol.ScopeBase_None}.ToWire()}
-	keep.SetScopePresent(true)
+	keep := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	keep.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_None}.ToWire(), nil)
 	keep.SetKeepConns(true)
 	if got := sendSetCaps(t, h, opConn, keep); got.ConnsClosed != 0 || len(dropped) != 0 {
 		t.Fatalf("--keep-conns still dropped: closed=%d dropped=%v", got.ConnsClosed, dropped)
@@ -154,10 +149,7 @@ func TestSetCapsCascadeHonoursTheParentsOverride(t *testing.T) {
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
 	sc := authority.Scope{Base: protocol.ScopeBase_Global,
 		Overrides: []authority.ScopeOverride{{Caps: protocol.Capability_Cancel, Base: protocol.ScopeBase_None}}}
-	req.Scope = sc.ToWire()
-	req.Overrides = sc.OverridesToWire()
-	req.OverridesLen = uint8(len(req.Overrides))
-	req.SetScopePresent(true)
+	req.Grant.PutScope(sc.ToWire(), sc.OverridesToWire())
 	req.SetCascade(true)
 	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
@@ -186,8 +178,8 @@ func TestSetCapsCascadeKeepsOverridesOfExercisedBits(t *testing.T) {
 		Overrides: []authority.ScopeOverride{{Caps: protocol.Capability_ExecView, Base: protocol.ScopeBase_None}}}}},
 		AuthorityWrite{})
 
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Scope: authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire()}
-	req.SetScopePresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	req.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_Subtree}.ToWire(), nil)
 	req.SetCascade(true)
 	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
@@ -208,9 +200,8 @@ func TestSetCapsCascadeKeepsIDsInsideTheParentsReach(t *testing.T) {
 	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), p, GrantUpdate{Caps: false, Scope: true, To: authority.Grant{Caps: 0, Scope: authority.Scope{Base: protocol.ScopeBase_Subtree, VisIDs: []string{u}}}}, AuthorityWrite{})                      //nolint:errcheck
 	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), c, GrantUpdate{Caps: false, Scope: true, To: authority.Grant{Caps: 0, Scope: authority.Scope{Base: protocol.ScopeBase_None, IDs: []string{g, u}, VisIDs: []string{g, u}}}}, AuthorityWrite{}) //nolint:errcheck
 
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, p),
-		Scope: authority.Scope{Base: protocol.ScopeBase_Subtree, VisIDs: []string{u}}.ToWire()}
-	req.SetScopePresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, p)}
+	req.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_Subtree, VisIDs: []string{u}}.ToWire(), nil)
 	req.SetCascade(true)
 	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_Ok {
@@ -228,8 +219,8 @@ func TestSetCapsCascadeKeepsIDsInsideTheParentsReach(t *testing.T) {
 func TestSetCapsMissingTask(t *testing.T) {
 	h, _, _, _, _ := scopeFixture(t)
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9904-1")}
-	req := protocol.SetCapsRequest{Caps: protocol.Capability_All}
-	req.SetCapsPresent(true)
+	req := protocol.SetCapsRequest{}
+	req.Grant.PutCaps(protocol.Capability_All)
 	if got := sendSetCaps(t, h, opConn, req); got.Status != protocol.SetCapsStatus_NotFound {
 		t.Fatalf("status = %v, want not_found", got.Status)
 	}

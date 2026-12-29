@@ -37,7 +37,7 @@ func TestIssueDecideFormDropSendsTheReasonAndNoAuthority(t *testing.T) {
 	if !o.Drop || o.Text != "fixed on main already" {
 		t.Errorf("opts = drop %v text %q, want a drop with the reason", o.Drop, o.Text)
 	}
-	if o.ProposalPresent || o.Deadline != 0 || o.Caps != nil || o.ScopePresent || o.DelegateCaps != nil {
+	if o.ProposalPresent || o.Deadline != nil || o.Caps != nil || o.Scope != nil || o.DelegateCaps != nil {
 		t.Errorf("a drop carried what a task would hold: %+v", o)
 	}
 	if o.SeenEditedAt != 777 {

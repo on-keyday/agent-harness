@@ -71,12 +71,10 @@ func TestP3PinResumeGrantErrorAfterAdmission(t *testing.T) {
 	// The actor's own child: inside its resume scope.
 	child := findingTask(t, h, hexToTaskID(t, actor), authority.Grant{Caps: protocol.Capability_FileRead})
 
-	r := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive, ResumeTaskId: hexToTaskID(t, child)}
+	r := protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, child)}
 	r.SetDetached(true)
-	r.SetInitialRows(0)
-	r.SetInitialCols(0)
-	r.SetScopePresent(true)
-	r.Scope = (authority.Scope{IDs: []string{viewOnly}}).ToWire()
+	r.Run.PutSize(0, 0)
+	r.Grant.PutScope((authority.Scope{IDs: []string{viewOnly}}).ToWire(), nil)
 	conn := &fakeConn{id: cid}
 	request := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive}}
 	request.SetOpenInteractive(r)

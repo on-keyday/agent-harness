@@ -38,7 +38,7 @@ func setDrain(t *testing.T, r *Registry, name string, on bool) {
 }
 
 func drainFG(h *TaskHandler, sel protocol.RunnerSelector, agent string) protocol.OpenInteractiveResponse {
-	req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive, Selector: sel}
+	req := &protocol.OpenInteractiveRequest{Selector: sel}
 	req.SetRepoPath([]byte("/r"))
 	req.SetAgentProfile([]byte(agent))
 	p := pOf(h, objproto.ConnectionID{})
@@ -107,7 +107,7 @@ func TestDrainedRunnerRefusesAResume(t *testing.T) {
 	addDrainable(t, h, "A", "/r", "claude", "codex")
 	setDrain(t, h.Registry, "A", true)
 	id := endedBG(t, h, protocol.TaskKind_Interactive)
-	fg := resumeReq(id, &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive, Selector: hostSel(t, "host-A")})
+	fg := resumeReq(id, &protocol.OpenInteractiveRequest{Selector: hostSel(t, "host-A")})
 	fg.SetRunModeSet(true)
 	p := pOf(h, objproto.ConnectionID{})
 	if r, _ := h.handleOpenInteractive(p, p.Held(), nil, fg, protocol.OperatorOn(protocol.ClientSurface_Cli), ""); r.Status != protocol.OpenInteractiveStatus_RunnerDraining {

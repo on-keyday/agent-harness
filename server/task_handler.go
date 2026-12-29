@@ -602,7 +602,7 @@ func (h *TaskHandler) serveOpenInteractive(c *call) {
 			send(oresp)
 		}
 	}
-	condStream := openGrantConditionsStream(oi)
+	condStream := part(oi.Grant.GrantConditionsStreamId())
 	if !oi.PromptPresent() && condStream == 0 {
 		open(oi, "", protocol.GrantConditions{})
 		return
@@ -1367,14 +1367,14 @@ func (h *TaskHandler) serveSetCaps(c *call) {
 	}
 	own, err := ownCopy(sc)
 	if err != nil {
-		discardStream(conn, sc.GrantConditionsStreamId)
+		discardStream(conn, part(sc.Grant.GrantConditionsStreamId()))
 		slog.Error("TaskHandler: SetCaps copy", "err", err)
 		resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_SetCaps, RequestId: requestID}
 		resp.SetSetCaps(protocol.SetCapsResponse{Status: protocol.SetCapsStatus_InternalError})
 		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 		return
 	}
-	withGrantConditions(conn, own.GrantConditionsStreamId, refuse, func(conds protocol.GrantConditions) {
+	withGrantConditions(conn, part(own.Grant.GrantConditionsStreamId()), refuse, func(conds protocol.GrantConditions) {
 		h.handleSetCaps(conn, requestID, cid, c.Principal, own, conds)
 	})
 }
@@ -1670,41 +1670,6 @@ type grantRequest struct {
 	SpawnDepthPresent, MaxDescendantsPresent bool
 }
 
-// openGrantRequest reads an open as a grant request, with its grant
-// conditions attached to the scope (a fresh open always writes its scope; a
-// resume only behind scope_present). A refused body is a
-// *BadGrantConditionsError.
-func openGrantRequest(req *protocol.OpenInteractiveRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
-	r := grantRequest{
-		Caps: req.RequestedCaps, Scope: authority.ScopeFromWire(req.Scope, req.Overrides),
-		DelegateCaps: req.DelegateCaps, DelegateScope: authority.ScopeFromWire(req.DelegateScope, nil),
-		CapsPresent: req.ResumeCapsOverride(), ScopePresent: req.ScopePresent(),
-		DelegateCapsPresent: req.DelegateCapsPresent(), DelegateScopePresent: req.DelegateScopePresent(),
-		SpawnDepth: req.SpawnDepth, MaxDescendants: req.MaxDescendants,
-		SpawnDepthPresent: req.SpawnDepthPresent(), MaxDescendantsPresent: req.MaxDescendantsPresent(),
-	}
-	if err := conditionsOnto(&r.Scope, conds, isZeroTaskID(req.ResumeTaskId) || req.ScopePresent(), namer); err != nil {
-		return grantRequest{}, err
-	}
-	return r, nil
-}
-
-// openGrantConditionsStream is the grant-conditions stream an open names in
-// its ext byte, or 0.
-func openGrantConditionsStream(req *protocol.OpenInteractiveRequest) uint64 {
-	if !req.ExtPresent() {
-		return 0
-	}
-	ext := req.Ext()
-	if ext == nil || !ext.GrantConditionsPresent() {
-		return 0
-	}
-	if id := ext.GrantConditionsStreamId(); id != nil {
-		return *id
-	}
-	return 0
-}
-
 // grantFor is the authority g writes for r onto the task base names (id "" =
 // a task it is creating), as the halves to write. Every grant site goes through it,
 // so caps, scope and bound are bounded by the granter the same way on a fresh
@@ -1850,15 +1815,9 @@ type exactFields struct {
 	Prompt       string
 	ExtraArgs    []string
 	AgentProfile string
-	CapsOverride bool
-	ScopePresent bool
-	// The delegation bound's two halves: a re-grant like caps and scope.
-	DelegateCapsPresent  bool
-	DelegateScopePresent bool
-	// The spawn limits: a re-grant too.
-	SpawnDepthPresent     bool
-	MaxDescendantsPresent bool
-	Kind                  protocol.TaskKind
+	// Grant: any part named is a re-grant, which is a setting too.
+	Grant *protocol.GrantBlock
+	Kind  protocol.TaskKind
 }
 
 // exactMismatch names the first setting an exact resume request carries, or the
@@ -1873,18 +1832,20 @@ func exactMismatch(req exactFields, rec TaskEntry) string {
 		return "--agent-arg"
 	case req.AgentProfile != "":
 		return "--agent"
-	case req.CapsOverride:
+	case req.Grant.CapsPresent():
 		return "--caps"
-	case req.ScopePresent:
+	case req.Grant.ScopePresent():
 		return "--scope"
-	case req.DelegateCapsPresent:
+	case req.Grant.DelegateCapsPresent():
 		return "--delegate-caps"
-	case req.DelegateScopePresent:
+	case req.Grant.DelegateScopePresent():
 		return "--delegate-scope"
-	case req.SpawnDepthPresent:
+	case req.Grant.SpawnDepthPresent():
 		return "--spawn-depth"
-	case req.MaxDescendantsPresent:
+	case req.Grant.MaxDescendantsPresent():
 		return "--max-descendants"
+	case req.Grant.ConditionsStreamPresent():
+		return "--grant-condition"
 	case req.Kind != rec.Kind && !(rec.Kind == protocol.TaskKind_Oneshot && req.Kind == protocol.TaskKind_Interactive):
 		return "kind (the task was recorded as " + rec.Kind.String() + ")"
 	}
@@ -2028,7 +1989,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// for this scope or kind does not depend on which runners happen to be up,
 	// and resolving first would answer no_runner_for_repo to a request that is
 	// malformed either way.
-	kind, kindOK := interactiveKind(req)
+	kind, kindOK := interactiveKind(&req.Run)
 	if !kindOK {
 		resp, body := errResp(protocol.OpenInteractiveStatus_KindUnsupported)
 		resp.SetErrorMsg([]byte("kind " + kind.String() + ": a session opens as oneshot, interactive or stream"))
@@ -2038,7 +1999,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	if !isZeroTaskID(req.ResumeTaskId) {
 		grantTarget = hex.EncodeToString(req.ResumeTaskId.Id[:])
 	}
-	greq, err := openGrantRequest(req, conds, h.runnerNamer(p))
+	greq, err := grantFromBlock(&req.Grant, conds, h.runnerNamer(p))
 	if err != nil {
 		resp, body := errResp(protocol.OpenInteractiveStatus_BadGrantConditions)
 		resp.SetErrorMsg([]byte(err.Error()))
@@ -2141,10 +2102,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 			if field := exactMismatch(exactFields{
 				Prompt:    prompt,
 				ExtraArgs: args, AgentProfile: string(req.AgentProfile),
-				CapsOverride: req.ResumeCapsOverride(), ScopePresent: req.ScopePresent(),
-				DelegateCapsPresent: req.DelegateCapsPresent(), DelegateScopePresent: req.DelegateScopePresent(),
-				SpawnDepthPresent: req.SpawnDepthPresent(), MaxDescendantsPresent: req.MaxDescendantsPresent(),
-				Kind: kind,
+				Grant: &req.Grant, Kind: kind,
 			}, rec); field != "" {
 				resp, body := errResp(protocol.OpenInteractiveStatus_ResumeExactMismatch)
 				resp.SetErrorMsg([]byte("resume_exact: " + field + " is a setting; an exact resume takes the task's recorded one"))
@@ -2179,20 +2137,20 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		resp.SetErrorMsg([]byte("--oneshot needs a prompt"))
 		return resp, body
 	}
-	if pty, set := ptyOpen(req); set && pty && kind == protocol.TaskKind_Stream {
+	if pty, set := ptyChoice(&req.Run); set && pty && kind == protocol.TaskKind_Stream {
 		resp, body := errResp(protocol.OpenInteractiveStatus_PtyStream)
 		resp.SetErrorMsg([]byte("--pty: an event-stream session has no PTY"))
 		return resp, body
 	}
 	// The server resolves the PTY choice (A-D33) and sends the runner the
 	// final answer, so a runner never applies a default of its own.
-	noPTY := resolveNoPTY(req, kind, exactRec)
+	noPTY := resolveNoPTY(&req.Run, kind, exactRec)
 
 	// The opener's layout choice (roots-file spec D10, D11): it needs
 	// worktree_mode; an exact resume takes the recorded one; a resume that
 	// moves the working directory cannot continue the agent's conversation,
 	// which the agent keeps per directory.
-	layout := layoutChoiceOf(authority.OpenLayout(req))
+	layout := layoutChoiceOf(authority.Layout(&req.Run))
 	if layout != nil {
 		if !held.Has(authority.WorktreeModeCap) {
 			resp, body := errResp(protocol.OpenInteractiveStatus_WorktreeModeNotPermitted)
@@ -2226,7 +2184,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	}
 	// Background conditions on an open that resolved to foreground would
 	// start an unattended session with no deadline: refused, not dropped.
-	if req.ConditionsPresent() || (!req.RunModeSet() && req.Background()) {
+	if req.Run.ConditionsNamed() || (!req.RunModeSet() && req.Background()) {
 		resp, body := errResp(protocol.OpenInteractiveStatus_ConditionsWithoutBackground)
 		resp.SetErrorMsg([]byte("background conditions on a foreground open: pass --background"))
 		return resp, body
@@ -2467,9 +2425,11 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	if req.X11Enabled() {
 		x11 = req.X11()
 	}
+	// Read only on a detached open: an attached client sends its real size on
+	// its stream.
 	var rows, cols uint16
-	if r, c := req.InitialRows(), req.InitialCols(); r != nil && c != nil {
-		rows, cols = *r, *c
+	if req.Detached() {
+		rows, cols = part(req.Run.InitialRows()), part(req.Run.InitialCols())
 	}
 	tuiStream, st, msg := h.startSession(sessionStart{
 		TaskIDHex: taskIDHex, Runner: runner, Profile: resolved, Repo: repo, Args: args,
@@ -3422,12 +3382,13 @@ func (h *TaskHandler) handleNotify(conn ConnHandle, p gate.Principal, req *proto
 	respond(runNotifyHook(h.NotifyHook, payload.withIdentity(ev)))
 }
 
-// interactiveKind validates the TaskKind an open-interactive request asks for:
-// oneshot, interactive or stream are permitted; anything else (credential, or
-// an unknown value) reports ok=false.
-func interactiveKind(req *protocol.OpenInteractiveRequest) (protocol.TaskKind, bool) {
-	if !protocol.IsSessionKind(req.Kind) {
-		return req.Kind, false
+// interactiveKind is the TaskKind an open's run options ask for, interactive
+// when they name none: oneshot, interactive or stream are permitted; anything
+// else (credential, or an unknown value) reports ok=false.
+func interactiveKind(run *protocol.RunOptions) (protocol.TaskKind, bool) {
+	kind := protocol.TaskKind_Interactive
+	if k := run.Kind(); k != nil {
+		kind = *k
 	}
-	return req.Kind, true
+	return kind, protocol.IsSessionKind(kind)
 }

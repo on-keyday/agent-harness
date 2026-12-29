@@ -32,15 +32,10 @@ func TestRequestNeedAgreesWithTheServer(t *testing.T) {
 			oi.SetRepoPath([]byte("/r"))
 			oi.SetDetached(detached)
 			if detached {
-				oi.SetInitialRows(24) // a detached open carries its size
-				oi.SetInitialCols(80)
+				oi.Run.PutSize(24, 80) // a detached open carries its size
 			}
 			if record {
-				var ext protocol.OpenInteractiveExt
-				ext.SetRecordSet(true)
-				ext.SetRecord(true)
-				oi.SetExtPresent(true)
-				oi.SetExt(ext)
+				oi.Run.PutRecord(true)
 			}
 			r.SetOpenInteractive(oi)
 		})

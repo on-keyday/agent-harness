@@ -65,7 +65,7 @@ func TestOpenOfARemovedAgentNamesIt(t *testing.T) {
 	r := newReloadRig(t, []string{"/x/repo"}, 4)
 	p := pOf(r.h, objproto.ConnectionID{})
 	open := func(agent string) protocol.OpenInteractiveResponse {
-		req := &protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+		req := &protocol.OpenInteractiveRequest{}
 		req.SetRepoPath([]byte("/x/repo"))
 		req.SetAgentProfile([]byte(agent))
 		resp, _ := r.h.handleOpenInteractive(p, p.Held(), nil, req, protocol.CallerOf(protocol.CallerKind_Unspecified), "")

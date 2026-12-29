@@ -124,16 +124,15 @@ func TestIssueDropRefusesTheFieldsItWouldIgnore(t *testing.T) {
 
 	for name, tweak := range map[string]func(*protocol.IssueDecideRequest){
 		"a proposal": func(r *protocol.IssueDecideRequest) { r.SetProposalPresent(true); r.SetProposal(0) },
-		"a deadline": func(r *protocol.IssueDecideRequest) { r.SetDeadlinePresent(true); r.SetDeadlineMs(1000) },
+		"a deadline": func(r *protocol.IssueDecideRequest) { r.Run.PutDeadlineMs(1000) },
 		"a runner": func(r *protocol.IssueDecideRequest) {
 			r.SetSelectorPresent(true)
 			r.SetSelector(protocol.RunnerSelector{})
 		},
 		"caps": func(r *protocol.IssueDecideRequest) {
-			r.SetRequestedCapsPresent(true)
-			r.SetRequestedCaps(protocol.Capability_FileRead)
+			r.Grant.PutCaps(protocol.Capability_FileRead)
 		},
-		"a scope": func(r *protocol.IssueDecideRequest) { r.SetScopePresent(true); r.SetScope(protocol.TaskScope{}) },
+		"a scope": func(r *protocol.IssueDecideRequest) { r.Grant.PutScope(protocol.TaskScope{}, nil) },
 		"a deliver": func(r *protocol.IssueDecideRequest) {
 			r.SetDeliverPresent(true)
 			r.SetDeliver(protocol.IssueDeliver_None)
@@ -147,24 +146,19 @@ func TestIssueDropRefusesTheFieldsItWouldIgnore(t *testing.T) {
 			r.SetAgentArgs(protocol.AgentArgsFromStrings([]string{"--model", "o3"}))
 		},
 		"spawn depth": func(r *protocol.IssueDecideRequest) {
-			r.SetSpawnDepthPresent(true)
-			r.SetSpawnDepth(protocol.SpawnLimit{})
+			r.Grant.PutSpawnDepth(protocol.SpawnLimit{})
 		},
 		// Amendment 14: session new's other run options.
 		"a turn end": func(r *protocol.IssueDecideRequest) {
-			r.SetTurnEndPresent(true)
-			r.SetTurnEnd(protocol.TurnEndSignal_Off)
+			r.Run.PutTurnEnd(protocol.TurnEndSignal_Off)
 		},
-		"a kind": func(r *protocol.IssueDecideRequest) { r.SetKindPresent(true); r.SetKind(protocol.TaskKind_Stream) },
+		"a kind": func(r *protocol.IssueDecideRequest) { r.Run.PutKind(protocol.TaskKind_Stream) },
 		"a size": func(r *protocol.IssueDecideRequest) {
-			r.SetSizePresent(true)
-			r.SetInitialRows(40)
-			r.SetInitialCols(120)
+			r.Run.PutSize(40, 120)
 		},
-		"a record switch": func(r *protocol.IssueDecideRequest) { r.SetRecordSet(true) },
+		"a record switch": func(r *protocol.IssueDecideRequest) { r.Run.PutRecord(false) },
 		"a layout": func(r *protocol.IssueDecideRequest) {
-			r.SetLayoutPresent(true)
-			r.SetLayout(protocol.OpenLayout{})
+			r.Run.PutLayout(protocol.OpenLayout{})
 		},
 	} {
 		if r := issueResp(t, e.drop(t, deciderConn, id, "no", tweak)); r.Status != protocol.IssueStatus_BadBody {

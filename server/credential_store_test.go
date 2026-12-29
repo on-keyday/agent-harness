@@ -125,9 +125,9 @@ func TestSetCapsCannotAddMaskedBitsToCredential(t *testing.T) {
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9910-1")}
 	cred := mustCreateCredential(t, h.Tasks, hexToTaskID(t, p), protocol.Capability_Spawn, credKey(1), time.Now().Add(time.Hour))
 
-	direct := protocol.SetCapsRequest{TaskId: hexToTaskID(t, cred), Caps: protocol.Capability_All, DelegateCaps: protocol.Capability_All}
-	direct.SetCapsPresent(true)
-	direct.SetDelegateCapsPresent(true)
+	direct := protocol.SetCapsRequest{TaskId: hexToTaskID(t, cred)}
+	direct.Grant.PutCaps(protocol.Capability_All)
+	direct.Grant.PutDelegateCaps(protocol.Capability_All)
 	recordOperator(h, opConn.ConnectionID())
 	if got := sendSetCaps(t, h, opConn, direct); got.Status != protocol.SetCapsStatus_MaskedCap {
 		t.Fatalf("direct: status = %v, want masked_cap", got.Status)
@@ -137,9 +137,9 @@ func TestSetCapsCannotAddMaskedBitsToCredential(t *testing.T) {
 		t.Fatalf("direct: a refused set_caps left caps %v delegate %v", e.Capabilities, e.DelegateCaps)
 	}
 
-	cascade := protocol.SetCapsRequest{TaskId: hexToTaskID(t, p), Caps: protocol.Capability_All, DelegateCaps: protocol.Capability_All}
-	cascade.SetCapsPresent(true)
-	cascade.SetDelegateCapsPresent(true)
+	cascade := protocol.SetCapsRequest{TaskId: hexToTaskID(t, p)}
+	cascade.Grant.PutCaps(protocol.Capability_All)
+	cascade.Grant.PutDelegateCaps(protocol.Capability_All)
 	cascade.SetCascade(true)
 	if got := sendSetCaps(t, h, opConn, cascade); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("cascade: status = %v, want ok", got.Status)

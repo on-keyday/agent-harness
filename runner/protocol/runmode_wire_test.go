@@ -2,21 +2,16 @@ package protocol
 
 import "testing"
 
-// Run mode, background conditions and the prompt stream id ride the second
-// flag byte of OpenInteractiveRequest and two conditional blocks appended
-// after the detached block; a round trip proves each lands where its
-// neighbours expect it.
+// Run mode, the end conditions, the size and the prompt stream id, together.
 func TestOpenInteractiveRequestRunModeRoundTrip(t *testing.T) {
 	oi := OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/r"))
-	oi.SetMaxDescendantsPresent(true)
+	oi.Grant.PutMaxDescendants(SpawnLimit{})
 	oi.SetRunModeSet(true)
 	oi.SetBackground(true)
 	oi.SetDetached(true)
-	oi.SetInitialRows(40)
-	oi.SetInitialCols(120)
-	oi.SetConditionsPresent(true)
-	oi.SetConditions(BackgroundConditions{DeadlineMs: 3600000, TurnEnd: TurnEndSignal_Lifecycle, QuietMs: 1, BlockedMs: 2, QueueTimeoutMs: 3})
+	oi.Run.PutSize(40, 120)
+	putConditions(&oi.Run, BackgroundConditions{DeadlineMs: 3600000, TurnEnd: TurnEndSignal_Lifecycle, QuietMs: 1, BlockedMs: 2, QueueTimeoutMs: 3})
 	oi.SetPromptPresent(true)
 	oi.SetPromptStreamId(7)
 
@@ -24,17 +19,17 @@ func TestOpenInteractiveRequestRunModeRoundTrip(t *testing.T) {
 	if err := got.DecodeExact(oi.MustAppend(nil)); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if !got.RunModeSet() || !got.Background() || !got.MaxDescendantsPresent() || !got.Detached() {
+	if !got.RunModeSet() || !got.Background() || !got.Grant.MaxDescendantsPresent() || !got.Detached() {
 		t.Fatalf("flags = run_mode_set %v background %v max_desc %v detached %v",
-			got.RunModeSet(), got.Background(), got.MaxDescendantsPresent(), got.Detached())
+			got.RunModeSet(), got.Background(), got.Grant.MaxDescendantsPresent(), got.Detached())
 	}
-	if r, c := got.InitialRows(), got.InitialCols(); r == nil || c == nil || *r != 40 || *c != 120 {
+	if r, c := got.Run.InitialRows(), got.Run.InitialCols(); r == nil || c == nil || *r != 40 || *c != 120 {
 		t.Fatalf("initial size = %v x %v", r, c)
 	}
-	cond := got.Conditions()
-	if !got.ConditionsPresent() || cond == nil || cond.DeadlineMs != 3600000 || cond.TurnEnd != TurnEndSignal_Lifecycle ||
-		cond.QuietMs != 1 || cond.BlockedMs != 2 || cond.QueueTimeoutMs != 3 {
-		t.Fatalf("conditions = %+v", cond)
+	run := &got.Run
+	if !run.ConditionsNamed() || *run.DeadlineMs() != 3600000 || *run.TurnEnd() != TurnEndSignal_Lifecycle ||
+		*run.QuietMs() != 1 || *run.BlockedMs() != 2 || *run.QueueTimeoutMs() != 3 {
+		t.Fatalf("conditions = %+v", run)
 	}
 	if id := got.PromptStreamId(); !got.PromptPresent() || id == nil || *id != 7 {
 		t.Fatalf("prompt stream id = %v", id)
@@ -43,59 +38,19 @@ func TestOpenInteractiveRequestRunModeRoundTrip(t *testing.T) {
 
 func TestOpenInteractiveRequestKindRoundTrip(t *testing.T) {
 	for _, k := range []TaskKind{TaskKind_Interactive, TaskKind_Stream, TaskKind_Oneshot} {
-		oi := OpenInteractiveRequest{Kind: k}
+		oi := OpenInteractiveRequest{}
+		oi.Run.PutKind(k)
 		oi.SetRepoPath([]byte("/r"))
-		oi.SetExtPresent(true)
-		var ext OpenInteractiveExt
-		ext.SetRecordSet(true)
-		oi.SetExt(ext)
+		oi.Run.PutRecord(false)
 		var got OpenInteractiveRequest
 		if err := got.DecodeExact(oi.MustAppend(nil)); err != nil {
 			t.Fatalf("kind %v decode: %v", k, err)
 		}
-		if got.Kind != k {
-			t.Fatalf("kind %v: got %v", k, got.Kind)
+		if *got.Run.Kind() != k {
+			t.Fatalf("kind %v: got %v", k, *got.Run.Kind())
 		}
-		if !got.ExtPresent() || got.Ext() == nil || !got.Ext().RecordSet() {
-			t.Fatalf("kind %v disturbed ext: %+v", k, got.Ext())
-		}
-	}
-}
-
-// The run-mode bits were appended after max_descendants_present; the bits
-// already in that byte must keep their positions, or a peer on the old build
-// misreads them silently. Checked on the raw byte, which a same-build round
-// trip cannot see. The encoder is MSB-first.
-func TestOpenInteractiveRequestOldFlagsKeepTheirBits(t *testing.T) {
-	enc := func(set func(*OpenInteractiveRequest)) []byte {
-		oi := OpenInteractiveRequest{}
-		oi.SetRepoPath([]byte("/r"))
-		set(&oi)
-		return oi.MustAppend(nil)
-	}
-	base := enc(func(*OpenInteractiveRequest) {})
-	maxDesc := enc(func(o *OpenInteractiveRequest) { o.SetMaxDescendantsPresent(true) })
-	idx := -1
-	for i := range base {
-		if base[i] != maxDesc[i] {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 || maxDesc[idx] != 0x20 {
-		t.Fatalf("max_descendants_present byte %d = %#x, want 0x20", idx, maxDesc[idx])
-	}
-	for name, c := range map[string]struct {
-		set  func(*OpenInteractiveRequest)
-		want byte
-	}{
-		"run_mode_set":       {func(o *OpenInteractiveRequest) { o.SetRunModeSet(true) }, 0x10},
-		"background":         {func(o *OpenInteractiveRequest) { o.SetBackground(true) }, 0x08},
-		"conditions_present": {func(o *OpenInteractiveRequest) { o.SetConditionsPresent(true); o.SetConditions(BackgroundConditions{}) }, 0x04},
-		"prompt_present":     {func(o *OpenInteractiveRequest) { o.SetPromptPresent(true); o.SetPromptStreamId(1) }, 0x02},
-	} {
-		if got := enc(c.set)[idx]; got != c.want {
-			t.Errorf("%s: flag byte %#x, want %#x", name, got, c.want)
+		if !got.Run.RecordSet() {
+			t.Fatalf("kind %v disturbed record_set", k)
 		}
 	}
 }

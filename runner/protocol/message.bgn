@@ -649,7 +649,7 @@ format OpenExecRunnerRequest:
     extra_args :AgentArgs
     x11_enabled :u1   # relayed from OpenInteractiveRequest.x11_enabled
     resume_conversation :u1 # relayed from OpenInteractiveRequest.resume_conversation
-    # relayed from OpenInteractiveRequest.kind == TaskKind.stream: run the profile's
+    # relayed from OpenInteractiveRequest.run.kind == TaskKind.stream: run the profile's
     # stream adapter rather than the agent under a PTY. Mutually exclusive with
     # x11_enabled, which is a terminal concept.
     event_stream :u1
@@ -658,7 +658,7 @@ format OpenExecRunnerRequest:
     prompt_present :u1
     # 1 = run the profile's oneshot argv (resume_oneshot with
     # resume_conversation) instead of its interactive one; relayed from
-    # OpenInteractiveRequest.kind == TaskKind.oneshot. Sent only to a runner
+    # OpenInteractiveRequest.run.kind == TaskKind.oneshot. Sent only to a runner
     # whose hello set oneshot_sessions.
     oneshot :u1
     # 1 = run the child without a PTY: stdin/stdout/stderr are pipes (stdin is
@@ -1180,6 +1180,10 @@ format RootsEdited:
 # handshake alone says (AuthRole). None has an arm in TaskControlRequest or TaskControlResponse: an older
 # client's request for one does not decode, gets no answer, and the server logs
 # its kind and request id. Kept only to hold the ordinals; do not reuse them.
+# The other retired_ numbers are requests that moved to a new number, at the
+# end of the list, when their layout changed; the comment beside each still says
+# what the request does. A kind is stored by NAME (caps_request_store.go), so
+# the live one keeps it.
 enum TaskControlKind:
     :u8
     retired_submit
@@ -1187,7 +1191,7 @@ enum TaskControlKind:
     cancel
     prune_tasks
     retired_get_task_log
-    open_interactive
+    retired_open_interactive
     retired_client_hello
     attach_session
     open_file_transfer
@@ -1224,7 +1228,7 @@ enum TaskControlKind:
     board_subscribers       # list each task's agentboard subscription set,
                             # optionally narrowed to the tasks a publish to one
                             # topic would reach. Requires board_observe.
-    set_caps                # operator-only: rewrite a live task's caps + scope.
+    retired_set_caps        # operator-only: rewrite a live task's caps + scope.
                             # Gated on the caller having NO principal task, not
                             # on a capability bit — a bit authorising "rewrite
                             # capabilities" grants itself all on first use and
@@ -1437,16 +1441,16 @@ enum TaskControlKind:
     transcript_get          # appended: one file of a session, or all as a tar
     # Server-kept cron schedules (pillar S). create / edit / delete / run need
     # schedule_edit for management, schedule_run for firing; list / show need none.
-    schedule_create         # appended: a new schedule
-    schedule_edit           # appended: change future firings only
+    retired_schedule_create # appended: a new schedule
+    retired_schedule_edit   # appended: change future firings only
     schedule_delete         # appended
     schedule_run            # appended: fire now (S-D13)
     schedule_list           # appended: rows on a stream
     schedule_show           # appended: one schedule's detail on a stream
-    credential_issue        # appended: create a credential task from a public
+    retired_credential_issue # appended: create a credential task from a public
                             # key (credential-tasks D13). Requires the
                             # credential_issue bit; attenuated like spawn.
-    credential_rekey        # appended: register a new public key and expiry on
+    retired_credential_rekey # appended: register a new public key and expiry on
                             # an existing credential task (D18, resume = re-key).
                             # Gated as issue, not as resume.
     task_rename             # appended: set a task's display name (delegated-regrant
@@ -1465,7 +1469,7 @@ enum TaskControlKind:
     issue_new               # appended: file an issue
     issue_edit              # appended: change an open issue's title, body, repo, agent
     issue_propose           # appended: add one proposed approach to an open issue
-    issue_decide            # appended: choose an approach; the server starts the task
+    retired_issue_decide    # appended: choose an approach; the server starts the task
     issue_close             # appended: drop an open issue without starting anything
     issue_reopen            # appended: closed -> open
     issue_rm                # appended: delete a closed issue
@@ -1538,6 +1542,17 @@ enum TaskControlKind:
     user_unlink             # appended: remove a user's links to one issuer; those logins end
     user_enable             # appended: make a disabled user live again, with the key it had
     user_expiry             # appended: when a user stops by itself, or never
+    # The seven requests that carry a GrantBlock, under new numbers: their
+    # layout changed whole, and an older peer's request must not be read as
+    # another authority (docs/superpowers/specs/2026-12-30-shared-start-parameters-design.md).
+    # What each does is said at its retired_ number above.
+    open_interactive        # appended
+    set_caps                # appended
+    schedule_create         # appended
+    schedule_edit           # appended
+    credential_issue        # appended
+    credential_rekey        # appended
+    issue_decide            # appended
 
 # CallerKind is on whose behalf something was asked for. It is recorded (task
 # origin, issue and schedule history), so its numbers are on disk as well as on
@@ -2147,11 +2162,11 @@ format TaskInfo:
     authority_actor  :TaskID
     authority_at     :u64
     authority_age_ms :u64
-    # The task's delegation bound (OpenInteractiveRequest.delegate_caps): what it may
+    # The task's delegation bound (GrantBlock.delegate_caps): what it may
     # write onto the tasks it grants to.
     delegate_caps  :Capability
     delegate_scope :TaskScope
-    # The task's spawn limits (OpenInteractiveRequest.spawn_depth / max_descendants),
+    # The task's spawn limits (GrantBlock.spawn_depth / max_descendants),
     # and descendants: the records in its subtree now, itself excluded, under
     # the current parent links -- every record, whatever its status, including
     # ones the reader cannot see (a number, never an id).
@@ -3366,57 +3381,106 @@ format AgentRetractResponse:
     status :AgentRetractStatus
 
 
+# The authority a request asks for, wherever a request asks for one. Each part is
+# on the wire only when it is named, so zero (Capability.none, scope subtree, an
+# unbounded limit) stays an answer of its own. What an UNNAMED part means belongs
+# to the request embedding this: the zero value for a new task, the recorded or
+# stored one for a resume, an edit, a re-key or a caps set
+# (docs/superpowers/specs/2026-12-30-shared-start-parameters-design.md section 5).
+# The bits are named *_present rather than set_* because the generated getter of
+# a u1 named set_scope is SetScope() bool, which reads as a setter.
+format GrantBlock:
+    caps_present              :u1
+    scope_present             :u1   # gates scope AND overrides
+    delegate_caps_present     :u1
+    delegate_scope_present    :u1
+    spawn_depth_present       :u1
+    max_descendants_present   :u1
+    conditions_stream_present :u1   # read only with scope_present
+    reserved                  :u1
+    # Capability bits asked for. The server gives a new task
+    # caps_creator & delegate_caps_creator & caps, and refuses a bit outside
+    # what the creator may delegate.
+    if caps_present == 1:
+        caps :Capability
+    # Which tasks those bits may be used on; see TaskScope. Never
+    # inherit-the-creator: an operator is global, so an inheriting default would
+    # hand global to every task the operator spawns.
+    if scope_present == 1:
+        scope :TaskScope
+        overrides_len :u8   # per-capability scope overrides; masks pairwise disjoint
+        overrides :[overrides_len]ScopeOverride
+    # The delegation bound: the caps the task may put into the tasks IT grants
+    # to, and the most scope it may give them. Zero delegates nothing. No
+    # overrides: the bound is one ceiling for every capability.
+    if delegate_caps_present == 1:
+        delegate_caps :Capability
+    if delegate_scope_present == 1:
+        delegate_scope :TaskScope
+    # spawn_depth: how many more generations may be created below the task (it
+    # gets min(this, the creator's - 1)). max_descendants: how many records its
+    # subtree may hold, itself excluded. Both are checked against the creator and
+    # its ancestors when a task is created.
+    if spawn_depth_present == 1:
+        spawn_depth :SpawnLimit
+    if max_descendants_present == 1:
+        max_descendants :SpawnLimit
+    # A client send stream carrying the GrantConditions of the overrides marked
+    # conditioned (grant conditions C6).
+    if conditions_stream_present == 1:
+        grant_conditions_stream_id :u64
+
+# How a run is started and when it ends, for every request that starts one (or
+# stores one, a schedule). GrantBlock's rule: named or absent, and the request
+# says what absent means.
+format RunOptions:
+    kind_present          :u1
+    size_present          :u1
+    # record_set = 0: nothing is said about recording. Saying on needs
+    # record_persist; saying off needs nothing (A-D22).
+    record_set            :u1
+    record                :u1   # meaningful only with record_set == 1
+    # pty_set = 0: nothing is said about a PTY; the default is one for an
+    # interactive run and none for a oneshot (A-D33).
+    pty_set               :u1
+    pty                   :u1   # meaningful only with pty_set == 1
+    layout_present        :u1
+    deadline_present      :u1
+    quiet_present         :u1
+    blocked_present       :u1
+    queue_timeout_present :u1
+    turn_end_present      :u1
+    reserved              :u4
+    # oneshot, interactive or stream; any other value (credential, or unknown)
+    # is refused.
+    if kind_present == 1:
+        kind :TaskKind
+    # The PTY's initial size, for a run nobody is attached to. 0 in either = none.
+    if size_present == 1:
+        initial_rows :u16
+        initial_cols :u16
+    # The worktree mode and skill injection (roots-file spec D10). Naming either
+    # needs worktree_mode (D11).
+    if layout_present == 1:
+        layout :OpenLayout
+    # A background run's conditions. A present zero is an answer: queue_timeout
+    # 0 = none; quiet / blocked 0 and turn_end unset = the default.
+    if deadline_present == 1:
+        deadline_ms :u64
+    if quiet_present == 1:
+        quiet_ms :u64
+    if blocked_present == 1:
+        blocked_ms :u64
+    if queue_timeout_present == 1:
+        queue_timeout_ms :u64
+    if turn_end_present == 1:
+        turn_end :TurnEndSignal
+
 format OpenInteractiveRequest:
     repo_path_len :u16
     repo_path :[repo_path_len]u8
     selector :RunnerSelector
     extra_args :AgentArgs
-    # requested_caps is a Capability bitmask the spawning principal requests for
-    # this task. The server computes caps_child = caps_creator ∩
-    # delegate_caps_creator ∩ requested_caps, so Capability.all means
-    # "everything the creator may delegate", not the creator's full set. A zero
-    # value grants nothing.
-    requested_caps :Capability
-    # Every interactive open is a detachable session (detach on disconnect,
-    # reattach from any operator client) — the legacy kill-on-disconnect
-    # variant was removed along with its wire bit.
-    x11_enabled :u1   # 1 = client requested X11 forwarding; gates the
-                      # conditional block below. Incompatible with the -d
-                      # spawn-only mode (a live client must host the tunnel).
-    # resume only: 1 = set caps to caps_resumer ∩ requested_caps on resume; 0 = keep persisted. Ignored on create.
-    resume_caps_override :u1
-    # resume only: 1 = ask the runner to resume the agent's own conversation
-    # state in addition to reusing the harness task/worktree. The runner maps
-    # this intent to the configured agent CLI (for Claude Code, --continue).
-    resume_conversation :u1
-    # resume only: 1 = write scope onto the resumed task (attenuated); 0 =
-    # keep its persisted scope. Independent of resume_caps_override — the two
-    # halves of authority re-grant separately, same shape as SetCapsRequest's
-    # caps_present/scope_present. Ignored on create (scope always applies to
-    # a fresh task; its zero value IS the subtree default).
-    scope_present :u1
-    # Formerly event_stream :u1; kept reserved so neighbouring bits keep their
-    # positions. The task kind now travels as the enum field `kind :TaskKind`.
-    reserved :u1
-    # resume only: 1 = take every setting from the task's record. The request
-    # must carry none — no prompt, extra_args, agent_profile or ext.oneshot,
-    # and resume_caps_override, scope_present, delegate_caps_present,
-    # delegate_scope_present, spawn_depth_present and max_descendants_present
-    # all 0 — else
-    # resume_exact_mismatch (exactMismatch, server/task_handler.go). Satisfied
-    # by resume_exact or resume. kind must match the recorded kind.
-    resume_exact :u1
-    # 1 = open without attaching the requester: no client stream is created and
-    # the response carries no stream_id. 0 = the requester takes the control
-    # seat, which requires exec_control over the target.
-    detached :u1
-    # resume only: 1 = write delegate_caps / delegate_scope onto the resumed
-    # task (bounded by the resumer's own bound); 0 = keep the recorded one.
-    # Ignored on create, where both always apply and their zero is the default
-    # bound. Independent of each other and of the caps / scope bits. Its
-    # sibling delegate_scope_present lives in the byte after delegate_scope:
-    # this byte had one bit left.
-    delegate_caps_present :u1
     # resume_task_id, when all-zero, means "create a new task". When non-zero,
     # the server looks up that TaskID, validates it is in a terminal state
     # (Succeeded / Failed / Cancelled), and re-opens it under the SAME id so
@@ -3429,95 +3493,49 @@ format OpenInteractiveRequest:
     # runner default (--agent-bin).
     agent_profile_len :u8
     agent_profile :[agent_profile_len]u8
-    # scope bounds which tasks this task's capabilities may target; see
-    # TaskScope. Omitted (zero) = subtree. Never inherit-the-creator: an
-    # operator is global, so an inheriting default would hand global to every
-    # task the operator spawns.
-    scope :TaskScope
-    overrides_len :u8   # per-capability scope overrides; masks pairwise disjoint
-    overrides     :[overrides_len]ScopeOverride
-    # The delegation bound written onto the new task: the caps it may put into
-    # the tasks IT grants to, and the most scope it may give them (read as a
-    # ceiling on the ranks, and as a scope around the task for the ids it may
-    # name). Bounded by the creator's own bound. The zero values are the
-    # default bound, which delegates no bits; no overrides — the bound is one
-    # ceiling for every capability.
-    delegate_caps  :Capability
-    delegate_scope :TaskScope
-    # The spawn limits written onto the new task. spawn_depth: how many more
-    # generations may be created below it; the task gets min(this, the
-    # creator's spawn_depth - 1). max_descendants: how many records its
-    # subtree may hold, itself excluded; written as requested. Both are checked
-    # against the creator and its ancestors when a task is created.
-    spawn_depth     :SpawnLimit
-    max_descendants :SpawnLimit
-    # resume only: see delegate_caps_present.
-    delegate_scope_present :u1
-    # resume only: 1 = write spawn_depth / max_descendants onto the resumed
-    # task; 0 = keep the recorded one. Ignored on create, where both always
-    # apply and their zero is unbounded.
-    spawn_depth_present     :u1
-    max_descendants_present :u1
+    # The task's authority. A part not named is the zero value on a create and
+    # the task's recorded one on a resume.
+    grant :GrantBlock
+    # The run. A part not named: kind interactive; no size; the server's record
+    # default; the recorded PTY on a resume_exact, else the kind's default; the
+    # recorded layout, else the root's. A background open must name its deadline
+    # and a foreground one names no condition (conditions_without_background).
+    # The size is read only with detached: an attached client sends its own on
+    # its stream. With resume_exact the kind must match the recorded one.
+    run :RunOptions
+    # Every interactive open is a detachable session (detach on disconnect,
+    # reattach from any operator client) — the legacy kill-on-disconnect
+    # variant was removed along with its wire bit.
+    x11_enabled :u1   # 1 = client requested X11 forwarding; gates the
+                      # conditional block below. Incompatible with the -d
+                      # spawn-only mode (a live client must host the tunnel).
+    # resume only: 1 = ask the runner to resume the agent's own conversation
+    # state in addition to reusing the harness task/worktree. The runner maps
+    # this intent to the configured agent CLI (for Claude Code, --continue).
+    resume_conversation :u1
+    # resume only: 1 = take every setting from the task's record. The request
+    # must carry none — no prompt, extra_args, agent_profile or oneshot kind the
+    # record does not have, and no part of grant — else resume_exact_mismatch
+    # (exactMismatch, server/task_handler.go). Satisfied by resume_exact or resume.
+    resume_exact :u1
+    # 1 = open without attaching the requester: no client stream is created and
+    # the response carries no stream_id. 0 = the requester takes the control
+    # seat, which requires exec_control over the target.
+    detached :u1
     # 1 = background names the run mode; 0 = a create opens foreground and a
     # resume keeps the task's current run mode (A-D1).
     run_mode_set :u1
     background :u1          # meaningful only with run_mode_set == 1
-    conditions_present :u1  # the conditions block below is on the wire
     # 1 = the client writes a PromptBody on the send stream prompt_stream_id
     # after this request (A-D17).
     prompt_present :u1
-    # 1 = an OpenInteractiveExt byte follows the prompt block. It holds the
-    # record switch (A-D22) and six spare bits, so the next open option does
-    # not have to find room in a full bit run again.
-    ext_present :u1
+    reserved :u1
     # X11 block is on the wire ONLY when x11_enabled == 1 (no invisible bytes
     # when disabled).
     if x11_enabled == 1:
         x11 :X11Forward
-    # Present ONLY when detached == 1 (no invisible bytes otherwise): with no
-    # client stream there is nowhere else for the initial PTY size to travel.
-    # 0 in either = no initial size.
-    if detached == 1:
-        initial_rows :u16
-        initial_cols :u16
-    if conditions_present == 1:
-        conditions :BackgroundConditions
     if prompt_present == 1:
         prompt_stream_id :u64
-    if ext_present == 1:
-        ext :OpenInteractiveExt
-    # TaskKind to open: oneshot, interactive or stream; any other value
-    # (credential, or unknown) is refused kind_unsupported.
-    kind :TaskKind
-
-# OpenInteractiveExt is the open request's second flag byte (ext_present).
-format OpenInteractiveExt:
-    # record_set = 0: this open says nothing about recording and the server
-    # default applies (also on a resume: nothing is reused, A-D7). record is
-    # meaningful only with record_set == 1. Saying on needs record_persist;
-    # saying off needs nothing (A-D22).
-    record_set :u1
-    record :u1
-    # Formerly oneshot :u1; now TaskKind.oneshot on OpenInteractiveRequest.kind.
-    # Kept reserved so pty_set / pty keep their bit positions.
-    reserved_oneshot :u1
-    # pty_set = 0: the open says nothing about a PTY and the mode's default
-    # applies — a PTY for an interactive open, none for a --oneshot one; an
-    # exact resume takes the task's recorded choice. pty is meaningful only
-    # with pty_set == 1: --pty (1) or --no-pty (0) (A-D33).
-    pty_set :u1
-    pty :u1
-    # 1 = the client writes a GrantConditions body on the send stream named
-    # below, for the overrides it marked conditioned (grant conditions C6).
-    grant_conditions_present :u1
-    # 1 = layout follows: the opener's choice of worktree mode and skill
-    # injection (roots-file spec D10). Naming one needs worktree_mode (D11).
-    layout_present :u1
-    reserved :u1
-    if grant_conditions_present == 1:
-        grant_conditions_stream_id :u64
-    if layout_present == 1:
-        layout :OpenLayout
 
 # OpenLayout is an opener's choice of a task's TaskWorkMode (roots-file spec
 # D10). A *_set bit of 0 leaves that half to the default: the root's on a new
@@ -4340,8 +4358,7 @@ format TaskControlRequest:
 
 # CredentialIssueRequest creates a credential task, a child of the caller (an
 # operator's is root-level). It goes through the spawn attenuation path (D13):
-# the grant fields below are OpenInteractiveRequest's spawn grant, with the
-# same semantics, so one handler can read both. ttl_ms is required and bounded
+# its grant is read as an open's. ttl_ms is required and bounded
 # above by the server (D7); 0 is refused as ttl_invalid. name is an optional
 # label: at most 64 bytes of UTF-8 with no C0, DEL or C1 control character,
 # refused as bad_name otherwise (it reaches operators' terminals).
@@ -4350,59 +4367,30 @@ format CredentialIssueRequest:
     ttl_ms :u64
     name_len :u8
     name :[name_len]u8
-    # requested_caps: same semantics as OpenInteractiveRequest.requested_caps. The
-    # credential_issue and schedule_edit bits are refused (D14).
-    requested_caps :Capability
-    scope :TaskScope
-    overrides_len :u8   # per-capability scope overrides; masks pairwise disjoint
-    overrides     :[overrides_len]ScopeOverride
-    delegate_caps  :Capability
-    delegate_scope :TaskScope
-    spawn_depth     :SpawnLimit
-    max_descendants :SpawnLimit
-    # Appended (grant conditions C6): a client send stream carrying the
-    # GrantConditions for the overrides marked conditioned. 0 = none.
-    grant_conditions_stream_id :u64
-    # Appended (2026-12-29-users-design.md): 1 = add a user, not a credential.
-    # The operator only (user_operator_only otherwise). ttl_ms 0 = no expiry; a
-    # server from before users had one refuses any other value as ttl_invalid.
-    # name is required and follows the user rule (bad_name).
+    # A part not named is the zero value. The credential_issue and schedule_edit
+    # bits are refused (D14).
+    grant :GrantBlock
+    # 1 = add a user, not a credential (2026-12-29-users-design.md). The operator
+    # only (user_operator_only otherwise). ttl_ms 0 = no expiry. name is required
+    # and follows the user rule (bad_name).
     user :u1
-    # Appended (2026-12-29-oidc-login-design.md): 1 = the user gets no key of
-    # its own and logs in through an identity provider only; pubkey is all zero.
-    # Read only with user.
+    # 1 = the user gets no key of its own and logs in through an identity
+    # provider only (2026-12-29-oidc-login-design.md); pubkey is all zero. Read
+    # only with user.
     no_key :u1
-    reserved_user :u6
+    reserved :u6
 
 # CredentialRekeyRequest registers a new public key and expiry on an existing
 # credential task (D18); the old key stops working at once. Gated as issue (D13
-# attenuation against the recorded grant), not as resume. Each *_present bit
-# says whether the matching grant field below narrows what the task recorded;
-# with none set the recorded caps, scope and bounds are kept (resume's rule).
+# attenuation against the recorded grant), not as resume. The grant narrows what
+# the task recorded; with nothing named all of it is kept (resume's rule).
 # On a user's row it makes the user live again: the operator only. ttl_ms 0 then
 # keeps the user's expiry, and is refused (ttl_invalid) when that has passed.
 format CredentialRekeyRequest:
     task_id :TaskID
     pubkey :[32]u8
     ttl_ms :u64
-    caps_present :u1
-    scope_present :u1
-    delegate_caps_present :u1
-    delegate_scope_present :u1
-    spawn_depth_present :u1
-    max_descendants_present :u1
-    reserved :u2
-    requested_caps :Capability
-    scope :TaskScope
-    overrides_len :u8   # per-capability scope overrides; masks pairwise disjoint
-    overrides     :[overrides_len]ScopeOverride
-    delegate_caps  :Capability
-    delegate_scope :TaskScope
-    spawn_depth     :SpawnLimit
-    max_descendants :SpawnLimit
-    # Appended: as CredentialIssueRequest.grant_conditions_stream_id; read only
-    # with scope_present.
-    grant_conditions_stream_id :u64
+    grant :GrantBlock   # a part not named keeps the recorded one
 
 enum CredentialStatus:
     :u8
@@ -5242,46 +5230,20 @@ enum ScheduleGrantWrite:
 # SetCapsRequest rewrites a live task's authority. Unlike a resume-time
 # re-grant it has no terminal-state precondition: the point is to change a task
 # that is still running.
-#
-# caps_present / scope_present are presence bits, not conveniences. They are
-# named *_present rather than set_* because the generated getter for a u1
-# named set_scope is `SetScope() bool`, which reads as a setter for the
-# neighbouring scope field. caps = 0 is
-# Capability.none and scope{subtree, []} is a real scope, so neither field has
-# a spare value meaning "leave this one alone" — the same reason
-# OpenInteractiveRequest.resume_caps_override exists.
 format SetCapsRequest:
-    task_id    :TaskID
-    caps       :Capability
-    scope      :TaskScope
-    overrides_len :u8   # per-capability scope overrides; masks pairwise disjoint
-    overrides     :[overrides_len]ScopeOverride
-    caps_present  :u1   # 1 = write caps;  0 = keep the persisted bitmask
-    scope_present :u1   # 1 = write scope; 0 = keep the persisted scope
-    cascade       :u1   # 1 = also clamp every descendant to the new authority
+    task_id :TaskID
+    grant   :GrantBlock   # a part not named is left as it is; no attenuation
+                          # for the operator, who may grant any bound
+    # 1 = also clamp every descendant to the new authority. Naming either half of
+    # the delegation bound also clamps every descendant to the target's new
+    # bound; naming neither clamps caps and scope only. The spawn limits are
+    # written on the target alone, never by the cascade.
+    cascade       :u1
     keep_conns    :u1   # 1 = leave the affected tasks' connections open even on
                         # a narrowing (default: close them, so in-flight attaches
                         # and transfers die with the grant)
-    delegate_caps_present  :u1   # 1 = write delegate_caps;  0 = keep the persisted one
-    delegate_scope_present :u1   # 1 = write delegate_scope; 0 = keep the persisted one
-                                 # With cascade, either bit also clamps every
-                                 # descendant to the target's new bound; a
-                                 # cascade with neither clamps caps and scope only.
-    spawn_depth_present     :u1  # 1 = write spawn_depth on the target only;
-    max_descendants_present :u1  # 1 = write max_descendants on the target only.
-                                 # A cascade never changes either limit.
-    # The delegation bound to write (OpenInteractiveRequest.delegate_caps). No
-    # attenuation: the operator may grant any bound.
-    delegate_caps  :Capability
-    delegate_scope :TaskScope
-    # The spawn limits to write (OpenInteractiveRequest.spawn_depth).
-    spawn_depth     :SpawnLimit
-    max_descendants :SpawnLimit
-    # Appended (grant conditions C6): a client send stream carrying the
-    # GrantConditions for the overrides marked conditioned; read only with
-    # scope_present. 0 = none.
-    grant_conditions_stream_id :u64
-    # Appended: what to do about the schedule the target is bound to.
+    reserved      :u6
+    # What to do about the schedule the target is bound to.
     schedule_write :ScheduleGrantWrite
 
 format SetCapsResponse:
@@ -6644,7 +6606,7 @@ enum Capability:
     # with the request free to change its prompt, args, agent, kind, caps and
     # scope. It is NOT weaker than spawn at running commands (a new prompt or
     # the bash profile is arbitrary execution); what it withholds is a new
-    # task. A task resumed without resume_caps_override keeps its recorded
+    # task. A task resumed without naming caps keeps its recorded
     # caps, which may exceed the resumer's. Default-off, appended.
     resume         = 0x100000, "resume"
     # resume_exact authorizes the same re-queue with every setting taken from
@@ -6954,8 +6916,8 @@ format ScopeOverride:
     ids          :[ids_len]TaskID
 
 # --- Grant conditions (docs/superpowers/specs/2026-11-26-grant-conditions-and-bound-enrollment-design.md, C4-C7, C9, C14) ---
-# Named "grant" conditions on the wire because OpenInteractiveRequest's
-# conditions / conditions_present are a background run's end conditions.
+# Named "grant" conditions on the wire because a RunOptions' conditions are a
+# background run's end conditions.
 
 # ActionID names a server-defined action (C16): 16 random bytes, never a
 # counter, so a lost or restored action store cannot hand an old id to a new
@@ -8686,8 +8648,6 @@ format ScheduleID:
 
 # What create and edit carry. Every field has a presence bit so an edit changes
 # only what it names; a create needs the ones the server's checks name (S-D12).
-# The authority block is OpenInteractiveRequest's, field for field: scope_present
-# gates scope and overrides together.
 format ScheduleSpec:
     cron_present :u1
     tz_present :u1
@@ -8696,39 +8656,10 @@ format ScheduleSpec:
     agent_present :u1
     selector_present :u1
     extra_args_present :u1
-    requested_caps_present :u1
+    prompt_present :u1          # 1 = a PromptBody follows on prompt_stream_id
     resume_conversation_set :u1
     resume_conversation :u1     # meaningful only with resume_conversation_set == 1
-    # Formerly oneshot_set / oneshot :u1; now TaskKind.oneshot on kind below.
-    reserved_oneshot :u2
-    record_set :u1
-    record :u1                  # meaningful only with record_set == 1
-    pty_set :u1
-    pty :u1                     # meaningful only with pty_set == 1
-    scope_present :u1           # gates scope AND overrides
-    delegate_caps_present :u1
-    delegate_scope_present :u1
-    spawn_depth_present :u1
-    max_descendants_present :u1
-    # The run's conditions, one presence bit each so an edit overlays only what
-    # it names (a present zero is an answer: queue_timeout 0 = none; quiet or
-    # blocked 0 = the default; turn_end unset = any; deadline 0 is refused).
-    deadline_present :u1
-    quiet_present :u1
-    blocked_present :u1
-    queue_timeout_present :u1
-    turn_end_present :u1
-    prompt_present :u1          # 1 = a PromptBody follows on prompt_stream_id
-    size_present :u1            # 1 = initial_rows / initial_cols below (0 in either = none)
-    # 1 = kind below. The task kind each firing creates or resumes the task as:
-    # oneshot, interactive or stream; any other value is refused
-    # kind_unsupported. Absent on a create = interactive; absent on an edit =
-    # unchanged.
-    kind_present :u1
-    # 1 = layout follows grant_conditions_stream_id: the worktree mode and
-    # skill injection of the task this schedule fires (roots-file spec D10).
-    layout_present :u1
-    reserved :u2
+    reserved :u6
     if cron_present == 1:
         cron_len :u16
         cron :[cron_len]u8
@@ -8747,43 +8678,14 @@ format ScheduleSpec:
         selector :RunnerSelector
     if extra_args_present == 1:
         extra_args :AgentArgs
-    if requested_caps_present == 1:
-        requested_caps :Capability
-    if scope_present == 1:
-        scope :TaskScope
-        overrides_len :u8
-        overrides :[overrides_len]ScopeOverride
-    if delegate_caps_present == 1:
-        delegate_caps :Capability
-    if delegate_scope_present == 1:
-        delegate_scope :TaskScope
-    if spawn_depth_present == 1:
-        spawn_depth :SpawnLimit
-    if max_descendants_present == 1:
-        max_descendants :SpawnLimit
-    if deadline_present == 1:
-        deadline_ms :u64
-    if quiet_present == 1:
-        quiet_ms :u64
-    if blocked_present == 1:
-        blocked_ms :u64
-    if queue_timeout_present == 1:
-        queue_timeout_ms :u64
-    if turn_end_present == 1:
-        turn_end :TurnEndSignal
     if prompt_present == 1:
         prompt_stream_id :u64
-    if size_present == 1:
-        initial_rows :u16
-        initial_cols :u16
-    if kind_present == 1:
-        kind :TaskKind
-    # Appended (grant conditions C6): a client send stream carrying the
-    # GrantConditions for the overrides marked conditioned; read only with
-    # scope_present. 0 = none.
-    grant_conditions_stream_id :u64
-    if layout_present == 1:
-        layout :OpenLayout
+    # A part not named: on an edit, the stored one; on a create, the zero value,
+    # or with task_present the bound task's recorded one.
+    grant :GrantBlock
+    # A part not named: on an edit, the stored one; on a create, as a background
+    # open's. deadline 0 is refused.
+    run :RunOptions
 
 format ScheduleCreateRequest:
     spec :ScheduleSpec
@@ -9126,8 +9028,7 @@ format IssueProposeRequest:
 
 # decide: which approach (an index into the issue's proposals), the run's
 # deadline and runner, and the authority the started task holds, computed with
-# the decider as granter. The authority block is ScheduleSpec's, field for
-# field (scope_present gates scope and overrides together). body_stream_id is an
+# the decider as granter. body_stream_id is an
 # IssueBody whose text is the operator's own words; 0 = none. At least one of
 # proposal and a text is required. drop = 1 answers "do not do this": no task is
 # started, the issue closes as `dropped`, and the text (required, the reason) is
@@ -9147,13 +9048,6 @@ format IssueDecideRequest:
     id :IssueID
     proposal_present :u1
     selector_present :u1
-    deadline_present :u1
-    requested_caps_present :u1
-    scope_present :u1
-    delegate_caps_present :u1
-    delegate_scope_present :u1
-    spawn_depth_present :u1
-    max_descendants_present :u1
     # seen_present: the decider names the edited_at (unix ns) of the issue as they
     # read it; the server refuses with `changed` when the issue was edited since.
     seen_present :u1
@@ -9165,82 +9059,29 @@ format IssueDecideRequest:
     deliver_present :u1
     agent_present :u1
     agent_args_present :u1
+    reserved :u7
     if proposal_present == 1:
         proposal :u8
     if selector_present == 1:
         selector :RunnerSelector
-    if deadline_present == 1:
-        deadline_ms :u64
-    if requested_caps_present == 1:
-        requested_caps :Capability
-    if scope_present == 1:
-        scope :TaskScope
-        overrides_len :u8
-        overrides :[overrides_len]ScopeOverride
-    if delegate_caps_present == 1:
-        delegate_caps :Capability
-    if delegate_scope_present == 1:
-        delegate_scope :TaskScope
-    if spawn_depth_present == 1:
-        spawn_depth :SpawnLimit
-    if max_descendants_present == 1:
-        max_descendants :SpawnLimit
-    # A client send stream carrying the GrantConditions for the overrides marked
-    # conditioned; read only with scope_present. 0 = none.
-    grant_conditions_stream_id :u64
-    body_stream_id :u64
-    # Last, so a reader of the older layout stops before it (the bit above was reserved).
     if seen_present == 1:
         seen_edited_at :u64
-    # After seen_edited_at for the same reason.
     if task_present == 1:
         task_id :TaskID
-    # After task_id for the same reason.
     if deliver_present == 1:
         deliver :IssueDeliver
-    # After deliver for the same reason.
     if agent_present == 1:
         agent_profile_len :u8
         agent_profile :[agent_profile_len]u8
     if agent_args_present == 1:
         agent_args :AgentArgs
-    # The rest of `session new`'s background options (issue tracker spec,
-    # Amendment 14), each present only when named, read as ScheduleSpec's are:
-    # absent quiet / blocked / turn_end are a background open's defaults (5m,
-    # 5m, any; lifecycle for a stream session), and a present 0 is the same
-    # default; absent queue_timeout is the decision's 1h, a present 0 is none;
-    # kind is oneshot, interactive (absent) or stream; size absent = no size
-    # (the clients send the 40x120 default); record_set 0 = the server's
-    # default, record 1 needs record_persist; pty_set 0 = the kind's default;
-    # layout needs worktree_mode. A drop takes none of them. These two bytes
-    # have no presence bit of their own: every decide request carries them.
-    quiet_present :u1
-    blocked_present :u1
-    queue_timeout_present :u1
-    turn_end_present :u1
-    kind_present :u1
-    size_present :u1
-    record_set :u1
-    record :u1
-    pty_set :u1
-    pty :u1
-    layout_present :u1
-    reserved :u5
-    if quiet_present == 1:
-        quiet_ms :u64
-    if blocked_present == 1:
-        blocked_ms :u64
-    if queue_timeout_present == 1:
-        queue_timeout_ms :u64
-    if turn_end_present == 1:
-        turn_end :TurnEndSignal
-    if kind_present == 1:
-        kind :TaskKind
-    if size_present == 1:
-        initial_rows :u16
-        initial_cols :u16
-    if layout_present == 1:
-        layout :OpenLayout
+    body_stream_id :u64
+    # A part not named is the zero value, over an ended task too, except the two
+    # spawn limits, which a resumed task keeps. A drop names none.
+    grant :GrantBlock
+    # A part not named is a background open's default, except deadline and
+    # queue_timeout: the decision's 1h. A drop names none.
+    run :RunOptions
 
 # close, reopen, rm and show.
 format IssueIDRequest:
@@ -9467,7 +9308,7 @@ format CapsRequestDecideRequest:
 # task's scope: the task's base, ids and its own overrides stay, and an
 # override whose mask meets one of those is refused (`caps set` rewrites a
 # task's overrides). grant_conditions are the bodies of the overrides marked
-# conditioned, as SetCapsRequest's grant_conditions_stream_id carries them.
+# conditioned, as a GrantBlock's grant_conditions_stream_id carries them.
 # Streamed because the ids make it caller-sized: at most CapsApproveScopeMax
 # bytes (caps_request_limits.go).
 format CapsApproveScope:

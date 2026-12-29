@@ -14,12 +14,11 @@ func TestSessionOptsCarryBound(t *testing.T) {
 	scope := protocol.TaskScope{Base: protocol.ScopeBase_None}
 	scope.SetExcludeSelf(true)
 	opts := SessionOpts{
-		DelegateCaps: protocol.Capability_FileRead, DelegateScope: scope,
-		DelegateCapsPresent: true, DelegateScopePresent: true,
+		GrantOpts: GrantOpts{DelegateCaps: new(protocol.Capability_FileRead), DelegateScope: &scope},
 	}
 	oi := buildOpenInteractiveRequest("/r", opts)
-	if oi.DelegateCaps != protocol.Capability_FileRead || oi.DelegateScope.Base != protocol.ScopeBase_None ||
-		!oi.DelegateScope.ExcludeSelf() || !oi.DelegateCapsPresent() || !oi.DelegateScopePresent() {
+	if *oi.Grant.DelegateCaps() != protocol.Capability_FileRead || oi.Grant.DelegateScope().Base != protocol.ScopeBase_None ||
+		!oi.Grant.DelegateScope().ExcludeSelf() || !oi.Grant.DelegateCapsPresent() || !oi.Grant.DelegateScopePresent() {
 		t.Errorf("buildOpenInteractiveRequest lost the bound: %+v", oi)
 	}
 }

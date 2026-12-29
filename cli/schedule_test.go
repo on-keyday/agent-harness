@@ -380,14 +380,11 @@ func TestScheduleEditBoolsNeedPresence(t *testing.T) {
 		t.Fatal(err)
 	}
 	var want protocol.ScheduleSpec
-	want.SetKindPresent(true)
-	want.SetKind(protocol.TaskKind_Interactive)
+	want.Run.PutKind(protocol.TaskKind_Interactive)
 	want.SetResumeConversationSet(true)
 	want.SetResumeConversation(false)
-	want.SetRecordSet(true)
-	want.SetRecord(false)
-	want.SetPtySet(true)
-	want.SetPty(true)
+	want.Run.PutRecord(false)
+	want.Run.PutPty(true)
 	if got := specBytes(t, buildScheduleSpec(o, 0)); !bytes.Equal(got, specBytes(t, want)) {
 		t.Fatalf("spec %x, want %x", got, specBytes(t, want))
 	}
@@ -409,7 +406,7 @@ func TestScheduleEditRowsColsGoTogether(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := buildScheduleSpec(o, 0)
-	if !s.SizePresent() || *s.InitialRows() != 40 || *s.InitialCols() != 120 {
+	if !s.Run.SizePresent() || *s.Run.InitialRows() != 40 || *s.Run.InitialCols() != 120 {
 		t.Fatalf("an explicit 40x120 (the defaults) must still be sent on an edit: %+v", s)
 	}
 }
@@ -435,29 +432,29 @@ func TestScheduleNewSpec(t *testing.T) {
 	if !s.PromptPresent() || *s.PromptStreamId() != 77 {
 		t.Errorf("the prompt rides stream 77")
 	}
-	if !s.RequestedCapsPresent() || *s.RequestedCaps() != protocol.Capability_Spawn {
+	if !s.Grant.CapsPresent() || *s.Grant.Caps() != protocol.Capability_Spawn {
 		t.Errorf("caps")
 	}
-	if !s.ScopePresent() || s.Overrides() == nil || len(*s.Overrides()) != 1 {
+	if !s.Grant.ScopePresent() || s.Grant.Overrides() == nil || len(*s.Grant.Overrides()) != 1 {
 		t.Errorf("--scope-for must reach the spec with the scope presence bit")
 	}
-	if !s.DeadlinePresent() || *s.DeadlineMs() != 30*60*1000 || !s.TurnEndPresent() || *s.TurnEnd() != protocol.TurnEndSignal_Quiet {
+	if !s.Run.DeadlinePresent() || *s.Run.DeadlineMs() != 30*60*1000 || !s.Run.TurnEndPresent() || *s.Run.TurnEnd() != protocol.TurnEndSignal_Quiet {
 		t.Errorf("conditions: deadline/turn_end")
 	}
-	if s.QuietPresent() || s.BlockedPresent() || s.QueueTimeoutPresent() {
+	if s.Run.QuietPresent() || s.Run.BlockedPresent() || s.Run.QueueTimeoutPresent() {
 		t.Errorf("unnamed conditions are present")
 	}
-	if !s.KindPresent() || s.Kind() == nil || *s.Kind() != protocol.TaskKind_Oneshot || !s.PtySet() || s.Pty() || !s.RecordSet() || !s.Record() {
+	if !s.Run.KindPresent() || s.Run.Kind() == nil || *s.Run.Kind() != protocol.TaskKind_Oneshot || !s.Run.PtySet() || s.Run.Pty() || !s.Run.RecordSet() || !s.Run.Record() {
 		t.Errorf("run flags")
 	}
-	if !s.SizePresent() || *s.InitialRows() != 40 || *s.InitialCols() != 120 {
+	if !s.Run.SizePresent() || *s.Run.InitialRows() != 40 || *s.Run.InitialCols() != 120 {
 		t.Errorf("a create sends the background open's 40x120")
 	}
 	if !s.ExtraArgsPresent() || len(s.ExtraArgs().AsStrings()) != 1 || !s.SelectorPresent() {
 		t.Errorf("extra args / selector")
 	}
 	// What was not named is not present (a create too: the server defaults it).
-	if s.ResumeConversationSet() || s.DelegateCapsPresent() || s.DelegateScopePresent() || s.SpawnDepthPresent() || s.MaxDescendantsPresent() {
+	if s.ResumeConversationSet() || s.Grant.DelegateCapsPresent() || s.Grant.DelegateScopePresent() || s.Grant.SpawnDepthPresent() || s.Grant.MaxDescendantsPresent() {
 		t.Errorf("unnamed fields are present: %+v", s)
 	}
 }
@@ -694,31 +691,25 @@ func editSpec(t *testing.T, args string) protocol.ScheduleSpec {
 // duration read as "not named"), and with --deadline it kept the stored value.
 func TestScheduleEditExplicitZeroConditions(t *testing.T) {
 	var want protocol.ScheduleSpec
-	want.SetQueueTimeoutPresent(true)
-	want.SetQueueTimeoutMs(0)
+	want.Run.PutQueueTimeoutMs(0)
 	if got := editSpec(t, "--queue-timeout 0"); !bytes.Equal(specBytes(t, got), specBytes(t, want)) {
 		t.Fatalf("--queue-timeout 0: %x, want only queue_timeout_present=0: %x", specBytes(t, got), specBytes(t, want))
 	}
 	want = protocol.ScheduleSpec{}
-	want.SetDeadlinePresent(true)
-	want.SetDeadlineMs(3600000)
-	want.SetQueueTimeoutPresent(true)
-	want.SetQueueTimeoutMs(0)
+	want.Run.PutDeadlineMs(3600000)
+	want.Run.PutQueueTimeoutMs(0)
 	if got := editSpec(t, "--deadline 1h --queue-timeout 0"); !bytes.Equal(specBytes(t, got), specBytes(t, want)) {
 		t.Fatalf("--deadline 1h --queue-timeout 0: %x, want %x", specBytes(t, got), specBytes(t, want))
 	}
 	want = protocol.ScheduleSpec{}
-	want.SetQuietPresent(true)
-	want.SetQuietMs(0)
-	want.SetBlockedPresent(true)
-	want.SetBlockedMs(0)
+	want.Run.PutQuietMs(0)
+	want.Run.PutBlockedMs(0)
 	if got := editSpec(t, "--quiet 0 --blocked 0"); !bytes.Equal(specBytes(t, got), specBytes(t, want)) {
 		t.Fatalf("--quiet 0 --blocked 0: %x, want %x", specBytes(t, got), specBytes(t, want))
 	}
 	// Naming only --quiet names only quiet.
 	want = protocol.ScheduleSpec{}
-	want.SetQuietPresent(true)
-	want.SetQuietMs(180000)
+	want.Run.PutQuietMs(180000)
 	if got := editSpec(t, "--quiet 3m"); !bytes.Equal(specBytes(t, got), specBytes(t, want)) {
 		t.Fatalf("--quiet 3m: %x, want %x", specBytes(t, got), specBytes(t, want))
 	}
@@ -727,8 +718,7 @@ func TestScheduleEditExplicitZeroConditions(t *testing.T) {
 func TestScheduleEditTurnEndDefault(t *testing.T) {
 	for _, arg := range []string{"--turn-end default", "--turn-end="} {
 		var want protocol.ScheduleSpec
-		want.SetTurnEndPresent(true)
-		want.SetTurnEnd(protocol.TurnEndSignal_Unset)
+		want.Run.PutTurnEnd(protocol.TurnEndSignal_Unset)
 		if got := editSpec(t, arg); !bytes.Equal(specBytes(t, got), specBytes(t, want)) {
 			t.Errorf("%s: %x, want turn_end present unset: %x", arg, specBytes(t, got), specBytes(t, want))
 		}
@@ -912,10 +902,10 @@ func TestScheduleStreamFlag(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := buildScheduleSpec(o, 0)
-		if !s.KindPresent() {
+		if !s.Run.KindPresent() {
 			return nil
 		}
-		return s.Kind()
+		return s.Run.Kind()
 	}
 	if k := kindOf("new --cron @daily --repo /r --agent claude --prompt p --deadline 30m --stream"); k == nil || *k != protocol.TaskKind_Stream {
 		t.Errorf("new --stream: %v", k)
@@ -1012,14 +1002,14 @@ func TestScheduleLayoutFlags(t *testing.T) {
 	}
 	sv := buildScheduleSpec(o, 0)
 	s := &sv
-	if l := s.Layout(); !s.LayoutPresent() || l == nil || !l.WorktreeSet() || l.Worktree() || !l.InjectSet() || !l.Inject() {
-		t.Fatalf("layout %+v present %v", l, s.LayoutPresent())
+	if l := s.Run.Layout(); !s.Run.LayoutPresent() || l == nil || !l.WorktreeSet() || l.Worktree() || !l.InjectSet() || !l.Inject() {
+		t.Fatalf("layout %+v present %v", l, s.Run.LayoutPresent())
 	}
 	if got := scheduleChangeList(o); !strings.Contains(got, "worktree") || !strings.Contains(got, "inject") {
 		t.Fatalf("change list %q", got)
 	}
 	o2, _ := ScheduleSpecOptsFromAction(parseScheduleLine(t, "edit "+schedHexID+" --pty"))
-	if s2 := buildScheduleSpec(o2, 0); s2.LayoutPresent() {
+	if s2 := buildScheduleSpec(o2, 0); s2.Run.LayoutPresent() {
 		t.Fatal("no layout named, yet the spec carries one")
 	}
 }

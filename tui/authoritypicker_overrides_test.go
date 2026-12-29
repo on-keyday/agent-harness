@@ -666,7 +666,7 @@ func TestSetCapsResultShowsTheWarning(t *testing.T) {
 	for _, warn := range []string{"warn=agents_unbound:resume", ""} {
 		a := New(Config{})
 		caps := protocol.Capability_Spawn
-		m, _ := a.Update(SetCapsResultMsg{Opts: cli.SetCapsOpts{TaskID: strings.Repeat("ab", 16), Caps: &caps}, Warn: warn})
+		m, _ := a.Update(SetCapsResultMsg{Opts: cli.SetCapsOpts{TaskID: strings.Repeat("ab", 16), GrantOpts: cli.GrantOpts{Caps: &caps}}, Warn: warn})
 		got := m.(*App).cmdresult.View()
 		if !strings.Contains(got, "caps set abababab: caps=spawn") || strings.Contains(got, "agents_unbound:resume") != (warn != "") {
 			t.Errorf("warn %q:\n%s", warn, got)

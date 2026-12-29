@@ -26,25 +26,22 @@ func sameScope(a, b TaskScope) bool {
 func TestDelegationWireRoundTrip(t *testing.T) {
 	t.Run("OpenInteractiveRequest", func(t *testing.T) {
 		var in OpenInteractiveRequest
-		in.DelegateCaps = Capability_Cancel
-		in.DelegateScope = delegScope()
-		in.SetDelegateCapsPresent(true)
-		in.SetDelegateScopePresent(true)
+		in.Grant.PutDelegateCaps(Capability_Cancel)
+		in.Grant.PutDelegateScope(delegScope())
 		in.SetX11Enabled(true)
 		x11 := X11Forward{Display: 10}
 		x11.SetCookie([]uint8{1, 2, 3})
 		in.SetX11(x11)
 		in.SetDetached(true)
-		in.SetInitialRows(24)
-		in.SetInitialCols(80)
+		in.Run.PutSize(24, 80)
 		var got OpenInteractiveRequest
 		if err := got.DecodeExact(in.MustAppend(nil)); err != nil {
 			t.Fatal(err)
 		}
-		if got.DelegateCaps != Capability_Cancel || !sameScope(got.DelegateScope, in.DelegateScope) ||
-			!got.DelegateCapsPresent() || !got.DelegateScopePresent() ||
+		if *got.Grant.DelegateCaps() != Capability_Cancel || !sameScope(*got.Grant.DelegateScope(), *in.Grant.DelegateScope()) ||
+			!got.Grant.DelegateCapsPresent() || !got.Grant.DelegateScopePresent() ||
 			got.X11() == nil || got.X11().Display != 10 || len(got.X11().Cookie) != 3 ||
-			got.InitialRows() == nil || *got.InitialRows() != 24 || *got.InitialCols() != 80 {
+			got.Run.InitialRows() == nil || *got.Run.InitialRows() != 24 || *got.Run.InitialCols() != 80 {
 			t.Errorf("round trip = %+v", got)
 		}
 	})
@@ -65,17 +62,15 @@ func TestDelegationWireRoundTrip(t *testing.T) {
 	})
 	t.Run("SetCapsRequest", func(t *testing.T) {
 		var in SetCapsRequest
-		in.DelegateCaps = Capability_FileRead
-		in.DelegateScope = delegScope()
-		in.SetDelegateCapsPresent(true)
-		in.SetDelegateScopePresent(true)
+		in.Grant.PutDelegateCaps(Capability_FileRead)
+		in.Grant.PutDelegateScope(delegScope())
 		in.SetCascade(true)
 		var got SetCapsRequest
 		if err := got.DecodeExact(in.MustAppend(nil)); err != nil {
 			t.Fatal(err)
 		}
-		if got.DelegateCaps != Capability_FileRead || !sameScope(got.DelegateScope, in.DelegateScope) ||
-			!got.DelegateCapsPresent() || !got.DelegateScopePresent() || !got.Cascade() {
+		if *got.Grant.DelegateCaps() != Capability_FileRead || !sameScope(*got.Grant.DelegateScope(), *in.Grant.DelegateScope()) ||
+			!got.Grant.DelegateCapsPresent() || !got.Grant.DelegateScopePresent() || !got.Cascade() {
 			t.Errorf("round trip = %+v", got)
 		}
 	})

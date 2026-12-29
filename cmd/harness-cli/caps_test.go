@@ -51,11 +51,11 @@ func TestCapsPresenceIsSeparateFromItsValue(t *testing.T) {
 	// And a resume is where the difference is spent: only a typed --caps
 	// re-grants, which spawnOpts reads off exactly this bit.
 	resumed := parse(t, "--resume", id, "--caps", "none")
-	if o, _ := spawnOpts(resumed); !o.ResumeCapsOverride {
+	if o, _ := spawnOpts(resumed); o.Caps == nil || *o.Caps != protocol.Capability_None {
 		t.Error("--resume with a typed --caps must re-grant that mask")
 	}
 	kept := parse(t, "--resume", id)
-	if o, _ := spawnOpts(kept); o.ResumeCapsOverride {
+	if o, _ := spawnOpts(kept); o.Caps != nil {
 		t.Error("--resume without --caps must keep the task's persisted caps")
 	}
 }

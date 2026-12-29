@@ -130,18 +130,13 @@ func wantPorts(t *testing.T, what string, c *authority.Condition) {
 
 func openWith(t *testing.T, h *TaskHandler, fc *fakeConn, b gcBody, oi *protocol.OpenInteractiveRequest, prompt string) protocol.OpenInteractiveResponse {
 	t.Helper()
-	oi.SetScopePresent(true)
-	oi.SetOverrides(gcOverrides(b.mask))
+	oi.Grant.PutScope(protocol.TaskScope{}, gcOverrides(b.mask))
 	if prompt != "" {
 		oi.SetPromptPresent(true)
 		oi.SetPromptStreamId(gcPromptStream)
 	}
 	if b.stream != nil {
-		var ext protocol.OpenInteractiveExt
-		ext.SetGrantConditionsPresent(true)
-		ext.SetGrantConditionsStreamId(gcCondStream)
-		oi.SetExtPresent(true)
-		oi.SetExt(ext)
+		oi.Grant.PutConditionsStream(gcCondStream)
 	}
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: 1}}
 	req.SetOpenInteractive(*oi)
@@ -178,7 +173,9 @@ func TestGrantConditionsIntakeOpen(t *testing.T) {
 					resumed = endedBG(t, h, protocol.TaskKind_Interactive)
 					oi, prompt = resumeReq(resumed, bgOpen("")), "again"
 				}
-				oi.RequestedCaps = protocol.Capability_ForwardLocal | protocol.Capability_ExecRun
+				if resumed == "" {
+					oi.Grant.PutCaps(protocol.Capability_ForwardLocal | protocol.Capability_ExecRun)
+				}
 				fc := gcOpConn(h, 9720)
 				r := openWith(t, h, fc, b, oi, prompt)
 				if b.ok {
@@ -210,9 +207,9 @@ func TestGrantConditionsIntakeOpen(t *testing.T) {
 func credentialIssueWith(t *testing.T, h *TaskHandler, fc *fakeConn, b gcBody) protocol.CredentialResponse {
 	t.Helper()
 	_, pub := newCredentialKey(t)
-	ci := protocol.CredentialIssueRequest{Pubkey: pub, TtlMs: 3600000, RequestedCaps: protocol.Capability_ForwardLocal | protocol.Capability_ExecRun,
-		GrantConditionsStreamId: b.streamID()}
-	ci.SetOverrides(gcOverrides(b.mask))
+	ci := protocol.CredentialIssueRequest{Pubkey: pub, TtlMs: 3600000, Grant: condStream(b.streamID())}
+	ci.Grant.PutCaps(protocol.Capability_ForwardLocal | protocol.Capability_ExecRun)
+	ci.Grant.PutScope(protocol.TaskScope{}, gcOverrides(b.mask))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialIssue, RequestId: 1}}
 	req.SetCredentialIssue(ci)
 	h.Handle(b.conn(fc, ""), encodeTaskControlRequest(t, req))
@@ -254,9 +251,8 @@ func TestGrantConditionsIntakeCredential(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, pub := newCredentialKey(t)
-			cr := protocol.CredentialRekeyRequest{TaskId: hexToTaskID(t, id), Pubkey: pub, TtlMs: 3600000, GrantConditionsStreamId: b.streamID()}
-			cr.SetScopePresent(true)
-			cr.SetOverrides(gcOverrides(b.mask))
+			cr := protocol.CredentialRekeyRequest{TaskId: hexToTaskID(t, id), Pubkey: pub, TtlMs: 3600000, Grant: condStream(b.streamID())}
+			cr.Grant.PutScope(protocol.TaskScope{}, gcOverrides(b.mask))
 			req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialRekey, RequestId: 1}}
 			req.SetCredentialRekey(cr)
 			fc := gcOpConn(h, 9722)
@@ -286,9 +282,8 @@ func TestGrantConditionsIntakeCredential(t *testing.T) {
 
 func setCapsWith(t *testing.T, h *TaskHandler, conn ConnHandle, fc *fakeConn, target string, b gcBody) protocol.SetCapsResponse {
 	t.Helper()
-	sc := protocol.SetCapsRequest{TaskId: hexToTaskID(t, target), GrantConditionsStreamId: b.streamID()}
-	sc.SetScopePresent(true)
-	sc.SetOverrides(gcOverrides(b.mask))
+	sc := protocol.SetCapsRequest{TaskId: hexToTaskID(t, target), Grant: condStream(b.streamID())}
+	sc.Grant.PutScope(protocol.TaskScope{}, gcOverrides(b.mask))
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_SetCaps, RequestId: 1}}
 	req.SetSetCaps(sc)
 	h.Handle(conn, encodeTaskControlRequest(t, req))
@@ -338,12 +333,9 @@ func TestGrantConditionsIntakeSetCaps(t *testing.T) {
 }
 
 func scheduleSpecWith(b gcBody, sp *protocol.ScheduleSpec) *protocol.ScheduleSpec {
-	sp.SetRequestedCapsPresent(true)
-	sp.SetRequestedCaps(protocol.Capability_ForwardLocal | protocol.Capability_ExecRun)
-	sp.SetScopePresent(true)
-	sp.SetScope(protocol.TaskScope{})
-	sp.SetOverrides(gcOverrides(b.mask))
-	sp.GrantConditionsStreamId = b.streamID()
+	sp.Grant.PutCaps(protocol.Capability_ForwardLocal | protocol.Capability_ExecRun)
+	sp.Grant.PutScope(protocol.TaskScope{}, gcOverrides(b.mask))
+	sp.Grant.PutConditionsStream(b.streamID())
 	return sp
 }
 
@@ -422,7 +414,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 		fc := gcOpConn(h, 9730)
 		caller(t, h, fc)
 		oi := bgOpen("claude")
-		oi.RequestedCaps = protocol.Capability_ForwardLocal
+		oi.Grant.PutCaps(protocol.Capability_ForwardLocal)
 		if r := openWith(t, h, fc, wide, oi, "p"); r.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted || !strings.Contains(string(r.ErrorMsg), "wider") {
 			t.Fatalf("status %v (%s), want scope_not_permitted", r.Status, r.ErrorMsg)
 		}
@@ -452,7 +444,7 @@ func TestGrantConditionWiderThanCallerRefused(t *testing.T) {
 		caller(t, e.h, fc)
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_ScheduleCreate, RequestId: 1}}
 		sp := scheduleSpecWith(wide, createSpec())
-		sp.SetRequestedCaps(protocol.Capability_ForwardLocal)
+		sp.Grant.PutCaps(protocol.Capability_ForwardLocal)
 		sp.SetPromptPresent(true)
 		sp.SetPromptStreamId(gcPromptStream)
 		req.SetScheduleCreate(protocol.ScheduleCreateRequest{Spec: *sp})

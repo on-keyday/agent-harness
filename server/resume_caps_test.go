@@ -50,15 +50,14 @@ func (f *resumeFixture) terminalTask(t *testing.T, child bool) string {
 func (f *resumeFixture) open(t *testing.T, resume string, exact bool) protocol.TaskControlResponse {
 	t.Helper()
 	f.reqID++
-	oi := protocol.OpenInteractiveRequest{Kind: protocol.TaskKind_Interactive}
+	oi := protocol.OpenInteractiveRequest{}
 	oi.SetRepoPath([]byte("/r"))
 	if resume != "" {
 		oi.ResumeTaskId = hexToTaskID(t, resume)
 	}
 	oi.SetResumeExact(exact)
 	oi.SetDetached(true)
-	oi.SetInitialRows(0) // the size block exists under detached; 0 = no size
-	oi.SetInitialCols(0)
+	oi.Run.PutSize(0, 0) // the size block exists under detached; 0 = no size
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_OpenInteractive, RequestId: f.reqID}}
 	req.SetOpenInteractive(oi)
 	f.h.Handle(f.conn, encodeTaskControlRequest(t, req))

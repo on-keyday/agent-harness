@@ -631,17 +631,13 @@ func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
 	}
 	au := m.auth
 	o := cli.IssueOpts{
-		Text:            strings.TrimSpace(m.value(issueLblText)),
-		SeenEditedAt:    m.seen,
-		Caps:            &au.Caps,
-		ScopePresent:    true,
-		Scope:           au.Scope,
-		Overrides:       au.Overrides,
-		GrantConditions: au.GrantConditions,
-		DelegateCaps:    &au.DelegateCaps,
-		DelegateScope:   &au.DelegateScope,
-		SpawnDepth:      &au.SpawnDepth,
-		MaxDescendants:  &au.MaxDescendants,
+		Text:         strings.TrimSpace(m.value(issueLblText)),
+		SeenEditedAt: m.seen,
+		GrantOpts: cli.GrantOpts{
+			Caps: &au.Caps, Scope: &au.Scope, Overrides: au.Overrides, GrantConditions: au.GrantConditions,
+			DelegateCaps: &au.DelegateCaps, DelegateScope: &au.DelegateScope,
+			SpawnDepth: &au.SpawnDepth, MaxDescendants: &au.MaxDescendants,
+		},
 	}
 	deliver := m.deliver
 	o.Deliver = &deliver
@@ -650,7 +646,9 @@ func (m *IssueFormModel) DecideOpts() cli.IssueOpts {
 	if m.pick >= 0 {
 		o.Proposal, o.ProposalPresent = m.pick, true
 	}
-	o.Deadline, _ = m.deadline()
+	if d, _ := m.deadline(); d > 0 {
+		o.Deadline = &d
+	}
 	if t, ok, _ := m.taskMatch(); ok {
 		o.Task, o.ResumeConversation = fmt.Sprintf("%x", t.Id.Id[:]), m.conv
 	}

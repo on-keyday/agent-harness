@@ -7,18 +7,17 @@ import "testing"
 // no_pty, so an older server's zero means a PTY as before; TaskInfo and
 // TaskStatusEvent report it the same way round.
 func TestPtyBitsRoundTrip(t *testing.T) {
-	var ext OpenInteractiveExt
-	ext.SetPtySet(true)
-	var extOut OpenInteractiveExt
-	if err := extOut.DecodeExact(ext.MustAppend(nil)); err != nil {
+	var run, runOut RunOptions
+	run.PutPty(false)
+	if err := runOut.DecodeExact(run.MustAppend(nil)); err != nil {
 		t.Fatal(err)
 	}
-	if !extOut.PtySet() || extOut.Pty() || extOut.RecordSet() {
-		t.Fatalf("ext bits: pty_set=%v pty=%v record_set=%v", extOut.PtySet(), extOut.Pty(), extOut.RecordSet())
+	if !runOut.PtySet() || runOut.Pty() || runOut.RecordSet() {
+		t.Fatalf("run bits: pty_set=%v pty=%v record_set=%v", runOut.PtySet(), runOut.Pty(), runOut.RecordSet())
 	}
-	ext.SetPty(true)
-	if err := extOut.DecodeExact(ext.MustAppend(nil)); err != nil || !extOut.Pty() {
-		t.Fatalf("ext pty=%v err=%v", extOut.Pty(), err)
+	run.PutPty(true)
+	if err := runOut.DecodeExact(run.MustAppend(nil)); err != nil || !runOut.Pty() {
+		t.Fatalf("run pty=%v err=%v", runOut.Pty(), err)
 	}
 
 	var oe OpenExecRunnerRequest

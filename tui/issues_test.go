@@ -273,8 +273,8 @@ func TestIssueDecideFormSubmitsProposalAndText(t *testing.T) {
 	if o.Text != "and add a test" {
 		t.Errorf("text = %q", o.Text)
 	}
-	if o.Deadline != time.Hour {
-		t.Errorf("deadline = %s, want 1h", o.Deadline)
+	if o.Deadline == nil || *o.Deadline != time.Hour {
+		t.Errorf("deadline = %v, want 1h", o.Deadline)
 	}
 	if o.Caps == nil || *o.Caps != protocol.Capability_Spawn {
 		t.Errorf("caps = %v, want the form's authority", o.Caps)

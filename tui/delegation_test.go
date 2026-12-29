@@ -22,16 +22,16 @@ func TestSpawnCarriesSessionDefaultBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := a.spawnAuthority(act.(verb.SpawnAction), 0).opts(sessionRequest{})
-	if opts.DelegateCaps != protocol.Capability_FileRead || opts.DelegateScope.Base != protocol.ScopeBase_None {
-		t.Errorf("fresh spawn bound = %v / %v, want the session default", opts.DelegateCaps, opts.DelegateScope.Base)
+	if *opts.DelegateCaps != protocol.Capability_FileRead || opts.DelegateScope.Base != protocol.ScopeBase_None {
+		t.Errorf("fresh spawn bound = %v / %v, want the session default", *opts.DelegateCaps, opts.DelegateScope.Base)
 	}
 
 	act, err = ParseCommand(`session new --delegate-caps cancel`, "/cwd")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts := a.spawnAuthority(act.(verb.SpawnAction), 0).opts(sessionRequest{}); opts.DelegateCaps != protocol.Capability_Cancel {
-		t.Errorf("typed --delegate-caps = %v, want cancel over the default", opts.DelegateCaps)
+	if opts := a.spawnAuthority(act.(verb.SpawnAction), 0).opts(sessionRequest{}); *opts.DelegateCaps != protocol.Capability_Cancel {
+		t.Errorf("typed --delegate-caps = %v, want cancel over the default", *opts.DelegateCaps)
 	}
 }
 
@@ -49,11 +49,11 @@ func TestResumeNeverSendsSessionDefaultBound(t *testing.T) {
 	}
 	v := act.(verb.SpawnAction)
 	opts := a.spawnAuthority(v, 0).opts(sessionRequest{ResumeTaskID: v.ResumeTaskID})
-	if opts.DelegateCapsPresent || opts.DelegateScopePresent {
-		t.Errorf("typed resume re-grants the session bound: caps %v scope %v", opts.DelegateCapsPresent, opts.DelegateScopePresent)
+	if opts.DelegateCaps != nil || opts.DelegateScope != nil {
+		t.Errorf("typed resume re-grants the session bound: caps %v scope %v", opts.DelegateCaps, opts.DelegateScope)
 	}
-	if opts := a.authority().opts(sessionRequest{ResumeTaskID: delegResumeID}); opts.DelegateCapsPresent || opts.DelegateScopePresent {
-		t.Errorf("r/R/u/U authority re-grants the session bound: caps %v scope %v", opts.DelegateCapsPresent, opts.DelegateScopePresent)
+	if opts := a.authority().opts(sessionRequest{ResumeTaskID: delegResumeID}); opts.DelegateCaps != nil || opts.DelegateScope != nil {
+		t.Errorf("r/R/u/U authority re-grants the session bound: caps %v scope %v", opts.DelegateCaps, opts.DelegateScope)
 	}
 
 	act, err = ParseCommand(`session new --resume `+delegResumeID+` --delegate-scope descendants`, "/cwd")
@@ -61,8 +61,8 @@ func TestResumeNeverSendsSessionDefaultBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	v = act.(verb.SpawnAction)
-	if opts := a.spawnAuthority(v, 0).opts(sessionRequest{ResumeTaskID: v.ResumeTaskID}); !opts.DelegateScopePresent || opts.DelegateCapsPresent {
-		t.Errorf("typed --delegate-scope on resume: present caps %v scope %v, want scope only", opts.DelegateCapsPresent, opts.DelegateScopePresent)
+	if opts := a.spawnAuthority(v, 0).opts(sessionRequest{ResumeTaskID: v.ResumeTaskID}); opts.DelegateScope == nil || opts.DelegateCaps != nil {
+		t.Errorf("typed --delegate-scope on resume: present caps %v scope %v, want scope only", opts.DelegateCaps, opts.DelegateScope)
 	}
 }
 

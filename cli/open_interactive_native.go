@@ -80,7 +80,7 @@ func (c *Client) openInteractive(ctx context.Context, repoPath string, opts Sess
 // OpenDetached opens a session without attaching to it and returns the task
 // id. The server creates no stream toward this client, so the caller never
 // holds the session's control seat — which is what lets a caller without
-// exec_control start one. opts.InitialRows / InitialCols travel in the request.
+// exec_control start one. opts.Rows / Cols travel in the request.
 func (c *Client) OpenDetached(ctx context.Context, repoPath string, opts SessionOpts) (string, error) {
 	opts.Detached = true
 	oir, err := c.roundTripOpen(ctx, repoPath, opts, nil)

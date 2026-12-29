@@ -37,9 +37,7 @@ func TestSetCapsAgainstTheKeptCondition(t *testing.T) {
 		t.Helper()
 		conds := s.ConditionsToWire()
 		req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, child)}
-		req.SetScopePresent(true)
-		req.Scope = s.ToWire()
-		req.SetOverrides(s.OverridesToWire())
+		req.Grant.PutScope(s.ToWire(), s.OverridesToWire())
 		var out protocol.SetCapsResponse
 		h.applySetCaps(conn, conn.ConnectionID(), pOf(h, conn.ConnectionID()), &req, protocol.GrantConditions{ConditionsLen: uint8(len(conds)), Conditions: conds}, 0,
 			func(st protocol.SetCapsStatus, _ []string, _ uint32, msg string) {
@@ -108,9 +106,7 @@ func TestResumeAgainstTheKeptCondition(t *testing.T) {
 					openRunner(t, h)
 				}
 				oi.ResumeTaskId = hexToTaskID(t, child)
-				oi.SetScopePresent(true)
-				oi.Scope = c.scope.ToWire()
-				oi.SetOverrides(c.scope.OverridesToWire())
+				oi.Grant.PutScope(c.scope.ToWire(), c.scope.OverridesToWire())
 				conds := c.scope.ConditionsToWire()
 				p := pOf(h, conn.ConnectionID())
 				r, _ := h.handleOpenInteractiveWith(p, p.Held(), conn, oi, protocol.CallerOf(protocol.CallerKind_Agent), prompt,
@@ -136,10 +132,8 @@ func TestSetCapsCascadeWarnsOfTheKeptCondition(t *testing.T) {
 		s := portScope(t, port, 22)
 		conds := s.ConditionsToWire()
 		req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, child)}
-		req.SetScopePresent(true)
 		req.SetCascade(true)
-		req.Scope = s.ToWire()
-		req.SetOverrides(s.OverridesToWire())
+		req.Grant.PutScope(s.ToWire(), s.OverridesToWire())
 		var got string
 		h.applySetCaps(conn, conn.ConnectionID(), pOf(h, conn.ConnectionID()), &req, protocol.GrantConditions{ConditionsLen: uint8(len(conds)), Conditions: conds}, 0,
 			func(st protocol.SetCapsStatus, affected []string, _ uint32, msg string) {
@@ -208,9 +202,7 @@ func TestRegrantAgainstTheKeptRangeOnTheServer(t *testing.T) {
 		t.Run(c.name+"/caps set", func(t *testing.T) {
 			h, conn, child := setup(t)
 			req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, child)}
-			req.SetScopePresent(true)
-			req.Scope = c.now.ToWire()
-			req.SetOverrides(c.now.OverridesToWire())
+			req.Grant.PutScope(c.now.ToWire(), c.now.OverridesToWire())
 			h.applySetCaps(conn, conn.ConnectionID(), pOf(h, conn.ConnectionID()), &req, protocol.GrantConditions{}, 0,
 				func(st protocol.SetCapsStatus, _ []string, _ uint32, msg string) {
 					if st != protocol.SetCapsStatus_Ok && st != protocol.SetCapsStatus_InvalidScope {
@@ -224,9 +216,7 @@ func TestRegrantAgainstTheKeptRangeOnTheServer(t *testing.T) {
 			h.Tasks.Cancel(child, protocol.EndReason_Cancelled, protocol.TaskID{})
 			oi := bgOpen("claude")
 			oi.ResumeTaskId = hexToTaskID(t, child)
-			oi.SetScopePresent(true)
-			oi.Scope = c.now.ToWire()
-			oi.SetOverrides(c.now.OverridesToWire())
+			oi.Grant.PutScope(c.now.ToWire(), c.now.OverridesToWire())
 			p := pOf(h, conn.ConnectionID())
 			r, _ := h.handleOpenInteractiveWith(p, p.Held(), conn, oi, protocol.CallerOf(protocol.CallerKind_Agent), "p", protocol.GrantConditions{})
 			if r.Status != protocol.OpenInteractiveStatus_Ok && r.Status != protocol.OpenInteractiveStatus_ScopeNotPermitted {

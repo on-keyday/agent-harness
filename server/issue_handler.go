@@ -336,7 +336,8 @@ func (h *TaskHandler) withIssueBody(conn ConnHandle, streamID uint64, send func(
 // conditions a decide named; a refusal of either is answered and then does not
 // run, and the stream not yet read is cancelled.
 func (h *TaskHandler) withIssueDecideBodies(conn ConnHandle, req *protocol.IssueDecideRequest, send func(protocol.IssueResponse), then func(string, protocol.GrantConditions)) {
-	if req.BodyStreamId == 0 && req.GrantConditionsStreamId == 0 {
+	condStream := part(req.Grant.GrantConditionsStreamId())
+	if req.BodyStreamId == 0 && condStream == 0 {
 		then("", protocol.GrantConditions{})
 		return
 	}
@@ -345,8 +346,8 @@ func (h *TaskHandler) withIssueDecideBodies(conn ConnHandle, req *protocol.Issue
 		if req.BodyStreamId != 0 {
 			b, st, msg := readIssueBody(conn, req.BodyStreamId)
 			if st != protocol.IssueStatus_Ok {
-				if req.GrantConditionsStreamId != 0 {
-					discardPayloadStream(conn, req.GrantConditionsStreamId)
+				if condStream != 0 {
+					discardPayloadStream(conn, condStream)
 				}
 				send(issueRefusal(st, "%s", msg))
 				return
@@ -355,7 +356,7 @@ func (h *TaskHandler) withIssueDecideBodies(conn ConnHandle, req *protocol.Issue
 				text = string(*t)
 			}
 		}
-		conds, err := readGrantConditions(conn, req.GrantConditionsStreamId)
+		conds, err := readGrantConditions(conn, condStream)
 		if err != nil {
 			send(issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()))
 			return
@@ -699,21 +700,6 @@ func (h *TaskHandler) issueUnarchive(who caller, id protocol.IssueID) protocol.I
 	return issueOK(a)
 }
 
-// issueDecideGrantRequest reads a decide's authority block as a grant request. A half
-// the decide does not carry is the least authority: no capabilities, the
-// default scope. The started task is bounded by the decider either way
-// (grantFor), and never carries the filer's grant (D15).
-func issueDecideGrantRequest(req *protocol.IssueDecideRequest, conds protocol.GrantConditions, namer authority.RunnerNamer) (grantRequest, error) {
-	r, err := specGrantRequest(req, conds, namer)
-	if err != nil {
-		return grantRequest{}, err
-	}
-	if !r.ScopePresent {
-		r.Scope = authority.DefaultScope()
-	}
-	return r, nil
-}
-
 // issueDropShape is why a drop request is malformed, "" when it is not: a drop
 // starts no task, so a proposal, a run deadline, a runner, any authority or
 // grant conditions would be ignored, and an ignored field is a refusal here
@@ -722,10 +708,9 @@ func issueDropShape(req *protocol.IssueDecideRequest) string {
 	switch {
 	case req.ProposalPresent():
 		return "a drop takes no proposal: the text is the reason"
-	case req.DeadlinePresent(), req.SelectorPresent():
+	case req.Run.DeadlinePresent(), req.SelectorPresent():
 		return "a drop starts no task, so it takes no deadline or runner"
-	case req.RequestedCapsPresent(), req.ScopePresent(), req.DelegateCapsPresent(), req.DelegateScopePresent(),
-		req.SpawnDepthPresent(), req.MaxDescendantsPresent(), req.GrantConditionsStreamId != 0:
+	case req.Grant.Named():
 		return "a drop starts no task, so it takes no authority"
 	case req.TaskPresent(), req.ResumeConversation():
 		return "a drop starts no task, so it resumes none"
@@ -733,8 +718,7 @@ func issueDropShape(req *protocol.IssueDecideRequest) string {
 		return "a drop starts no task, so it takes no deliver"
 	case req.AgentPresent(), req.AgentArgsPresent():
 		return "a drop starts no task, so it takes no agent or agent args"
-	case req.QuietPresent(), req.BlockedPresent(), req.QueueTimeoutPresent(), req.TurnEndPresent(), req.KindPresent(),
-		req.SizePresent(), req.RecordSet(), req.PtySet(), req.LayoutPresent():
+	case req.Run.Named():
 		return "a drop starts no task, so it takes no run option"
 	}
 	return ""
@@ -761,39 +745,25 @@ func (h *TaskHandler) issueDecideRun(who caller, req *protocol.IssueDecideReques
 		r := issueRefusal(protocol.IssueStatus_BadBody, format, a...)
 		return issueRun{}, &r, 0
 	}
-	run := issueRun{kind: protocol.TaskKind_Interactive}
-	if req.KindPresent() && req.Kind() != nil {
-		run.kind = *req.Kind()
-		if !protocol.IsSessionKind(run.kind) {
-			return bad("kind %s: a decision runs oneshot, interactive or stream", run.kind)
-		}
+	opts := &req.Run
+	kind, kindOK := interactiveKind(opts)
+	if !kindOK {
+		return bad("kind %s: a decision runs oneshot, interactive or stream", kind)
 	}
-	var wc protocol.BackgroundConditions
-	if req.QuietPresent() && req.QuietMs() != nil {
-		wc.QuietMs = *req.QuietMs()
-	}
-	if req.BlockedPresent() && req.BlockedMs() != nil {
-		wc.BlockedMs = *req.BlockedMs()
-	}
-	if req.QueueTimeoutPresent() && req.QueueTimeoutMs() != nil {
-		wc.QueueTimeoutMs, run.queueTimeoutNamed = *req.QueueTimeoutMs(), true
-	}
-	if req.TurnEndPresent() && req.TurnEnd() != nil {
-		wc.TurnEnd = *req.TurnEnd()
-	}
+	run := issueRun{kind: kind, queueTimeoutNamed: opts.QueueTimeoutPresent()}
+	wc := overlayConditions(protocol.BackgroundConditions{}, opts)
+	wc.DeadlineMs = 0 // the handler reads the deadline, whose default is the issue's own
 	if p, msg := checkConditions(&wc, run.kind); p != condOK {
 		return bad("%s", msg)
 	}
 	run.spec.Cond = ConditionsFromWire(&wc)
-	if req.SizePresent() && req.InitialRows() != nil && req.InitialCols() != nil {
-		run.spec.Cond.Rows, run.spec.Cond.Cols = *req.InitialRows(), *req.InitialCols()
-	}
+	run.spec.Cond.Rows, run.spec.Cond.Cols = part(opts.InitialRows()), part(opts.InitialCols())
 	stream := run.kind == protocol.TaskKind_Stream
 	switch {
-	case req.PtySet() && req.Pty() && stream:
+	case opts.PtySet() && opts.Pty() && stream:
 		return bad("--pty: an event-stream session has no PTY")
-	case req.PtySet():
-		run.spec.NoPTY = !req.Pty()
+	case opts.PtySet():
+		run.spec.NoPTY = !opts.Pty()
 	default:
 		run.spec.NoPTY = run.kind == protocol.TaskKind_Oneshot // the kind's default (A-D33)
 	}
@@ -807,24 +777,22 @@ func (h *TaskHandler) issueDecideRun(who caller, req *protocol.IssueDecideReques
 	// run is not recorded rather than refused (the decider asked for nothing).
 	// A stream session is never recorded.
 	switch {
-	case req.RecordSet() && req.Record():
+	case authority.AsksRecord(opts):
 		if task != "" && !who.InScope(authority.RecordOnCap, task) {
 			return issueRun{}, nil, authority.RecordOnCap
 		}
 		run.spec.Record = !stream
-	case req.RecordSet():
+	case opts.RecordSet():
 	default:
 		if _, ok := who.RequireRecordDefault(task); ok {
 			run.spec.Record = !stream
 		}
 	}
-	if req.LayoutPresent() {
-		if l := layoutChoiceOf(req.Layout()); l != nil {
-			if !who.Held().Has(authority.WorktreeModeCap) {
-				return issueRun{}, nil, authority.WorktreeModeCap
-			}
-			run.spec.Layout = l
+	if l := layoutChoiceOf(authority.Layout(opts)); l != nil {
+		if !who.Held().Has(authority.WorktreeModeCap) {
+			return issueRun{}, nil, authority.WorktreeModeCap
 		}
+		run.spec.Layout = l
 	}
 	return run, nil, 0
 }
@@ -899,7 +867,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		} else if refusal != nil {
 			return *refusal, 0
 		}
-		gr, err := issueDecideGrantRequest(req, conds, h.runnerNamer(who.Principal))
+		gr, err := grantFromBlock(&req.Grant, conds, h.runnerNamer(who.Principal))
 		if err != nil {
 			return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
 		}
@@ -929,7 +897,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 		} else if refusal != nil {
 			return *refusal, 0
 		}
-		gr, err := issueDecideGrantRequest(req, conds, h.runnerNamer(who.Principal))
+		gr, err := grantFromBlock(&req.Grant, conds, h.runnerNamer(who.Principal))
 		if err != nil {
 			return issueRefusal(protocol.IssueStatus_BadGrantConditions, "%s", err.Error()), 0
 		}
@@ -945,7 +913,7 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 
 	in := IssueDecideInput{Proposal: -1, Text: text, Drop: req.Drop(), Permit: permit, Decider: who.Actor(), DeciderCaller: h.lookupCaller(who.cid),
 		Task: task, ResumeConversation: req.ResumeConversation(),
-		SpawnDepthNamed: req.SpawnDepthPresent(), MaxDescendantsNamed: req.MaxDescendantsPresent(),
+		SpawnDepthNamed: req.Grant.SpawnDepthPresent(), MaxDescendantsNamed: req.Grant.MaxDescendantsPresent(),
 		Kind: &run.kind, Run: run.spec, QueueTimeoutNamed: run.queueTimeoutNamed}
 	if req.Drop() {
 		in.Kind = nil
@@ -953,8 +921,8 @@ func (h *TaskHandler) issueDecide(who caller, id protocol.IssueID, req *protocol
 	if req.ProposalPresent() && req.Proposal() != nil {
 		in.Proposal = int(*req.Proposal())
 	}
-	if req.DeadlinePresent() && req.DeadlineMs() != nil {
-		ms := *req.DeadlineMs()
+	if d := req.Run.DeadlineMs(); d != nil {
+		ms := *d
 		if ms > uint64(issueMaxDeadline/time.Millisecond) {
 			return issueRefusal(protocol.IssueStatus_BadBody, "the deadline is over %s", issueMaxDeadline), 0
 		}

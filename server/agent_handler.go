@@ -319,7 +319,7 @@ func payloadStreamsOf(req *protocol.TaskControlRequest) []uint64 {
 				add(*id)
 			}
 		}
-		add(s.GrantConditionsStreamId)
+		add(part(s.Grant.GrantConditionsStreamId()))
 	}
 	switch req.Header.Kind {
 	case protocol.TaskControlKind_OpenExecRun:
@@ -345,19 +345,19 @@ func payloadStreamsOf(req *protocol.TaskControlRequest) []uint64 {
 					add(*id)
 				}
 			}
-			add(openGrantConditionsStream(r))
+			add(part(r.Grant.GrantConditionsStreamId()))
 		}
 	case protocol.TaskControlKind_CredentialIssue:
 		if r := req.CredentialIssue(); r != nil {
-			add(r.GrantConditionsStreamId)
+			add(part(r.Grant.GrantConditionsStreamId()))
 		}
 	case protocol.TaskControlKind_CredentialRekey:
 		if r := req.CredentialRekey(); r != nil {
-			add(r.GrantConditionsStreamId)
+			add(part(r.Grant.GrantConditionsStreamId()))
 		}
 	case protocol.TaskControlKind_SetCaps:
 		if r := req.SetCaps(); r != nil {
-			add(r.GrantConditionsStreamId)
+			add(part(r.Grant.GrantConditionsStreamId()))
 		}
 	case protocol.TaskControlKind_ActionPut:
 		if r := req.ActionPut(); r != nil {
@@ -386,7 +386,7 @@ func payloadStreamsOf(req *protocol.TaskControlRequest) []uint64 {
 	case protocol.TaskControlKind_IssueDecide:
 		if r := req.IssueDecide(); r != nil {
 			add(r.BodyStreamId)
-			add(r.GrantConditionsStreamId)
+			add(part(r.Grant.GrantConditionsStreamId()))
 		}
 	case protocol.TaskControlKind_WorkspacePush:
 		if r := req.WorkspacePush(); r != nil {

@@ -14,12 +14,10 @@ func boundReq(t *testing.T, target string, dcaps *protocol.Capability, dscope *a
 	t.Helper()
 	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, target)}
 	if dcaps != nil {
-		req.DelegateCaps = *dcaps
-		req.SetDelegateCapsPresent(true)
+		req.Grant.PutDelegateCaps(*dcaps)
 	}
 	if dscope != nil {
-		req.DelegateScope = dscope.ToWire()
-		req.SetDelegateScopePresent(true)
+		req.Grant.PutDelegateScope(dscope.ToWire())
 	}
 	return req
 }
@@ -57,8 +55,8 @@ func TestSetCapsBoundHalvesAlone(t *testing.T) {
 
 func TestSetCapsBoundInvalidScope(t *testing.T) {
 	h, _, c, _, _ := scopeFixture(t)
-	req := boundReq(t, c, nil, scopePtr(authority.Scope{}))
-	req.DelegateScope.VisBase = protocol.ScopeBase_Global // without vis_base_present: non-canonical
+	req := boundReq(t, c, nil, nil)
+	req.Grant.PutDelegateScope(protocol.TaskScope{VisBase: protocol.ScopeBase_Global}) // without vis_base_present: non-canonical
 	if got := sendSetCaps(t, h, opConnAt(h, "9972"), req); got.Status != protocol.SetCapsStatus_InvalidScope {
 		t.Fatalf("status = %v, want invalid_scope", got.Status)
 	}
@@ -102,8 +100,8 @@ func TestCascadeCapsOnlyLeavesBoundUntouched(t *testing.T) {
 	h.Tasks.SetCaps(gate.TestPermit[gate.Regrant]("", 0), g, GrantUpdate{Caps: true, DelegateCaps: true,
 		To: authority.Grant{Caps: protocol.Capability_FileRead, DelegateCaps: protocol.Capability_FileRead}}, AuthorityWrite{})
 
-	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c), Caps: protocol.Capability_Spawn | protocol.Capability_FileRead}
-	req.SetCapsPresent(true)
+	req := protocol.SetCapsRequest{TaskId: hexToTaskID(t, c)}
+	req.Grant.PutCaps(protocol.Capability_Spawn | protocol.Capability_FileRead)
 	req.SetCascade(true)
 	if got := sendSetCaps(t, h, opConnAt(h, "9974"), req); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("status = %v", got.Status)

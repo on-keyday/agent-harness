@@ -128,18 +128,41 @@ func TestAuthorityOptsCarriesEveryAuthorityField(t *testing.T) {
 		}
 	}
 
-	got := reflect.ValueOf(auth.opts(sessionRequest{}))
-	for i := 0; i < av.NumField(); i++ {
-		name := av.Type().Field(i).Name
-		dst := got.FieldByName(name)
-		if !dst.IsValid() {
-			t.Errorf("cli.SessionOpts has no %s field; Authority and SessionOpts have drifted", name)
-			continue
+	// A fresh task and a resume that typed every part both name the whole
+	// authority; the presence bits are Authority's own, read as pointers here.
+	for _, req := range []sessionRequest{{}, {ResumeTaskID: "d7df8fe8dc239a515c4f2de02e05ee78", ResumeCapsOverride: true}} {
+		got := reflect.ValueOf(auth.opts(req).GrantOpts)
+		for i := 0; i < av.NumField(); i++ {
+			name := av.Type().Field(i).Name
+			if strings.HasSuffix(name, "Present") {
+				continue
+			}
+			dst := got.FieldByName(name)
+			if !dst.IsValid() {
+				t.Errorf("cli.GrantOpts has no %s field; Authority and GrantOpts have drifted", name)
+				continue
+			}
+			if dst.Kind() == reflect.Pointer {
+				if dst.IsNil() {
+					t.Errorf("GrantOpts.%s is not named (dropped by Authority.opts)", name)
+					continue
+				}
+				dst = dst.Elem()
+			}
+			if !reflect.DeepEqual(dst.Interface(), av.Field(i).Interface()) {
+				t.Errorf("GrantOpts.%s = %#v, want %#v (dropped by Authority.opts)",
+					name, dst.Interface(), av.Field(i).Interface())
+			}
 		}
-		if !reflect.DeepEqual(dst.Interface(), av.Field(i).Interface()) {
-			t.Errorf("SessionOpts.%s = %#v, want %#v (dropped by Authority.opts)",
-				name, dst.Interface(), av.Field(i).Interface())
-		}
+	}
+
+	// A resume that typed nothing names nothing: the values are the session's
+	// defaults, and grant conditions sent without their scope half are refused.
+	for _, present := range []*bool{&auth.ScopePresent, &auth.DelegateCapsPresent, &auth.DelegateScopePresent, &auth.SpawnDepthPresent, &auth.MaxDescendantsPresent} {
+		*present = false
+	}
+	if g := auth.opts(sessionRequest{ResumeTaskID: "d7df8fe8dc239a515c4f2de02e05ee78"}).GrantOpts; !reflect.DeepEqual(g, cli.GrantOpts{}) {
+		t.Errorf("a resume that typed no authority flag names one: %+v", g)
 	}
 }
 
@@ -166,8 +189,8 @@ func TestAuthorityOptsCarriesTheRequestHalf(t *testing.T) {
 	}
 	// The two resume booleans are the transposition pair sessionRequest's doc
 	// comment names; assert them apart rather than together.
-	if !got.ResumeCapsOverride {
-		t.Error("ResumeCapsOverride was dropped")
+	if got.Caps == nil {
+		t.Error("ResumeCapsOverride did not name the caps")
 	}
 	if !got.ResumeConversation {
 		t.Error("ResumeConversation was dropped")
@@ -175,8 +198,8 @@ func TestAuthorityOptsCarriesTheRequestHalf(t *testing.T) {
 	if got.AgentProfile != req.AgentProfile {
 		t.Errorf("AgentProfile = %q", got.AgentProfile)
 	}
-	if got.InitialRows != 40 || got.InitialCols != 120 {
-		t.Errorf("PTY size = %dx%d, want 40x120 (rows, cols)", got.InitialRows, got.InitialCols)
+	if got.Rows != 40 || got.Cols != 120 {
+		t.Errorf("PTY size = %dx%d, want 40x120 (rows, cols)", got.Rows, got.Cols)
 	}
 }
 
@@ -200,11 +223,11 @@ func TestSessionNewCarriesScopeForIntoTheRequest(t *testing.T) {
 	}
 
 	var a App
-	caps, _ := a.resolveSpawnCaps(v.Caps, v.ResumeTaskID != "")
+	caps, override := a.resolveSpawnCaps(v.Caps, v.ResumeTaskID != "")
 	auth := a.spawnAuthority(v, caps)
-	opts := auth.opts(sessionRequest{ResumeTaskID: v.ResumeTaskID})
+	opts := auth.opts(sessionRequest{ResumeTaskID: v.ResumeTaskID, ResumeCapsOverride: override})
 
-	if opts.Caps != protocol.Capability_Cancel {
+	if opts.Caps == nil || *opts.Caps != protocol.Capability_Cancel {
 		t.Errorf("caps = %v, want cancel", opts.Caps)
 	}
 	if len(opts.Overrides) != 1 {
@@ -218,8 +241,8 @@ func TestSessionNewCarriesScopeForIntoTheRequest(t *testing.T) {
 	// Naming --scope-for makes the scope half explicit, so a resume re-grants
 	// it instead of keeping the resumed task's persisted scope; without this
 	// the override would be accepted and then never written.
-	if !opts.ScopePresent {
-		t.Error("ScopePresent is false on a resume that named --scope-for; " +
+	if opts.Scope == nil {
+		t.Error("the scope is not named on a resume that named --scope-for; " +
 			"the server would keep the task's persisted scope and discard the override")
 	}
 	// What ls prints must survive a round trip back through the flag parser,

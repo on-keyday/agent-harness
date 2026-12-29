@@ -153,6 +153,14 @@ nothing, and was reported as a run.
   0. The TUI `n` key and the WebUI Run-now buttons send no flag, so a skip is
   always an error line there.
 
+## Amendment — 2026-12-30: the authority and run fields of `ScheduleSpec`
+
+`ScheduleSpec` carries its authority as a `GrantBlock` and its run options as a
+`RunOptions`, the formats an open and an issue decision use too, instead of
+fields of its own. `schedule_create` and `schedule_edit` have new kind numbers.
+What create and edit do with a part that is not named is unchanged. Design:
+`2026-12-30-shared-start-parameters-design.md`.
+
 ## Why
 
 GD's second motive: work a machine starts on a schedule and that ends itself

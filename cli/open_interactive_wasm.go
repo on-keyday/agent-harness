@@ -143,7 +143,7 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 	// exactly one xterm: splicing raw NDJSON into the terminal the operator
 	// uses for real PTY sessions is what this prevents. It is opened detached,
 	// so no stream comes back, and the chat attaches on its own.
-	if opts.Kind == protocol.TaskKind_Stream {
+	if opts.Kind != nil && *opts.Kind == protocol.TaskKind_Stream {
 		opts.Detached = true
 	}
 	oi := buildOpenInteractiveRequest(repo, opts)
@@ -253,8 +253,8 @@ func (c *Client) Interactive(ctx context.Context, repo string, opts SessionOpts)
 	// PTY at open time when the caller asked, since a detached session can
 	// never be resized by anyone lacking exec_control. ResizeInteractive acts on
 	// the session installed above, so this must follow the install.
-	if opts.InitialRows != 0 && opts.InitialCols != 0 {
-		if err := ResizeInteractive(opts.InitialCols, opts.InitialRows); err != nil {
+	if opts.Rows != 0 && opts.Cols != 0 {
+		if err := ResizeInteractive(opts.Cols, opts.Rows); err != nil {
 			return taskIDHex, fmt.Errorf("OpenInteractive: initial window size: %w", err)
 		}
 	}

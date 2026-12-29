@@ -52,8 +52,9 @@ func plainTask(h *TaskHandler) string {
 func ttlMs(d time.Duration) uint64 { return uint64(d / time.Millisecond) }
 
 func issueRequest(pub [32]byte, ttl uint64, caps protocol.Capability, scope authority.Scope) protocol.CredentialIssueRequest {
-	r := protocol.CredentialIssueRequest{Pubkey: pub, TtlMs: ttl, RequestedCaps: caps, Scope: scope.ToWire()}
-	r.SetOverrides(scope.OverridesToWire())
+	r := protocol.CredentialIssueRequest{Pubkey: pub, TtlMs: ttl}
+	r.Grant.PutCaps(caps)
+	r.Grant.PutScope(scope.ToWire(), scope.OverridesToWire())
 	r.SetName([]byte("ci"))
 	return r
 }
@@ -241,7 +242,7 @@ func TestCredentialIssueRefusesMaskedCaps(t *testing.T) {
 		},
 		"delegate credential_issue": func() protocol.CredentialIssueRequest {
 			r := issueRequest(pub, ttlMs(time.Hour), protocol.Capability_ScheduleRun, authority.Scope{})
-			r.DelegateCaps = protocol.Capability_CredentialIssue
+			r.Grant.PutDelegateCaps(protocol.Capability_CredentialIssue)
 			return r
 		},
 	} {
@@ -391,8 +392,7 @@ func TestCredentialRekeyGatedAsIssue(t *testing.T) {
 	h.Tasks.Cancel(cred, protocol.EndReason_Cancelled, protocol.TaskID{})
 	_, thirdPub := newCredentialKey(t)
 	rk := rekeyRequest(cred, thirdPub, ttlMs(time.Hour))
-	rk.SetCapsPresent(true)
-	rk.RequestedCaps = protocol.Capability_ScheduleRun
+	rk.Grant.PutCaps(protocol.Capability_ScheduleRun)
 	r, resp = rekey(t, h, op, rk)
 	wantCredStatus(t, "operator re-key of a revoked credential", r, resp, protocol.CredentialStatus_Ok)
 	if rec, _ := h.Tasks.Get(cred); rec.Status != protocol.TaskStatus_Active || rec.Capabilities != protocol.Capability_ScheduleRun {
@@ -402,8 +402,7 @@ func TestCredentialRekeyGatedAsIssue(t *testing.T) {
 	// A narrowing that names a masked bit is refused like an issue's.
 	_, fourthPub := newCredentialKey(t)
 	rk = rekeyRequest(cred, fourthPub, ttlMs(time.Hour))
-	rk.SetCapsPresent(true)
-	rk.RequestedCaps = protocol.Capability_ScheduleEdit
+	rk.Grant.PutCaps(protocol.Capability_ScheduleEdit)
 	r, resp = rekey(t, h, op, rk)
 	wantCredStatus(t, "re-key naming schedule_edit", r, resp, protocol.CredentialStatus_MaskedCap)
 }
@@ -484,8 +483,7 @@ func TestCredentialRekeyWideningIsAttenuated(t *testing.T) {
 	cred := credUnder(t, h, callerID, authority.Grant{Caps: protocol.Capability_ScheduleRun, Scope: global}, pub)
 	_, newPub := newCredentialKey(t)
 	rk := rekeyRequest(cred, newPub, ttlMs(time.Hour))
-	rk.SetCapsPresent(true)
-	rk.RequestedCaps = protocol.Capability_ScheduleRun | protocol.Capability_Cancel | protocol.Capability_Spawn
+	rk.Grant.PutCaps(protocol.Capability_ScheduleRun | protocol.Capability_Cancel | protocol.Capability_Spawn)
 	r, resp := rekey(t, h, caller, rk)
 	wantCredStatus(t, "widening re-key", r, resp, protocol.CredentialStatus_ScopeNotPermitted)
 	if !strings.Contains(string(r.Message), "spawn not held by you") {
@@ -495,7 +493,7 @@ func TestCredentialRekeyWideningIsAttenuated(t *testing.T) {
 		t.Fatalf("a refused re-key changed the row: caps %v", rec.Capabilities)
 	}
 	// Exactly the part the caller holds is accepted and applied.
-	rk.RequestedCaps = protocol.Capability_ScheduleRun | protocol.Capability_Cancel
+	rk.Grant.PutCaps(protocol.Capability_ScheduleRun | protocol.Capability_Cancel)
 	r, resp = rekey(t, h, caller, rk)
 	wantCredStatus(t, "re-key within the caller's caps", r, resp, protocol.CredentialStatus_Ok)
 	if rec, _ := h.Tasks.Get(cred); rec.Capabilities != protocol.Capability_ScheduleRun|protocol.Capability_Cancel {
@@ -518,8 +516,7 @@ func TestCredentialRekeyRefusesWiderRank(t *testing.T) {
 	wantCredStatus(t, "credential's global scope, caller's subtree", r, resp, protocol.CredentialStatus_ScopeNotPermitted)
 	// Narrowing the scope on the re-key makes it issuable.
 	rk := rekeyRequest(cred, newPub, ttlMs(time.Hour))
-	rk.SetScopePresent(true)
-	rk.Scope = authority.Scope{Base: protocol.ScopeBase_None}.ToWire()
+	rk.Grant.PutScope(authority.Scope{Base: protocol.ScopeBase_None}.ToWire(), nil)
 	r, resp = rekey(t, h, caller, rk)
 	wantCredStatus(t, "narrowed to none", r, resp, protocol.CredentialStatus_Ok)
 	if rec, _ := h.Tasks.Get(cred); rec.Scope.Base != protocol.ScopeBase_None {
@@ -617,10 +614,10 @@ func TestSetCapsMaskedBitOnCredentialAnswersMaskedCap(t *testing.T) {
 	cred := mustCreateCredential(t, h.Tasks, protocol.TaskID{}, protocol.Capability_Spawn, pub, time.Now().Add(time.Hour))
 	// caps naming all is TestSetCapsCannotAddMaskedBitsToCredential; one bit
 	// in either half is refused the same way.
-	onlyCaps := protocol.SetCapsRequest{TaskId: taskIDFromHex(cred), Caps: protocol.Capability_ScheduleEdit}
-	onlyCaps.SetCapsPresent(true)
-	onlyDelegate := protocol.SetCapsRequest{TaskId: taskIDFromHex(cred), DelegateCaps: protocol.Capability_CredentialIssue}
-	onlyDelegate.SetDelegateCapsPresent(true)
+	onlyCaps := protocol.SetCapsRequest{TaskId: taskIDFromHex(cred)}
+	onlyCaps.Grant.PutCaps(protocol.Capability_ScheduleEdit)
+	onlyDelegate := protocol.SetCapsRequest{TaskId: taskIDFromHex(cred)}
+	onlyDelegate.Grant.PutDelegateCaps(protocol.Capability_CredentialIssue)
 	for name, req := range map[string]protocol.SetCapsRequest{"caps": onlyCaps, "delegate caps": onlyDelegate} {
 		if got := sendSetCaps(t, h, op, req); got.Status != protocol.SetCapsStatus_MaskedCap {
 			t.Errorf("%s: status %v, want masked_cap", name, got.Status)
@@ -630,15 +627,15 @@ func TestSetCapsMaskedBitOnCredentialAnswersMaskedCap(t *testing.T) {
 		t.Fatalf("a refused set_caps changed the credential: %v", rec.Capabilities)
 	}
 	// Re-grant works unchanged without a masked bit (D12).
-	ok := protocol.SetCapsRequest{TaskId: taskIDFromHex(cred), Caps: protocol.Capability_ScheduleRun}
-	ok.SetCapsPresent(true)
+	ok := protocol.SetCapsRequest{TaskId: taskIDFromHex(cred)}
+	ok.Grant.PutCaps(protocol.Capability_ScheduleRun)
 	if got := sendSetCaps(t, h, op, ok); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("plain re-grant: %v", got.Status)
 	}
 	// The same bits on an agent task are an ordinary grant.
 	agent := plainTask(h)
-	all := protocol.SetCapsRequest{TaskId: taskIDFromHex(agent), Caps: protocol.Capability_All}
-	all.SetCapsPresent(true)
+	all := protocol.SetCapsRequest{TaskId: taskIDFromHex(agent)}
+	all.Grant.PutCaps(protocol.Capability_All)
 	if got := sendSetCaps(t, h, op, all); got.Status != protocol.SetCapsStatus_Ok {
 		t.Fatalf("set_caps all on an agent task: %v", got.Status)
 	}

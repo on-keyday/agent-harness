@@ -48,17 +48,15 @@ func TestIssueRequestsRoundTrip(t *testing.T) {
 		in.Id = id
 		in.SetProposalPresent(true)
 		in.SetProposal(2)
-		in.SetDeadlinePresent(true)
-		in.SetDeadlineMs(1800000)
-		in.SetRequestedCapsPresent(true)
-		in.SetRequestedCaps(Capability_Spawn | Capability_FileRead)
+		in.Run.PutDeadlineMs(1800000)
+		in.Grant.PutCaps(Capability_Spawn | Capability_FileRead)
 		in.BodyStreamId = 9
 		var out IssueDecideRequest
 		if err := out.DecodeExact(in.MustAppend(nil)); err != nil {
 			t.Fatal(err)
 		}
-		if out.Id != id || !out.ProposalPresent() || *out.Proposal() != 2 || *out.DeadlineMs() != 1800000 ||
-			*out.RequestedCaps() != Capability_Spawn|Capability_FileRead || out.BodyStreamId != 9 {
+		if out.Id != id || !out.ProposalPresent() || *out.Proposal() != 2 || *out.Run.DeadlineMs() != 1800000 ||
+			*out.Grant.Caps() != Capability_Spawn|Capability_FileRead || out.BodyStreamId != 9 {
 			t.Errorf("round-trip = %+v", out)
 		}
 	})

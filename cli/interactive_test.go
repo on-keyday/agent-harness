@@ -83,7 +83,7 @@ func TestOpenInteractiveStatusError(t *testing.T) {
 // OpenInteractiveWithSelectorArgsAndCaps / openInteractive) ends up set on
 // the wire OpenInteractiveRequest.
 func TestBuildOpenInteractiveRequestAgentProfile(t *testing.T) {
-	oi := buildOpenInteractiveRequest("/repo", SessionOpts{Selector: protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}, Caps: protocol.Capability_All, AgentProfile: "codex"})
+	oi := buildOpenInteractiveRequest("/repo", SessionOpts{Selector: protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}, GrantOpts: GrantOpts{Caps: new(protocol.Capability_All)}, AgentProfile: "codex"})
 	if string(oi.AgentProfile) != "codex" {
 		t.Errorf("AgentProfile = %q, want %q", oi.AgentProfile, "codex")
 	}
@@ -93,7 +93,7 @@ func TestBuildOpenInteractiveRequestAgentProfile(t *testing.T) {
 // case leaves AgentProfile empty, so existing callers that don't pass a
 // profile are unaffected.
 func TestBuildOpenInteractiveRequestAgentProfileEmpty(t *testing.T) {
-	oi := buildOpenInteractiveRequest("/repo", SessionOpts{Selector: protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}, Caps: protocol.Capability_All})
+	oi := buildOpenInteractiveRequest("/repo", SessionOpts{Selector: protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}, GrantOpts: GrantOpts{Caps: new(protocol.Capability_All)}})
 	if len(oi.AgentProfile) != 0 {
 		t.Errorf("AgentProfile = %q, want empty", oi.AgentProfile)
 	}
@@ -110,18 +110,18 @@ func TestOpenInteractiveKindReachesTheRequest(t *testing.T) {
 	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}
 
 	off := buildOpenInteractiveRequest("/repo", SessionOpts{Selector: sel})
-	if off.Kind != protocol.TaskKind_Interactive {
-		t.Errorf("default kind = %v, want TaskKind_Interactive", off.Kind)
+	if *off.Run.Kind() != protocol.TaskKind_Interactive {
+		t.Errorf("default kind = %v, want TaskKind_Interactive", *off.Run.Kind())
 	}
 
-	on := buildOpenInteractiveRequest("/repo", SessionOpts{Selector: sel, Kind: protocol.TaskKind_Stream})
-	if on.Kind != protocol.TaskKind_Stream {
-		t.Fatalf("Kind=Stream was dropped between SessionOpts and the request: %v", on.Kind)
+	on := buildOpenInteractiveRequest("/repo", SessionOpts{Selector: sel, RunOpts: RunOpts{Kind: new(protocol.TaskKind_Stream)}})
+	if *on.Run.Kind() != protocol.TaskKind_Stream {
+		t.Fatalf("Kind=Stream was dropped between SessionOpts and the request: %v", *on.Run.Kind())
 	}
 	// It must not disturb its bit-neighbours.
-	if on.X11Enabled() || on.ResumeConversation() || on.ScopePresent() || on.ResumeCapsOverride() {
+	if on.X11Enabled() || on.ResumeConversation() || on.Grant.ScopePresent() || on.Grant.CapsPresent() {
 		t.Errorf("kind disturbed a neighbouring flag: x11=%v resume_conv=%v scope=%v caps=%v",
-			on.X11Enabled(), on.ResumeConversation(), on.ScopePresent(), on.ResumeCapsOverride())
+			on.X11Enabled(), on.ResumeConversation(), on.Grant.ScopePresent(), on.Grant.CapsPresent())
 	}
 
 	// And it survives the wire.
@@ -133,7 +133,7 @@ func TestOpenInteractiveKindReachesTheRequest(t *testing.T) {
 	if err := back.DecodeExact(buf); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if back.Kind != protocol.TaskKind_Stream {
-		t.Errorf("kind did not survive an encode/decode round trip: %v", back.Kind)
+	if *back.Run.Kind() != protocol.TaskKind_Stream {
+		t.Errorf("kind did not survive an encode/decode round trip: %v", *back.Run.Kind())
 	}
 }

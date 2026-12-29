@@ -255,7 +255,7 @@ func (h *TaskHandler) scheduleRewritable(who caller, sc Schedule) bool {
 			return false
 		}
 	}
-	greq, err := grantRequestOver(sc.Grant, &protocol.ScheduleSpec{}, protocol.GrantConditions{}, nil)
+	greq, err := grantRequestOver(sc.Grant, &protocol.GrantBlock{}, protocol.GrantConditions{}, nil)
 	if err != nil {
 		return false
 	}

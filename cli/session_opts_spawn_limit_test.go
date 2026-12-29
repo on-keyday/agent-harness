@@ -16,12 +16,11 @@ func limitOf(n uint32) protocol.SpawnLimit {
 // Both wire builders carry the spawn limits and their presence bits.
 func TestSessionOptsCarryLimits(t *testing.T) {
 	opts := SessionOpts{
-		SpawnDepth: limitOf(2), MaxDescendants: limitOf(7),
-		SpawnDepthPresent: true, MaxDescendantsPresent: true,
+		GrantOpts: GrantOpts{SpawnDepth: new(limitOf(2)), MaxDescendants: new(limitOf(7))},
 	}
 	oi := buildOpenInteractiveRequest("/r", opts)
-	if oi.SpawnDepth.Value() != 2 || !oi.SpawnDepth.Limited() || oi.MaxDescendants.Value() != 7 ||
-		!oi.SpawnDepthPresent() || !oi.MaxDescendantsPresent() {
+	if oi.Grant.SpawnDepth().Value() != 2 || !oi.Grant.SpawnDepth().Limited() || oi.Grant.MaxDescendants().Value() != 7 ||
+		!oi.Grant.SpawnDepthPresent() || !oi.Grant.MaxDescendantsPresent() {
 		t.Errorf("buildOpenInteractiveRequest lost the limits: %+v", oi)
 	}
 }

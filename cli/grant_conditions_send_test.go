@@ -40,7 +40,7 @@ func mustGrantCondition(t *testing.T, s string) protocol.GrantCondition {
 }
 
 // An open with a prompt and a grant condition names two streams: the prompt
-// first, the conditions in the ext byte; the override the condition belongs to
+// first, the conditions in the GrantBlock; the override the condition belongs to
 // is marked, and the body travels on its own stream (grant conditions C6).
 func TestOpenSendsGrantConditionsOnAStream(t *testing.T) {
 	_, ov, err := verb.ParseScopeFor("forward_local=global")
@@ -48,7 +48,10 @@ func TestOpenSendsGrantConditionsOnAStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	cond := mustGrantCondition(t, "forward_local=ports:8000-8100")
-	opts := SessionOpts{Overrides: []protocol.ScopeOverride{ov}, GrantConditions: []protocol.GrantCondition{cond}, RecordSet: true, Record: true}
+	opts := SessionOpts{
+		GrantOpts: GrantOpts{Scope: &protocol.TaskScope{}, Overrides: []protocol.ScopeOverride{ov}, GrantConditions: []protocol.GrantCondition{cond}},
+		RunOpts:   RunOpts{Record: new(true)},
+	}
 	oi := buildOpenInteractiveRequest("/r", opts)
 	payloads, build, err := openBodies(oi, "hello", opts.GrantConditions)
 	if err != nil {
@@ -69,12 +72,11 @@ func TestOpenSendsGrantConditionsOnAStream(t *testing.T) {
 	if got == nil || !got.PromptPresent() || *got.PromptStreamId() != 3 {
 		t.Fatalf("prompt stream: %+v", got)
 	}
-	ext := got.Ext()
-	if !got.ExtPresent() || ext == nil || !ext.GrantConditionsPresent() || *ext.GrantConditionsStreamId() != 4 || !ext.Record() {
-		t.Fatalf("ext: %+v (the record switch must survive beside the conditions)", ext)
+	if id := got.Grant.GrantConditionsStreamId(); id == nil || *id != 4 || !got.Run.Record() {
+		t.Fatalf("grant %+v run %+v (the record switch must survive beside the conditions)", got.Grant, got.Run)
 	}
-	if len(got.Overrides) != 1 || !got.Overrides[0].Conditioned() {
-		t.Fatalf("override not marked: %+v", got.Overrides)
+	if len(*got.Grant.Overrides()) != 1 || !(*got.Grant.Overrides())[0].Conditioned() {
+		t.Fatalf("override not marked: %+v", *got.Grant.Overrides())
 	}
 	var body protocol.GrantConditions
 	if err := body.DecodeExact(streams[1].(*recordingSend).data); err != nil || len(body.Conditions) != 1 || body.Conditions[0].Caps != protocol.Capability_ForwardLocal {
@@ -125,13 +127,13 @@ func TestSetCapsSendsGrantConditionsOnAStream(t *testing.T) {
 	_, ov, _ := verb.ParseScopeFor("forward_local=global")
 	scope := protocol.TaskScope{}
 	f := &payloadFake{}
-	_, err := SetCapsWith(context.Background(), f, SetCapsOpts{TaskID: strings.Repeat("ab", 16), Scope: &scope,
-		Overrides: []protocol.ScopeOverride{ov}, GrantConditions: []protocol.GrantCondition{mustGrantCondition(t, "forward_local=ports:22")}})
+	_, err := SetCapsWith(context.Background(), f, SetCapsOpts{TaskID: strings.Repeat("ab", 16), GrantOpts: GrantOpts{Scope: &scope,
+		Overrides: []protocol.ScopeOverride{ov}, GrantConditions: []protocol.GrantCondition{mustGrantCondition(t, "forward_local=ports:22")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sc := f.req.SetCaps()
-	if f.plain != 0 || sc == nil || sc.GrantConditionsStreamId != 9 || !sc.Overrides[0].Conditioned() {
+	if f.plain != 0 || sc == nil || *sc.Grant.GrantConditionsStreamId() != 9 || !(*sc.Grant.Overrides())[0].Conditioned() {
 		t.Fatalf("plain=%d request %+v", f.plain, sc)
 	}
 	var body protocol.GrantConditions
@@ -140,7 +142,7 @@ func TestSetCapsSendsGrantConditionsOnAStream(t *testing.T) {
 	}
 	// Without conditions it stays one datagram.
 	f2 := &payloadFake{}
-	if _, err := SetCapsWith(context.Background(), f2, SetCapsOpts{TaskID: strings.Repeat("ab", 16), Scope: &scope}); err != nil || f2.plain != 1 {
+	if _, err := SetCapsWith(context.Background(), f2, SetCapsOpts{TaskID: strings.Repeat("ab", 16), GrantOpts: GrantOpts{Scope: &scope}}); err != nil || f2.plain != 1 {
 		t.Fatalf("plain set_caps: %v plain=%d", err, f2.plain)
 	}
 }
@@ -154,11 +156,11 @@ func TestCredentialIssueRequestCarriesGrantConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	is := req.CredentialIssue()
-	if is == nil || !is.Overrides[0].Conditioned() || body == nil {
+	if is == nil || !(*is.Grant.Overrides())[0].Conditioned() || body == nil {
 		t.Fatalf("request %+v body %v", is, body)
 	}
 	setGrantConditionsStream(req, 4)
-	if req.CredentialIssue().GrantConditionsStreamId != 4 {
+	if *req.CredentialIssue().Grant.GrantConditionsStreamId() != 4 {
 		t.Fatal("stream id not set on the issue")
 	}
 	a.Sub, a.ID = verb.SubRekey, strings.Repeat("cd", 16)
@@ -167,15 +169,15 @@ func TestCredentialIssueRequestCarriesGrantConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	setGrantConditionsStream(rk, 5)
-	if r := rk.CredentialRekey(); r == nil || !r.Overrides[0].Conditioned() || r.GrantConditionsStreamId != 5 {
+	if r := rk.CredentialRekey(); r == nil || !(*r.Grant.Overrides())[0].Conditioned() || *r.Grant.GrantConditionsStreamId() != 5 {
 		t.Fatalf("rekey %+v", r)
 	}
 }
 
 func TestScheduleSendsGrantConditionsOnAStream(t *testing.T) {
 	_, ov, _ := verb.ParseScopeFor("forward_local=global")
-	o := ScheduleSpecOpts{Prompt: "p", ScopePresent: true, Overrides: []protocol.ScopeOverride{ov},
-		GrantConditions: []protocol.GrantCondition{mustGrantCondition(t, "forward_local=ports:22")}}
+	o := ScheduleSpecOpts{Prompt: "p", GrantOpts: GrantOpts{Scope: &protocol.TaskScope{}, Overrides: []protocol.ScopeOverride{ov},
+		GrantConditions: []protocol.GrantCondition{mustGrantCondition(t, "forward_local=ports:22")}}}
 	payloads, build, err := scheduleBodies(o, func(o ScheduleSpecOpts, promptID uint64) *protocol.TaskControlRequest {
 		return scheduleCreateRequest(o, promptID)
 	})
@@ -184,11 +186,11 @@ func TestScheduleSendsGrantConditionsOnAStream(t *testing.T) {
 	}
 	req := build([]uint64{3, 4})
 	spec := req.ScheduleCreate().Spec
-	if id := spec.PromptStreamId(); id == nil || *id != 3 || spec.GrantConditionsStreamId != 4 {
-		t.Fatalf("stream ids: prompt %v conditions %d", spec.PromptStreamId(), spec.GrantConditionsStreamId)
+	if id := spec.PromptStreamId(); id == nil || *id != 3 || *spec.Grant.GrantConditionsStreamId() != 4 {
+		t.Fatalf("stream ids: prompt %v conditions %d", spec.PromptStreamId(), *spec.Grant.GrantConditionsStreamId())
 	}
-	if ovs := spec.Overrides(); ovs == nil || !(*ovs)[0].Conditioned() {
-		t.Fatalf("override not marked: %+v", spec.Overrides())
+	if ovs := spec.Grant.Overrides(); ovs == nil || !(*ovs)[0].Conditioned() {
+		t.Fatalf("override not marked: %+v", spec.Grant.Overrides())
 	}
 }
 

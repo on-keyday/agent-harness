@@ -42,8 +42,7 @@ type IssueOpts struct {
 	// Drop is "do not do this": no task, the issue closes as dropped, Text is the
 	// reason. It carries no proposal, deadline, runner or authority.
 	Drop         bool
-	Deadline     time.Duration // 0 = the server's default (1h)
-	SeenEditedAt uint64        // 0 = not stated (no staleness check)
+	SeenEditedAt uint64 // 0 = not stated (no staleness check)
 	// Deliver is what the task leaves behind; nil = the server's default (commit).
 	Deliver  *protocol.IssueDeliver
 	Selector *protocol.RunnerSelector
@@ -58,51 +57,26 @@ type IssueOpts struct {
 	// empty list (issueAgentArgs).
 	AgentArgs []string
 
-	// The started task's authority block, as ScheduleSpecOpts': absent halves
-	// are the least authority, bounded by the decider on the server.
-	Caps            *protocol.Capability
-	ScopePresent    bool
-	Scope           protocol.TaskScope
-	Overrides       []protocol.ScopeOverride
-	GrantConditions []protocol.GrantCondition
-	DelegateCaps    *protocol.Capability
-	DelegateScope   *protocol.TaskScope
-	SpawnDepth      *protocol.SpawnLimit
-	MaxDescendants  *protocol.SpawnLimit
-	// grantConditionsStream is the stream issueDecideBodies named for the
-	// conditions; the request builder writes it onto the request.
-	grantConditionsStream uint64
-
-	// The rest of `session new`'s background options (issue tracker spec,
-	// Amendment 14), each sent only when named. Quiet / Blocked / TurnEnd nil
-	// = a background open's defaults; QueueTimeout nil = the decision's 1h (a
-	// named 0 = none); Kind nil = interactive; SizeSet false = no size;
-	// Record / Pty nil = the server's / the kind's default; Worktree / Inject
-	// nil = the root's (or the resumed task's) choice.
-	Quiet, Blocked, QueueTimeout *time.Duration
-	TurnEnd                      *protocol.TurnEndSignal
-	Kind                         *protocol.TaskKind
-	SizeSet                      bool
-	Rows, Cols                   uint16
-	Record, Pty                  *bool
-	Worktree, Inject             *bool
+	// The started task's authority: a part that is not named is the least one
+	// (the spawn limits of a resumed task are kept), bounded by the decider on
+	// the server.
+	GrantOpts
+	// `session new`'s background options (issue tracker spec, Amendment 14).
+	// Not named: Deadline and QueueTimeout = the decision's 1h (a queue timeout
+	// of 0 = none); Quiet / Blocked / TurnEnd = a background open's defaults;
+	// Kind = interactive; no size; Record / Pty = the server's / the kind's
+	// default; Worktree / Inject = the root's (or the resumed task's) choice.
+	RunOpts
 }
 
-// WithRunOf is o with r's `session new` run options (the fields runOptsNamed
-// reads), for a form that builds the rest of a decision itself and reads its
-// run rows through IssueOptsFromDecide.
+// WithRunOf is o with r's `session new` run options but o's own deadline, for a
+// form that builds the rest of a decision itself and reads its run rows through
+// IssueOptsFromDecide.
 func (o IssueOpts) WithRunOf(r IssueOpts) IssueOpts {
-	o.Quiet, o.Blocked, o.QueueTimeout, o.TurnEnd, o.Kind = r.Quiet, r.Blocked, r.QueueTimeout, r.TurnEnd, r.Kind
-	o.SizeSet, o.Rows, o.Cols = r.SizeSet, r.Rows, r.Cols
-	o.Record, o.Pty, o.Worktree, o.Inject = r.Record, r.Pty, r.Worktree, r.Inject
+	deadline := o.Deadline
+	o.RunOpts = r.RunOpts
+	o.Deadline = deadline
 	return o
-}
-
-// runOptsNamed reports whether o names any of `session new`'s run options
-// beyond the deadline, runner and authority (what a drop refuses).
-func (o IssueOpts) runOptsNamed() bool {
-	return o.Quiet != nil || o.Blocked != nil || o.QueueTimeout != nil || o.TurnEnd != nil || o.Kind != nil ||
-		o.SizeSet || o.Record != nil || o.Pty != nil || o.Worktree != nil || o.Inject != nil
 }
 
 // IssueOptsFromNew, IssueOptsFromEdit and IssueOptsFromDecide are the one place
@@ -133,13 +107,17 @@ func issueAgentArgs(typed []string) (args []string, named bool) {
 
 func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
 	o := IssueOpts{
-		Text: a.Text, Deadline: a.Deadline, Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
-		SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants, GrantConditions: a.GrantConditions,
+		Text: a.Text, GrantOpts: GrantOpts{Caps: a.Caps, DelegateCaps: a.DelegateCaps, DelegateScope: a.DelegateScope,
+			SpawnDepth: a.SpawnDepth, MaxDescendants: a.MaxDescendants, GrantConditions: a.GrantConditions},
 		Proposal: int(a.Proposal), ProposalPresent: a.ProposalPresent, SeenEditedAt: a.SeenEditedAt, Drop: a.Drop,
 		Task: a.Task, ResumeConversation: a.ResumeConversation, Deliver: a.Deliver, Agent: a.Agent, AgentArgs: a.ExtraArgs,
 	}
 	if a.Deadline < 0 {
 		return IssueOpts{}, fmt.Errorf("--deadline %s: a duration cannot be negative", a.Deadline)
+	}
+	if a.Deadline > 0 { // 0 = the server's default
+		d := a.Deadline
+		o.Deadline = &d
 	}
 	if a.Runner != "" || a.Host != "" || a.IP != "" {
 		sel, err := BuildSelector(SelectorOpts{Runner: a.Runner, Host: a.Host, IP: a.IP})
@@ -149,9 +127,9 @@ func IssueOptsFromDecide(a verb.IssueDecideAction) (IssueOpts, error) {
 		o.Selector = &sel
 	}
 	if a.ScopePresent {
-		o.ScopePresent = true
+		o.Scope = &protocol.TaskScope{} // --scope-for alone names the default scope
 		if a.Scope != nil {
-			o.Scope = *a.Scope
+			o.Scope = a.Scope
 		}
 		o.Overrides = a.Overrides
 	}
@@ -550,8 +528,8 @@ func (c *Client) IssuePropose(ctx context.Context, id, text string) error {
 	return issueStatusError("propose", r.Status, r.Message)
 }
 
-// issueDecideRequest is the request a decision sends: the authority block as a
-// schedule's spec carries it, each half present only when named. task is the
+// issueDecideRequest is the request a decision sends: the authority and
+// the run each present only as far as named. task is the
 // ended task to resume (o.Task, parsed), nil = create.
 func issueDecideRequest(id protocol.IssueID, o IssueOpts, task *protocol.TaskID, textStream uint64) *protocol.TaskControlRequest {
 	var d protocol.IssueDecideRequest
@@ -586,86 +564,12 @@ func issueDecideRequest(id protocol.IssueID, o IssueOpts, task *protocol.TaskID,
 		d.SetDeliverPresent(true)
 		d.SetDeliver(*o.Deliver)
 	}
-	if o.Deadline > 0 {
-		d.SetDeadlinePresent(true)
-		ms := uint64(o.Deadline / time.Millisecond)
-		if ms == 0 {
-			ms = 1 // a sub-millisecond deadline is still one: 0 would read as the default
-		}
-		d.SetDeadlineMs(ms)
+	run := o.RunOpts
+	if run.Deadline != nil && *run.Deadline > 0 && *run.Deadline < time.Millisecond {
+		ms := time.Millisecond // still a deadline: sent as 0 it would read as the default
+		run.Deadline = &ms
 	}
-	if o.Caps != nil {
-		d.SetRequestedCapsPresent(true)
-		d.SetRequestedCaps(*o.Caps)
-	}
-	if o.ScopePresent {
-		d.SetScopePresent(true)
-		d.SetScope(o.Scope)
-		d.SetOverrides(o.Overrides)
-	}
-	if o.DelegateCaps != nil {
-		d.SetDelegateCapsPresent(true)
-		d.SetDelegateCaps(*o.DelegateCaps)
-	}
-	if o.DelegateScope != nil {
-		d.SetDelegateScopePresent(true)
-		d.SetDelegateScope(*o.DelegateScope)
-	}
-	if o.SpawnDepth != nil {
-		d.SetSpawnDepthPresent(true)
-		d.SetSpawnDepth(*o.SpawnDepth)
-	}
-	if o.MaxDescendants != nil {
-		d.SetMaxDescendantsPresent(true)
-		d.SetMaxDescendants(*o.MaxDescendants)
-	}
-	if o.Quiet != nil {
-		d.SetQuietPresent(true)
-		d.SetQuietMs(uint64(*o.Quiet / time.Millisecond))
-	}
-	if o.Blocked != nil {
-		d.SetBlockedPresent(true)
-		d.SetBlockedMs(uint64(*o.Blocked / time.Millisecond))
-	}
-	if o.QueueTimeout != nil {
-		d.SetQueueTimeoutPresent(true)
-		d.SetQueueTimeoutMs(uint64(*o.QueueTimeout / time.Millisecond))
-	}
-	if o.TurnEnd != nil {
-		d.SetTurnEndPresent(true)
-		d.SetTurnEnd(*o.TurnEnd)
-	}
-	if o.Kind != nil {
-		d.SetKindPresent(true)
-		d.SetKind(*o.Kind)
-	}
-	if o.SizeSet {
-		d.SetSizePresent(true)
-		d.SetInitialRows(o.Rows)
-		d.SetInitialCols(o.Cols)
-	}
-	if o.Record != nil {
-		d.SetRecordSet(true)
-		d.SetRecord(*o.Record)
-	}
-	if o.Pty != nil {
-		d.SetPtySet(true)
-		d.SetPty(*o.Pty)
-	}
-	if o.Worktree != nil || o.Inject != nil {
-		var l protocol.OpenLayout
-		if o.Worktree != nil {
-			l.SetWorktreeSet(true)
-			l.SetWorktree(*o.Worktree)
-		}
-		if o.Inject != nil {
-			l.SetInjectSet(true)
-			l.SetInject(*o.Inject)
-		}
-		d.SetLayoutPresent(true)
-		d.SetLayout(l)
-	}
-	d.GrantConditionsStreamId = o.grantConditionsStream
+	d.Grant, d.Run = o.GrantOpts.block(), run.block()
 	d.BodyStreamId = textStream
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueDecide}}
 	req.SetIssueDecide(d)
@@ -686,9 +590,8 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 		switch {
 		case o.Text == "":
 			return "", fmt.Errorf("issue decide: --drop needs --text: the reason the issue was dropped")
-		case o.ProposalPresent, o.Deadline != 0, o.Selector != nil, o.Caps != nil, o.ScopePresent, o.DelegateCaps != nil,
-			o.DelegateScope != nil, o.SpawnDepth != nil, o.MaxDescendants != nil, len(o.GrantConditions) != 0,
-			o.Task != "", o.ResumeConversation, o.Deliver != nil, o.Agent != "", len(o.AgentArgs) != 0, o.runOptsNamed():
+		case o.ProposalPresent, o.Selector != nil, o.GrantOpts.named(), o.RunOpts.named(),
+			o.Task != "", o.ResumeConversation, o.Deliver != nil, o.Agent != "", len(o.AgentArgs) != 0:
 			return "", fmt.Errorf("issue decide: --drop starts no task, so it takes no proposal, --task, deliver or `session new` option")
 		}
 	}
@@ -712,14 +615,11 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 	if err := checkIssueBody(IssueOpts{Text: o.Text}); err != nil {
 		return "", fmt.Errorf("issue decide: %w", err)
 	}
-	if len(o.GrantConditions) != 0 && !o.ScopePresent {
-		return "", fmt.Errorf("--grant-condition attaches to a --scope-for override")
-	}
-	condBody, overrides, err := grantConditionsBody(o.Overrides, o.GrantConditions)
+	grant, condBody, err := o.withConditionsBody()
 	if err != nil {
 		return "", err
 	}
-	o.Overrides = overrides
+	o.GrantOpts = grant
 	var payloads [][]byte
 	if o.Text != "" {
 		enc, err := encodeIssueBody(issueBodyOf(IssueOpts{Text: o.Text}, true))
@@ -739,7 +639,7 @@ func (c *Client) IssueDecide(ctx context.Context, id string, o IssueOpts) (taskH
 			next++
 		}
 		if condBody != nil {
-			o.grantConditionsStream = ids[next]
+			o.conditionsStream = ids[next]
 		}
 		return issueDecideRequest(iid, o, task, text)
 	})

@@ -44,11 +44,7 @@ func open(id protocol.TaskID, exact, detached, record bool) *protocol.TaskContro
 		oi.SetResumeExact(exact)
 		oi.SetDetached(detached)
 		if record {
-			var ext protocol.OpenInteractiveExt
-			ext.SetRecordSet(true)
-			ext.SetRecord(true)
-			oi.SetExtPresent(true)
-			oi.SetExt(ext)
+			oi.Run.PutRecord(true)
 		}
 		r.SetOpenInteractive(oi)
 	})
@@ -61,8 +57,7 @@ func spec(task bool, record bool) protocol.ScheduleSpec {
 		s.SetTaskId(protocol.TaskID{Id: [16]byte{1}})
 	}
 	if record {
-		s.SetRecordSet(true)
-		s.SetRecord(true)
+		s.Run.PutRecord(true)
 	}
 	return s
 }
@@ -352,17 +347,17 @@ func TestLookupHelpers(t *testing.T) {
 	}
 	// The request facts RequestNeed reads, which the server reads through the
 	// same functions (recordForOpen, applySpec, scheduleSpecTask).
-	if oi := open(protocol.TaskID{}, false, true, true).OpenInteractive(); !OpenAsksRecord(oi) {
-		t.Error("OpenAsksRecord: an open with record on did not ask")
+	if oi := open(protocol.TaskID{}, false, true, true).OpenInteractive(); !AsksRecord(&oi.Run) {
+		t.Error("AsksRecord: an open with record on did not ask")
 	}
-	if oi := open(protocol.TaskID{}, false, true, false).OpenInteractive(); OpenAsksRecord(oi) {
-		t.Error("OpenAsksRecord: an open saying nothing asked")
+	if oi := open(protocol.TaskID{}, false, true, false).OpenInteractive(); AsksRecord(&oi.Run) {
+		t.Error("AsksRecord: an open saying nothing asked")
 	}
-	if s := spec(true, true); !SpecBinds(&s) || !SpecAsksRecord(&s) {
-		t.Error("a spec binding a task and recording: SpecBinds / SpecAsksRecord false")
+	if s := spec(true, true); !SpecBinds(&s) || !AsksRecord(&s.Run) {
+		t.Error("a spec binding a task and recording: SpecBinds / AsksRecord false")
 	}
-	if s := spec(false, false); SpecBinds(&s) || SpecAsksRecord(&s) {
-		t.Error("an empty spec: SpecBinds / SpecAsksRecord true")
+	if s := spec(false, false); SpecBinds(&s) || AsksRecord(&s.Run) {
+		t.Error("an empty spec: SpecBinds / AsksRecord true")
 	}
 	if got := withoutIDs(ScheduleRunPower(protocol.ScheduleTaskState_Bound)); !reflect.DeepEqual(got, []Clause{bits(cResume | cExact)}) {
 		t.Errorf("ScheduleRunPower(bound) = %+v", got)

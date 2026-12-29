@@ -15,47 +15,43 @@ import (
 // said nothing" separately from "the operator said none", because both zero
 // values are meaningful.
 func spawnOpts(a verb.SpawnAction) (cli.SessionOpts, error) {
-	var caps protocol.Capability
-	if a.Caps != nil {
-		caps = *a.Caps
-	}
-	var scope protocol.TaskScope
-	if a.Scope != nil {
-		scope = *a.Scope
-	}
-	var dcaps protocol.Capability
-	if a.DelegateCaps != nil {
-		dcaps = *a.DelegateCaps
-	}
-	var dscope protocol.TaskScope
-	if a.DelegateScope != nil {
-		dscope = *a.DelegateScope
-	}
-	var depth, maxDesc protocol.SpawnLimit
-	if a.SpawnDepth != nil {
-		depth = *a.SpawnDepth
-	}
-	if a.MaxDescendants != nil {
-		maxDesc = *a.MaxDescendants
-	}
 	sel, err := cli.BuildSelector(cli.SelectorOpts{Runner: a.Runner, Host: a.Host, IP: a.IP})
 	if err != nil {
 		// Returned, not died on: an MCP tool call runs this in a server that
 		// must outlive one bad --runner.
 		return cli.SessionOpts{}, err
 	}
-	return cli.SessionOpts{
+	o := cli.SessionOpts{
 		Selector: sel, ExtraArgs: a.ExtraArgs, ResumeTaskID: a.ResumeTaskID,
-		Caps: caps, Scope: scope, Overrides: a.Overrides, GrantConditions: a.GrantConditions,
-		ResumeCapsOverride: a.ResumeTaskID != "" && a.CapsPresent,
-		ScopePresent:       a.ResumeTaskID != "" && a.ScopePresent,
-		DelegateCaps:       dcaps, DelegateScope: dscope,
-		DelegateCapsPresent:  a.ResumeTaskID != "" && a.DelegateCapsPresent,
-		DelegateScopePresent: a.ResumeTaskID != "" && a.DelegateScopePresent,
-		SpawnDepth:           depth, MaxDescendants: maxDesc,
-		SpawnDepthPresent:     a.ResumeTaskID != "" && a.SpawnDepthPresent,
-		MaxDescendantsPresent: a.ResumeTaskID != "" && a.MaxDescendantsPresent,
-		ResumeConversation:    a.ResumeConversation, AgentProfile: a.Agent,
+		ResumeConversation: a.ResumeConversation, AgentProfile: a.Agent,
 		ResumeExact: a.Exact,
-	}, nil
+	}
+	// On a resume only what was typed is re-granted; the value alone may come
+	// from a default.
+	resume := a.ResumeTaskID != ""
+	if !resume || a.CapsPresent {
+		o.Caps = a.Caps
+	}
+	if !resume || a.ScopePresent {
+		o.Scope, o.Overrides = a.Scope, a.Overrides
+		if o.Scope == nil && (a.ScopePresent || len(a.Overrides) != 0) {
+			o.Scope = &protocol.TaskScope{} // --scope-for alone names the default scope
+		}
+	}
+	// Passed whatever was typed: the open refuses a condition with no
+	// --scope-for to attach to rather than dropping it.
+	o.GrantConditions = a.GrantConditions
+	if !resume || a.DelegateCapsPresent {
+		o.DelegateCaps = a.DelegateCaps
+	}
+	if !resume || a.DelegateScopePresent {
+		o.DelegateScope = a.DelegateScope
+	}
+	if !resume || a.SpawnDepthPresent {
+		o.SpawnDepth = a.SpawnDepth
+	}
+	if !resume || a.MaxDescendantsPresent {
+		o.MaxDescendants = a.MaxDescendants
+	}
+	return o, nil
 }

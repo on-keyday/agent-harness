@@ -21,14 +21,7 @@ import (
 
 // withPty sets the open's PTY choice: --pty (true) or --no-pty (false).
 func withPty(oi *protocol.OpenInteractiveRequest, pty bool) *protocol.OpenInteractiveRequest {
-	oi.SetExtPresent(true)
-	var ext protocol.OpenInteractiveExt
-	if e := oi.Ext(); e != nil {
-		ext = *e
-	}
-	ext.SetPtySet(true)
-	ext.SetPty(pty)
-	oi.SetExt(ext)
+	oi.Run.PutPty(pty)
 	return oi
 }
 
@@ -80,12 +73,12 @@ func TestPtyWithStreamRefused(t *testing.T) {
 	oneshotRunner(h, "A", true)
 	fg := withPty(detachedOpen(40, 120), true)
 	fg.SetAgentProfile([]byte("claude"))
-	fg.Kind = protocol.TaskKind_Stream
+	fg.Run.PutKind(protocol.TaskKind_Stream)
 	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, fg, protocol.OperatorOn(protocol.ClientSurface_Cli), "p"); resp.Status != protocol.OpenInteractiveStatus_PtyStream {
 		t.Fatalf("foreground: %v", resp.Status)
 	}
 	bg := withPty(bgOpen("claude"), true)
-	bg.Kind = protocol.TaskKind_Stream
+	bg.Run.PutKind(protocol.TaskKind_Stream)
 	if r := openBG(h, bg, "p"); r.Status != protocol.OpenInteractiveStatus_PtyStream {
 		t.Fatalf("background: %v", r.Status)
 	}
@@ -197,10 +190,9 @@ func TestPlainResumeTakesModeDefault(t *testing.T) {
 	h := newTestHandler(t)
 	rc := oneshotRunner(h, "A", true)
 	id := recordedNoPTY(t, h, "A")
-	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, id), Kind: protocol.TaskKind_Interactive}
+	oi := &protocol.OpenInteractiveRequest{ResumeTaskId: hexToTaskID(t, id)}
 	oi.SetDetached(true)
-	oi.SetInitialRows(40)
-	oi.SetInitialCols(120)
+	oi.Run.PutSize(40, 120)
 	oi.SetAgentProfile([]byte("claude"))
 	if resp, _ := h.handleOpenInteractive(pOf(h, objproto.ConnectionID{}), pOf(h, objproto.ConnectionID{}).Held(), nil, oi, protocol.OperatorOn(protocol.ClientSurface_Cli), ""); resp.Status != protocol.OpenInteractiveStatus_Ok {
 		t.Fatalf("status %v %q", resp.Status, resp.ErrorMsg)
