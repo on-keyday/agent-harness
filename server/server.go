@@ -1216,6 +1216,9 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 		default:
 		}
 	}
+	// After replay: a stop between a user's removal and this file's write left
+	// their identity linked to nobody.
+	s.forgetPrunedUsers(s.cfg.OIDC.Users())
 	go s.watchLogins(ctx, loginWake)
 
 	// Coalesces the port-forward counters into forwards.status. One goroutine

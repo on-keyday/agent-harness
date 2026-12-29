@@ -14,6 +14,7 @@ import (
 
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
+	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -46,6 +47,16 @@ func harnessLoginKey(this js.Value, args []js.Value) any {
 		return js.ValueOf(map[string]any{"error": err.Error()})
 	}
 	return js.ValueOf(map[string]any{"cred": hex.EncodeToString(priv.Seed()), "pubkey": hex.EncodeToString(pub)})
+}
+
+// harnessLoginSign(cred, code) → the signature POST /oidc/finish wants, hex; ""
+// when cred is no key.
+func harnessLoginSign(this js.Value, args []js.Value) any {
+	seed, err := hex.DecodeString(argString(args, 0))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return ""
+	}
+	return hex.EncodeToString(connauth.SignLoginFinish(ed25519.NewKeyFromSeed(seed), argString(args, 1)))
 }
 
 // harnessLogout() → Promise<string>: `logout`. The page forgets the key.

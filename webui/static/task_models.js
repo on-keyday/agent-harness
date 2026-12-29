@@ -1108,7 +1108,7 @@ function credentialSecretModel(r) {
       secret: r.invite,
       filename: `${r.name}-invitation.txt`,
       once: `shown once: give this link to ${r.name}. It works once, until ${r.inviteExpires}: whoever opens it first and logs in at a provider becomes this user.`,
-      hint: "in a terminal: harness-cli login '<the link>'. A new invitation replaces an unused one.",
+      hint: "in a terminal: harness-cli login - (it asks for the link). A new invitation replaces an unused one.",
     };
   }
   // A user's (r.login): the login link is what a person opens; the secret in a

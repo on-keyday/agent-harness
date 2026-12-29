@@ -148,8 +148,12 @@ form. A generated secret appears once in the cmdresult pane (or goes to
 credential as `Active` with an About text `credential <name|id8> expires <time>`.
 
 **Users** (`&`, or the command line's `user …`) open a modal list of the people
-who have a login on this server ([Users](users.md)): add, re-key, disable and
-remove them, and `Enter` narrows the tasks table to the selected one's tasks.
+who have a login on this server ([Users](users.md)): add, re-key, disable,
+enable and remove them, and `Enter` narrows the tasks table to the selected one's
+tasks. `i` prints an invitation, `L` lists how the selected user logs in (`x`
+removes a link or ends a login), and `P` opens the identity providers, the public
+URL and the login lifetime. `harness-tui --login https://HOST` logs in through
+one before the screen starts.
 `%` on the tasks table steps through the owners without the modal. A user's task
 has their name before its About text. `U` on the runners table, or `s` in Runner
 keys (`K`), picks whose tasks a runner takes. Logged in as a user, the header
@@ -199,7 +203,7 @@ synopsis and every flag, as `<command> -h` prints them into the results pane.
 
 The cmdline accepts `session {new,attach,ls,kill}
 / session await-idle [ls,kill] / await-progress [ls,kill] / session stream attach / file {ls,push,pull,delete} / git / exec
-/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,stats,edit,propose,decide,close,reopen,archive,unarchive,rm} / credential {new,rekey,ls,revoke} / user {add,ls,rekey,disable,rm} / transcript {ls,get,time,usage}
+/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,stats,edit,propose,decide,close,reopen,archive,unarchive,rm} / credential {new,rekey,ls,revoke} / user {add,ls,invite,logins,unlink,rekey,disable,enable,rm} / oidc {ls,set} / oidc provider {set,rm} / logout / transcript {ls,get,time,usage}
 / forward {ls,kill,tap} / conns
 / grid / overview / topology / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}

@@ -95,14 +95,24 @@ func terminalLogin(t *testing.T, ctx context.Context, target, file string) (cli.
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	defer inR.Close()
+	// An invitation is typed, so that it is in no argument list.
+	typed := ""
+	if strings.Contains(target, "#invite=") {
+		typed, target = target, "-"
+	}
 	go func() {
 		defer inW.Close()
+		if typed != "" {
+			// Beside the reads below: login prints its question first.
+			go io.WriteString(inW, typed+"\n")
+		}
 		sc := bufio.NewScanner(outR)
 		if !sc.Scan() {
 			return
 		}
 		go io.Copy(io.Discard, outR)
-		link, err := url.Parse(strings.TrimSpace(strings.TrimPrefix(sc.Text(), "Open in any browser:")))
+		_, after, _ := strings.Cut(sc.Text(), "Open in any browser:")
+		link, err := url.Parse(strings.TrimSpace(after))
 		if err != nil {
 			t.Error(err)
 			return
@@ -252,8 +262,7 @@ func TestOIDCLoginEndToEnd(t *testing.T) {
 		again func() string // makes the user able to log in again; the target
 	}{
 		{"logout", func(own *cli.Client, file string) error {
-			t.Setenv(connauth.CredentialFileEnv, file)
-			defer t.Setenv(connauth.CredentialFileEnv, "")
+			// No file is named here any more: it ends what the connection proved.
 			return cli.LogoutWith(ctx, own, &said)
 		}, func() string { return base }},
 		{"user logins --end all", func(*cli.Client, string) error {
@@ -306,5 +315,17 @@ func TestOIDCLoginEndToEnd(t *testing.T) {
 	do(func(w io.Writer) error { return cli.OIDCLsWith(ctx, op, true, w) })
 	if strings.Contains(said.String(), idpSecret) {
 		t.Error("an answer shows the client secret")
+	}
+}
+
+func TestLoginTTLTextIsWhatTheFlagTakes(t *testing.T) {
+	for want, d := range map[string]time.Duration{"7d": 7 * 24 * time.Hour, "12h": 12 * time.Hour, "36h30m": 36*time.Hour + 30*time.Minute, "5m": 5 * time.Minute, "10m": 10 * time.Minute, "1h0m5s": time.Hour + 5*time.Second} {
+		got := cli.LoginTTLText(uint64(d.Milliseconds()))
+		if got != want {
+			t.Errorf("LoginTTLText(%s) = %q, want %q", d, got, want)
+		}
+		if back, err := verb.ParseLoginTTL(got); err != nil || back != d {
+			t.Errorf("--login-ttl %s is %s, %v", got, back, err)
+		}
 	}
 }

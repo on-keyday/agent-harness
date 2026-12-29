@@ -6,5 +6,5 @@ import { bridgeFor } from "./bridge.js";
 
 export const harness = bridgeFor("kernel", [
   "connect", "onConnectionChange", "reconnectNow", "setPageVisible", "probeConnection",
-  "setLowBandwidth", "snapshot", "watch", "capsRequestList", "principal", "loginKey", "logout",
+  "setLowBandwidth", "snapshot", "watch", "capsRequestList", "principal", "loginKey", "loginSign", "logout",
 ]);

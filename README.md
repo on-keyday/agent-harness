@@ -127,7 +127,7 @@ and `forward tap`, and notifications.
 | [docs/schedules.md](docs/schedules.md) | Server-kept cron schedules (`schedule {new,ls,show,edit,run,rm}`) |
 | [docs/issues.md](docs/issues.md) | Server-kept issues an agent files and the operator answers — answering starts a task (`issue {new,ls,show,stats,edit,propose,decide,close,reopen,archive,unarchive,rm}`); `issue stats` counts filed / closed / open per time bucket |
 | [docs/credentials.md](docs/credentials.md) | Credential tasks for external scripts (`credential {keygen,new,bind,rekey,ls,revoke}`) |
-| [docs/users.md](docs/users.md) | Several people on one server: logins, whose runner takes whose tasks (`user {add,ls,rekey,disable,rm}`, `runner serves`) |
+| [docs/users.md](docs/users.md) | Several people on one server: logins by key or through an OpenID Connect provider, whose runner takes whose tasks (`user {add,ls,invite,logins,unlink,rekey,disable,enable,rm}`, `oidc …`, `login`, `runner serves`) |
 | [docs/workspace-config.md](docs/workspace-config.md) | Per-workspace `.harness/config` (`workspace` commands & `--config`/`--workspace`; `workspace push`/`pull` to move one between PCs through the server) |
 | [docs/tui.md](docs/tui.md) | `harness-tui` keybindings, tables, commands, and workflows |
 | [docs/webui.md](docs/webui.md) | In-browser WASM WebUI, dev hot-reload (`--webui-dir`), mobile layout |

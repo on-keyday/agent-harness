@@ -52,6 +52,7 @@ test("the login stored in the browser is used when the link names nobody", async
   assert.equal(await as("", login), `credential ${ID}`);
   assert.equal(await as("#v=tasks", login), `credential ${ID}`);
   assert.equal(await as("#psk=s", login), "operator ");
+  assert.equal(await as("#psk=a%zz", login), "operator ");
   const other = "d2".repeat(16);
   assert.equal(await as(`#cred=${other}:${SEED}`, login), `credential ${other}`);
   assert.equal(await as("", null), "operator ");
@@ -64,4 +65,6 @@ test("a login key is a pair, new each time", async () => {
   assert.match(a.pubkey, /^[0-9a-f]{64}$/);
   assert.notEqual(a.cred, b.cred);
   assert.notEqual(a.cred, a.pubkey);
+  assert.match(page.bridge.loginSign(a.cred, "code"), /^[0-9a-f]{128}$/);
+  assert.equal(page.bridge.loginSign("zz", "code"), "");
 });

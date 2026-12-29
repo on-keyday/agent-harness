@@ -44,7 +44,7 @@ func credentialRefusalError(cred connauth.Credential, err error) error {
 	case protocol.PskAuthStatus_Expired:
 		why = "the credential expired; `credential rekey` gives its id a new key and expiry"
 	case protocol.PskAuthStatus_BadTicket:
-		why = "the key was not accepted: the task id is unknown, is not a credential task, or the seed is not its key"
+		why = "the key was not accepted: the task id is unknown, is not a credential task, the seed is not its key, or the login it was made for has ended (log in again)"
 	case protocol.PskAuthStatus_NoIdentity:
 		why = "the server does not know credential connections: it needs upgrading"
 	default:

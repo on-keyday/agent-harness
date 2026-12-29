@@ -375,7 +375,8 @@ func (m *UsersModel) View() string {
 		b.WriteString(WarnStyle.Render("forget "+u.Name+"? (y/n)") + "\n")
 	}
 	line()
-	b.WriteString(MutedStyle.Render("↑/↓ select · enter its tasks · n add · i invite · L logins · r re-key · x disable · e enable · D remove · P providers · R reload · esc close"))
+	tail += 2 // the keys take three lines
+	b.WriteString(MutedStyle.Render("↑/↓ select · enter its tasks · n add · i invite\nL links and logins · r re-key · x disable · e enable · D remove\nP identity providers · R reload · esc close"))
 	return modalFrame(b.String(), tail, m.w, m.h, 120)
 }
 

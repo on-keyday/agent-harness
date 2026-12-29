@@ -5942,3 +5942,22 @@ omitted: 5 (the pickers keep offering every task), 36 (no agent workflow needs i
 n/a:     the rest (no task field, capability, scope, request, session default or launch change).
 missed:  none known. Caught in the walk of 12: `descendants` was already on the row and the wire; the first
          draft counted listed rows instead, which lost a parent whose children the finished bound left out.
+
+## 2026-12-29 — users log in through an identity provider (`login`, `logout`, `oidc …`, `user invite` / `enable` / `unlink` / `logins`)
+
+done:    1, 2, 4 (`i`, `L`, `e`, `P` in the TUI's Users screen), 6 (the new page's login screen, its ログイン(IdP)
+         view, the Users rows and the connection pill), 7, 8, 11 (`user ls`), 12 (`user ls --json`), 13 (a login
+         reads as its user), 22, 23 (`userList` rows carry `access`), 24 (a user with and without a key; `rekey`,
+         `disable`, `enable`; an issuer set again), 25 (`oidc set` and `provider set` keep what is not named; a
+         client secret is kept, replaced or removed), 28 (`oidc.json`; a user's removal is repeated at startup), 29,
+         30, 31 (logins print at 0, `links=none`), 32 (`LoginTTLText` is read back by the flag's parser), 33, 34a, 35
+         (users.md, tui.md, webui.md, README), 37, 39 (each row seen against Dex on a dummy harness: CLI, the TUI
+         in a PTY at 130 columns, the new page at 390 px; the old page forwards).
+omitted: 6 on the old page (its replacement is in progress: its command line has the verbs), 1 for `login` on the
+         TUI's and the WebUI's command lines (`harness-tui --login` and the page's button do it), 36 (nothing an
+         agent does changed; the verbs are in `-h` and MCP).
+n/a:     the rest (no task or runner field, capability, scope, spawn option, table column or launch change).
+missed:  31 (a lifetime read `12h0m0s`) and 34 (the Users screen's key line was cut at 130 columns), both seen on
+         the dummy harness. The diff-only review found, on no item of this list: a cookie set by another page on
+         the same host completed the browser's login, an issuer set back revived logins, and `logout` ended the
+         login in the file instead of the connection's.

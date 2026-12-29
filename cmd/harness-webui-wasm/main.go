@@ -210,6 +210,7 @@ func main() {
 		"userUnlink":            js.FuncOf(harnessUserUnlink),
 		"userLogins":            js.FuncOf(harnessUserLogins),
 		"loginKey":              js.FuncOf(harnessLoginKey),
+		"loginSign":             js.FuncOf(harnessLoginSign),
 		"logout":                js.FuncOf(harnessLogout),
 		"oidcList":              js.FuncOf(harnessOidcList),
 		"oidcSet":               js.FuncOf(harnessOidcSet),

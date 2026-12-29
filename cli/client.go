@@ -47,6 +47,10 @@ type Client struct {
 	// the operator. A capability denial names it in the caps set it suggests.
 	self protocol.TaskID
 
+	// loginKey is the public key a Credential connection proved, nil for others.
+	// What it was read from may hold another by now (logout).
+	loginKey ed25519.PublicKey
+
 	// expect is the running verb's declared kinds, from the context this
 	// client was dialed with (WithExpectedKinds); nil checks nothing.
 	expect *expectedKinds
@@ -191,6 +195,9 @@ func dialOn(ctx context.Context, pc *peer.Conn, surface protocol.ClientSurface, 
 		self:    self,
 		expect:  expectedKindsFrom(ctx),
 		pending: map[uint32]chan taskControlResult{},
+	}
+	if cred != nil {
+		c.self, c.loginKey = cred.TaskID, cred.Key.Public().(ed25519.PublicKey)
 	}
 
 	// Operator surfaces prove the operator psk (HARNESS_OPERATOR_PSK); an

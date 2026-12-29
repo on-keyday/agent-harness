@@ -34,7 +34,7 @@ type LoginResult struct {
 
 // Login logs in through an identity provider (OIDC login design §6): the key is
 // made here, the person carries the link to a browser and the code back. target
-// is the server's https address or an invitation link; file "" is the default
+// is the server's https address, an invitation link, or - to ask for either; file "" is the default
 // place, where a login replaces the one before it.
 func Login(ctx context.Context, target, file string, in io.Reader, out io.Writer) (LoginResult, error) {
 	return loginWith(ctx, &http.Client{Timeout: 30 * time.Second}, target, file, in, out)
@@ -42,6 +42,13 @@ func Login(ctx context.Context, target, file string, in io.Reader, out io.Writer
 
 func loginWith(ctx context.Context, hc *http.Client, target, file string, in io.Reader, out io.Writer) (res LoginResult, err error) {
 	fail := func(err error) (LoginResult, error) { return LoginResult{}, fmt.Errorf("login: %w", err) }
+	answers := bufio.NewReader(in)
+	if target == "-" {
+		fmt.Fprint(out, "The server's address or the invitation link: ")
+		if target, err = answers.ReadString('\n'); err != nil && !errors.Is(err, io.EOF) {
+			return fail(err)
+		}
+	}
 	origin, invite, err := loginTarget(target)
 	if err != nil {
 		return fail(err)
@@ -78,7 +85,7 @@ func loginWith(ctx context.Context, hc *http.Client, target, file string, in io.
 		link += "&invite=" + url.QueryEscape(invite)
 	}
 	fmt.Fprintf(out, "Open in any browser:  %s\nKey check: %s (the page shows the same)\nCode from the page: ", link, connauth.LoginKeyCheck(pub))
-	code, rerr := bufio.NewReader(in).ReadString('\n')
+	code, rerr := answers.ReadString('\n')
 	code = strings.TrimSpace(code)
 	if code == "" {
 		if rerr != nil && !errors.Is(rerr, io.EOF) {

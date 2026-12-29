@@ -22,10 +22,10 @@ import { VIDEO_STYLE, VIDEO_SOURCES } from "./keepawake.js";
 import { appHost } from "./app_host.js";
 import { getLayers, subscribeLayers } from "./layers.js";
 import { principalText, userNameOf } from "./connection.js";
-import { LoginView, LoginDialog, loginNeeded } from "./login.js";
+import { LoginView, LoginDialog, loginNeeded, loginReplacesError } from "./login.js";
 import {
   route, navigate, mobileMode, lowBandwidthOn, keepAwakeState, keepAwake,
-  toggleMobile, toggleLowBandwidth, loginState,
+  toggleMobile, toggleLowBandwidth, loginState, loginProviders,
 } from "./runtime.js";
 
 // ---- view registry --------------------------------------------------------
@@ -70,10 +70,12 @@ const PHASE_LABEL = {
 
 function ConnPill() {
   const conn = useStore((s) => s.conn);
+  const noLogin = loginReplacesError(conn, useSlice(loginState), useSlice(loginProviders));
   const label = conn.bridge === "loading" ? "wasm 読込中"
     : conn.bridge === "failed" ? "wasm 失敗"
+    : noLogin ? "未ログイン"
     : PHASE_LABEL[conn.phase] || conn.phase;
-  const tone = conn.bridge === "failed" || conn.phase === "closed" ? "danger"
+  const tone = conn.bridge === "failed" || conn.phase === "closed" && !noLogin ? "danger"
     : conn.phase === "connected" ? "ok" : "warn";
   // On a credential the pill says so for as long as it is up: the page then
   // shows and does only what that credential may.
@@ -93,6 +95,8 @@ function ConnPill() {
 // says "connected" (IA N6 — the old page showed it twice).
 function ConnBanner() {
   const conn = useStore((s) => s.conn);
+  const noLogin = loginReplacesError(conn, useSlice(loginState), useSlice(loginProviders));
+  if (noLogin) return null;
   if (conn.bridge === "failed") {
     return html`<div class="shell-banner kit-tone-danger" role="alert">wasm を起動できません: ${conn.error}</div>`;
   }
@@ -277,7 +281,9 @@ function Shell() {
   const r = useSlice(route);
   const [menu, setMenu] = useState(false);
   const v = VIEWS[r.view];
-  const wantLogin = loginNeeded(useStore((s) => s.conn), useSlice(loginState));
+  const conn = useStore((s) => s.conn);
+  const closed = conn.phase === "closed";
+  const wantLogin = loginNeeded(conn, useSlice(loginState));
   return html`<div class=${`shell${narrow ? " shell-narrow" : " shell-wide"}`}>
     <header class="shell-header">
       ${v.back ? html`<${Button} variant="ghost" size="sm" title="戻る" onClick=${() => navigate(v.back, v.back === "task" ? r.param : "")}>←<//>` : null}
@@ -291,7 +297,7 @@ function Shell() {
     <${ConnBanner} />
     <div class="shell-body">
       ${narrow ? null : html`<${WideNav} current=${r.view} />`}
-      <main class="shell-main" data-view=${r.view}>${wantLogin ? html`<${LoginView} />` : null}<${ViewHost} /></main>
+      <main class="shell-main" data-view=${r.view}>${wantLogin ? html`<${LoginView} closed=${closed}><${ViewHost} /><//>` : html`<${ViewHost} />`}</main>
     </div>
     ${narrow ? html`<${NarrowNav} current=${r.view} />` : null}
     <${Menu} open=${menu} onClose=${() => setMenu(false)} />

@@ -2,7 +2,8 @@
 
 Date: 2026-12-29. Builds on `2026-12-29-users-design.md` (stage 1, `4441c66d`).
 
-Status: agreed 2026-12-29, implementation started.
+Status: agreed and implemented 2026-12-29. Not yet checked: Google and Cloudflare
+Access (§10, item 9).
 
 ## 1. Problem
 
@@ -83,8 +84,9 @@ The code:
 | O8 | A CLI login completes with a code the user carries from the browser to the terminal | this spec |
 | O9 | A login lasts 7 days by default; `login_ttl` changes it, up to 90 days | operator (the default, that it can change); this spec (the bound) |
 | O10 | Tokens are verified with `github.com/coreos/go-oidc/v3`, a new dependency | operator |
-| O12 | The configuration changes while the server runs, from every client, by the operator only | operator (no restart); this spec (operator only) |
 | O11 | Cloudflare Access is used as an IdP (Access for SaaS). Reading the header it adds to proxied requests is left for later | operator |
+| O12 | The configuration changes while the server runs, from every client, by the operator only | operator (no restart); this spec (operator only) |
+| O13 | Every login, the browser's included, is completed by a one-time code signed with the client's key. Nothing is linked before that | this spec, after review |
 
 ### Alternatives not taken
 
@@ -129,11 +131,13 @@ identity, and so become any user; no capability grants that.
 - The public URL is where browsers reach the server. The redirect URI registered
   at the IdP is `<public-url>/oidc/callback`, which `oidc ls` prints. It must be
   `https`, except for a loopback host. TLS may end at a proxy or tunnel. It is
-  never taken from the request's `Host` header.
+  never taken from the request's `Host` header. It is stored as a browser writes
+  it in `Origin`: no default port, and a non-ASCII host is refused in favour of its
+  punycode.
 - The client secret is optional. It is written, never read back: `oidc ls` says
   only whether one is set. The CLI reads it from a file or standard input, not
-  from an argument. `provider set` without it keeps the one stored, and
-  `--no-client-secret` removes it. A changed issuer drops it, so that a secret is
+  from an argument. `provider set` keeps every value it does not name, this one
+  included, and `--no-client-secret` removes it. A changed issuer drops it, so that a secret is
   never sent to an issuer it was not given for.
 - The login TTL is a duration from `5m` to `2160h` (90 days, the bound a
   credential has), `168h` until set. "Never expires" cannot be expressed. A
@@ -164,11 +168,13 @@ redirect hosts it accepts.
 3. When `user ls` shows every user linked to it, remove the old provider.
 
 A login or link whose issuer is not configured is not valid. Removing a provider
-therefore ends its logins at once. `provider rm` first lists the users with a
-login through it and those left with no way in, and asks; `user ls` marks the
-latter.
-Links are kept, so putting the provider back restores them. Changing `client_id`
-at an IdP with pairwise subjects needs the same steps.
+therefore ends its logins at once, and so does changing its issuer. Both are
+refused with the list of users who have a login through it or would be left with
+no way in, until `--force`; the TUI and the WebUI show the list and ask. `user ls`
+marks a user with no way in.
+Links are kept, so putting the provider back restores them. The logins are
+deleted, so it revives none. Changing `client_id` at an IdP with pairwise subjects
+needs the same steps.
 
 ## 5. Identities and logins
 
@@ -193,7 +199,13 @@ key, under which forged signatures verify.
 
 Disabling a user deletes their login keys and keeps their links. `user enable`
 is new: it makes a disabled user live again without a new key, which `rekey`
-cannot do for a user who has none.
+cannot do for a user who has none. `rekey` also ends the user's logins and keeps
+the links.
+
+`logout` ends the login whose key the connection proved, not whatever the file or
+the browser's storage holds by then. A lifetime is wall-clock time, so it also runs
+while the server's host is suspended. Removing a user drops their links; the
+server repeats that at startup, for a stop between the two writes.
 
 An IdP account that is closed keeps its existing harness login until the expiry.
 That is what `login_ttl` trades against logging in more often. `user disable`
@@ -201,10 +213,12 @@ ends it at once.
 
 ### Invitation
 
-`user invite alice` prints `<public_url>/oidc/login#invite=<128-bit secret>`,
-valid once, for 24 hours. The identity that completes a login through it is
-linked to alice and logged in. The server stores the secret's hash. A new
-invitation replaces an unused one.
+`user invite alice` prints `<public_url>/#invite=<128-bit secret>`, valid once, for
+24 hours. It opens the WebUI; `harness-cli login -` asks for the same link, so that
+it is in no argument list and no shell history. The identity that completes a
+login through it is linked to alice and logged in. The server stores the secret's
+hash. A new invitation replaces an unused one. `user invite` and `user add
+--invite` are refused until a public URL and a provider are configured.
 
 `sub` cannot be known in advance, which is why the operator does not type it. A
 list of refused identities to pick from was rejected: on the internet, anybody
@@ -233,19 +247,32 @@ unlink` and invites again.
    algorithm from the discovery document that is not `none` or symmetric, `iss`,
    `aud`, `azp` when present, `exp`, and `nonce`. go-oidc leaves `nonce` and
    `azp` to its caller.
-4. The identity's user is found, or linked through the invitation. Access and
-   refresh tokens are discarded; nothing of the IdP's is stored but the link.
+4. The server looks up the identity's user, or the invitation's, and makes a
+   one-time 128-bit code, valid for 10 minutes. Access and refresh tokens are
+   discarded. A callback is accepted once.
+5. The client that started the login sends the code to `POST /oidc/finish`, signed
+   with its key (over `agent-harness login-finish v1\0` and the code). Only now is
+   the identity linked, the invitation used up and the key made valid. Provider,
+   user and invitation are checked again.
+
+The code and the signature carry the security of the flow, not the cookie. The
+cookie proves that the server made the attempt, not that this browser asked for
+it: a page on the same host, on another port or a sibling name, can set it. An
+attacker who plants the cookie of a login they started gets no code, and the
+victim's page has no key the code accepts.
 
 ### WebUI
 
 The page generates the key pair, keeps the seed in `sessionStorage` during the
-redirect, and starts in mode `page`. The callback validates the key and
-redirects to the page, which connects as that user. The credential then stays in
-`localStorage` until it expires or the user logs out. It never enters the URL,
-which `#cred=` cannot avoid.
+redirect, and starts in mode `page`. The callback redirects to `/#login=<code>`;
+the page takes the code out of the address, finishes, and connects as that user.
+The credential then stays in `localStorage` (`harness.login`) until it expires or
+the user logs out. It never enters the URL, which `#cred=` cannot avoid. A link
+that names `#cred=` or `#psk=` wins over it.
 
-A link cannot start this for somebody else's key: the start must come from the
-page itself, and the cookie ties the callback to the browser that started it.
+The login screen is on the new page (`/static/next/`). The old page forwards
+there: an invitation, a login coming back, and a refused connection that no link
+named a credential for.
 
 ### CLI and TUI
 
@@ -257,13 +284,11 @@ Code from the page: _
 ```
 
 1. The CLI generates a key pair and prints the URL and a short fingerprint of
-   the public key.
+   the public key (the first 5 bytes of its SHA-256 in base32).
 2. The page shows the same fingerprint and starts in mode `code`.
-3. The callback does not validate the key. It shows a one-time 128-bit code,
-   valid for 10 minutes.
-4. The user pastes the code into the terminal. The CLI sends it to
-   `POST /oidc/finish` with a signature by its key. The server validates the key
-   and answers with the user's id.
+3. The callback shows the code.
+4. The user pastes the code into the terminal, and the CLI finishes with it. The
+   answer names the user's id and the expiry.
 
 The code is what stops a sent link from working: an attacker who sends a victim
 a URL with the attacker's key still needs the victim to hand the code back. The
@@ -281,19 +306,22 @@ Unlike `wss://`, these requests verify the TLS certificate.
 
 | | CLI | TUI | WebUI |
 | --- | --- | --- | --- |
-| Configure providers, public URL and TTL | `oidc set / ls`, `oidc provider set / rm` | OIDC screen, with forms | OIDC view under Manage, with forms |
-| Log in | `login URL [--provider NAME] [--out FILE]` | `--login URL` | a button per provider when the page has no credential |
+| Configure providers, public URL and TTL | `oidc set / ls`, `oidc provider set / rm` | `P` in the Users screen, with forms | ログイン(IdP) view under Manage, with forms |
+| Log in | `login URL [--out FILE]`; the provider is chosen in the browser | `--login URL` | a button per provider when the page has no credential |
 | Log out (ends the login key on the server) | `logout` | command line `logout` | the connection pill |
 | Add a user with no key | `user add NAME --invite` | Users form | Users form |
 | Invite, unlink, enable | `user invite`, `user unlink NAME ISSUER`, `user enable` | Users screen | Users view |
-| Links and logins of a user | `user ls`, `user logins NAME [--end ID]` | user detail | user sheet |
+| Links and logins of a user | `user ls`, `user logins NAME [--end ID\|all]` | `L` in the Users screen | a section of the user's row that opens |
+
+The old WebUI page has no form for these. Its command line takes the same verbs.
 
 A user may list and end their own logins. The other verbs are the operator's.
 
 ## 8. Limits on unauthenticated requests
 
-- `/oidc/*` accepts bodies up to 8 KiB, and 10 starts and 10 finishes a minute
-  per address, 60 of each in total.
+- `/oidc/*` accepts bodies up to 8 KiB, and 10 starts, 10 callbacks and 10
+  finishes a minute per address, 60 of each in total. A callback is limited because
+  each makes the server ask the IdP with its client secret.
 - A code or an invitation is compared by hash and deleted at first use. A wrong
   `finish` signature deletes the code.
 - At most 64 unredeemed codes exist, and only a linked or invited identity gets
@@ -301,9 +329,9 @@ A user may list and end their own logins. The other verbs are the operator's.
 - Requests to the IdP time out after 10 seconds.
 - Codes, secrets, cookies and tokens are never logged.
 
-Behind a proxy every request has the proxy's address, so only the total limit
-is meaningful there. Somebody can then use it up and block logins; existing
-logins and key logins are unaffected.
+Behind a proxy every request has the proxy's address, so the limit per address
+holds for everybody together: 10 logins a minute. Somebody can use it up and block
+logins; existing logins and key logins are unaffected.
 
 ## 9. Stored data and version skew
 
@@ -319,8 +347,9 @@ logins and key logins are unaffected.
 2. **Each token check alone.** A token wrong only in signature, algorithm,
    `iss`, `aud`, `azp`, `exp` or `nonce` is refused. The same token uncorrupted
    is accepted.
-3. **Sent link.** A victim's browser completes a login started with an
-   attacker's key, in both modes. The attacker's key is not valid afterwards.
+3. **Sent link, planted cookie.** A victim's browser completes a login started
+   with an attacker's key, in both modes, without and with the attacker's cookie.
+   The attacker's key is not valid afterwards and nothing is linked.
 4. **Replacement.** The steps of §4 with two users: neither is locked out while
    both providers are configured, and old logins end when one is removed.
 5. **End of a login.** Expiry, `logout`, `user disable`, `user unlink` and

@@ -35,7 +35,7 @@ var (
 	configPath = flag.String("config", "", "workspace config file (env HARNESS_CONFIG; default ./.harness/config)")
 	wsName     = flag.String("workspace", "", "workspace to apply on start and on every reconnect (see `workspace ls`)")
 
-	login    = flag.String("login", "", "log in as a user through an identity provider first: the server's https address or an invitation link (see `harness-cli login`); without --server-cid it is also the server connected to")
+	login    = flag.String("login", "", "log in as a user through an identity provider first: the server's https address, or - to be asked for an invitation link (see `harness-cli login`); without --server-cid it is also the server connected to")
 	credFile = flag.String("credential-file", "", "connect as the user or credential in this file (env HARNESS_CREDENTIAL_FILE)")
 
 	persist       = flag.Bool("persist", true, "auto-reconnect on disconnect (set --no-persist to disable)")

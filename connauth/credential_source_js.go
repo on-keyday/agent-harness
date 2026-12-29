@@ -41,8 +41,13 @@ func ActiveCredential() (*Credential, error) {
 }
 
 func namesOperator(hash string) bool {
-	vals, _ := url.ParseQuery(strings.TrimPrefix(hash, "#"))
-	return vals.Get("psk") != ""
+	// By part: a psk= ParseQuery drops (a bad %-escape) is still one that was named.
+	for _, p := range strings.Split(strings.TrimPrefix(hash, "#"), "&") {
+		if v, ok := strings.CutPrefix(p, "psk="); ok && v != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func storedLogin() (c *Credential, err error) {

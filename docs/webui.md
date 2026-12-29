@@ -25,6 +25,12 @@ WebSocket upgrades on `/ws` to the server. Before putting one on the internet:
 - The page's files are served without a login; only the connection is
   authenticated. Put the front's own login (or a VPN) before it if the page
   should not be reachable by anyone.
+- For users who log in through an identity provider the front also has to pass
+  `/oidc/*`, and `oidc set --public-url` names the front's address
+  ([Users](users.md#login-through-an-identity-provider)). The page then shows a
+  login button when it is opened with no `#psk=` or `#cred=`, and keeps the login
+  in this browser until it expires or the person logs out. A link with one of the
+  two wins over the kept login.
 - A `#psk=` link is the operator, with every power. Add somebody who runs agents
   of their own as a [user](users.md), with a runner of their own; for a single
   purpose, issue a credential with the few capabilities it needs and an expiry

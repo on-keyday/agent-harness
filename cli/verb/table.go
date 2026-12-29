@@ -4821,7 +4821,7 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"print a one-time link, good for 24 hours, that links an identity at a configured provider to the user: whoever opens it first and logs in becomes that user. A new one replaces an unused one. Operator only",
-			"the link opens in a browser; `harness-cli login LINK` uses it from a terminal",
+			"the link opens in a browser; `harness-cli login -` asks for it in a terminal, so that it stays out of the shell's history",
 		},
 		Action:   "UserInviteAction",
 		Args:     []Arg{{Name: "user", Type: ArgString, Field: "User"}},

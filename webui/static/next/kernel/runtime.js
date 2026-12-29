@@ -29,7 +29,9 @@ export const keepAwakeState = defineSlice("kernel", "keepAwake", { want: false, 
 export const connection = createConnection({ bridge: harness, storage: storageFor("kernel") });
 lowBandwidthOn.set(connection.lowBandwidth.isOn());
 
-export const loginState = defineSlice("kernel", "login", { invited: false, stored: false, expires: 0, problem: "" });
+export const loginState = defineSlice("kernel", "login", { invited: false, stored: false, linked: false, expires: 0, problem: "" });
+// The providers the server offers, null until asked (login.js asks when needed).
+export const loginProviders = defineSlice("kernel", "loginProviders", null);
 // login: this browser's login through an identity provider. Its first part runs
 // here, before the wasm connects: it takes what the page was opened with.
 export const login = createLogin({
@@ -80,6 +82,7 @@ export async function startKernel({ onBridgeReady }) {
     kernelWrite("conn", { ...getState().conn, bridge: "failed", error: e.message });
     return;
   }
+  await login.finish();
   try { onBridgeReady(); } catch (e) { console.error("register", e); }
   connection.start({ win: window, doc: document, loc: location });
   poll.setMobile(mobileMode.get(), document);

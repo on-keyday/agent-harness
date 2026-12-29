@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/on-keyday/agent-harness/cli/verb"
-	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -190,7 +188,14 @@ func LoginTTLText(ms uint64) string {
 	if d >= day && d%day == 0 {
 		return fmt.Sprintf("%dd", d/day)
 	}
-	return d.String()
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 // OIDCConfigText writes `oidc ls`.
@@ -415,7 +420,7 @@ type UserInvitation struct {
 
 // InvitationText is what every surface shows for one.
 func (i UserInvitation) Text() string {
-	return fmt.Sprintf("invitation: %s\nit works once, until %s: whoever opens it first and logs in at a provider becomes this user. In a terminal: harness-cli login '<the link>'",
+	return fmt.Sprintf("invitation: %s\nit works once, until %s: whoever opens it first and logs in at a provider becomes this user. In a terminal: harness-cli login - (it asks for the link, which then stays out of the shell's history)",
 		i.URL, i.ExpiresAt.Format(time.RFC3339))
 }
 
@@ -669,15 +674,10 @@ func userAccessDoc(u UserRow) userAccessJSON {
 // LogoutWith ends the login this process connects with. A user's own key is no
 // login and stays.
 func LogoutWith(ctx context.Context, c *Client, out io.Writer) error {
-	cred, err := connauth.ActiveCredential()
-	if err != nil {
-		return fmt.Errorf("logout: %w", err)
-	}
-	if cred == nil {
+	if c.loginKey == nil {
 		return errors.New("logout: this connection is no user's login")
 	}
-	pub := cred.Key.Public().(ed25519.PublicKey)
-	err = c.endLogins(ctx, "logout", hex.EncodeToString(cred.TaskID.Id[:4]), cred.TaskID, hex.EncodeToString(pub))
+	err := c.endLogins(ctx, "logout", hex.EncodeToString(c.self.Id[:4]), c.self, hex.EncodeToString(c.loginKey))
 	var refused *userLoginRefusal
 	if errors.As(err, &refused) && refused.status == protocol.UserLoginStatus_NotFound {
 		return errors.New("logout: this is a key of the user's own, not a login, so it has no end (user rekey or user disable stops it)")

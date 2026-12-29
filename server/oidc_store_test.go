@@ -133,6 +133,48 @@ func TestOIDCProviderPutBackRevivesLinksNotLogins(t *testing.T) {
 	}
 }
 
+func TestOIDCIssuerChangedAndBackRevivesNoLogin(t *testing.T) {
+	o, _ := LoadOIDCStore("")
+	now := time.Now()
+	k := login(t, o, userA, provider(t, o, "a", issuerA), "s1", now)
+	provider(t, o, "a", "https://elsewhere.example.com")
+	provider(t, o, "a", issuerA)
+	if o.LoginValid(userA, k, now) {
+		t.Fatal("the login came back")
+	}
+	if got, err := o.Identify(issuerA, "s1", "", "", now); err != nil || got != userA {
+		t.Fatalf("the link did not: %q, %v", got, err)
+	}
+}
+
+func TestOIDCExpiryIsWallClockTime(t *testing.T) {
+	o, _ := LoadOIDCStore("")
+	login(t, o, userA, provider(t, o, "a", issuerA), "s1", time.Now())
+	_, inv, err := o.Invite(userB, time.Now())
+	must(t, err)
+	// A time with a monotonic reading prints it, and compares by it.
+	for _, at := range []time.Time{o.snapshot().Logins[0].ExpiresAt, inv} {
+		if strings.Contains(at.String(), "m=") {
+			t.Errorf("%s stands still while the host is suspended", at)
+		}
+	}
+}
+
+func TestOIDCStartForgetsUsersWhoAreGone(t *testing.T) {
+	o, _ := LoadOIDCStore("")
+	login(t, o, userA, provider(t, o, "a", issuerA), "s1", time.Now())
+	_, _, err := o.Invite(userB, time.Now())
+	must(t, err)
+	if got := o.Users(); len(got) != 2 {
+		t.Fatalf("users: %v", got)
+	}
+	s := &Server{tasks: NewTaskStore(), cfg: Config{OIDC: o}}
+	s.forgetPrunedUsers(o.Users())
+	if got := o.Users(); len(got) != 0 {
+		t.Fatalf("still recorded: %v", got)
+	}
+}
+
 func TestOIDCShorterTTLCutsLoginsLongerExtendsNone(t *testing.T) {
 	o, _ := LoadOIDCStore("")
 	now := time.Now()
@@ -209,6 +251,8 @@ func TestOIDCStoreRefusesBadConfiguration(t *testing.T) {
 	for raw, want := range map[string]string{
 		"https://H.example.com/": "https://h.example.com", "http://localhost:8539": "http://localhost:8539",
 		"http://h.example.com": "", "https://h.example.com/x": "", "https://u@h.example.com": "", "h.example.com": "",
+		"https://h.example.com:443": "https://h.example.com", "http://127.0.0.1:80": "http://127.0.0.1", "https://h.example.com:80": "https://h.example.com:80",
+		"https://[::1]:443": "https://[::1]", "https://例え.example.com": "",
 	} {
 		if got, err := normalizePublicURL(raw); got != want || (err == nil) != (want != "") {
 			t.Errorf("normalizePublicURL(%q) = %q, %v", raw, got, err)

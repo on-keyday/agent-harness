@@ -189,6 +189,16 @@ func (f *oidcFixture) visit(c *http.Client, u string) (*http.Response, string) {
 	return resp, b.String()
 }
 
+// pageCode is the code the redirect back to the WebUI carries, "" with none.
+func pageCode(resp *http.Response) string {
+	code, _ := strings.CutPrefix(resp.Header.Get("Location"), "/#login=")
+	return code
+}
+
+func (f *oidcFixture) finish(code string, key ed25519.PrivateKey) (int, map[string]string) {
+	return f.post(http.DefaultClient, "/oidc/finish", "", map[string]string{"code": code, "sig": hex.EncodeToString(connauth.SignLoginFinish(key, code))})
+}
+
 func edKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey, [32]byte) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -202,14 +212,17 @@ func TestOIDCLoginThroughUnlikeProviders(t *testing.T) {
 	f.configure("a", newTestIdP(t, jose.RS256, "", "", true))
 	f.configure("b", newTestIdP(t, jose.ES256, "/realms/main", "hunter2", false))
 	for _, name := range []string{"a", "b"} {
-		pub, _, k := edKey(t)
+		pub, key, k := edKey(t)
 		c := browser()
 		if resp, body := f.run(c, name, oidcModePage, "", pub); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "No user") {
 			t.Fatalf("%s: an identity nobody is linked to: %d %s", name, resp.StatusCode, body)
 		}
 		resp, _ := f.run(c, name, oidcModePage, f.invite(userA), pub)
-		if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/#login="+userA+".") {
-			t.Fatalf("%s: %d to %q", name, resp.StatusCode, loc)
+		if resp.StatusCode != http.StatusSeeOther || pageCode(resp) == "" {
+			t.Fatalf("%s: %d to %q", name, resp.StatusCode, resp.Header.Get("Location"))
+		}
+		if st, a := f.finish(pageCode(resp), key); st != http.StatusOK || a["user_id"] != userA {
+			t.Fatalf("%s: finish: %d %v", name, st, a)
 		}
 		if !f.o.LoginValid(userA, k, time.Now()) {
 			t.Fatalf("%s: the key does not work", name)
@@ -244,10 +257,13 @@ func TestOIDCEachTokenCheck(t *testing.T) {
 	f.h.starts.minute = -1
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			f.h.starts = oidcRate{}
+			f.h.starts, f.h.backs, f.h.ends = oidcRate{}, oidcRate{}, oidcRate{}
 			p.tamper, p.signer = c.tamper, c.signer
-			pub, _, k := edKey(t)
+			pub, key, k := edKey(t)
 			resp, body := f.run(browser(), "a", oidcModePage, f.invite(userA), pub)
+			if code := pageCode(resp); code != "" {
+				f.finish(code, key)
+			}
 			if got := f.o.LoginValid(userA, k, time.Now()); got != c.ok {
 				t.Fatalf("logged in = %v, want %v (%d %s)", got, c.ok, resp.StatusCode, body)
 			}
@@ -273,9 +289,7 @@ func TestOIDCTerminalLoginNeedsTheCodeAndTheKey(t *testing.T) {
 		}
 		return m[1], priv, k
 	}
-	finish := func(code string, key ed25519.PrivateKey) (int, map[string]string) {
-		return f.post(http.DefaultClient, "/oidc/finish", "", map[string]string{"code": code, "sig": hex.EncodeToString(connauth.SignLoginFinish(key, code))})
-	}
+	finish := f.finish
 	code, key, k := attempt()
 	st, a := finish(code, key)
 	if st != http.StatusOK || a["user_id"] != userA || !f.o.LoginValid(userA, k, time.Now()) {
@@ -316,6 +330,89 @@ func TestOIDCLoginBelongsToTheBrowserThatStartedIt(t *testing.T) {
 	}
 	if resp, _ := f.visit(attacker, a["url"]); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("control: the starting browser: %d", resp.StatusCode)
+	}
+	if resp, _ := f.visit(attacker, a["url"]); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("the same callback again: %d", resp.StatusCode)
+	}
+}
+
+// A page on the same host can give the victim's browser the cookie of a login
+// the attacker started. The victim's browser then gets the code, and nobody a
+// login: the victim's page has no such key, and the attacker no code.
+func TestOIDCPlantedCookieLinksNobodyAndLogsNobodyIn(t *testing.T) {
+	f := newOIDCFixture(t)
+	f.configure("a", newTestIdP(t, jose.RS256, "", "", true))
+	for _, mode := range []string{oidcModePage, oidcModeCode} {
+		pub, key, k := edKey(t)
+		body := map[string]string{"provider": "a", "pubkey": hex.EncodeToString(pub), "mode": mode, "invite": f.invite(userA)}
+		attacker, victim := browser(), browser()
+		_, a := f.post(attacker, "/oidc/start", f.srv.URL, body)
+		at, _ := url.Parse(f.srv.URL + "/oidc/")
+		planted := attacker.Jar.Cookies(at)
+		if len(planted) != 1 {
+			t.Fatalf("cookies: %v", planted)
+		}
+		planted[0].Path = "/oidc/"
+		victim.Jar.SetCookies(at, planted)
+		resp, page := f.visit(victim, a["url"])
+		code := pageCode(resp)
+		if m := codeRE.FindStringSubmatch(page); m != nil {
+			code = m[1]
+		}
+		if code == "" {
+			t.Fatalf("%s: the plant did not take: %d %s", mode, resp.StatusCode, page)
+		}
+		if f.o.LoginValid(userA, k, time.Now()) || len(f.o.snapshot().Links) != 0 {
+			t.Fatalf("%s: the callback alone logged in or linked", mode)
+		}
+		_, own, _ := edKey(t)
+		if st, _ := f.finish(code, own); st != http.StatusForbidden {
+			t.Fatalf("%s: the victim's own key: %d", mode, st)
+		}
+		if st, _ := f.finish(code, key); st != http.StatusForbidden || len(f.o.snapshot().Links) != 0 {
+			t.Fatalf("%s: the code outlived it: %d", mode, st)
+		}
+	}
+}
+
+func TestOIDCCallbacksAreLimited(t *testing.T) {
+	f := newOIDCFixture(t)
+	f.configure("a", newTestIdP(t, jose.RS256, "", "", true))
+	now := time.Now()
+	f.h.now = func() time.Time { return now }
+	pub, _, _ := edKey(t)
+	for i := range oidcPerAddr + 1 {
+		f.h.starts = oidcRate{}
+		resp, _ := f.run(browser(), "a", oidcModePage, "", pub)
+		want := http.StatusForbidden // nobody is linked
+		if i == oidcPerAddr {
+			want = http.StatusTooManyRequests
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("callback %d: %d, want %d", i, resp.StatusCode, want)
+		}
+	}
+}
+
+// What the callback saw may be gone when the code comes back.
+func TestOIDCFinishLooksAgain(t *testing.T) {
+	f := newOIDCFixture(t)
+	p := newTestIdP(t, jose.RS256, "", "", true)
+	for name, change := range map[string]func(){
+		"provider written again": func() { f.configure("a", p) },
+		"user disabled":          func() { f.live = false },
+		"nothing":                func() {},
+	} {
+		f.live = true
+		f.configure("a", p)
+		pub, key, k := edKey(t)
+		resp, _ := f.run(browser(), "a", oidcModePage, f.invite(userB), pub)
+		change()
+		st, a := f.finish(pageCode(resp), key)
+		if ok := name == "nothing"; (st == http.StatusOK) != ok || f.o.LoginValid(userB, k, time.Now()) != ok || (len(f.o.snapshot().Invites) == 0) != ok {
+			t.Errorf("%s: %d %v", name, st, a)
+		}
+		must(t, f.o.ForgetUser(userB))
 	}
 }
 

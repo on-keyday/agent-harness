@@ -45,7 +45,7 @@ const (
 	oidcMaxBody      = 8 << 10
 	oidcMaxCodes     = 64
 	oidcIdPTimeout   = 10 * time.Second
-	oidcPerAddr      = 10 // starts, and finishes, a minute from one address
+	oidcPerAddr      = 10 // starts, callbacks and finishes, each a minute from one address
 	oidcTotal        = 60 // and from all together
 	oidcCallbackPath = "/oidc/callback"
 
@@ -65,13 +65,17 @@ type oidcAttempt struct {
 	Expires                time.Time
 }
 
-// oidcCode is a verified identity waiting for its client to bring the code the
-// browser showed.
+// oidcCode is a verified identity waiting for the client that started the login
+// to bring the code back. Nothing is linked and no key works before that: the
+// cookie proves that this server made the attempt, not that this browser asked
+// for it, since a page on the same host may have set it.
 type oidcCode struct {
-	user, provider, subject string
-	revision                uint64
-	pub                     [32]byte
-	expires                 time.Time
+	provider, issuer, subject, email string
+	revision                         uint64
+	invite                           string
+	pub                              [32]byte
+	surface                          protocol.ClientSurface
+	expires                          time.Time
 }
 
 type oidcProviderClient struct {
@@ -90,7 +94,9 @@ type oidcHTTP struct {
 	mu      sync.Mutex
 	clients map[string]oidcProviderClient // by provider name
 	codes   map[string]oidcCode           // by the code's hash
+	used    map[string]time.Time          // the attempts whose callback came, by state, until they expire
 	starts  oidcRate
+	backs   oidcRate
 	ends    oidcRate
 }
 
@@ -109,7 +115,7 @@ func newOIDCHTTP(store *OIDCStore, userLive func(string) bool) (*oidcHTTP, error
 	}
 	return &oidcHTTP{store: store, userLive: userLive, now: time.Now, seal: seal,
 		http:    &http.Client{Timeout: oidcIdPTimeout},
-		clients: map[string]oidcProviderClient{}, codes: map[string]oidcCode{}}, nil
+		clients: map[string]oidcProviderClient{}, codes: map[string]oidcCode{}, used: map[string]time.Time{}}, nil
 }
 
 // oidcRate counts requests in the current minute.
@@ -364,6 +370,15 @@ func (h *oidcHTTP) callback(w http.ResponseWriter, r *http.Request, st oidcState
 		h.problem(w, http.StatusBadRequest, "This login was not started in this browser, or it took too long. Start it again.")
 		return
 	}
+	// Each callback makes this server ask the provider with its client secret.
+	if !h.allow(&h.backs, r) {
+		h.problem(w, http.StatusTooManyRequests, "Too many logins at once. Start it again in a minute.")
+		return
+	}
+	if !h.useAttempt(a) {
+		h.problem(w, http.StatusBadRequest, "This login was finished already. Start it again.")
+		return
+	}
 	i := slices.IndexFunc(st.Providers, func(p OIDCProvider) bool { return p.Name == a.Provider && p.Revision == a.Revision })
 	if i < 0 {
 		h.problem(w, http.StatusConflict, "The identity provider's configuration changed meanwhile. Start the login again.")
@@ -382,7 +397,7 @@ func (h *oidcHTTP) callback(w http.ResponseWriter, r *http.Request, st oidcState
 		return
 	}
 	now := h.now()
-	user, err := h.store.Identify(p.Issuer, subject, email, a.Invite, now)
+	user, err := h.store.WouldIdentify(p.Issuer, subject, email, a.Invite, now)
 	if err != nil {
 		slog.Info("oidc: no user for an identity", "issuer", p.Issuer, "sub", subject, "reason", err)
 		text := oidcNotLinked
@@ -397,19 +412,20 @@ func (h *oidcHTTP) callback(w http.ResponseWriter, r *http.Request, st oidcState
 		return
 	}
 	pub, _ := parseLoginKey(a.Pub)
+	c := oidcCode{provider: p.Name, issuer: p.Issuer, revision: p.Revision, subject: subject, email: email, invite: a.Invite,
+		pub: pub, surface: protocol.ClientSurface_Cli, expires: now.Add(oidcAttemptTTL)}
 	if a.Mode == oidcModePage {
-		expires, err := h.store.AddLogin(user, p.Name, p.Revision, subject, pub, protocol.ClientSurface_Webui, now)
-		if err != nil {
-			h.problem(w, http.StatusForbidden, "The login was not accepted: "+err.Error()+".")
-			return
-		}
-		// Neither part is a secret: the key stays in the page that made it.
-		http.Redirect(w, r, "/#login="+user+"."+expires.UTC().Format("20060102T150405Z"), http.StatusSeeOther)
-		return
+		c.surface = protocol.ClientSurface_Webui
 	}
-	code, err := h.addCode(oidcCode{user: user, provider: p.Name, revision: p.Revision, subject: subject, pub: pub, expires: now.Add(oidcAttemptTTL)})
+	code, err := h.addCode(c)
 	if err != nil {
 		h.problem(w, http.StatusServiceUnavailable, "Too many logins are waiting to be finished. Try again later.")
+		return
+	}
+	if a.Mode == oidcModePage {
+		// The page finishes at once. The code works once, and only signed with
+		// the key of the tab that started the login.
+		http.Redirect(w, r, "/#login="+code, http.StatusSeeOther)
 		return
 	}
 	h.page(w, http.StatusOK, oidcPageData{Code: code})
@@ -467,6 +483,22 @@ func (h *oidcHTTP) verify(ctx context.Context, st oidcState, p OIDCProvider, a o
 	return id.Subject, c.Email, nil
 }
 
+// useAttempt marks a's callback as taken; false when it was before.
+func (h *oidcHTTP) useAttempt(a oidcAttempt) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for state, expires := range h.used {
+		if !expires.After(h.now()) {
+			delete(h.used, state)
+		}
+	}
+	if _, ok := h.used[a.State]; ok {
+		return false
+	}
+	h.used[a.State] = a.Expires
+	return true
+}
+
 func (h *oidcHTTP) addCode(c oidcCode) (string, error) {
 	code, err := newSecret()
 	if err != nil {
@@ -486,8 +518,9 @@ func (h *oidcHTTP) addCode(c oidcCode) (string, error) {
 	return code, nil
 }
 
-// finish makes a CLI's key valid: it brings the code its user carried over from
-// the browser, signed with the key the login was started for. A code is used up
+// finish makes a client's key valid: it brings the code, which the page took
+// from its address and a terminal's user carried over from the browser, signed
+// with the key the login was started for. A code is used up
 // by the first attempt, a wrong signature included.
 func (h *oidcHTTP) finish(w http.ResponseWriter, r *http.Request) {
 	if !h.allow(&h.ends, r) {
@@ -509,14 +542,34 @@ func (h *oidcHTTP) finish(w http.ResponseWriter, r *http.Request) {
 	delete(h.codes, hash)
 	h.mu.Unlock()
 	now := h.now()
-	if !ok || !c.expires.After(now) || !connauth.VerifyLoginFinish(ed25519.PublicKey(c.pub[:]), req.Code, sig) || !h.userLive(c.user) {
+	if !ok || !c.expires.After(now) || !connauth.VerifyLoginFinish(ed25519.PublicKey(c.pub[:]), req.Code, sig) {
 		oidcError(w, http.StatusForbidden, "the code is wrong, used or expired; start the login again")
 		return
 	}
-	expires, err := h.store.AddLogin(c.user, c.provider, c.revision, c.subject, c.pub, protocol.ClientSurface_Cli, now)
+	user, expires, err := h.logIn(c, now)
 	if err != nil {
 		oidcError(w, http.StatusForbidden, err.Error())
 		return
 	}
-	writeOIDCJSON(w, http.StatusOK, map[string]any{"user_id": c.user, "expires_at": expires.UTC()})
+	writeOIDCJSON(w, http.StatusOK, map[string]any{"user_id": user, "expires_at": expires.UTC()})
+}
+
+func (h *oidcHTTP) logIn(c oidcCode, now time.Time) (user string, expires time.Time, err error) {
+	// All of it may have changed since the callback looked. The provider first:
+	// an invitation is not to be used up on one that is gone.
+	st := h.store.snapshot()
+	if !slices.ContainsFunc(st.Providers, func(p OIDCProvider) bool { return p.Name == c.provider && p.Revision == c.revision }) {
+		return "", expires, errors.New("the identity provider's configuration changed meanwhile; start the login again")
+	}
+	if user, err = h.store.WouldIdentify(c.issuer, c.subject, c.email, c.invite, now); err != nil {
+		return "", expires, err
+	}
+	if !h.userLive(user) {
+		return "", expires, errors.New("this user is disabled")
+	}
+	if user, err = h.store.Identify(c.issuer, c.subject, c.email, c.invite, now); err != nil {
+		return "", expires, err
+	}
+	expires, err = h.store.AddLogin(user, c.provider, c.revision, c.subject, c.pub, c.surface, now)
+	return user, expires, err
 }

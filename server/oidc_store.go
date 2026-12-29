@@ -239,7 +239,15 @@ func normalizePublicURL(raw string) (string, error) {
 	if strings.Trim(u.Path, "/") != "" {
 		return "", errors.New("public URL: no path is allowed")
 	}
-	return u.Scheme + "://" + strings.ToLower(u.Host), nil
+	host := strings.ToLower(u.Host)
+	if strings.ContainsFunc(host, func(r rune) bool { return r > 0x7e }) {
+		return "", errors.New("public URL: write the host name as browsers send it, in punycode (xn--…)")
+	}
+	// A login compares it with the Origin header, which names no default port.
+	if port := map[string]string{"https": ":443", "http": ":80"}[u.Scheme]; strings.HasSuffix(host, port) {
+		host = strings.TrimSuffix(host, port)
+	}
+	return u.Scheme + "://" + strings.TrimSuffix(host, ":"), nil
 }
 
 // SetServer writes the public URL and the login lifetime; nil keeps one. A
@@ -326,10 +334,14 @@ func (o *OIDCStore) SetProvider(p OIDCProvider, secret secretChange, drop dropGu
 				return ErrIssuerTaken
 			}
 		}
-		if at >= 0 && s.Providers[at].Issuer != p.Issuer && drop != nil {
-			if err := drop(s, s.Providers[at].Issuer); err != nil {
-				return err
+		if at >= 0 && s.Providers[at].Issuer != p.Issuer {
+			old := s.Providers[at].Issuer
+			if drop != nil {
+				if err := drop(s, old); err != nil {
+					return err
+				}
 			}
+			s.endIssuer(old)
 		}
 		p.ClientSecret = ""
 		switch {
@@ -370,9 +382,15 @@ func (o *OIDCStore) RemoveProvider(name string, drop dropGuard) error {
 			}
 		}
 		s.Providers = slices.Delete(s.Providers, i, i+1)
-		s.Logins = slices.DeleteFunc(s.Logins, func(l oidcLogin) bool { return l.Issuer == issuer })
+		s.endIssuer(issuer)
 		return nil
 	})
+}
+
+// endIssuer deletes the logins made through an issuer that is no longer
+// configured. Not only by valid: configuring it again would revive them.
+func (s *oidcState) endIssuer(issuer string) {
+	s.Logins = slices.DeleteFunc(s.Logins, func(l oidcLogin) bool { return l.Issuer == issuer })
 }
 
 func hashSecret(secret string) string {
@@ -395,7 +413,7 @@ func (o *OIDCStore) Invite(user string, now time.Time) (secret string, expiresAt
 	if secret, err = newSecret(); err != nil {
 		return "", time.Time{}, err
 	}
-	expiresAt = now.Add(inviteTTL)
+	expiresAt = now.Round(0).Add(inviteTTL)
 	err = o.update(func(s *oidcState) error {
 		s.Invites = slices.DeleteFunc(s.Invites, func(i oidcInvite) bool { return i.User == user || !i.ExpiresAt.After(now) })
 		s.Invites = append(s.Invites, oidcInvite{User: user, Hash: hashSecret(secret), ExpiresAt: expiresAt})
@@ -408,47 +426,55 @@ func (o *OIDCStore) Invite(user string, now time.Time) (secret string, expiresAt
 // linked to the invited user first, and the invitation is used up; one that is
 // refused links nothing and stays usable.
 func (o *OIDCStore) Identify(issuer, subject, email, invite string, now time.Time) (user string, err error) {
+	err = o.update(func(s *oidcState) (err error) {
+		user, err = s.identify(issuer, subject, email, invite, now)
+		return err
+	})
+	return user, err
+}
+
+// WouldIdentify is Identify's answer, with nothing linked or used up.
+func (o *OIDCStore) WouldIdentify(issuer, subject, email, invite string, now time.Time) (string, error) {
+	s := o.snapshot()
+	return s.identify(issuer, subject, email, invite, now)
+}
+
+func (s *oidcState) identify(issuer, subject, email, invite string, now time.Time) (user string, err error) {
 	if issuer == "" || subject == "" {
 		return "", ErrNotLinked
 	}
-	err = o.update(func(s *oidcState) error {
-		link := s.linkOf(issuer, subject)
-		if invite == "" {
-			if link == nil {
-				return ErrNotLinked
-			}
-			link.Email, user = email, link.User
-			return nil
+	link := s.linkOf(issuer, subject)
+	if invite == "" {
+		if link == nil {
+			return "", ErrNotLinked
 		}
-		hash := hashSecret(invite)
-		at := slices.IndexFunc(s.Invites, func(i oidcInvite) bool { return i.Hash == hash && i.ExpiresAt.After(now) })
-		if at < 0 {
-			return ErrInviteInvalid
-		}
-		user = s.Invites[at].User
-		if link != nil {
-			if link.User != user {
-				return ErrLinkedToOther
-			}
-			link.Email = email
-		} else {
-			held := 0
-			for _, l := range s.Links {
-				if l.User == user {
-					held++
-				}
-			}
-			if held >= maxLinksPerUser {
-				return fmt.Errorf("the user has %d links already", maxLinksPerUser)
-			}
-			s.Links = append(s.Links, oidcLink{User: user, Issuer: issuer, Subject: subject, Email: email, LinkedAt: now})
-		}
-		s.Invites = slices.Delete(s.Invites, at, at+1)
-		return nil
-	})
-	if err != nil {
-		return "", err
+		link.Email, user = email, link.User
+		return user, nil
 	}
+	hash := hashSecret(invite)
+	at := slices.IndexFunc(s.Invites, func(i oidcInvite) bool { return i.Hash == hash && i.ExpiresAt.After(now) })
+	if at < 0 {
+		return "", ErrInviteInvalid
+	}
+	user = s.Invites[at].User
+	if link != nil {
+		if link.User != user {
+			return "", ErrLinkedToOther
+		}
+		link.Email = email
+	} else {
+		held := 0
+		for _, l := range s.Links {
+			if l.User == user {
+				held++
+			}
+		}
+		if held >= maxLinksPerUser {
+			return "", fmt.Errorf("the user has %d links already", maxLinksPerUser)
+		}
+		s.Links = append(s.Links, oidcLink{User: user, Issuer: issuer, Subject: subject, Email: email, LinkedAt: now})
+	}
+	s.Invites = slices.Delete(s.Invites, at, at+1)
 	return user, nil
 }
 
@@ -459,6 +485,9 @@ func (o *OIDCStore) AddLogin(user string, provider string, revision uint64, subj
 	if !credentialKeyUsable(pub) {
 		return time.Time{}, errors.New("not a usable Ed25519 public key")
 	}
+	// Without the monotonic reading, which stands still while the host is
+	// suspended: a login ends by the clock on the wall.
+	now = now.Round(0)
 	var expiresAt time.Time
 	err := o.update(func(s *oidcState) error {
 		i := slices.IndexFunc(s.Providers, func(p OIDCProvider) bool { return p.Name == provider && p.Revision == revision })
@@ -571,6 +600,23 @@ func (o *OIDCStore) Unlink(user, issuer string) error {
 		s.Logins = slices.DeleteFunc(s.Logins, func(l oidcLogin) bool { return l.User == user && l.Issuer == issuer })
 		return nil
 	})
+}
+
+// Users is every user something is recorded for.
+func (o *OIDCStore) Users() []string {
+	s := o.snapshot()
+	var out []string
+	for _, l := range s.Links {
+		out = append(out, l.User)
+	}
+	for _, l := range s.Logins {
+		out = append(out, l.User)
+	}
+	for _, i := range s.Invites {
+		out = append(out, i.User)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // ForgetUser removes everything recorded for a user whose row is gone.

@@ -65,6 +65,7 @@ func (s *Server) forgetPrunedUsers(ids []string) {
 		}
 		if err := s.cfg.OIDC.ForgetUser(id); err != nil {
 			slog.Error("user removed, but their identity links stay recorded", "user", id, "err", err)
+			continue
 		}
 	}
 }
