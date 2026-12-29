@@ -221,6 +221,29 @@ func ownedRefusal(caps, delegate protocol.Capability, scopes ...authority.Scope)
 	return &r
 }
 
+// userKeyRefusal: a user gets a usable key, or none and logs in through an
+// identity provider, which must then be configured.
+func (h *TaskHandler) userKeyRefusal(req *protocol.CredentialIssueRequest) *protocol.CredentialResponse {
+	if !req.NoKey() {
+		return credentialKeyRefusal(req.Pubkey)
+	}
+	why := ""
+	switch {
+	case req.Pubkey != [32]byte{}:
+		why = "a user added without a key names one"
+	case h.Tasks.Logins == nil:
+		why = "this server keeps no logins"
+	default:
+		st := h.Tasks.Logins.snapshot()
+		why = st.unusable()
+	}
+	if why == "" {
+		return nil
+	}
+	r := credentialRefusal(protocol.CredentialStatus_BadPubkey, "%s", why)
+	return &r
+}
+
 // userAdd is a credential_issue request that adds a user (users U1, U4): the
 // operator's alone, a root with no expiry that owns itself.
 func (h *TaskHandler) userAdd(p gate.Principal, origin protocol.Caller, req *protocol.CredentialIssueRequest, conds protocol.GrantConditions) protocol.CredentialResponse {
@@ -230,7 +253,7 @@ func (h *TaskHandler) userAdd(p gate.Principal, origin protocol.Caller, req *pro
 	if refusal := userTTLRefusal(req.TtlMs); refusal != nil {
 		return *refusal
 	}
-	if refusal := credentialKeyRefusal(req.Pubkey); refusal != nil {
+	if refusal := h.userKeyRefusal(req); refusal != nil {
 		return *refusal
 	}
 	if why := userNameProblem(string(req.Name)); why != "" {

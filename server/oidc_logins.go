@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const loginCloseDelay = 200 * time.Millisecond
+
 // watchLogins closes the connections of logins that ended: past their expiry,
 // or by a change of the store (wake). Their authority is gone already
 // (TaskStore.CredentialAccepts reads the store on every request); closing tells
@@ -29,6 +31,12 @@ func (s *Server) watchLogins(ctx context.Context, wake <-chan struct{}) {
 		select {
 		case <-ctx.Done():
 		case <-wake:
+			// The request that ended a login may have come over it: its answer
+			// goes out before the connection closes. Its authority is gone.
+			select {
+			case <-ctx.Done():
+			case <-time.After(loginCloseDelay):
+			}
 		case <-fire:
 		}
 		if timer != nil {

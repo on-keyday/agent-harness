@@ -134,7 +134,7 @@ func newOIDCFixture(t *testing.T) *oidcFixture {
 func (f *oidcFixture) configure(name string, p *testIdP) {
 	f.t.Helper()
 	must(f.t, f.o.SetServer(&f.srv.URL, nil))
-	must(f.t, f.o.SetProvider(OIDCProvider{Name: name, Issuer: p.issuer(), ClientID: "harness"}, secretChange{replace: true, value: p.secret}))
+	must(f.t, f.o.SetProvider(OIDCProvider{Name: name, Issuer: p.issuer(), ClientID: "harness"}, secretChange{replace: true, value: p.secret}, nil))
 }
 
 func (f *oidcFixture) invite(user string) string {

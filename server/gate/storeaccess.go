@@ -182,6 +182,8 @@ var RawStoreAccess = map[string][]string{
 	"TaskStore.QueuedTasks":         {"scheduler.go:Tick"},
 	"TaskStore.SpawnStatus":         {"read_access.go:ownSpawnStatus"},
 	"TaskStore.UserName":            {"oidc_logins.go:watchLogins", "oidc_logins.go:watchLogins", "read_access.go:notServedRefusal", "whoami.go:handleWhoami"},
+	// The two handlers answer the operator, or a user about their own row.
+	"TaskStore.Users":               {"oidc_handler.go:oidcConfigBody", "oidc_handler.go:serveOIDC", "oidc_handler.go:serveUserLogins"},
 	"TaskStore.mu":                  {"taskstore_reach.go:CapsOf", "taskstore_reach.go:CreatorOf", "taskstore_reach.go:HasChild", "taskstore_reach.go:Len"},
 	"TaskStore.placing":             {"background_open.go:openBackground", "issue_start.go:decideIssue", "task_handler.go:handleOpenInteractiveWith"},
 	"TaskStore.progressLines":       {"progress_snapshot.go:writeProgressSnapshot"},

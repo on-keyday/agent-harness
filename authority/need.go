@@ -386,6 +386,18 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	protocol.TaskControlKind_CapsRequestList: NeedNone,
 
 	protocol.TaskControlKind_SetCaps: NeedIdentity,
+	// Who may log in, and as whom: the operator only. A bit that granted it
+	// would grant becoming any user.
+	protocol.TaskControlKind_OidcShow:        NeedIdentity,
+	protocol.TaskControlKind_OidcSet:         NeedIdentity,
+	protocol.TaskControlKind_OidcProviderSet: NeedIdentity,
+	protocol.TaskControlKind_OidcProviderRm:  NeedIdentity,
+	protocol.TaskControlKind_UserInvite:      NeedIdentity,
+	protocol.TaskControlKind_UserUnlink:      NeedIdentity,
+	protocol.TaskControlKind_UserEnable:      NeedIdentity,
+	// The operator, or the user themself.
+	protocol.TaskControlKind_UserLogins:   NeedIdentity,
+	protocol.TaskControlKind_UserLoginEnd: NeedIdentity,
 	// Deciding is a caps set (D9): the operator, or a task that could caps-set
 	// the asker (gate.Principal.RequireRegrant).
 	protocol.TaskControlKind_CapsRequestDecide: NeedIdentity,

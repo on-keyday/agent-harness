@@ -1524,6 +1524,19 @@ enum TaskControlKind:
     runner_drain            # appended
     runner_serves           # appended: set whose tasks the runners on one
                             # enrolled key take. The operator only.
+    # Login through an identity provider
+    # (docs/superpowers/specs/2026-12-29-oidc-login-design.md). The operator
+    # only, but for the two user_login kinds, which a user may send about
+    # themself.
+    oidc_show               # appended: the configuration, on a stream
+    oidc_set                # appended: the public URL and the login lifetime
+    oidc_provider_set       # appended: create or replace one provider
+    oidc_provider_rm        # appended: remove one provider; its logins end
+    user_logins             # appended: users' identity links and logins, on a stream
+    user_login_end          # appended: end one login of a user, or all
+    user_invite             # appended: a one-time link that links an identity to a user
+    user_unlink             # appended: remove a user's links to one issuer; those logins end
+    user_enable             # appended: make a disabled user live again, with the key it had
 
 # CallerKind is on whose behalf something was asked for. It is recorded (task
 # origin, issue and schedule history), so its numbers are on disk as well as on
@@ -4275,6 +4288,15 @@ format TaskControlRequest:
         TaskControlKind.runner_roots_edit        => runner_roots_edit        :RunnerRootsEditRequest
         TaskControlKind.runner_drain             => runner_drain             :RunnerDrainRequest
         TaskControlKind.runner_serves            => runner_serves            :RunnerServesRequest
+        TaskControlKind.oidc_show                => oidc_show                :OIDCShowRequest
+        TaskControlKind.oidc_set                 => oidc_set                 :OIDCSetRequest
+        TaskControlKind.oidc_provider_set        => oidc_provider_set        :OIDCProviderSetRequest
+        TaskControlKind.oidc_provider_rm         => oidc_provider_rm         :OIDCProviderRmRequest
+        TaskControlKind.user_logins              => user_logins              :UserLoginsRequest
+        TaskControlKind.user_login_end           => user_login_end           :UserLoginEndRequest
+        TaskControlKind.user_invite              => user_invite              :UserIDRequest
+        TaskControlKind.user_unlink              => user_unlink              :UserUnlinkRequest
+        TaskControlKind.user_enable              => user_enable              :UserIDRequest
         TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
@@ -4344,7 +4366,11 @@ format CredentialIssueRequest:
     # has no expiry, and a server from before this bit refuses the 0 as
     # ttl_invalid. name is required and follows the user rule (bad_name).
     user :u1
-    reserved_user :u7
+    # Appended (2026-12-29-oidc-login-design.md): 1 = the user gets no key of
+    # its own and logs in through an identity provider only; pubkey is all zero.
+    # Read only with user.
+    no_key :u1
+    reserved_user :u6
 
 # CredentialRekeyRequest registers a new public key and expiry on an existing
 # credential task (D18); the old key stops working at once. Gated as issue (D13
@@ -4536,6 +4562,15 @@ format TaskControlResponse:
         TaskControlKind.runner_roots_edit        => runner_roots_edit        :RunnerRootsEditResponse
         TaskControlKind.runner_drain             => runner_drain             :RunnerDrainResponse
         TaskControlKind.runner_serves            => runner_serves            :RunnerServesResponse
+        TaskControlKind.oidc_show                => oidc_show                :OIDCResponse
+        TaskControlKind.oidc_set                 => oidc_set                 :OIDCResponse
+        TaskControlKind.oidc_provider_set        => oidc_provider_set        :OIDCResponse
+        TaskControlKind.oidc_provider_rm         => oidc_provider_rm         :OIDCResponse
+        TaskControlKind.user_logins              => user_logins              :UserLoginResponse
+        TaskControlKind.user_login_end           => user_login_end           :UserLoginResponse
+        TaskControlKind.user_invite              => user_invite              :UserLoginResponse
+        TaskControlKind.user_unlink              => user_unlink              :UserLoginResponse
+        TaskControlKind.user_enable              => user_enable              :UserLoginResponse
         TaskControlKind.issue_archive            => issue_archive            :IssueResponse
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
@@ -4569,6 +4604,167 @@ format TaskControlResponse:
         TaskControlKind.workspace_list           => workspace_list           :WorkspaceResponse
         TaskControlKind.workspace_rm             => workspace_rm             :WorkspaceResponse
         TaskControlKind.workspace_rename         => workspace_rename         :WorkspaceResponse
+
+# --- login through an identity provider (2026-12-29-oidc-login-design.md) -----
+# Requests are one datagram: the server refuses a field over the length named
+# here, and the longest request of all of them fits.
+
+enum OIDCStatus:
+    :u8
+    ok               = "ok"
+    operator_only    = "operator_only"
+    refused          = "refused"           # message says why; nothing changed
+    no_such_provider = "no_such_provider"
+    check_failed     = "check_failed"      # provider_set: discovery failed, message says how; nothing stored
+    in_use           = "in_use"            # provider_set / provider_rm: users have logins through the issuer it would drop, or no other way in, and force is unset. The body lists them
+
+# The body is the configuration as it is after the request, on ok, and as it
+# stays, on in_use. stream_id 0 = none.
+format OIDCResponse:
+    status :OIDCStatus
+    message_len :u16
+    message :[message_len]u8
+    stream_id :u64
+
+format OIDCShowRequest:
+    reserved :u8
+
+format OIDCSetRequest:
+    public_url_present :u1
+    login_ttl_present :u1
+    reserved :u6
+    public_url_len :u8
+    public_url :[public_url_len]u8   # an origin: https, or http to a loopback host
+    login_ttl_ms :u64
+
+format OIDCProviderSetRequest:
+    name_len :u8
+    name :[name_len]u8               # a-z first, then a-z, 0-9 or -; at most 32
+    issuer_len :u8
+    issuer :[issuer_len]u8
+    client_id_len :u8
+    client_id :[client_id_len]u8
+    scopes_len :u8
+    scopes :[scopes_len]u8           # separated by spaces, at most 128 bytes; empty = "openid email"
+    # 1 = client_secret replaces the stored one, and an empty one removes it.
+    # 0 = the stored one is kept, unless the issuer changes.
+    client_secret_present :u1
+    no_check :u1                     # 1 = store it without reading the discovery document
+    force :u1
+    reserved :u5
+    client_secret_len :u8
+    client_secret :[client_secret_len]u8
+
+format OIDCProviderRmRequest:
+    name_len :u8
+    name :[name_len]u8
+    force :u1
+    reserved :u7
+
+format OIDCConfigBody:
+    public_url_len :u8
+    public_url :[public_url_len]u8       # empty = not set
+    redirect_uri_len :u16
+    redirect_uri :[redirect_uri_len]u8   # what to register at a provider; empty without a public URL
+    login_ttl_ms :u64
+    providers_len :u8
+    providers :[providers_len]OIDCProviderRow
+
+# The client secret is write-only: only whether there is one is answered.
+format OIDCProviderRow:
+    name_len :u8
+    name :[name_len]u8
+    issuer_len :u8
+    issuer :[issuer_len]u8
+    client_id_len :u8
+    client_id :[client_id_len]u8
+    scopes_len :u8
+    scopes :[scopes_len]u8
+    has_client_secret :u1
+    reserved :u7
+    users_len :u16
+    users :[users_len]OIDCProviderUser   # those linked to the issuer
+
+format OIDCProviderUser:
+    user :TaskID
+    name_len :u8
+    name :[name_len]u8
+    logins :u8          # that work now, through this provider
+    only_way_in :u1     # 1 = a live user with no key and no link to another provider
+    reserved :u7
+
+enum UserLoginStatus:
+    :u8
+    ok            = "ok"
+    operator_only = "operator_only"
+    no_such_user  = "no_such_user"    # also for a user asking about another one
+    not_found     = "not_found"       # no login or link matches
+    refused       = "refused"         # message says why; nothing changed
+
+format UserLoginResponse:
+    status :UserLoginStatus
+    message_len :u16
+    message :[message_len]u8
+    # user_invite only: the link, and when it stops working (unix ms).
+    invite_url_len :u16
+    invite_url :[invite_url_len]u8
+    invite_expires_at_unix_ms :u64
+    stream_id :u64      # user_logins only: UserLoginsBody
+
+# all = 1: every user the caller may ask about: the operator all, a user
+# themself, anybody else none.
+format UserLoginsRequest:
+    user :TaskID
+    all :u1
+    reserved :u7
+
+format UserIDRequest:
+    user :TaskID
+
+# key_prefix is hex text, 8 to 64 characters; empty = every login of the user.
+format UserLoginEndRequest:
+    user :TaskID
+    key_prefix_len :u8
+    key_prefix :[key_prefix_len]u8
+
+format UserUnlinkRequest:
+    user :TaskID
+    issuer_len :u8
+    issuer :[issuer_len]u8     # the issuer, or the name of a configured provider
+
+format UserLoginsBody:
+    users_len :u16
+    users :[users_len]UserLoginsRow
+
+format UserLoginsRow:
+    user :TaskID
+    has_key :u1            # a key of its own, besides logins
+    no_way_in :u1          # 1 = a live user with no key, no link to a configured provider and no open invitation
+    reserved :u6
+    invite_expires_at_unix_ms :u64   # an open invitation; 0 = none
+    links_len :u8
+    links :[links_len]UserIdentityLink
+    logins_len :u8
+    logins :[logins_len]UserLoginKey
+
+format UserIdentityLink:
+    provider_len :u8
+    provider :[provider_len]u8       # empty = the issuer is not configured, so the link does nothing
+    issuer_len :u8
+    issuer :[issuer_len]u8
+    subject_len :u8
+    subject :[subject_len]u8
+    email_len :u8
+    email :[email_len]u8             # a label, as last seen
+    linked_at_unix_ms :u64
+
+format UserLoginKey:
+    key :[32]u8
+    provider_len :u8
+    provider :[provider_len]u8
+    surface :ClientSurface
+    created_at_unix_ms :u64
+    expires_at_unix_ms :u64
 
 # --- runner enrollment (2026-10-27-runner-enrollment-design.md) --------------
 # The server lets a runner register under AuthRole.runner only when it signs

@@ -210,7 +210,7 @@ const (
 	names reachClass = iota + 1
 	// lists: the answer is rows; none may be the other's.
 	lists
-	// operatorsOnly: needs a bit no user can hold.
+	// operatorsOnly: needs a bit no user can hold, or to be the operator.
 	operatorsOnly
 	// ownOnly: acts on the caller itself, or creates something of the
 	// caller's; the request has nowhere to name anybody else's.
@@ -331,6 +331,15 @@ var reachCases = map[protocol.TaskControlKind]reachCase{
 	protocol.TaskControlKind_RunnerKick:         {class: operatorsOnly},
 	protocol.TaskControlKind_RunnerServes:       {class: operatorsOnly},
 	protocol.TaskControlKind_RunnerDrain:        {class: operatorsOnly},
+	protocol.TaskControlKind_OidcShow:           {class: operatorsOnly},
+	protocol.TaskControlKind_OidcSet:            {class: operatorsOnly},
+	protocol.TaskControlKind_OidcProviderSet:    {class: operatorsOnly},
+	protocol.TaskControlKind_OidcProviderRm:     {class: operatorsOnly},
+	protocol.TaskControlKind_UserInvite:         {class: operatorsOnly},
+	protocol.TaskControlKind_UserUnlink:         {class: operatorsOnly},
+	protocol.TaskControlKind_UserEnable:         {class: operatorsOnly},
+	protocol.TaskControlKind_UserLogins:         {class: ownOnly},
+	protocol.TaskControlKind_UserLoginEnd:       {class: ownOnly},
 	protocol.TaskControlKind_RunnerUpdate:       {class: operatorsOnly},
 	protocol.TaskControlKind_RunnerMaint:        {class: operatorsOnly},
 	protocol.TaskControlKind_RunnerRootsEdit:    {class: operatorsOnly},
@@ -559,7 +568,7 @@ func TestEveryRequestKindHasAUserReachCase(t *testing.T) {
 }
 
 // The bits behind these kinds act on something no owner has (spec §4.2): a user
-// is refused by the bit's name, the operator is not.
+// is refused by the bit's name, or for not being the operator; the operator is not.
 func TestAUserIsRefusedWhatIsTheOperators(t *testing.T) {
 	f := newUsersFixture(t)
 	bob := f.conn(t, f.bob, f.bobKey)
@@ -567,7 +576,18 @@ func TestAUserIsRefusedWhatIsTheOperators(t *testing.T) {
 	op := &fakeConn{id: objproto.MustParseConnectionID(fmt.Sprintf("ws:127.0.0.1:%d-1", usersPort)), autoSendStreams: true}
 	recordOperator(f.s.taskHandler, op.id)
 	denied := func(raw string) bool {
-		return raw != "" && protocol.TaskControlKind(raw[0]) == protocol.TaskControlKind_PermissionDenied
+		if raw == "" {
+			return false
+		}
+		switch k := protocol.TaskControlKind(raw[0]); k {
+		case protocol.TaskControlKind_PermissionDenied:
+			return true
+		case protocol.TaskControlKind_OidcShow, protocol.TaskControlKind_OidcSet, protocol.TaskControlKind_OidcProviderSet, protocol.TaskControlKind_OidcProviderRm:
+			return protocol.OIDCStatus(raw[5]) == protocol.OIDCStatus_OperatorOnly
+		case protocol.TaskControlKind_UserInvite, protocol.TaskControlKind_UserUnlink, protocol.TaskControlKind_UserEnable:
+			return protocol.UserLoginStatus(raw[5]) == protocol.UserLoginStatus_OperatorOnly
+		}
+		return false
 	}
 	for k, c := range reachCases {
 		if c.class != operatorsOnly {

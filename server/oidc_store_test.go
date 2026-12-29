@@ -31,7 +31,7 @@ func loginKey(t *testing.T) (k [32]byte) {
 
 func provider(t *testing.T, o *OIDCStore, name, issuer string) OIDCProvider {
 	t.Helper()
-	must(t, o.SetProvider(OIDCProvider{Name: name, Issuer: issuer, ClientID: "harness"}, secretChange{}))
+	must(t, o.SetProvider(OIDCProvider{Name: name, Issuer: issuer, ClientID: "harness"}, secretChange{}, nil))
 	for _, p := range o.snapshot().Providers {
 		if p.Name == name {
 			return p
@@ -95,7 +95,7 @@ func TestOIDCInviteWorksOnceAndForItsUserOnly(t *testing.T) {
 func TestOIDCLoginEndsWithEachThingItRestsOn(t *testing.T) {
 	now := time.Now()
 	for name, end := range map[string]func(o *OIDCStore, k [32]byte) error{
-		"provider removed": func(o *OIDCStore, _ [32]byte) error { return o.RemoveProvider("a") },
+		"provider removed": func(o *OIDCStore, _ [32]byte) error { return o.RemoveProvider("a", nil) },
 		"unlinked":         func(o *OIDCStore, _ [32]byte) error { return o.Unlink(userA, issuerA) },
 		"user disabled":    func(o *OIDCStore, _ [32]byte) error { return o.EndLogins(userA) },
 		"logged out":       func(o *OIDCStore, k [32]byte) error { return o.EndLogin(userA, hexKey(k)[:16]) },
@@ -123,7 +123,7 @@ func TestOIDCProviderPutBackRevivesLinksNotLogins(t *testing.T) {
 	o, _ := LoadOIDCStore("")
 	now := time.Now()
 	k := login(t, o, userA, provider(t, o, "a", issuerA), "s1", now)
-	must(t, o.RemoveProvider("a"))
+	must(t, o.RemoveProvider("a", nil))
 	provider(t, o, "a", issuerA)
 	if o.LoginValid(userA, k, now) {
 		t.Fatal("the login came back")
@@ -164,14 +164,14 @@ func TestOIDCSecretStaysWithItsIssuer(t *testing.T) {
 	o, _ := LoadOIDCStore("")
 	secret := func() string { return o.snapshot().Providers[0].ClientSecret }
 	p := OIDCProvider{Name: "a", Issuer: issuerA, ClientID: "x"}
-	must(t, o.SetProvider(p, secretChange{replace: true, value: "hunter2"}))
+	must(t, o.SetProvider(p, secretChange{replace: true, value: "hunter2"}, nil))
 	p.ClientID = "y"
-	must(t, o.SetProvider(p, secretChange{}))
+	must(t, o.SetProvider(p, secretChange{}, nil))
 	if secret() != "hunter2" {
 		t.Fatal("an edit lost the secret")
 	}
 	p.Issuer = issuerB
-	must(t, o.SetProvider(p, secretChange{}))
+	must(t, o.SetProvider(p, secretChange{}, nil))
 	if secret() != "" {
 		t.Fatal("the secret moved to another issuer")
 	}
@@ -201,11 +201,11 @@ func TestOIDCStoreRefusesBadConfiguration(t *testing.T) {
 		{Name: "b", Issuer: issuerB, ClientID: "x", Scopes: []string{"email"}},
 		{Name: "b", Issuer: issuerA, ClientID: "x"},
 	} {
-		if o.SetProvider(p, secretChange{}) == nil {
+		if o.SetProvider(p, secretChange{}, nil) == nil {
 			t.Errorf("accepted %+v", p)
 		}
 	}
-	must(t, o.SetProvider(OIDCProvider{Name: "l", Issuer: "http://127.0.0.1:5556/dex", ClientID: "x"}, secretChange{}))
+	must(t, o.SetProvider(OIDCProvider{Name: "l", Issuer: "http://127.0.0.1:5556/dex", ClientID: "x"}, secretChange{}, nil))
 	for raw, want := range map[string]string{
 		"https://H.example.com/": "https://h.example.com", "http://localhost:8539": "http://localhost:8539",
 		"http://h.example.com": "", "https://h.example.com/x": "", "https://u@h.example.com": "", "h.example.com": "",

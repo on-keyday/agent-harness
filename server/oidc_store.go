@@ -263,6 +263,12 @@ func (o *OIDCStore) SetServer(publicURL *string, ttl *time.Duration) error {
 	})
 }
 
+// A provider is configured by one datagram (OIDCProviderSetRequest).
+const (
+	oidcFieldMax  = 255
+	oidcScopesMax = 128
+)
+
 // secretChange says what SetProvider does with the client secret. The zero
 // value keeps the stored one.
 type secretChange struct {
@@ -281,6 +287,9 @@ func checkProvider(p OIDCProvider) (OIDCProvider, error) {
 	if p.ClientID == "" {
 		return p, errors.New("a client id is required")
 	}
+	if len(p.Issuer) > oidcFieldMax || len(p.ClientID) > oidcFieldMax || len(strings.Join(p.Scopes, " ")) > oidcScopesMax {
+		return p, fmt.Errorf("an issuer and a client id are at most %d bytes, the scopes %d", oidcFieldMax, oidcScopesMax)
+	}
 	if len(p.Scopes) == 0 {
 		p.Scopes = slices.Clone(defaultOIDCScopes)
 	}
@@ -290,11 +299,15 @@ func checkProvider(p OIDCProvider) (OIDCProvider, error) {
 	return p, nil
 }
 
-// SetProvider creates or replaces the provider p.Name.
-func (o *OIDCStore) SetProvider(p OIDCProvider, secret secretChange) error {
+// SetProvider creates or replaces the provider p.Name. drop, when set, is asked
+// before an issuer change drops the one it had.
+func (o *OIDCStore) SetProvider(p OIDCProvider, secret secretChange, drop dropGuard) error {
 	p, err := checkProvider(p)
 	if err != nil {
 		return err
+	}
+	if len(secret.value) > oidcFieldMax {
+		return fmt.Errorf("a client secret is at most %d bytes", oidcFieldMax)
 	}
 	return o.update(func(s *oidcState) error {
 		at := -1
@@ -303,6 +316,11 @@ func (o *OIDCStore) SetProvider(p OIDCProvider, secret secretChange) error {
 				at = i
 			} else if cur.Issuer == p.Issuer {
 				return ErrIssuerTaken
+			}
+		}
+		if at >= 0 && s.Providers[at].Issuer != p.Issuer && drop != nil {
+			if err := drop(s, s.Providers[at].Issuer); err != nil {
+				return err
 			}
 		}
 		p.ClientSecret = ""
@@ -330,14 +348,19 @@ func (o *OIDCStore) SetProvider(p OIDCProvider, secret secretChange) error {
 
 // RemoveProvider ends the logins made through the provider, by valid. Links
 // stay, so putting the provider back makes them usable again; the logins are
-// deleted, so it revives none.
-func (o *OIDCStore) RemoveProvider(name string) error {
+// deleted, so it revives none. drop, when set, may refuse.
+func (o *OIDCStore) RemoveProvider(name string, drop dropGuard) error {
 	return o.update(func(s *oidcState) error {
 		i := slices.IndexFunc(s.Providers, func(p OIDCProvider) bool { return p.Name == name })
 		if i < 0 {
 			return ErrNoProvider
 		}
 		issuer := s.Providers[i].Issuer
+		if drop != nil {
+			if err := drop(s, issuer); err != nil {
+				return err
+			}
+		}
 		s.Providers = slices.Delete(s.Providers, i, i+1)
 		s.Logins = slices.DeleteFunc(s.Logins, func(l oidcLogin) bool { return l.Issuer == issuer })
 		return nil
@@ -517,6 +540,14 @@ func (o *OIDCStore) EndLogins(user string) error {
 	return o.update(func(s *oidcState) error {
 		s.Logins = slices.DeleteFunc(s.Logins, func(l oidcLogin) bool { return l.User == user })
 		s.Invites = slices.DeleteFunc(s.Invites, func(i oidcInvite) bool { return i.User == user })
+		return nil
+	})
+}
+
+// EndLoginKeys ends every login of user and nothing else.
+func (o *OIDCStore) EndLoginKeys(user string) error {
+	return o.update(func(s *oidcState) error {
+		s.Logins = slices.DeleteFunc(s.Logins, func(l oidcLogin) bool { return l.User == user })
 		return nil
 	})
 }

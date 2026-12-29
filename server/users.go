@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
@@ -127,6 +128,28 @@ func (s *TaskStore) IsUser(idHex string) bool {
 	defer s.mu.RUnlock()
 	u, ok := s.tasks[idHex]
 	return ok && u.IsUser
+}
+
+// userRow is a user as the login requests need it.
+type userRow struct {
+	ID     string // 32 hex
+	Name   string
+	Live   bool
+	HasKey bool // a key of its own, besides logins
+}
+
+// Users is every user, disabled ones included, by name.
+func (s *TaskStore) Users() []userRow {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []userRow
+	for id, t := range s.tasks {
+		if t.IsUser {
+			out = append(out, userRow{ID: id, Name: t.Name, Live: t.Status == protocol.TaskStatus_Active, HasKey: t.CredentialPubKey != [32]byte{}})
+		}
+	}
+	slices.SortFunc(out, func(a, b userRow) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
+	return out
 }
 
 // userNameTakenLocked reports a user other than exceptHex with name, disabled
