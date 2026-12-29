@@ -379,3 +379,26 @@ read in the TUI (dummy PTY) and the WebUI.
   written out (review).** x/net joins a port-less `Host` as given, so
   `wss://[::1]/ws` dialed `[[::1]]:443` and failed every attempt. The dial
   location adds the port; the canonical text and key (D5, D16) are unchanged.
+
+## Amendment (2026-12-29) — the WebUI dials its server by URL
+
+- **A7 — the wasm leg honours `Targets`. Replaces §1.2's "the wasm
+  implementation ignores it".** A page opened at a host name never connected:
+  it turned `location` into `wss:<name>:<port>-*`, which needs a DNS lookup Go
+  cannot make in a browser, and an address in the dialed URL would not match
+  the name's certificate or its front's routing. `dialAndSend` (objtrsf
+  0499073) now dials the URL registered for a named address, and refuses one
+  with no entry or registered under the other scheme, as D8 does.
+- **A8 — both pages hand `harness.connect` a URL**, `ws(s)://<location.host>/ws`,
+  for every host, IP literals included, so there is one path. The bridge
+  registers it in a table made for that endpoint
+  (`connauth.ResolveURLCandidate`, which the server's `Resolve` uses too). The
+  name stays inside the page, as D2 requires. A CID string is still accepted.
+- **A9 — the new page shows why the first connect failed.** The reason was
+  stored and not shown, so the page read "connecting" for good.
+- Unchanged: `--server-cid` of the CLI, the TUI and `agent-runner` takes no URL
+  (Scope). A host name there is resolved to an IP, which works for a name that
+  is the server's own and not behind a name-routed front.
+- Verified with a TLS front on loopback that routes by SNI and `Host` and
+  refuses anything else: both pages connect, and the new page reconnects after
+  the front drops its socket. Not run against a public CDN or tunnel.

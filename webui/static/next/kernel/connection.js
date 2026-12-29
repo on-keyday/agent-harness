@@ -5,11 +5,11 @@
 import { getState, kernelWrite } from "./store.js";
 import { installWakeReconnect, lowBandwidthSetting } from "./classic.js";
 
-// The server the page came from: ws: over http, wss: over https (main.js:3-5).
-export function serverCid(loc) {
-  return loc.protocol.startsWith("https")
-    ? `wss:${loc.hostname}:${loc.port || 443}-*`
-    : `ws:${loc.hostname}:${loc.port || 80}-*`;
+// The server the page came from: ws:// over http, wss:// over https. A URL and
+// not a CID, so that a host name reaches the browser as one: Go has no resolver
+// here, and a certificate or a proxy goes by the name.
+export function serverUrl(loc) {
+  return `${loc.protocol.startsWith("https") ? "wss" : "ws"}://${loc.host}/ws`;
 }
 
 export function pskOf(hash) {
@@ -71,7 +71,7 @@ export function createConnection({ bridge, storage, write = kernelWrite, read = 
     installWakeReconnect(win, doc, bridge, () => up);
     installLoginReload(win, loc, () => up);
     setConn({ bridge: "ready", principal: bridge.principal() });
-    bridge.connect(serverCid(loc), { persist: true }).catch((e) => {
+    bridge.connect(serverUrl(loc), { persist: true }).catch((e) => {
       if (!up) setConn({ error: `connect failed: ${e.message}` });
     });
   }

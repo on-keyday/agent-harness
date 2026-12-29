@@ -41,6 +41,7 @@ import (
 	"github.com/on-keyday/agent-harness/runner/streamagent"
 	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/objtrsf/transport"
 )
 
 var (
@@ -511,10 +512,12 @@ func waitForClient(ctx context.Context) (*cli.Client, error) {
 	}
 }
 
-// harnessConnect parses the CID string and dials the server.
+// harnessConnect dials the server at a URL (ws:// or wss://, with the path) or
+// at a CID string. A host name works in the URL only: the browser resolves it,
+// and Go cannot here.
 //
 //	harness.connect("ws:127.0.0.1:8539-*"):                 one-shot, persist=false (compat)
-//	harness.connect("ws:...", { persist: true, pingInterval: "15s" }):
+//	harness.connect("wss://...", { persist: true, pingInterval: "15s" }):
 //	                                                         options bag, persist defaults to true
 func harnessConnect(this js.Value, args []js.Value) any {
 	executor := js.FuncOf(func(this js.Value, promiseArgs []js.Value) any {
@@ -525,11 +528,16 @@ func harnessConnect(this js.Value, args []js.Value) any {
 				rejectErr(reject, errors.New("connect: missing CID arg"))
 				return
 			}
-			cidStr := args[0].String()
-			cid, err := objproto.ParseConnectionID(cidStr,
-				objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
+			targets := transport.NewWebSocketTargets()
+			resolveServer := connauth.ResolveCandidate
+			if spec := args[0].String(); connauth.IsURLCandidate(spec) {
+				resolveServer = func(s string) (objproto.ConnectionID, error) {
+					return connauth.ResolveURLCandidate(s, targets)
+				}
+			}
+			cid, err := resolveServer(args[0].String())
 			if err != nil {
-				rejectErr(reject, fmt.Errorf("parse cid: %w", err))
+				rejectErr(reject, fmt.Errorf("server address: %w", err))
 				return
 			}
 
@@ -555,7 +563,7 @@ func harnessConnect(this js.Value, args []js.Value) any {
 			// ONE endpoint for this page's life. Each reconnect builds a fresh
 			// *cli.Client (Dial binds the handshake and handlers to one conn)
 			// on the SAME endpoint — see peer.StartEndpointMaintenance.
-			endpoint, epErr := cli.NewProcessEndpoint(peerCIDLocal)
+			endpoint, epErr := cli.NewProcessEndpoint(peerCIDLocal, targets)
 			if epErr != nil {
 				rejectErr(reject, fmt.Errorf("endpoint: %w", epErr))
 				return

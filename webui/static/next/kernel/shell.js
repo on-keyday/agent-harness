@@ -93,6 +93,10 @@ function ConnBanner() {
     const secs = conn.nextRetryMs ? Math.round(conn.nextRetryMs / 1000) : "?";
     return html`<div class="shell-banner kit-tone-warn" role="status">再接続中(試行 ${conn.attempt}、次は ${secs} 秒後)</div>`;
   }
+  // The first connect failed: a bad address, or the 30s budget (still retried).
+  if (conn.phase === "connecting" && conn.error) {
+    return html`<div class="shell-banner kit-tone-danger" role="alert">接続できません: ${conn.error}</div>`;
+  }
   if (conn.phase === "closed") {
     return html`<div class="shell-banner kit-tone-danger" role="alert">${conn.error ? `切断: ${conn.error}` : "切断"}</div>`;
   }

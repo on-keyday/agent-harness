@@ -1,8 +1,6 @@
 "use strict";
 
-const SERVER_CID = location.protocol.startsWith("https")
-  ? `wss:${location.hostname}:${location.port || 443}-*`
-  : `ws:${location.hostname}:${location.port || 80}-*`;
+const SERVER_URL = `${location.protocol.startsWith("https") ? "wss" : "ws"}://${location.host}/ws`;
 
 const POLL_INTERVAL_MS = 5000;
 // Mobile mode's period. refreshSnapshot refetches the WHOLE list every tick —
@@ -501,7 +499,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
   // and the status read "connected" over a page with no list, no tabs and no
   // command line.
   setStatus("connecting…");
-  window.harness.connect(SERVER_CID, { persist: true }).then(
+  window.harness.connect(SERVER_URL, { persist: true }).then(
     () => setStatus(connectedText, "connected"),
     // The persist loop is still dialing; its 'connected' overwrites this.
     (e) => { if (!connectionIsUp) setStatus(`connect failed: ${e.message}`, "error"); },

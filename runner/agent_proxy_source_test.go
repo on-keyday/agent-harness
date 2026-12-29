@@ -173,7 +173,7 @@ func sendProxyRequest(t *testing.T, ctx context.Context, host string, port uint1
 	if err != nil {
 		t.Fatalf("parse CID: %v", err)
 	}
-	ep, err := connauth.BuildClientEndpoint(cid)
+	ep, err := connauth.BuildClientEndpoint(cid, nil)
 	if err != nil {
 		t.Fatalf("BuildClientEndpoint: %v", err)
 	}

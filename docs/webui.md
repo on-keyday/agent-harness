@@ -17,6 +17,25 @@ plus a **Host pin** dropdown for routing to a specific runner by
 hostname. The xterm-based interactive view splices the runner's PTY
 into the browser tab the same way the TUI does into its terminal.
 
+The page connects back to the host it was opened at, by name when the URL has a
+name, so it also works behind a front that routes by host name (a reverse proxy
+or a tunnel that terminates TLS). The front has to pass `/`, `/static/*` and
+WebSocket upgrades on `/ws` to the server. Before putting one on the internet:
+
+- The page's files are served without a login; only the connection is
+  authenticated. Put the front's own login (or a VPN) before it if the page
+  should not be reachable by anyone.
+- A `#psk=` link is the operator, with every power. For someone else, issue a
+  credential with the few capabilities they need and an expiry, and give them
+  its `#cred=` link ([Credential tasks](credentials.md)).
+- A server has one trust domain, not tenants: free-form board topics are
+  readable by every task, and an agent runs as its runner's user unless
+  sandboxed. Someone who needs to run their own agents is better served by
+  their own server.
+- `harness-cli`, `harness-tui` and `agent-runner` resolve a host name in
+  `--server-cid` to an IP address, so they do not get through a front that
+  routes by name.
+
 The page is organised into tabs (概要 / 端末 / タスク / ファイル / 通知). A
 reload returns to the tab last shown in this browser (kept in `localStorage`;
 タスク when none is kept, it names no tab, or storage is blocked):

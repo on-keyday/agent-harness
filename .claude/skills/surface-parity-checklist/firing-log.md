@@ -30,6 +30,16 @@ so: skipping the walk is itself a datum about when the trigger fails to fire.
 
 ## Entries
 
+### 2026-12-29 — the WebUI connects to the host name it was opened at
+
+done:    24 (a page opened by name, by IP and through a TLS front: one path, the URL), 30 (the new page's
+         banner says why the first connect failed), 32 (`connauth.ResolveURLCandidate`, shared with the
+         server's dial records), 33 (a host it cannot dial is an error on both pages), 35 (webui.md), 37,
+         39 (no row of the spec's Surfaces table changes).
+omitted: a URL in `--server-cid` (CLI, TUI, runner): a runner hands that address on to its agents (spec, Scope).
+n/a:     the rest (no field, flag, verb, capability, wire format or launch change).
+missed:  none known.
+
 ### 2026-12-29 — a machine reading says how busy each logical CPU was (`cpu=23%(max 100%)`)
 
 done:    11, 12 (`cpu_percent`, `cpu_max_percent`, `cpu_per_core`, `cpu_interval_ms`), 18 (also the server

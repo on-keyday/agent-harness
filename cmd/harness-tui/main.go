@@ -117,7 +117,7 @@ func main() {
 	// reconnect (Dial binds the handshake and the handlers to one conn), so a
 	// new Client per attempt is correct — the endpoint under it is the thing
 	// that must NOT be rebuilt. See peer.StartEndpointMaintenance.
-	endpoint, err := cli.NewProcessEndpoint(peerCID)
+	endpoint, err := cli.NewProcessEndpoint(peerCID, nil)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "harness-tui: %v\n", err)
 		os.Exit(1)

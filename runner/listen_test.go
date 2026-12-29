@@ -43,7 +43,7 @@ func TestListenAcceptsIncomingDial(t *testing.T) {
 		t.Fatalf("parse CID: %v", err)
 	}
 
-	clientEP, err := connauth.BuildClientEndpoint(clientCID)
+	clientEP, err := connauth.BuildClientEndpoint(clientCID, nil)
 	if err != nil {
 		t.Fatalf("build client EP: %v", err)
 	}

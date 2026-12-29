@@ -2,7 +2,7 @@
 import "./testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createConnection, serverCid, principalText } from "./connection.js";
+import { createConnection, serverUrl, principalText } from "./connection.js";
 
 function fakes({ hash = "#psk=one" } = {}) {
   const calls = [];
@@ -18,7 +18,7 @@ function fakes({ hash = "#psk=one" } = {}) {
   };
   const win = { addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); } };
   const doc = { hidden: false, addEventListener: () => {} };
-  const loc = { protocol: "http:", hostname: "127.0.0.1", port: "8539", hash, reloads: 0, reload() { this.reloads++; } };
+  const loc = { protocol: "http:", host: "127.0.0.1:8539", hash, reloads: 0, reload() { this.reloads++; } };
   let conn = { bridge: "loading", phase: "connecting", attempt: 0, nextRetryMs: 0, error: "" };
   const write = (k, v) => { assert.equal(k, "conn"); conn = v; };
   const read = () => ({ conn });
@@ -27,15 +27,16 @@ function fakes({ hash = "#psk=one" } = {}) {
   return { c, bridge, calls, win, doc, loc, listeners, conn: () => conn };
 }
 
-test("serverCid follows the page's own origin", () => {
-  assert.equal(serverCid({ protocol: "http:", hostname: "h", port: "1" }), "ws:h:1-*");
-  assert.equal(serverCid({ protocol: "https:", hostname: "h", port: "" }), "wss:h:443-*");
+test("serverUrl follows the page's own origin", () => {
+  assert.equal(serverUrl({ protocol: "http:", host: "h:1" }), "ws://h:1/ws");
+  assert.equal(serverUrl({ protocol: "https:", host: "harness.example" }), "wss://harness.example/ws");
+  assert.equal(serverUrl({ protocol: "http:", host: "[::1]:8539" }), "ws://[::1]:8539/ws");
 });
 
 test("start does not wait for the connect: it returns while connect is still pending", () => {
   const f = fakes();
   f.c.start({ win: f.win, doc: f.doc, loc: f.loc });
-  assert.deepEqual(f.calls.find((c) => c[0] === "connect"), ["connect", "ws:127.0.0.1:8539-*", { persist: true }]);
+  assert.deepEqual(f.calls.find((c) => c[0] === "connect"), ["connect", "ws://127.0.0.1:8539/ws", { persist: true }]);
   assert.equal(f.conn().bridge, "ready");
 });
 

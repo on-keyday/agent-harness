@@ -20,14 +20,17 @@ import (
 //   - "udp"        → transport.UDPEndpoint on every interface, OS-assigned port
 //   - "vsock"      → a dial-only transport.VsockLeg (Linux only)
 //   - other        → error
-func BuildClientEndpoint(peerCID objproto.ConnectionID) (objproto.Endpoint, error) {
+//
+// targets resolves a named peerCID (ResolveURLCandidate); nil for any other.
+func BuildClientEndpoint(peerCID objproto.ConnectionID, targets *transport.WebSocketTargets) (objproto.Endpoint, error) {
 	switch peerCID.Transport {
 	case "ws", "wss":
 		ep, err := transport.WebSocketEndpoint(nil, transport.WebSocketConfig{
-			Logger: slog.Default(),
-			Path:   WebSocketPath,
-			TLS:    ClientTLSConfig(),
-			Mode:   objproto.EndpointModeClient,
+			Logger:  slog.Default(),
+			Path:    WebSocketPath,
+			TLS:     ClientTLSConfig(),
+			Mode:    objproto.EndpointModeClient,
+			Targets: targets,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("ws endpoint: %w", err)

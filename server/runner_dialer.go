@@ -704,10 +704,6 @@ func resolveDialCandidate(targets *transport.WebSocketTargets) func(string) (obj
 		if targets == nil {
 			return objproto.ConnectionID{}, fmt.Errorf("candidate %q: no WebSocket leg for a URL candidate", spec)
 		}
-		t, err := transport.ParseWebSocketTarget(spec)
-		if err != nil {
-			return objproto.ConnectionID{}, fmt.Errorf("candidate %q: %w", spec, err)
-		}
-		return objproto.NewRandomConnectionID(t.Transport(), targets.Register(t))
+		return connauth.ResolveURLCandidate(spec, targets)
 	}
 }
