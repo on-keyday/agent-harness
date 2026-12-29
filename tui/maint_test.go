@@ -204,7 +204,7 @@ func TestMaintListBatchedKeys(t *testing.T) {
 
 func TestRunnerDetailShowsMaintRecords(t *testing.T) {
 	r := mRunner(0xaa, "lab", 7, "gmk", twoOps)
-	if s := formatRunnerDetail(r); !strings.Contains(s, "maint:         update,helpers@gmk") || !strings.Contains(s, "last:          none since the server started") {
+	if s := formatRunnerDetail(r, nil); !strings.Contains(s, "maint:         update,helpers@gmk") || !strings.Contains(s, "last:          none since the server started") {
 		t.Fatalf("detail:\n%s", s)
 	}
 	info := r.Maintenance()
@@ -213,10 +213,10 @@ func TestRunnerDetailShowsMaintRecords(t *testing.T) {
 	rec.Command, rec.ExitCode = protocol.UpdateCommandState_Exited, 3
 	info.SetRecords([]protocol.MaintenanceRecord{rec})
 	r.SetMaintenance(*info)
-	if s := formatRunnerDetail(r); !strings.Contains(s, "last helpers:  ") || !strings.Contains(s, "exit 3") {
+	if s := formatRunnerDetail(r, nil); !strings.Contains(s, "last helpers:  ") || !strings.Contains(s, "exit 3") {
 		t.Fatalf("detail:\n%s", s)
 	}
-	if s := formatRunnerDetail(mRunner(0xaa, "lab", 7, "", nil)); !strings.Contains(s, "maint:         none") {
+	if s := formatRunnerDetail(mRunner(0xaa, "lab", 7, "", nil), nil); !strings.Contains(s, "maint:         none") {
 		t.Fatalf("detail:\n%s", s)
 	}
 }

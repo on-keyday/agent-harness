@@ -434,6 +434,11 @@ global scope; a key bound to tasks needs every one of them inside the caller's
 Keeping a task off other runners while its own runner starts is the caller's
 job, with an ordinary selector (`--host`).
 
+**A key records whose tasks it takes**: the operator's only, unless `runner
+enroll --serves alice,operator` or, on an enrolled key, `runner serves <prefix>
+alice,operator` names [users](users.md). Only the operator may. `runner keys`
+and `ls` show `serves=`; a change applies to the next task placed.
+
 **Rotating a key** overlaps the old and the new, so nothing is cut off:
 `--rotate-key`, `runner enroll` the new key, restart the runners that use the
 file when convenient, then `runner unenroll` the old one once `runner keys`

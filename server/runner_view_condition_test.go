@@ -372,10 +372,10 @@ func TestLacksRootRefusalUnderARunnerSet(t *testing.T) {
 	h.Registry.Add(keyedRunner("in", keyIn, "/in/root"))
 	h.Registry.Add(keyedRunner("out", keyOut, "/out/root"))
 	p := pOf(h, limitedCaller(t, h, "ws:127.0.0.1:9470-1", 0, shownScope(t, 0, keyIn)))
-	if msg, _ := h.lacksRootRefusal(p, hostSel(t, "host-in"), "/x", ""); !strings.Contains(msg, "/in/root") {
+	if msg, _ := h.lacksRootRefusal(p, hostSel(t, "host-in"), "/x", placedTask{}); !strings.Contains(msg, "/in/root") {
 		t.Errorf("the named runner: %q", msg)
 	}
-	msg, ok := h.lacksRootRefusal(p, hostSel(t, "host-out"), "/x", "")
+	msg, ok := h.lacksRootRefusal(p, hostSel(t, "host-out"), "/x", placedTask{})
 	if !ok || strings.Contains(msg, "root)") || strings.Contains(msg, "/out") || strings.Contains(msg, "roots") {
 		t.Errorf("the other: %q", msg)
 	}

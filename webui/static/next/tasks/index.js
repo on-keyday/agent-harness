@@ -10,7 +10,7 @@ import { provide, invoke } from "../kernel/intents.js";
 import { contribute } from "../kernel/command.js";
 import { TasksScreen } from "./list.js";
 import { CommandView } from "./command_view.js";
-import { listMemory } from "./state.js";
+import { listMemory, setUi } from "./state.js";
 import { filteredText } from "./list_model.js";
 import { enterReach, showInTree, showWhatIf } from "./actions.js";
 
@@ -33,6 +33,7 @@ export function register() {
   provide("tasks", "showInTree", (taskId, opts) => showInTree(taskId, opts));
   provide("tasks", "enterReach", (taskId) => enterReach(taskId));
   provide("tasks", "showWhatIf", (result, opts) => showWhatIf(result, opts));
+  provide("tasks", "showUserTasks", (userId) => { setUi({ user: userId, chip: "all", tree: false }); return invoke("navigate", "tasks"); });
 
   // `ls --filtered`: the rows the list shows, in its order (tasks:H3) — from
   // the list's model, where the old page read the rows' textContent.

@@ -179,6 +179,9 @@ type App struct {
 	// runnerKeysModal is K (runner keys and dial records); kickAsk is the
 	// runners table's pending kick question, nil when none.
 	runnerKeysModal RunnerKeysModal
+	// users is & (users.go); serves the checklist of whose tasks a runner takes.
+	users  UsersModel
+	serves ServesPicker
 	// hostLogModal shows server or runner process logs (`l` on runners, `server log`, `runner log`).
 	hostLogModal HostLogModal
 	kickAsk      *kickQuestion
@@ -534,6 +537,7 @@ func New(cfg Config) *App {
 		actionsModal:      NewActionsModal(),
 		actionRunForm:     NewActionRunForm(),
 		runnerKeysModal:   NewRunnerKeysModal(),
+		users:             NewUsers(),
 		hostLogModal:      NewHostLogModal(),
 		idleWatchersModal: NewIdleWatchersModal(),
 		capsAuditModal:    NewCapsAuditModal(),
@@ -1410,6 +1414,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.onWorkspaceCopies(msg)
 		return a, nil
 	case RecordResultMsg:
+		users := a.usersAnswered(msg)
 		// The copies screen covers the results pane; its own status line
 		// carries the outcome of the key just pressed (the pane gets it too).
 		if a.workspaceCopies.IsOpen() && strings.HasPrefix(msg.Verb, "workspace ") {
@@ -1428,8 +1433,8 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// A failed schedule or credential verb may still have changed
 			// something (a rm whose answer was lost): the tables follow the
 			// server.
-			if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ")) && a.client != nil {
-				return a, a.refreshSnapshot()
+			if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ") || strings.HasPrefix(msg.Verb, "user ")) && a.client != nil {
+				return a, tea.Batch(a.refreshSnapshot(), users)
 			}
 			return a, nil
 		}
@@ -1440,8 +1445,8 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// table lists, and a run/rm moves a bound task too: refresh with the
 		// snapshot, which carries both. A credential verb changed a task row
 		// (an issue's name and expiry come only with a snapshot).
-		if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ")) && a.client != nil {
-			return a, a.refreshSnapshot()
+		if (strings.HasPrefix(msg.Verb, "schedule ") || strings.HasPrefix(msg.Verb, "credential ") || strings.HasPrefix(msg.Verb, "user ")) && a.client != nil {
+			return a, tea.Batch(a.refreshSnapshot(), users)
 		}
 		// An issue verb changed the Issues table, and a decide started a task
 		// (its row carries issue=<id8>): the list and the snapshot both.
@@ -1744,6 +1749,13 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Refresh {
 			return a, a.refreshSnapshot()
 		}
+		return a, nil
+	case UserRowsMsg:
+		if msg.Err != nil {
+			a.users.status, a.users.bad = msg.Err.Error(), true
+			return a, nil
+		}
+		a.users.setUsers(msg.Rows)
 		return a, nil
 	case RunnerKeyViewsMsg:
 		if msg.Err != nil {
@@ -2544,7 +2556,7 @@ func (a *App) View() string {
 	if a.connected {
 		connectedTag = OKStyle.Render("CONNECTED")
 	}
-	head := fmt.Sprintf("harness-tui · %s · %s · %s", a.server, connectedTag, a.principal)
+	head := fmt.Sprintf("harness-tui · %s · %s · %s", a.server, connectedTag, a.principalLabel())
 	head += " · " + a.capsRequestHeader()
 	if a.lowBandwidthNow() {
 		head += " · low-bw"
@@ -2722,6 +2734,12 @@ func (a *App) overlayView() (string, bool) {
 	}
 	if a.actionsModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.actionsModal.View()), true
+	}
+	if a.serves.IsOpen() {
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.serves.View()), true
+	}
+	if a.users.IsOpen() {
+		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.users.View()), true
 	}
 	if a.runnerKeysModal.IsOpen() {
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, a.runnerKeysModal.View()), true

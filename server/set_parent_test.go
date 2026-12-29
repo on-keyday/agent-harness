@@ -290,7 +290,7 @@ func TestSetParentSwapDanglingParent(t *testing.T) {
 	opConn := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9915-1")}
 	var ghost protocol.TaskID
 	ghost.Id[15] = 0xEE
-	if _, ok := h.Tasks.SetParent(gate.TestPermit[gate.Reparent]("", 0), c, ghost, protocol.TaskID{}); !ok {
+	if _, err := h.Tasks.SetParent(gate.TestPermit[gate.Reparent]("", 0), c, ghost, protocol.TaskID{}); err != nil {
 		t.Fatal("fixture: SetParent to a dangling id failed")
 	}
 	req := protocol.SetParentRequest{TaskId: hexToTaskID(t, c)}

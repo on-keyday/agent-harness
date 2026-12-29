@@ -155,7 +155,7 @@ func rekeyGrantRequest(req *protocol.CredentialRekeyRequest, conds protocol.Gran
 }
 
 func credentialOK(id string, expiresAt time.Time) protocol.CredentialResponse {
-	return protocol.CredentialResponse{Status: protocol.CredentialStatus_Ok, TaskId: taskIDFromHex(id), ExpiresAt: uint64(expiresAt.UnixNano())}
+	return protocol.CredentialResponse{Status: protocol.CredentialStatus_Ok, TaskId: taskIDFromHex(id), ExpiresAt: unixNano(expiresAt)}
 }
 
 // credentialIssue creates a credential task through the spawn grant path
@@ -163,6 +163,9 @@ func credentialOK(id string, expiresAt time.Time) protocol.CredentialResponse {
 // within its scope, counted against its spawn limits. The expiry is the
 // server's clock plus the ttl, never a client's absolute time.
 func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.Caller, req *protocol.CredentialIssueRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
+	if req.User() {
+		return h.userAdd(p, origin, req, conds)
+	}
 	ttl, refusal := credentialTTL(req.TtlMs)
 	if refusal != nil {
 		return *refusal
@@ -193,6 +196,68 @@ func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.Caller, 
 	return credentialOK(id, expiresAt)
 }
 
+// userTTLRefusal: a user has no expiry (users U5), so a ttl is refused rather
+// than dropped.
+func userTTLRefusal(ms uint64) *protocol.CredentialResponse {
+	if ms == 0 {
+		return nil
+	}
+	r := credentialRefusal(protocol.CredentialStatus_TtlInvalid, "a user has no expiry: pass no ttl")
+	return &r
+}
+
+// ownedRefusal is the answer to a grant no task of a user may hold (users
+// §4.2): masked_cap for a bit, scope_not_permitted for a global reach.
+func ownedRefusal(caps, delegate protocol.Capability, scopes ...authority.Scope) *protocol.CredentialResponse {
+	masked, why := ownedGrantProblem(caps, delegate, scopes...)
+	if why == "" {
+		return nil
+	}
+	st := protocol.CredentialStatus_ScopeNotPermitted
+	if masked != 0 {
+		st = protocol.CredentialStatus_MaskedCap
+	}
+	r := credentialRefusal(st, "%s", why)
+	return &r
+}
+
+// userAdd is a credential_issue request that adds a user (users U1, U4): the
+// operator's alone, a root with no expiry that owns itself.
+func (h *TaskHandler) userAdd(p gate.Principal, origin protocol.Caller, req *protocol.CredentialIssueRequest, conds protocol.GrantConditions) protocol.CredentialResponse {
+	if !p.IsOperator() {
+		return credentialRefusal(protocol.CredentialStatus_UserOperatorOnly, "only the operator adds a user")
+	}
+	if refusal := userTTLRefusal(req.TtlMs); refusal != nil {
+		return *refusal
+	}
+	if refusal := credentialKeyRefusal(req.Pubkey); refusal != nil {
+		return *refusal
+	}
+	if why := userNameProblem(string(req.Name)); why != "" {
+		return credentialRefusal(protocol.CredentialStatus_BadName, "%s", why)
+	}
+	greq, err := issueGrantRequest(req, conds, h.runnerNamer(p))
+	if err != nil {
+		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
+	}
+	if refusal := ownedRefusal(greq.Caps, greq.DelegateCaps, greq.Scope, greq.DelegateScope); refusal != nil {
+		return *refusal
+	}
+	u, err := h.grantFor(nil, greq, grantBase{})
+	if err != nil {
+		return credentialRefusal(protocol.CredentialStatus_ScopeNotPermitted, "%s", err.Error())
+	}
+	id, err := h.Tasks.CreateUser(origin, u.To, req.Pubkey, string(req.Name))
+	switch {
+	case errors.Is(err, ErrUserNameTaken):
+		return credentialRefusal(protocol.CredentialStatus_UserNameTaken, "another user is named %s", req.Name)
+	case err != nil:
+		return credentialRefusal(protocol.CredentialStatus_BadName, "%s", err.Error())
+	}
+	slog.Info("user added", "task", id, "name", string(req.Name), "caps", u.To.Caps.String())
+	return protocol.CredentialResponse{Status: protocol.CredentialStatus_Ok, TaskId: taskIDFromHex(id)}
+}
+
 // credentialRekey is a credential's resume (D18): a new key and a new expiry
 // under the same id, gated as issue rather than as resume. The caller must
 // reach the credential through its credential_issue scope, must be its
@@ -212,7 +277,18 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 	if rec.Kind != protocol.TaskKind_Credential {
 		return credentialRefusal(protocol.CredentialStatus_NotCredential, "task %s is a %s task, not a credential", short(idHex), rec.Kind)
 	}
-	ttl, refusal := credentialTTL(req.TtlMs)
+	var ttl time.Duration
+	var refusal *protocol.CredentialResponse
+	if rec.IsUser {
+		// The re-key makes a disabled user live again, so it is the operator's
+		// (users U4). The user reaches its own row through its scope.
+		if !p.IsOperator() {
+			return credentialRefusal(protocol.CredentialStatus_UserOperatorOnly, "only the operator re-keys a user")
+		}
+		refusal = userTTLRefusal(req.TtlMs)
+	} else {
+		ttl, refusal = credentialTTL(req.TtlMs)
+	}
 	if refusal != nil {
 		return *refusal
 	}
@@ -230,13 +306,21 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 	if req.DelegateCapsPresent() {
 		written |= req.DelegateCaps
 	}
-	if refusal := maskedRefusal(written); refusal != nil {
-		return *refusal
+	if !rec.IsUser {
+		if refusal := maskedRefusal(written); refusal != nil {
+			return *refusal
+		}
 	}
 
 	greq, err := rekeyGrantRequest(req, conds, h.runnerNamer(p))
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_BadGrantConditions, "%s", err.Error())
+	}
+	if !isZeroOwner(rec.Owner) {
+		if refusal := ownedRefusal(orZero(greq.CapsPresent, greq.Caps), orZero(greq.DelegateCapsPresent, greq.DelegateCaps),
+			orZero(greq.ScopePresent, greq.Scope), orZero(greq.DelegateScopePresent, greq.DelegateScope)); refusal != nil {
+			return *refusal
+		}
 	}
 	g := p.Granter(p.Held())
 	u, err := h.grantFor(g, greq, grantOnto(h, permit, idHex))
@@ -264,7 +348,10 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 			"the credential's scope %s reaches further than you could issue (%s); narrow it with --scope", scope, issuable)
 	}
 
-	expiresAt := now.Add(ttl)
+	var expiresAt time.Time // a user's: none
+	if !rec.IsUser {
+		expiresAt = now.Add(ttl)
+	}
 	after, publish, err := h.rekeyLocked(permit, idHex, req.Pubkey, expiresAt, &u,
 		AuthorityWrite{Source: protocol.AuthoritySource_Resume, Actor: p.Actor()})
 	switch {

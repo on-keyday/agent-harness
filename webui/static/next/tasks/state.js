@@ -36,6 +36,8 @@ const ui = defineSlice("tasks", "ui", {
   tree: false,
   // 親のみ: the list's parents with a child, the tree's whole trees of them.
   parents: false,
+  // user: whose tasks the list shows: "" everyone's, "operator", or a user's id.
+  user: "",
   // 図で表示 on a narrow screen (tree_model.js treeUsesSvg); kept in the browser.
   treeDiagram: prefs.get("treeDiagram", "off") === "on",
   reach: null,     // {taskId, sel}

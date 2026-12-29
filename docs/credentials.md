@@ -11,6 +11,13 @@ fire one schedule. It is the thing an agent's ticket is not: durable (the
 ticket dies with its process and a server restart), attenuated, and expiring.
 Spec: `docs/superpowers/specs/2026-11-21-credential-tasks-design.md`.
 
+For a person rather than a script, add a **user** instead ([Users](users.md)).
+A user logs in the same way, with the same file or `#cred=` link, but has a
+name, does not expire, may hold `schedule_edit` and `credential_issue`, and
+runs tasks only on the runners assigned to them. `user ls` lists users;
+`credential ls` leaves them out. A credential that a user issues is an ordinary
+one, and is refused while that user is disabled.
+
 The server stores the public key only, so a copy of its state directory is not
 enough to act as a credential, and it never generates a key pair: the issuing
 client does, or the key holder does.

@@ -29,6 +29,8 @@ test("B1-B8: the row's three lines, name before repo, held_for and err only when
   assert.equal(heldFor({}, now), "");
   assert.equal(held.tokens, "", "no report is no 0");
   assert.equal(rowModel(T("z", { tokens: "0" }), now).tokens, "0");
+  assert.equal(held.owner, "", "the operator's task names nobody");
+  assert.equal(rowModel(T("u", { ownerId: "a".repeat(32), owner: "alice" }), now).owner, "alice");
   const cleared = rowModel(T("y", { progressAt: "9", progress: "" }), now);
   assert.deepEqual([cleared.line2, cleared.line2Kind], ["(cleared)", "cleared"]);
 });

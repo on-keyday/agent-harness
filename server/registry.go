@@ -366,6 +366,11 @@ type Registry struct {
 	// whose process is gone stays: 16 bytes per drained restart.
 	drained map[protocol.RunnerID]struct{}
 
+	// ServesOf is whose tasks the runner on an enrolled key takes (users U9).
+	// Set once, before the first runner registers; nil: every runner serves the
+	// operator's tasks only.
+	ServesOf func(key ed25519.PublicKey) servedOwners
+
 	OnAdd    func(RunnerEntry)                                // optional; called after Add inserts an entry.
 	OnRemove func(id objproto.ConnectionID, snap RunnerEntry) // optional; called after Remove deletes an entry.
 }
@@ -525,14 +530,14 @@ func (r *Registry) ReadRunner(rid protocol.RunnerID, host RunnerHost) (RunnerEnt
 // their identities ride ReadRunnerAnswer.asked, inside one control message.
 const readFanoutMax = 8
 
-// PlacementCandidates is the runner pool a placement of the task taskID (hex)
+// PlacementCandidates is the runner pool a placement of the task t
 // in repo draws from: Candidates narrowed to the runners offering profile,
 // any runner when profile is "". Scheduler.Tick places a background task
 // from it, and a task's reads ask it once the task's runner is gone
 // (ReadCandidates). handleOpenInteractive applies the same two steps with
 // its own filters between them.
-func (r *Registry) PlacementCandidates(repo string, sel protocol.RunnerSelector, taskID, profile string) []RunnerEntry {
-	cands := r.Candidates(repo, sel, taskID)
+func (r *Registry) PlacementCandidates(repo string, sel protocol.RunnerSelector, t placedTask, profile string) []RunnerEntry {
+	cands := r.Candidates(repo, sel, t)
 	if profile == "" {
 		return cands
 	}
@@ -548,8 +553,8 @@ func (r *Registry) PlacementCandidates(repo string, sel protocol.RunnerSelector,
 func (r *Registry) ReadCandidates(t TaskEntry) []RunnerEntry {
 	var out []RunnerEntry
 	// The drained ones too: a read gives a runner no task.
-	pool := append(r.PlacementCandidates(t.RepoPath, protocol.RunnerSelector{}, t.ID, t.AgentProfile),
-		r.DrainedCandidates(t.RepoPath, protocol.RunnerSelector{}, t.ID, t.AgentProfile)...)
+	pool := append(r.PlacementCandidates(t.RepoPath, protocol.RunnerSelector{}, placedOf(t), t.AgentProfile),
+		r.DrainedCandidates(t.RepoPath, protocol.RunnerSelector{}, placedOf(t), t.AgentProfile)...)
 	sortByConnected(pool)
 	for _, c := range pool {
 		if c.Conn == nil || c.IsolatedState != t.AssignedHost.IsolatedState || r.displaced(c.ID) {
@@ -854,10 +859,11 @@ func (r *Registry) UnbindTask(id objproto.ConnectionID, taskID string) {
 // This is the one answer to "who may take this task": an interactive open and
 // Scheduler.Tick both ask it (G17).
 //
-// taskID (hex) is the task being placed, "" when there is none yet (a new
+// t is the task being placed; its id is "" when there is none yet (a new
 // foreground open, a schedule checked at creation). A runner whose key is
 // bound to a set of tasks is listed only for a task in that set, and never
-// for "" (bound enrollment, C2).
+// for "" (bound enrollment, C2). A runner that does not serve t's owner is
+// never listed (users spec U9).
 //
 // The slice is capacity-agnostic: at-capacity runners are still listed so
 // callers can detect ambiguity even when matching runners are all busy. A
@@ -865,27 +871,27 @@ func (r *Registry) UnbindTask(id objproto.ConnectionID, taskID string) {
 //
 // The result is sorted by ConnectedAt asc then ID asc for deterministic
 // behavior in tests and dispatch.
-func (r *Registry) Candidates(repo string, sel protocol.RunnerSelector, taskID string) []RunnerEntry {
-	return r.candidates(repo, sel, taskID, false)
+func (r *Registry) Candidates(repo string, sel protocol.RunnerSelector, t placedTask) []RunnerEntry {
+	return r.candidates(repo, sel, t, false)
 }
 
 // DrainedCandidates is the runners PlacementCandidates leaves out only because
 // they are drained: what a refusal or a wait names as its reason.
-func (r *Registry) DrainedCandidates(repo string, sel protocol.RunnerSelector, taskID, profile string) []RunnerEntry {
-	cands := r.candidates(repo, sel, taskID, true)
+func (r *Registry) DrainedCandidates(repo string, sel protocol.RunnerSelector, t placedTask, profile string) []RunnerEntry {
+	cands := r.candidates(repo, sel, t, true)
 	if profile == "" {
 		return cands
 	}
 	return filterByProfile(cands, profile)
 }
 
-func (r *Registry) candidates(repo string, sel protocol.RunnerSelector, taskID string, draining bool) []RunnerEntry {
+func (r *Registry) candidates(repo string, sel protocol.RunnerSelector, t placedTask, draining bool) []RunnerEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	var out []RunnerEntry
 	for _, e := range r.runners {
-		if e.Draining != draining || !r.selects(sel, e) || !servesRepo(e.AllowedRoots, repo) || !e.takes(taskID) {
+		if e.Draining != draining || !r.selects(sel, e) || !servesRepo(e.AllowedRoots, repo) || !e.takes(t.id) || !r.serves(e.Key).takes(t.owner) {
 			continue
 		}
 		out = append(out, e.snapshot())
@@ -894,20 +900,20 @@ func (r *Registry) candidates(repo string, sel protocol.RunnerSelector, taskID s
 	return out
 }
 
-// Selected returns snapshots of the runners Candidates would list for taskID
+// Selected returns snapshots of the runners Candidates would list for t
 // if it tested neither the repo nor the drain: those sel picks that take
-// taskID. A caller asks DrainedCandidates first. When
+// it. A caller asks DrainedCandidates first. When
 // Candidates is empty for a repo and Selected is not, the repo is the reason:
 // the runners are connected and would take the task, and none has the repo as
 // a root (OpenInteractiveStatus.pinned_lacks_root, WaitReason.lacks_root).
 // Ordered as Candidates.
-func (r *Registry) Selected(sel protocol.RunnerSelector, taskID string) []RunnerEntry {
+func (r *Registry) Selected(sel protocol.RunnerSelector, t placedTask) []RunnerEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	var out []RunnerEntry
 	for _, e := range r.runners {
-		if r.selects(sel, e) && e.takes(taskID) {
+		if r.selects(sel, e) && e.takes(t.id) && r.serves(e.Key).takes(t.owner) {
 			out = append(out, e.snapshot())
 		}
 	}

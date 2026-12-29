@@ -88,15 +88,14 @@ func CredentialKeygenWith(a verb.CredentialKeygenAction, out io.Writer) error {
 // on this side; otherwise the seed is handed over once, to --out or to out,
 // after the server has accepted it.
 func CredentialIssueWith(ctx context.Context, c *Client, a verb.CredentialIssueAction, out io.Writer) error {
-	verbName := "new"
-	if a.Sub == verb.SubRekey {
-		verbName = "rekey"
-	}
+	verbName := issueVerb(a)
 	if err := checkSeedDestination(a); err != nil {
 		return err
 	}
-	if _, err := credentialTTLMs(a.TTL); err != nil {
-		return fmt.Errorf("credential %s: %w", verbName, err)
+	if !issuesUser(a) {
+		if _, err := credentialTTLMs(a.TTL); err != nil {
+			return fmt.Errorf("%s: %w", verbName, err)
+		}
 	}
 
 	// The file is created BEFORE the server is asked, so a path that cannot be
@@ -105,11 +104,11 @@ func CredentialIssueWith(ctx context.Context, c *Client, a verb.CredentialIssueA
 	var f *os.File
 	if a.Out != "" {
 		if a.Pubkey != "" {
-			return fmt.Errorf("credential %s: --out and --pubkey: one generates the key here and the other registers a key made elsewhere", verbName)
+			return fmt.Errorf("%s: --out and --pubkey: one generates the key here and the other registers a key made elsewhere", verbName)
 		}
 		var err error
 		if f, err = createSecretFile(a.Out); err != nil {
-			return fmt.Errorf("credential %s: --out: %w", verbName, err)
+			return fmt.Errorf("%s: --out: %w", verbName, err)
 		}
 	}
 	h, err := IssueCredential(ctx, c, a)
@@ -121,7 +120,11 @@ func CredentialIssueWith(ctx context.Context, c *Client, a verb.CredentialIssueA
 		return err
 	}
 	id := hex.EncodeToString(h.TaskID.Id[:])
-	fmt.Fprintln(out, CredentialIssuedLine(h.CredentialIssued))
+	if issuesUser(a) {
+		fmt.Fprintln(out, UserIssuedLine(a, h))
+	} else {
+		fmt.Fprintln(out, CredentialIssuedLine(h.CredentialIssued))
+	}
 	switch {
 	case f != nil:
 		_, werr := fmt.Fprintf(f, "%s\n", h.Cred.Secret())
@@ -129,11 +132,17 @@ func CredentialIssueWith(ctx context.Context, c *Client, a verb.CredentialIssueA
 			werr = cerr
 		}
 		if werr != nil {
-			return fmt.Errorf("credential %s: issued as %s but the secret could not be written to %s: %w (credential rekey %s gives it a new key)", verbName, id, a.Out, werr, id)
+			return fmt.Errorf("%s: issued as %s but the secret could not be written to %s: %w (a rekey of %s gives it a new key)", verbName, id, a.Out, werr, id)
 		}
 		fmt.Fprintf(out, "secret written to %s\n", a.Out)
+		if issuesUser(a) {
+			fmt.Fprintf(out, "login: CLI and TUI: --credential-file %s (or HARNESS_CREDENTIAL_FILE); WebUI: the page's address followed by #cred= and the file's one line\n", a.Out)
+		}
 	case h.Cred != nil:
 		fmt.Fprintf(out, "secret: %s\n", h.Cred.Secret())
+		if issuesUser(a) {
+			fmt.Fprintf(out, "login: CLI and TUI: put the secret in a file (mode 0600) named by --credential-file or HARNESS_CREDENTIAL_FILE; WebUI: the page's address followed by %s\n", UserLoginFragment(h.Cred))
+		}
 	default:
 		// The key is the holder's: it needs the full id, which the first
 		// line shortens.
@@ -230,6 +239,19 @@ func CredentialIssueOut(ctx context.Context, peerCID objproto.ConnectionID, a ve
 		return err
 	}
 	return credentialDial(ctx, peerCID, func(c *Client) error { return CredentialIssueWith(ctx, c, a, out) })
+}
+
+// UserLsOut, UserDisableOut and UserRmOut are the users' fresh-dial forms.
+func UserLsOut(ctx context.Context, peerCID objproto.ConnectionID, asJSON bool, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return UserLsWith(ctx, c, asJSON, out) })
+}
+
+func UserDisableOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.UserDisableAction, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return UserDisableWith(ctx, c, a, out) })
+}
+
+func UserRmOut(ctx context.Context, peerCID objproto.ConnectionID, user string, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return UserRmWith(ctx, c, user, out) })
 }
 
 func CredentialLsOut(ctx context.Context, peerCID objproto.ConnectionID, asJSON bool, out io.Writer) error {

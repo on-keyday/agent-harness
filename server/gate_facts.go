@@ -34,7 +34,7 @@ func (f gateFacts) LiveRecord(task protocol.TaskID, credKey [32]byte) (gate.Reco
 			return gate.Record{}, false
 		}
 	}
-	return gate.Record{Grant: t.Grant(), Creator: t.CreatorTaskID}, true
+	return gate.Record{Grant: t.Grant(), Creator: t.CreatorTaskID, Owner: t.Owner}, true
 }
 
 func (f gateFacts) Children() map[string][]string { return childIndexOf(f.h.Tasks) }
@@ -450,6 +450,10 @@ func (f gateFacts) BoardArchiveTopic(id string) (string, bool) {
 
 func (f gateFacts) RunnerOwnsTask(cid objproto.ConnectionID, taskHex string) bool {
 	return f.h.Registry != nil && f.h.Registry.ownsTask(cid, taskHex)
+}
+
+func (f gateFacts) RunnerServes(key []byte, owner protocol.TaskID) bool {
+	return f.h.Registry != nil && f.h.Registry.serves(key).takes(owner)
 }
 
 func (f gateFacts) LastRunner(taskHex string) (protocol.RunnerID, bool) {

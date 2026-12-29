@@ -20,10 +20,10 @@ func testKey(b byte) ed25519.PublicKey {
 
 func TestFormatRunnerEnroll(t *testing.T) {
 	k := testKey(0xab)
-	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_Ok, k, "gmk", nil); got != "enrolled abababababababab label=gmk binding=unbound" {
+	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_Ok, k, "gmk", nil, nil); got != "enrolled abababababababab label=gmk binding=unbound serves=operator" {
 		t.Errorf("ok: %q", got)
 	}
-	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_AlreadyEnrolled, k, "", nil); got != "already enrolled abababababababab" {
+	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_AlreadyEnrolled, k, "", nil, nil); got != "already enrolled abababababababab" {
 		t.Errorf("already: %q", got)
 	}
 }
@@ -32,15 +32,15 @@ func TestFormatRunnerEnroll(t *testing.T) {
 // is printed even when no key is enrolled.
 func TestFormatRunnerKeysNeverElidesZero(t *testing.T) {
 	rows := []RunnerKeyRow{
-		{Key: testKey(1), Label: "gmk", EnrolledAt: time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC), EnrolledBy: "operator",
+		{Key: testKey(1), Label: "gmk", EnrolledAt: time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC), EnrolledBy: "operator", Serves: []string{"operator", "alice"},
 			Runners: []RunnerKeyUser{{ID: protocol.RunnerID{Id: [16]byte{0xaa, 0xbb, 0xcc, 0xdd}}, Hostname: "host1"}}},
 		{Key: testKey(2), Label: "", EnrolledAt: time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC), EnrolledBy: "task:00ff"},
 	}
 	got := FormatRunnerKeys(rows)
 	for _, want := range []string{
-		"0101010101010101 label=gmk enrolled=2026-10-27T09:00:00Z by=operator binding=unbound runners=1",
+		"0101010101010101 label=gmk enrolled=2026-10-27T09:00:00Z by=operator binding=unbound serves=operator,alice runners=1",
 		"  aabbccdd host1",
-		"0202020202020202 label= enrolled=2026-10-27T10:00:00Z by=task:00ff binding=unbound runners=0",
+		"0202020202020202 label= enrolled=2026-10-27T10:00:00Z by=task:00ff binding=unbound serves=nobody runners=0",
 		"keys=2",
 	} {
 		if !strings.Contains(got, want) {
@@ -56,14 +56,14 @@ func TestFormatRunnerKeysNeverElidesZero(t *testing.T) {
 // has runners [] rather than null.
 func TestFormatRunnerKeysJSON(t *testing.T) {
 	rows := []RunnerKeyRow{
-		{Key: testKey(1), Label: "gmk", EnrolledAt: time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC), EnrolledBy: "operator",
+		{Key: testKey(1), Label: "gmk", EnrolledAt: time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC), EnrolledBy: "operator", Serves: []string{"operator", "alice"},
 			Runners: []RunnerKeyUser{{ID: protocol.RunnerID{Id: [16]byte{0xaa, 0xbb, 0xcc, 0xdd}}, Hostname: "host1"}}},
 		{Key: testKey(2), EnrolledAt: time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC), EnrolledBy: "task:00ff"},
 	}
 	lines := strings.Split(strings.TrimSuffix(FormatRunnerKeysJSON(rows), "\n"), "\n")
 	want := []string{
-		`{"key":"` + strings.Repeat("01", 32) + `","label":"gmk","enrolled_at":"2026-10-27T09:00:00Z","enrolled_by":"operator","runners":[{"id":"aabbccdd000000000000000000000000","hostname":"host1"}],"bound_tasks":[]}`,
-		`{"key":"` + strings.Repeat("02", 32) + `","label":"","enrolled_at":"2026-10-27T10:00:00Z","enrolled_by":"task:00ff","runners":[],"bound_tasks":[]}`,
+		`{"key":"` + strings.Repeat("01", 32) + `","label":"gmk","enrolled_at":"2026-10-27T09:00:00Z","enrolled_by":"operator","runners":[{"id":"aabbccdd000000000000000000000000","hostname":"host1"}],"bound_tasks":[],"serves":["operator","alice"]}`,
+		`{"key":"` + strings.Repeat("02", 32) + `","label":"","enrolled_at":"2026-10-27T10:00:00Z","enrolled_by":"task:00ff","runners":[],"bound_tasks":[],"serves":[]}`,
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %d lines, want %d:\n%s", len(lines), len(want), strings.Join(lines, "\n"))

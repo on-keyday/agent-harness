@@ -30,7 +30,7 @@ func TestRenameWithAPermitForAnotherTaskChangesNothing(t *testing.T) {
 	s := NewTaskStore()
 	t1 := createTask(s, protocol.TaskID{})
 	t2 := createTask(s, protocol.TaskID{})
-	if s.SetName(gate.TestPermit[gate.Regrant](t1, 0), t2, "posing") {
+	if s.SetName(gate.TestPermit[gate.Regrant](t1, 0), t2, "posing") == nil {
 		t.Fatal("T1's permit renamed T2")
 	}
 	if got, _ := s.Get(t2); got.Name == "posing" {

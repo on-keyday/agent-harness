@@ -334,7 +334,7 @@ type CredentialBindAction struct {
 	ID   string
 }
 
-// CredentialIssueAction is built by: credential new, credential rekey.
+// CredentialIssueAction is built by: credential new, credential rekey, user add, user rekey.
 type CredentialIssueAction struct {
 	ActionMarker
 	// how long the credential lives, from now on the server's clock: a Go duration or days (`30d`); requir…
@@ -823,6 +823,8 @@ type ListAction struct {
 	Order string
 	// how many finished tasks to list, newest first: a number or all (default 100); the tasks left out are…
 	Finished *uint32
+	// only the tasks of one user, by name or id, or operator for those no user owns; the finished count on…
+	User string
 }
 
 // MCPAction is built by: mcp.
@@ -981,7 +983,9 @@ type RunnerEnrollAction struct {
 	// a name for the key, shown by `runner keys` and on runner rows (empty keeps an enrolled key's label)
 	Label string
 	// the tasks a runner with this key may take, as ID[,ID...] (full 32-hex ids, at most 16); omitted = un…
-	Bind   []protocol.TaskID
+	Bind []protocol.TaskID
+	// whose tasks it takes: operator and users' names or ids, comma-separated; omitted = the operator's fo…
+	Serves []string
 	PubKey string
 }
 
@@ -1055,6 +1059,13 @@ type RunnerRootsSetAction struct {
 	Inject string
 	Runner string
 	Path   string
+}
+
+// RunnerServesAction is built by: runner serves.
+type RunnerServesAction struct {
+	ActionMarker
+	Prefix string
+	Serves string
 }
 
 // RunnerUnenrollAction is built by: runner unenroll.
@@ -1609,6 +1620,27 @@ type TranscriptUsageAction struct {
 	JSON    bool
 	TaskID  string
 	Session string
+}
+
+// UserDisableAction is built by: user disable.
+type UserDisableAction struct {
+	ActionMarker
+	// also cancel every task it owns that has not ended
+	CancelTasks bool
+	User        string
+}
+
+// UserLsAction is built by: user ls.
+type UserLsAction struct {
+	ActionMarker
+	// one JSON document with every field, none elided
+	JSON bool
+}
+
+// UserRmAction is built by: user rm.
+type UserRmAction struct {
+	ActionMarker
+	User string
 }
 
 // WorkspaceAction is built by: workspace apply, workspace detach, workspace forward add, workspace forward rm, workspace ls, workspace pull, workspace push, workspace rename, workspace rm, workspace save, workspace show.
@@ -2771,6 +2803,13 @@ func init() {
 				}
 				a.Bind = v
 			}
+			if b.Set["serves"] {
+				v, err := ParseServes(b.Str("serves"))
+				if err != nil {
+					return nil, fmt.Errorf("runner enroll: --serves: %w", err)
+				}
+				a.Serves = v
+			}
 			if len(b.Args) > 0 {
 				a.PubKey = b.Args[0]
 			}
@@ -2786,6 +2825,13 @@ func init() {
 				}
 				a.Bind = v
 			}
+			if b.Set["serves"] {
+				v, err := ParseServes(b.Str("serves"))
+				if err != nil {
+					return nil, fmt.Errorf("runner enroll: --serves: %w", err)
+				}
+				a.Serves = v
+			}
 			if len(b.Args) > 0 {
 				a.PubKey = b.Args[0]
 			}
@@ -2800,6 +2846,13 @@ func init() {
 					return nil, fmt.Errorf("runner enroll: --bind: %w", err)
 				}
 				a.Bind = v
+			}
+			if b.Set["serves"] {
+				v, err := ParseServes(b.Str("serves"))
+				if err != nil {
+					return nil, fmt.Errorf("runner enroll: --serves: %w", err)
+				}
+				a.Serves = v
 			}
 			if len(b.Args) > 0 {
 				a.PubKey = b.Args[0]
@@ -2817,6 +2870,36 @@ func init() {
 		},
 		"runner keys\x00webui": func(b Bound) (Action, error) {
 			a := RunnerKeysAction{}
+			return a, nil
+		},
+		"runner serves\x00cli": func(b Bound) (Action, error) {
+			a := RunnerServesAction{}
+			if len(b.Args) > 0 {
+				a.Prefix = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Serves = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner serves\x00tui": func(b Bound) (Action, error) {
+			a := RunnerServesAction{}
+			if len(b.Args) > 0 {
+				a.Prefix = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Serves = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner serves\x00webui": func(b Bound) (Action, error) {
+			a := RunnerServesAction{}
+			if len(b.Args) > 0 {
+				a.Prefix = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Serves = b.Args[1]
+			}
 			return a, nil
 		},
 		"runner unenroll\x00cli": func(b Bound) (Action, error) {
@@ -4111,6 +4194,7 @@ func init() {
 				}
 				a.Finished = v
 			}
+			a.User = b.Str("user")
 			return a, nil
 		},
 		"ls\x00webui": func(b Bound) (Action, error) {
@@ -7653,6 +7737,496 @@ func init() {
 			}
 			return a, nil
 		},
+		"user add\x00cli": func(b Bound) (Action, error) {
+			a := CredentialIssueAction{}
+			a.Sub = "user-add"
+			a.Out = b.Str("out")
+			a.Pubkey = b.Str("pubkey")
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"user add\x00tui": func(b Bound) (Action, error) {
+			a := CredentialIssueAction{}
+			a.Sub = "user-add"
+			a.Out = b.Str("out")
+			a.Pubkey = b.Str("pubkey")
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"user add\x00webui": func(b Bound) (Action, error) {
+			a := CredentialIssueAction{}
+			a.Sub = "user-add"
+			a.Pubkey = b.Str("pubkey")
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("user add: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"user ls\x00cli": func(b Bound) (Action, error) {
+			a := UserLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"user ls\x00tui": func(b Bound) (Action, error) {
+			a := UserLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"user ls\x00webui": func(b Bound) (Action, error) {
+			a := UserLsAction{}
+			a.JSON = b.Bool("json")
+			return a, nil
+		},
+		"user rekey\x00cli": func(b Bound) (Action, error) {
+			a := CredentialIssueAction{}
+			a.Sub = "user-rekey"
+			a.Out = b.Str("out")
+			a.Pubkey = b.Str("pubkey")
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"user rekey\x00tui": func(b Bound) (Action, error) {
+			a := CredentialIssueAction{}
+			a.Sub = "user-rekey"
+			a.Out = b.Str("out")
+			a.Pubkey = b.Str("pubkey")
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"user rekey\x00webui": func(b Bound) (Action, error) {
+			a := CredentialIssueAction{}
+			a.Sub = "user-rekey"
+			a.Pubkey = b.Str("pubkey")
+			a.CapsPresent = b.Set["caps"]
+			if b.Set["caps"] {
+				v, err := parseCapsFlag(b.Str("caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --caps: %w", err)
+				}
+				a.Caps = v
+			}
+			a.ScopePresent = b.Set["scope"] || b.Set["scope-for"]
+			if b.Set["scope"] {
+				v, err := parseScopeFlag(b.Str("scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --scope: %w", err)
+				}
+				a.Scope = v
+			}
+			if b.Set["scope-for"] {
+				v, err := parseScopeForList(stringsOf(b.Custom["scope-for"]))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --scope-for: %w", err)
+				}
+				a.Overrides = v
+			}
+			if b.Set["grant-condition"] {
+				v, err := parseGrantConditionList(stringsOf(b.Custom["grant-condition"]))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --grant-condition: %w", err)
+				}
+				a.GrantConditions = v
+			}
+			a.DelegateCapsPresent = b.Set["delegate-caps"]
+			if b.Set["delegate-caps"] {
+				v, err := parseCapsFlag(b.Str("delegate-caps"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --delegate-caps: %w", err)
+				}
+				a.DelegateCaps = v
+			}
+			a.DelegateScopePresent = b.Set["delegate-scope"]
+			if b.Set["delegate-scope"] {
+				v, err := parseScopeFlag(b.Str("delegate-scope"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --delegate-scope: %w", err)
+				}
+				a.DelegateScope = v
+			}
+			a.SpawnDepthPresent = b.Set["spawn-depth"]
+			if b.Set["spawn-depth"] {
+				v, err := parseSpawnLimitFlag(b.Str("spawn-depth"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --spawn-depth: %w", err)
+				}
+				a.SpawnDepth = v
+			}
+			a.MaxDescendantsPresent = b.Set["max-descendants"]
+			if b.Set["max-descendants"] {
+				v, err := parseSpawnLimitFlag(b.Str("max-descendants"))
+				if err != nil {
+					return nil, fmt.Errorf("user rekey: --max-descendants: %w", err)
+				}
+				a.MaxDescendants = v
+			}
+			if len(b.Args) > 0 {
+				a.Name = b.Args[0]
+			}
+			return a, nil
+		},
+		"user disable\x00cli": func(b Bound) (Action, error) {
+			a := UserDisableAction{}
+			a.CancelTasks = b.Bool("cancel-tasks")
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user disable\x00tui": func(b Bound) (Action, error) {
+			a := UserDisableAction{}
+			a.CancelTasks = b.Bool("cancel-tasks")
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user disable\x00webui": func(b Bound) (Action, error) {
+			a := UserDisableAction{}
+			a.CancelTasks = b.Bool("cancel-tasks")
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user rm\x00cli": func(b Bound) (Action, error) {
+			a := UserRmAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user rm\x00tui": func(b Bound) (Action, error) {
+			a := UserRmAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user rm\x00webui": func(b Bound) (Action, error) {
+			a := UserRmAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
 		"session snapshot\x00cli": func(b Bound) (Action, error) {
 			a := SessionAction{}
 			a.Sub = "snapshot"
@@ -8012,6 +8586,7 @@ const (
 	CmdActionLs               = "action ls"
 	CmdRunnerEnroll           = "runner enroll"
 	CmdRunnerKeys             = "runner keys"
+	CmdRunnerServes           = "runner serves"
 	CmdRunnerUnenroll         = "runner unenroll"
 	CmdRunnerDialAdd          = "runner dial add"
 	CmdRunnerDialLs           = "runner dial ls"
@@ -8154,6 +8729,11 @@ const (
 	CmdCredentialRekey        = "credential rekey"
 	CmdCredentialLs           = "credential ls"
 	CmdCredentialRevoke       = "credential revoke"
+	CmdUserAdd                = "user add"
+	CmdUserLs                 = "user ls"
+	CmdUserRekey              = "user rekey"
+	CmdUserDisable            = "user disable"
+	CmdUserRm                 = "user rm"
 	CmdSessionSnapshot        = "session snapshot"
 	CmdSessionStreamAttach    = "session stream attach"
 	CmdSessionStreamInterrupt = "session stream interrupt"
@@ -8260,6 +8840,8 @@ const (
 	SubTrsf            = "trsf"
 	SubUnarchive       = "unarchive"
 	SubUnsubscribe     = "unsubscribe"
+	SubUserAdd         = "user-add"
+	SubUserRekey       = "user-rekey"
 	SubVersion         = "version"
 	SubWait            = "wait"
 	SubWake            = "wake"
@@ -8902,6 +9484,27 @@ func ParseCmdRunnerKeys(sf Surface, args []string, ctx map[string]string) (Runne
 		return zero, err
 	}
 	a := act.(RunnerKeysAction)
+	return a, nil
+}
+
+func ParseCmdRunnerServes(sf Surface, args []string, ctx map[string]string) (RunnerServesAction, error) {
+	var zero RunnerServesAction
+	sp, ok := Lookup("runner", "serves")
+	if !ok {
+		return zero, fmt.Errorf("runner serves: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerServesAction)
 	return a, nil
 }
 
@@ -11896,6 +12499,111 @@ func ParseCmdCredentialRevoke(sf Surface, args []string, ctx map[string]string) 
 	return a, nil
 }
 
+func ParseCmdUserAdd(sf Surface, args []string, ctx map[string]string) (CredentialIssueAction, error) {
+	var zero CredentialIssueAction
+	sp, ok := Lookup("user", "add")
+	if !ok {
+		return zero, fmt.Errorf("user add: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(CredentialIssueAction)
+	return a, nil
+}
+
+func ParseCmdUserLs(sf Surface, args []string, ctx map[string]string) (UserLsAction, error) {
+	var zero UserLsAction
+	sp, ok := Lookup("user", "ls")
+	if !ok {
+		return zero, fmt.Errorf("user ls: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(UserLsAction)
+	return a, nil
+}
+
+func ParseCmdUserRekey(sf Surface, args []string, ctx map[string]string) (CredentialIssueAction, error) {
+	var zero CredentialIssueAction
+	sp, ok := Lookup("user", "rekey")
+	if !ok {
+		return zero, fmt.Errorf("user rekey: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(CredentialIssueAction)
+	return a, nil
+}
+
+func ParseCmdUserDisable(sf Surface, args []string, ctx map[string]string) (UserDisableAction, error) {
+	var zero UserDisableAction
+	sp, ok := Lookup("user", "disable")
+	if !ok {
+		return zero, fmt.Errorf("user disable: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(UserDisableAction)
+	return a, nil
+}
+
+func ParseCmdUserRm(sf Surface, args []string, ctx map[string]string) (UserRmAction, error) {
+	var zero UserRmAction
+	sp, ok := Lookup("user", "rm")
+	if !ok {
+		return zero, fmt.Errorf("user rm: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(UserRmAction)
+	return a, nil
+}
+
 func ParseCmdSessionSnapshot(sf Surface, args []string, ctx map[string]string) (SessionAction, error) {
 	var zero SessionAction
 	sp, ok := Lookup("session", "snapshot")
@@ -12403,6 +13111,8 @@ type CLIDispatch[R any] interface {
 	RunnerEnroll(RunnerEnrollAction) R
 	// runner keys
 	RunnerKeys(RunnerKeysAction) R
+	// runner serves
+	RunnerServes(RunnerServesAction) R
 	// runner unenroll
 	RunnerUnenroll(RunnerUnenrollAction) R
 	// runner dial add
@@ -12647,6 +13357,16 @@ type CLIDispatch[R any] interface {
 	CredentialLs(CredentialLsAction) R
 	// credential revoke
 	CredentialRevoke(CredentialRevokeAction) R
+	// user add
+	UserAdd(CredentialIssueAction) R
+	// user ls
+	UserLs(UserLsAction) R
+	// user rekey
+	UserRekey(CredentialIssueAction) R
+	// user disable
+	UserDisable(UserDisableAction) R
+	// user rm
+	UserRm(UserRmAction) R
 	// session snapshot
 	SessionSnapshot(SessionAction) R
 	// session stream attach
@@ -12876,6 +13596,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerKeys(a), true, nil
+	case CmdRunnerServes:
+		a, perr := ParseCmdRunnerServes(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerServes(a), true, nil
 	case CmdRunnerUnenroll:
 		a, perr := ParseCmdRunnerUnenroll(CLI, args, ctx)
 		if perr != nil {
@@ -13608,6 +14334,36 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.CredentialRevoke(a), true, nil
+	case CmdUserAdd:
+		a, perr := ParseCmdUserAdd(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserAdd(a), true, nil
+	case CmdUserLs:
+		a, perr := ParseCmdUserLs(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserLs(a), true, nil
+	case CmdUserRekey:
+		a, perr := ParseCmdUserRekey(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserRekey(a), true, nil
+	case CmdUserDisable:
+		a, perr := ParseCmdUserDisable(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserDisable(a), true, nil
+	case CmdUserRm:
+		a, perr := ParseCmdUserRm(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserRm(a), true, nil
 	case CmdSessionSnapshot:
 		a, perr := ParseCmdSessionSnapshot(CLI, args, ctx)
 		if perr != nil {
@@ -13819,6 +14575,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerEnroll(a), true
 	case RunnerKeysAction:
 		return h.RunnerKeys(a), true
+	case RunnerServesAction:
+		return h.RunnerServes(a), true
 	case RunnerUnenrollAction:
 		return h.RunnerUnenroll(a), true
 	case RunnerDialAddAction:
@@ -14109,11 +14867,21 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 			return h.CredentialNew(a), true
 		case "rekey":
 			return h.CredentialRekey(a), true
+		case "user-add":
+			return h.UserAdd(a), true
+		case "user-rekey":
+			return h.UserRekey(a), true
 		}
 	case CredentialLsAction:
 		return h.CredentialLs(a), true
 	case CredentialRevokeAction:
 		return h.CredentialRevoke(a), true
+	case UserLsAction:
+		return h.UserLs(a), true
+	case UserDisableAction:
+		return h.UserDisable(a), true
+	case UserRmAction:
+		return h.UserRm(a), true
 	case AgentAction:
 		switch a.Sub {
 		case "inbox":
@@ -14341,6 +15109,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerKeys:
 			a, perr := ParseCmdRunnerKeys(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerServes:
+			a, perr := ParseCmdRunnerServes(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -15077,6 +15851,36 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdUserAdd:
+			a, perr := ParseCmdUserAdd(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserLs:
+			a, perr := ParseCmdUserLs(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserRekey:
+			a, perr := ParseCmdUserRekey(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserDisable:
+			a, perr := ParseCmdUserDisable(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserRm:
+			a, perr := ParseCmdUserRm(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdSessionSnapshot:
 			a, perr := ParseCmdSessionSnapshot(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -15263,6 +16067,8 @@ type TUIDispatch[R any] interface {
 	RunnerEnroll(RunnerEnrollAction) R
 	// runner keys
 	RunnerKeys(RunnerKeysAction) R
+	// runner serves
+	RunnerServes(RunnerServesAction) R
 	// runner unenroll
 	RunnerUnenroll(RunnerUnenrollAction) R
 	// runner dial add
@@ -15461,6 +16267,16 @@ type TUIDispatch[R any] interface {
 	CredentialLs(CredentialLsAction) R
 	// credential revoke
 	CredentialRevoke(CredentialRevokeAction) R
+	// user add
+	UserAdd(CredentialIssueAction) R
+	// user ls
+	UserLs(UserLsAction) R
+	// user rekey
+	UserRekey(CredentialIssueAction) R
+	// user disable
+	UserDisable(UserDisableAction) R
+	// user rm
+	UserRm(UserRmAction) R
 	// session stream attach
 	SessionStreamAttach(SessionAction) R
 	// session stream interrupt
@@ -15656,6 +16472,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerKeys(a), true, nil
+	case CmdRunnerServes:
+		a, perr := ParseCmdRunnerServes(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerServes(a), true, nil
 	case CmdRunnerUnenroll:
 		a, perr := ParseCmdRunnerUnenroll(TUI, args, ctx)
 		if perr != nil {
@@ -16268,6 +17090,36 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.CredentialRevoke(a), true, nil
+	case CmdUserAdd:
+		a, perr := ParseCmdUserAdd(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserAdd(a), true, nil
+	case CmdUserLs:
+		a, perr := ParseCmdUserLs(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserLs(a), true, nil
+	case CmdUserRekey:
+		a, perr := ParseCmdUserRekey(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserRekey(a), true, nil
+	case CmdUserDisable:
+		a, perr := ParseCmdUserDisable(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserDisable(a), true, nil
+	case CmdUserRm:
+		a, perr := ParseCmdUserRm(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserRm(a), true, nil
 	case CmdSessionStreamAttach:
 		a, perr := ParseCmdSessionStreamAttach(TUI, args, ctx)
 		if perr != nil {
@@ -16393,6 +17245,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerEnroll(a), true
 	case RunnerKeysAction:
 		return h.RunnerKeys(a), true
+	case RunnerServesAction:
+		return h.RunnerServes(a), true
 	case RunnerUnenrollAction:
 		return h.RunnerUnenroll(a), true
 	case RunnerDialAddAction:
@@ -16635,11 +17489,21 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 			return h.CredentialNew(a), true
 		case "rekey":
 			return h.CredentialRekey(a), true
+		case "user-add":
+			return h.UserAdd(a), true
+		case "user-rekey":
+			return h.UserRekey(a), true
 		}
 	case CredentialLsAction:
 		return h.CredentialLs(a), true
 	case CredentialRevokeAction:
 		return h.CredentialRevoke(a), true
+	case UserLsAction:
+		return h.UserLs(a), true
+	case UserDisableAction:
+		return h.UserDisable(a), true
+	case UserRmAction:
+		return h.UserRm(a), true
 	}
 	// A surface-local action (the TUI's clear / quit / grid), which the
 	// declaration does not describe.
@@ -16832,6 +17696,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerKeys:
 			a, perr := ParseCmdRunnerKeys(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerServes:
+			a, perr := ParseCmdRunnerServes(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -17444,6 +18314,36 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdCredentialRevoke:
 			a, perr := ParseCmdCredentialRevoke(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserAdd:
+			a, perr := ParseCmdUserAdd(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserLs:
+			a, perr := ParseCmdUserLs(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserRekey:
+			a, perr := ParseCmdUserRekey(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserDisable:
+			a, perr := ParseCmdUserDisable(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserRm:
+			a, perr := ParseCmdUserRm(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

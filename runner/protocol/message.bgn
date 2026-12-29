@@ -1522,6 +1522,8 @@ enum TaskControlKind:
     # Stop, or with off resume, giving one runner new tasks; what it runs goes
     # on. Gated on runner_enroll, as runner_kick is, within the same reach.
     runner_drain            # appended
+    runner_serves           # appended: set whose tasks the runners on one
+                            # enrolled key take. The operator only.
 
 # CallerKind is on whose behalf something was asked for. It is recorded (task
 # origin, issue and schedule history), so its numbers are on disk as well as on
@@ -1942,6 +1944,18 @@ format RunnerInfo:
         agents_file_error :[agents_file_error_len]u8
     if host_cpu_usage_present == 1:
         host_cpu_usage :HostCpuUsage
+    # Appended (users U9): whose tasks may be placed on this runner. A caller
+    # that is not the operator reads only its own owner here.
+    serves :RunnerServes
+
+# Whose tasks a runner takes (2026-12-29-users-design.md U9, U10), recorded on
+# its enrolled key. operator = the tasks no user owns. A key whose record says
+# nothing serves the operator only.
+format RunnerServes:
+    operator :u1
+    reserved :u7
+    users_len :u8              # at most 16; the server refuses more
+    users :[users_len]TaskID   # ids of the users' rows
 
 enum RunnerLink:
     :u8
@@ -2217,6 +2231,14 @@ format TaskInfo:
     exec_run_place :ExecRunPlace
     # Appended (issue 4da8d0ab): the tokens the task used. A resume keeps them.
     usage :TaskUsageInfo
+    # Appended (2026-12-29-users-design.md U6): the user this task belongs to;
+    # all-zero = the operator. A user's own row names itself. Recorded at
+    # creation, not derived from the parent links, and it grants nothing.
+    owner :TaskID
+    # 1 = this row IS a user: a credential task with no expiry, so
+    # credential_expires_at is 0 and means "never" here.
+    is_user :u1
+    reserved_user :u7
 
 format ListResult:
     # Server-initiated send-stream id; client reads ListResultBody bytes
@@ -3810,6 +3832,11 @@ format WhoAmIResponse:
     # Appended: see server_order_present.
     if server_order_present == 1:
         server_order :BuildOrder
+    # Appended (users U6): the user the principal belongs to, all-zero for the
+    # operator and the operator's tasks, and that user's name.
+    owner :TaskID
+    owner_name_len :u8
+    owner_name :[owner_name_len]u8
 # await_idle: one-shot idle-edge watch on an interactive session's PTY output.
 # Fires when now - last_output >= threshold (byte-level quiescence; measured
 # claude busy-side max gap is ~0.5s, so the 2500ms default has wide margin),
@@ -4247,6 +4274,7 @@ format TaskControlRequest:
         TaskControlKind.server_maint             => server_maint             :ServerMaintRequest
         TaskControlKind.runner_roots_edit        => runner_roots_edit        :RunnerRootsEditRequest
         TaskControlKind.runner_drain             => runner_drain             :RunnerDrainRequest
+        TaskControlKind.runner_serves            => runner_serves            :RunnerServesRequest
         TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
@@ -4311,12 +4339,19 @@ format CredentialIssueRequest:
     # Appended (grant conditions C6): a client send stream carrying the
     # GrantConditions for the overrides marked conditioned. 0 = none.
     grant_conditions_stream_id :u64
+    # Appended (2026-12-29-users-design.md): 1 = add a user, not a credential.
+    # The operator only (user_operator_only otherwise). ttl_ms must be 0: a user
+    # has no expiry, and a server from before this bit refuses the 0 as
+    # ttl_invalid. name is required and follows the user rule (bad_name).
+    user :u1
+    reserved_user :u7
 
 # CredentialRekeyRequest registers a new public key and expiry on an existing
 # credential task (D18); the old key stops working at once. Gated as issue (D13
 # attenuation against the recorded grant), not as resume. Each *_present bit
 # says whether the matching grant field below narrows what the task recorded;
 # with none set the recorded caps, scope and bounds are kept (resume's rule).
+# On a user's row it makes the user live again: the operator only, ttl_ms 0.
 format CredentialRekeyRequest:
     task_id :TaskID
     pubkey :[32]u8
@@ -4353,6 +4388,9 @@ enum CredentialStatus:
     masked_cap          = "masked_cap"           # the grant names credential_issue or schedule_edit (D14)
     bad_name            = "bad_name"             # issue: name over 64 bytes, not UTF-8, or holding a control character
     bad_grant_conditions = "bad_grant_conditions" # as OpenInteractiveStatus.bad_grant_conditions; nothing written. Appended.
+    # Appended (users).
+    user_operator_only  = "user_operator_only"   # only the operator adds or re-keys a user
+    user_name_taken     = "user_name_taken"      # another user has the name
 
 # CredentialResponse answers issue and rekey. task_id is the credential task
 # (new at issue, the same one at rekey); expires_at is unix nanos on the SERVER
@@ -4372,6 +4410,7 @@ enum TaskRenameStatus:
     ok        = "ok"
     not_found
     bad_name
+    user_name_taken          # appended: a user's name, and another user has it
 
 format TaskRenameResponse:
     status :TaskRenameStatus
@@ -4496,6 +4535,7 @@ format TaskControlResponse:
         TaskControlKind.server_maint             => server_maint             :MaintResponse
         TaskControlKind.runner_roots_edit        => runner_roots_edit        :RunnerRootsEditResponse
         TaskControlKind.runner_drain             => runner_drain             :RunnerDrainResponse
+        TaskControlKind.runner_serves            => runner_serves            :RunnerServesResponse
         TaskControlKind.issue_archive            => issue_archive            :IssueResponse
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
@@ -4547,6 +4587,9 @@ enum RunnerKeyStatus:
     out_of_reach     = "out_of_reach"      # enroll: a bound task is outside the caller's runner_enroll scope, or the key is unbound and that scope is not global
     binding_differs  = "binding_differs"   # enroll: the key is enrolled with another binding; unenroll + enroll to change it
     bad_binding      = "bad_binding"       # enroll: more than 16 bound tasks, or an all-zero task id
+    # Appended (users U9).
+    no_such_user     = "no_such_user"      # enroll / serves: an id that is not a user's row, or more than 16
+    operator_only    = "operator_only"     # enroll naming serves, or serves, by a caller that is not the operator
 
 format RunnerEnrollRequest:
     key :[32]u8
@@ -4557,9 +4600,28 @@ format RunnerEnrollRequest:
     # Fixed at enroll: changing it is unenroll + enroll.
     bound_len :u8
     bound :[bound_len]TaskID
+    # Appended (users U9): 1 = serves follows and is written, on a key already
+    # enrolled too. 0 = an enrolled key keeps its own, a new one serves the
+    # operator.
+    serves_present :u1
+    reserved_serves :u7
+    if serves_present == 1:
+        serves :RunnerServes
 
 format RunnerEnrollResponse:
     status :RunnerKeyStatus
+
+# Set whose tasks the runners on one enrolled key take. It applies from the next
+# placement; a task already running there stays.
+format RunnerServesRequest:
+    prefix_len :u8
+    prefix :[prefix_len]u8   # hex text, 8 to 64 characters
+    serves :RunnerServes
+
+# key is the resolved key, on ok.
+format RunnerServesResponse:
+    status :RunnerKeyStatus
+    key :[32]u8
 
 format RunnerUnenrollRequest:
     prefix_len :u8
@@ -4613,6 +4675,8 @@ format RunnerKeyRow:
     # the tasks a runner authenticated with this key may take. Empty = unbound.
     bound_len :u8
     bound :[bound_len]TaskID
+    # Appended (users U9).
+    serves :RunnerServes
 
 format RunnerKeyUser:
     id :RunnerID
@@ -5048,6 +5112,13 @@ enum SetParentStatus:
     # ordinal stays so an older server's answer still decodes.
     not_operator         = "not_operator"
     internal_error       = "internal_error"
+    # Appended (users §4.3). user_root: the task, or the parent it would swap
+    # with, is a user's own row, which stays a root. owner_refused: the move
+    # would give the subtree to another owner, and a task in it runs on a
+    # runner that does not serve that owner, or holds a bit or a global scope
+    # no task of a user may hold. Nothing was written.
+    user_root            = "user_root"
+    owner_refused        = "owner_refused"
 
 # SetParentRequest re-points task_id's parent link (its creator_task_id).
 #
@@ -8592,6 +8663,7 @@ enum ScheduleOutcome:
     skipped_refused
     resumed_by
     unbound
+    skipped_owner_disabled   # appended: the user it belongs to is disabled (users U11)
 
 # Times are unix nanos; 0 = absent. queued_at / started_at / ended_at /
 # end_reason are filled in as the started run's events arrive. by_kind / by
@@ -8631,6 +8703,9 @@ format ScheduleRow:
     prompt_head :[prompt_head_len]u8
     if last_present == 1:
         last :ScheduleHistoryEntry
+    # Appended (users U6): the user the schedule belongs to -- the bound task's
+    # owner, or while it has none the owner recorded at its creation.
+    owner :TaskID
 
 format ScheduleListBody:
     rows_len :u16

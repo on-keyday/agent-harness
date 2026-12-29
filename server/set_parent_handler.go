@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"errors"
 	"log/slog"
 
 	"github.com/on-keyday/agent-harness/appwire"
@@ -74,6 +75,9 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 		case ErrSwapParentMissing:
 			respond(protocol.SetParentStatus_ParentNotFound, zero, zero, zero)
 			return
+		case ErrMoveUser:
+			respond(protocol.SetParentStatus_UserRoot, zero, zero, zero)
+			return
 		default:
 			respond(protocol.SetParentStatus_InternalError, zero, zero, zero)
 			return
@@ -128,8 +132,16 @@ func (h *TaskHandler) handleSetParent(conn ConnHandle, requestID uint32, cid obj
 			return
 		}
 	}
-	after, ok := h.Tasks.SetParent(permit, targetHex, req.ParentId, by)
-	if !ok {
+	after, err := h.Tasks.SetParent(permit, targetHex, req.ParentId, by)
+	switch {
+	case errors.Is(err, ErrMoveUser):
+		respond(protocol.SetParentStatus_UserRoot, zero, zero, zero)
+		return
+	case errors.Is(err, ErrOwnerRefused):
+		slog.Warn("set_parent refused", "task", targetHex, "by", hexOrRoot(by), "err", err)
+		respond(protocol.SetParentStatus_OwnerRefused, zero, zero, zero)
+		return
+	case err != nil:
 		respond(protocol.SetParentStatus_NotFound, zero, zero, zero)
 		return
 	}

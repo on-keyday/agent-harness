@@ -58,6 +58,13 @@ func (h *TaskHandler) startSession(ss sessionStart) (trsf.BidirectionalStream, p
 	}
 	internal := protocol.OpenInteractiveStatus_InternalError
 
+	// Every start passes here, whichever path picked the runner: the last check
+	// that it serves the task's owner (users U9).
+	if !h.Registry.serves(runner.Key).takes(h.Tasks.OwnerOf(taskIDHex)) {
+		finishWithError("the runner does not serve the task's owner")
+		return nil, protocol.OpenInteractiveStatus_NoRunnerForRepo, ""
+	}
+
 	// Generate a fresh ticket for the agent Hello handshake.
 	var ticket [16]byte
 	if _, err := rand.Read(ticket[:]); err != nil {

@@ -150,7 +150,7 @@ func (h tuiVerbs) RunnerEnroll(v verb.RunnerEnrollAction) tea.Cmd {
 		h.a.cmdresult.Append(ErrorStyle.Render("runner enroll: not connected to server"))
 		return nil
 	}
-	return DoRunnerEnroll(h.a.client, v.PubKey, v.Label, v.Bind)
+	return DoRunnerEnroll(h.a.client, v.PubKey, v.Label, v.Bind, v.Serves)
 }
 
 func (h tuiVerbs) RunnerKeys(verb.RunnerKeysAction) tea.Cmd {

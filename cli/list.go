@@ -154,11 +154,11 @@ func (c *Client) snapshotQuery(ctx context.Context, q protocol.ListQuery) (*prot
 // List queries the server for all runners + recent tasks and writes a human-
 // readable summary to out. Method form: callable repeatedly without re-dialing.
 func (c *Client) List(ctx context.Context, out io.Writer, finished uint32) error {
-	lr, err := c.SnapshotFinished(ctx, finished)
+	lr, names, err := c.snapshotForLs(ctx, finished)
 	if err != nil {
 		return err
 	}
-	renderList(lr, c.listWanted(ctx), out)
+	renderList(lr, c.listWanted(ctx).with(names), out)
 	return nil
 }
 
@@ -166,11 +166,11 @@ func (c *Client) List(ctx context.Context, out io.Writer, finished uint32) error
 // the creator link. Reuses List's renderer for the row bodies, so the two views
 // differ only in ordering and the leading gutter.
 func (c *Client) ListTree(ctx context.Context, out io.Writer, finished uint32) error {
-	lr, err := c.SnapshotFinished(ctx, finished)
+	lr, names, err := c.snapshotForLs(ctx, finished)
 	if err != nil {
 		return err
 	}
-	renderListTree(lr, c.listWanted(ctx), out)
+	renderListTree(lr, c.listWanted(ctx).with(names), out)
 	return nil
 }
 
@@ -180,22 +180,22 @@ func (c *Client) ListTree(ctx context.Context, out io.Writer, finished uint32) e
 // document, and empty lists render as [] (not null) so `.runners | length` never
 // errors.
 func (c *Client) ListJSON(ctx context.Context, out io.Writer, finished uint32) error {
-	lr, err := c.SnapshotFinished(ctx, finished)
+	lr, names, err := c.snapshotForLs(ctx, finished)
 	if err != nil {
 		return err
 	}
-	renderListJSON(lr, c.listWanted(ctx), out)
+	renderListJSON(lr, c.listWanted(ctx).with(names), out)
 	return nil
 }
 
 // ListOrdered snapshots the server and writes `ls --order o` (asJSON: the
 // --json form, each row carrying its group).
 func (c *Client) ListOrdered(ctx context.Context, out io.Writer, o TaskOrder, asJSON bool, finished uint32) error {
-	lr, err := c.SnapshotFinished(ctx, finished)
+	lr, names, err := c.snapshotForLs(ctx, finished)
 	if err != nil {
 		return err
 	}
-	w := c.listWanted(ctx)
+	w := c.listWanted(ctx).with(names)
 	if asJSON {
 		renderListJSONOrdered(lr, w, out, o, time.Now())
 	} else {
@@ -223,6 +223,13 @@ func (c *Client) SessionListJSON(ctx context.Context, out io.Writer) error {
 type listWanted struct {
 	bits map[string]protocol.Capability
 	err  error
+	// names are the listing's users, for user= and serves=.
+	names UserNames
+}
+
+func (w listWanted) with(names UserNames) listWanted {
+	w.names = names
+	return w
 }
 
 // listWanted reads the caps-request list for `ls`. The list answers every
@@ -262,14 +269,14 @@ func renderListTail(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 // Extracted for testability: tests can construct a ListResult directly without
 // a live server and call renderList to verify the rendered columns.
 func renderList(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
-	runnerByID := renderListRunners(lr, out)
+	runnerByID := renderListRunners(lr, w, out)
 	fmt.Fprintln(out, "TASKS")
 	if len(lr.Tasks) == 0 {
 		fmt.Fprintln(out, "  (none)")
 	}
 	levels := TaskLevels(lr.Tasks)
 	for _, t := range lr.Tasks {
-		fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t), levels.Of(&t)))
+		fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t), levels.Of(&t), w.names))
 	}
 	renderListTail(lr, w, out)
 }
@@ -344,7 +351,7 @@ func RunnersEmptyLabel(withheld bool) string {
 
 // renderListRunners writes the RUNNERS section and returns the runners by id,
 // which the task rows use to show each task's runner.
-func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]protocol.RunnerInfo {
+func renderListRunners(lr *protocol.ListResultBody, w listWanted, out io.Writer) map[string]protocol.RunnerInfo {
 	fmt.Fprintln(out, "RUNNERS")
 	writeRunnersLimited(lr, out)
 	writeServerHostLine(lr, out)
@@ -353,7 +360,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  vs-server=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  vs-server=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  serves=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
@@ -366,6 +373,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
 			BindingLabel(r.Bound),
+			ServesLabel(r.Serves, w.names),
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
@@ -385,7 +393,7 @@ func renderListRunners(lr *protocol.ListResultBody, out io.Writer) map[string]pr
 // ordered by OrderTasks and a `== label (n) ==` header before each labelled
 // group.
 func renderListOrdered(lr *protocol.ListResultBody, w listWanted, out io.Writer, o TaskOrder, now time.Time) {
-	runnerByID := renderListRunners(lr, out)
+	runnerByID := renderListRunners(lr, w, out)
 	fmt.Fprintln(out, "TASKS")
 	if len(lr.Tasks) == 0 {
 		fmt.Fprintln(out, "  (none)")
@@ -396,7 +404,7 @@ func renderListOrdered(lr *protocol.ListResultBody, w listWanted, out io.Writer,
 			fmt.Fprintf(out, "  == %s (%d) ==\n", g.Label, len(g.Tasks))
 		}
 		for _, t := range g.Tasks {
-			fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t), levels.Of(&t)))
+			fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t), levels.Of(&t), w.names))
 		}
 	}
 	renderListTail(lr, w, out)
@@ -447,7 +455,7 @@ func CredentialColumns(t *protocol.TaskInfo) string {
 //
 // level is the task's TaskLevel within the listing, nil when the caller holds
 // no task set to count it in: level= is then absent, never 0, which is a root.
-func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wanted protocol.Capability, level *TaskLevel) string {
+func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wanted protocol.Capability, level *TaskLevel, names UserNames) string {
 	// Prefer the task's own resolved agent profile (which can differ from
 	// its runner's default AgentBin on a multi-profile runner or after a
 	// cross-agent resume); fall back to the runner descriptor for tasks
@@ -613,12 +621,13 @@ func taskLine(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, wa
 	// opened without args" is what an operator checks before resuming it
 	// (TaskInfo.extra_args; specs/2026-11-29-resume-agent-args-design.md).
 	caps += "  extra-args=" + ExtraArgsLabel(t.ExtraArgs.AsStrings())
-	return fmt.Sprintf("%s  %s  %-11s  repo=%s  from=%s%s%s%s%s%s%s%s%s  prompt=%q%s",
+	return fmt.Sprintf("%s  %s  %-11s  repo=%s  from=%s%s%s%s%s%s%s%s%s%s  prompt=%q%s",
 		taskIDStr(t.Id.Id[:]),
 		taskStatusStr(t.Status),
 		KindLabel(&t),
 		string(t.RepoPath),
 		t.Origin.Label(),
+		userColumn(t.Owner, names),
 		agent,
 		resumedBy,
 		sched,
@@ -649,7 +658,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 	}
 	for _, r := range lr.Runners {
 		roots := RunnerRootLabels(r)
-		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  vs-server=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  link=%s  id=%s  cid=%s%s\n",
+		fmt.Fprintf(out, "  %s  host=%s  os=%s  rev=%s  vs-server=%s  tasks=%d/%d  %s  %s  roots=%s  key=%s  binding=%s  serves=%s  link=%s  id=%s  cid=%s%s\n",
 			runnerStatusStr(r.Status),
 			string(r.Hostname),
 			RunnerGOOSStr(r.Goos),
@@ -662,6 +671,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 			strings.Join(roots, ","),
 			RunnerKeyStr(r),
 			BindingLabel(r.Bound),
+			ServesLabel(r.Serves, w.names),
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
@@ -688,7 +698,7 @@ func writeTaskTree(tasks []protocol.TaskInfo, runnerByID map[string]protocol.Run
 		// by= is dropped in this view: the gutter already says who the creator
 		// is, and repeating it on every row is the noise the tree replaces.
 		// The orphan marker stays, because there the gutter says nothing.
-		line := taskLine(row.Task, runnerByID, w.of(&row.Task), levels.Of(&row.Task))
+		line := taskLine(row.Task, runnerByID, w.of(&row.Task), levels.Of(&row.Task), w.names)
 		if i := strings.Index(line, "  by="); i >= 0 {
 			if j := strings.Index(line[i+2:], "  "); j >= 0 {
 				line = line[:i] + line[i+2+j:]
@@ -775,6 +785,9 @@ type runnerJSON struct {
 	// BoundTasks is the binding of the key the runner authenticated with
 	// (bound enrollment, C2): full ids, [] when unbound.
 	BoundTasks []string `json:"bound_tasks"`
+	// Serves is whose tasks the runner takes: "operator" and users' names (an
+	// id8 for a user the listing has no row of). [] is nobody.
+	Serves []string `json:"serves"`
 }
 
 // RunnerKeyStr is what a runner row shows for the key it authenticated with:
@@ -997,7 +1010,12 @@ type taskJSON struct {
 	Level           *uint32 `json:"level,omitempty"`
 	LevelLowerBound *bool   `json:"level_lower_bound,omitempty"`
 	CreatedBy       string  `json:"created_by,omitempty"`
-	Prompt          string  `json:"prompt"`
+	// Owner is the user the task belongs to, by id and name; both "" for the
+	// operator's. IsUser: this row is the user.
+	OwnerID string `json:"owner_id"`
+	Owner   string `json:"owner"`
+	IsUser  bool   `json:"is_user"`
+	Prompt  string `json:"prompt"`
 	// ExtraArgs is the current run's per-task agent args, [] when none: what a
 	// front-end resumes with (specs/2026-11-29-resume-agent-args-design.md).
 	ExtraArgs    []string `json:"extra_args"`
@@ -1165,6 +1183,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			LinkVia:              RunnerLinkViaHex(r),
 			LinkTarget:           string(r.LinkTarget),
 			BoundTasks:           boundTasksJSON(r.Bound),
+			Serves:               ServesList(r.Serves, w.names),
 		})
 	}
 
@@ -1172,6 +1191,9 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 	for i := range lr.Tasks {
 		tj := newTaskJSON(&lr.Tasks[i], runnerByID)
 		tj.setLevel(levels.Of(&lr.Tasks[i]))
+		if tj.OwnerID != "" {
+			tj.Owner = w.names.Label(lr.Tasks[i].Owner)
+		}
 		if groups != nil {
 			tj.Group = &groups[i]
 		}
@@ -1247,6 +1269,8 @@ func newTaskJSON(t *protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo
 		MaxDescendants:       LimitJSON(t.MaxDescendants),
 		Descendants:          t.Descendants,
 		CreatedBy:            taskIDHexOrEmpty(t.CreatorTaskId.Id[:]),
+		OwnerID:              taskIDHexOrEmpty(t.Owner.Id[:]),
+		IsUser:               t.IsUser(),
 		Prompt:               string(t.Prompt),
 		ExtraArgs:            nonNilArgs(t.ExtraArgs.AsStrings()),
 		ExitCode:             t.ExitCode,
@@ -1406,6 +1430,9 @@ func taskKindJSON(k protocol.TaskKind) string {
 // read as before, and every mark names a choice someone made; `ls --json`'s
 // `pty` states it on every row.
 func KindLabel(t *protocol.TaskInfo) string {
+	if t.IsUser() {
+		return "user"
+	}
 	return taskKindJSON(t.Kind) + RunMark(t)
 }
 

@@ -25,7 +25,7 @@ globalThis.harness = {
   credentialRekey: async () => ({ id: ID, text: `credential rekey ${ID.slice(0, 8)}: re-keyed`, secret: VALUE }),
 };
 
-const { issueCredential, handOff, receive, registerCredentialIntents } = await import("./credentials.js");
+const { issueCredential, issueUser, handOff, receive, registerCredentialIntents } = await import("./credentials.js");
 const { invoke } = await import("../kernel/intents.js");
 
 test("issuing: the screen gets the value; the store, prefs, command output and console do not", async () => {
@@ -78,4 +78,22 @@ test("a pubkey issue carries no value and says so plainly", async () => {
   const model = await issueCredential({ mode: "new", ttl: "30d", key: "pubkey", pubkey: "ab".repeat(32) });
   assert.equal(model.kind, "issued");
   assert.equal(model.text, "credential new: issued; run credential bind …");
+});
+
+test("issueUser: add and re-key use the user verbs, and the login goes to the view only", async () => {
+  const asked = [], said = [];
+  const bridge = {
+    userAdd: async (t) => { asked.push(["add", ...t]); return { id: ID, name: "alice", text: "user alice: added", secret: VALUE, login: "#cred=" + VALUE }; },
+    userRekey: async (t) => { asked.push(["rekey", ...t]); return { id: ID, name: "alice", text: "user alice: re-keyed" }; },
+  };
+  const deps = { bridge, echo: (s) => said.push(s) };
+  const m = await issueUser({ mode: "add", user: " alice ", pubkey: "" }, deps);
+  assert.equal(m.kind, "once");
+  assert.ok(m.login.endsWith("#cred=" + VALUE));
+  assert.equal(m.filename, "alice.cred");
+  const k = await issueUser({ mode: "rekey", user: ID, pubkey: "0a" }, deps);
+  assert.equal(k.kind, "issued");
+  assert.equal(k.title, "user alice: issued");
+  assert.deepEqual(asked, [["add", "alice"], ["rekey", ID, "--pubkey", "0a"]]);
+  assert.ok(!said.join("\n").includes(VALUE));
 });

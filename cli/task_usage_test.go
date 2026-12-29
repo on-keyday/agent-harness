@@ -43,7 +43,7 @@ func TestTaskUsageWords(t *testing.T) {
 		if err != nil || !strings.Contains(string(b), c.json) {
 			t.Errorf("%v: json lacks %s: %v\n%s", c.u.Status, c.json, err, b)
 		}
-		line := taskLine(ti, nil, 0, nil)
+		line := taskLine(ti, nil, 0, nil, nil)
 		if want := "  tok=" + c.row; (c.row != "") != strings.Contains(line, "tok=") || c.row != "" && !strings.Contains(line, want+" ") {
 			t.Errorf("%v: ls row %q", c.u.Status, line)
 		}

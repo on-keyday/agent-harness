@@ -98,6 +98,7 @@ func populatedParentRow(t *testing.T) protocol.TaskInfo {
 	info.SetReserved(0x3f)
 	info.SetParentChangedByHidden(true)
 	info.SetReservedParentChanged(0x7f)
+	info.SetReservedUser(0x7f)
 
 	assertNoZeroFields(t, info, map[string]string{})
 	for name, on := range map[string]bool{
@@ -126,7 +127,7 @@ func encodeTaskInfo(t *testing.T, info protocol.TaskInfo) []byte {
 // parentRowPinSHA256 is the sha256 of the encoded reference parent row of
 // populatedParentRow. It changes only when the fixture or the TaskInfo
 // encoding changes, never when the redaction is reimplemented.
-const parentRowPinSHA256 = "eed11b93e92f5490bf8ea02bf05624d72a67990fdc6a97467dde373ba27e4a7d"
+const parentRowPinSHA256 = "ae32efed7e51c7fdcc340073d664d4db4605cba5fd8d5f0867d1f0d39e792566"
 
 // TestParentRowMatchesClearListReference: the parent row the list handler
 // emits is the reference's, byte for byte, on a row with everything set.

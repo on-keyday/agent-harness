@@ -1038,7 +1038,7 @@ var Verbs = []VerbSpec{
 	{
 		Path:          []string{"runner", "enroll"},
 		ModalSurfaces: []ModalSurface{{Surface: WebUI, At: "webui/index.html#runner-keys-modal"}, {Surface: TUI, At: "tui/runner_keys_modal.go:RunnerKeysModal"}},
-		MCP:           &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_RunnerEnroll},
+		MCP:           &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_RunnerEnroll},
 		WebUIDispatch: WebUIDispatch{Fn: "runnerEnroll"},
 		SurfaceNotes:  map[Surface][]string{WebUI: {"enroll a runner's public key so a runner holding it may register"}, TUI: {"enroll a runner's public key so a runner holding it may register"}},
 		Notes: []string{
@@ -1061,6 +1061,9 @@ var Verbs = []VerbSpec{
 			{Name: "bind", Type: FlagString, Default: "", Field: "Bind",
 				FieldType: "[]protocol.TaskID", Convert: "ParseBindFlag",
 				Help: "the tasks a runner with this key may take, as ID[,ID...] (full 32-hex ids, at most 16); omitted = unbound, which needs runner_enroll global"},
+			{Name: "serves", Type: FlagString, Default: "", Field: "Serves",
+				FieldType: "[]string", Convert: "ParseServes",
+				Help: "whose tasks it takes: operator and users' names or ids, comma-separated; omitted = the operator's for a new key, unchanged for an enrolled one; operator only"},
 		},
 		Examples: []string{
 			"runner enroll 3f9c01ab7e2d4c5a9b8f6e1d0c2b3a4958675a4b3c2d1e0f9a8b7c6d5e4f3a2b --label host1",
@@ -1070,7 +1073,7 @@ var Verbs = []VerbSpec{
 	{
 		Path:          []string{"runner", "keys"},
 		ModalSurfaces: []ModalSurface{{Surface: WebUI, At: "webui/index.html#runner-keys-modal"}, {Surface: TUI, At: "tui/runner_keys_modal.go:RunnerKeysModal"}},
-		MCP:           &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_RunnerKeys},
+		MCP:           &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_RunnerKeys},
 		WebUIDispatch: WebUIDispatch{Fn: "runnerKeys"},
 		SurfaceNotes:  map[Surface][]string{WebUI: {"list enrolled runner keys and the runners on each"}, TUI: {"list enrolled runner keys and the runners on each"}},
 		Notes: []string{
@@ -1087,6 +1090,34 @@ var Verbs = []VerbSpec{
 				Help:            "one JSON object per key"},
 		},
 		Examples: []string{"runner keys", "runner keys --json"},
+	},
+	{
+		Path:          []string{"runner", "serves"},
+		ModalSurfaces: []ModalSurface{{Surface: WebUI, At: "webui/static/next/manage/runners.js:RunnerCard"}, {Surface: TUI, At: "tui/users.go:ServesPicker"}},
+		MCP:           &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_RunnerServes},
+		WebUIDispatch: WebUIDispatch{Fn: "runnerServes"},
+		SurfaceNotes:  map[Surface][]string{WebUI: {"say whose tasks the runners on an enrolled key take"}, TUI: {"say whose tasks the runners on an enrolled key take"}},
+		Notes: []string{
+			"say whose tasks the runners on an enrolled key take: operator, and users by name or id,",
+			"comma-separated. The list replaces the one it had. A key is named by a unique prefix of",
+			"at least 8 hex (runner keys). It applies to the next task placed; what runs now goes on",
+			"a runner no list names serves the operator only; one a user's agents run on lets them",
+			"read what is on that machine, so give a user a runner of their own",
+			"operator only",
+		},
+		Action:          "RunnerServesAction",
+		CmdlineSurfaces: CLI | TUI | WebUI,
+		Args: []Arg{{Name: "key-prefix", Type: ArgString, Field: "Prefix"},
+			{Name: "owners", Type: ArgString, Field: "Serves"}},
+		Validate: func(b Bound) error {
+			if len(b.Args) > 1 {
+				if _, err := ParseServes(b.Args[1]); err != nil {
+					return fmt.Errorf("runner serves: %w", err)
+				}
+			}
+			return nil
+		},
+		Examples: []string{"runner serves 3f9c01ab alice", "runner serves 3f9c01ab operator,alice"},
 	},
 	{
 		Path:          []string{"runner", "unenroll"},
@@ -2650,6 +2681,11 @@ var Verbs = []VerbSpec{
 				FieldType: "*uint32", Convert: "parseFinishedFlag",
 				SurfaceReason: "the TUI's task table takes the same choice from its H key and the WebUI's from the button under its task list; both keep it for the polls that follow, which a one-off command line cannot",
 				Help:          "how many finished tasks to list, newest first: a number or all (default 100); the tasks left out are counted on the last line",
+			},
+			{
+				Name: "user", Type: FlagString, Default: "", CmdlineSurfaces: CLI, Field: "User",
+				SurfaceReason: "the TUI's and the WebUI's task lists have a user filter of their own, kept for the polls that follow",
+				Help:          "only the tasks of one user, by name or id, or operator for those no user owns; the finished count on the last line is of all tasks",
 			},
 		},
 		Examples: []string{"ls", "ls --json", "ls --tree", "ls --parents", "ls --order state", "ls --finished all"},
@@ -4282,7 +4318,7 @@ var Verbs = []VerbSpec{
 	},
 	{
 		Path: []string{"schedule", "ls"}, CmdlineSurfaces: CLI | TUI | WebUI,
-		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_ScheduleList},
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_ScheduleList},
 		WebUIDispatch: WebUIDispatch{Fn: "scheduleList"},
 		ModalSurfaces: []ModalSurface{
 			{Surface: TUI, At: "tui/schedules.go:SchedulesModel"},
@@ -4660,6 +4696,106 @@ var Verbs = []VerbSpec{
 		Action:   "CredentialRevokeAction",
 		Args:     []Arg{{Name: "credential-id", Type: ArgTaskID, Field: "ID"}},
 		Examples: []string{"credential revoke aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+	},
+	// --- users (docs/superpowers/specs/2026-12-29-users-design.md) ---
+	{
+		Path: []string{"user", "add"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_CredentialIssue},
+		WebUIDispatch: WebUIDispatch{Fn: "userAdd"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		SurfaceNotes: userSecretNotes,
+		Notes: []string{
+			"add a person: a login of their own whose tasks, schedules and credentials belong to them, seeing only those. Operator only. NAME is lower-case letters, digits and hyphens, unique, not operator",
+			"it holds every capability a user may (not the board's operator bits, the server's, the runners', or the workspaces'); --caps narrows it, and --delegate-caps what its tasks may hand on (default: the same)",
+			"its tasks start only on a runner that serves it: runner enroll --serves NAME, or runner serves KEY NAME",
+			"best with --pubkey, from `credential keygen` on the person's own machine: then no secret passes through here, and the output names the `credential bind` they run. Without it the secret is handed over once",
+			"it does not expire: user disable stops it",
+		},
+		Action:    "CredentialIssueAction",
+		Const:     map[string]string{"Sub": "user-add"},
+		Args:      []Arg{{Name: "name", Type: ArgString, Field: "Name"}},
+		Flags:     userIssueFlags(),
+		Exclusive: []Rule{{Flags: []string{"out", "pubkey"}, Reason: "one generates the key here and the other registers a key made elsewhere"}},
+		Validate:  userIssueValidate("user add"),
+		Examples: []string{
+			"user add alice --pubkey 0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+			"user add alice --out ./alice.cred",
+		},
+	},
+	{
+		Path: []string{"user", "ls"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List},
+		WebUIDispatch: WebUIDispatch{Fn: "userList"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"one row per user you can see: id, live or disabled, name, the tasks it owns and how many are live, the connected runners that serve it, last login (unknown after a server restart), caps and scope",
+		},
+		Action: "UserLsAction",
+		Flags: []Flag{
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document with every field, none elided"},
+		},
+		Examples: []string{"user ls", "user ls --json"},
+	},
+	{
+		Path: []string{"user", "rekey"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_CredentialRekey},
+		WebUIDispatch: WebUIDispatch{Fn: "userRekey"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		SurfaceNotes: userSecretNotes,
+		Notes: []string{
+			"give a user a new key; the old one stops at once. A disabled user is enabled again, with its schedules and credentials as they were. Operator only",
+			"--caps / --scope / ... only narrow what the user holds; naming none keeps it",
+		},
+		Action:    "CredentialIssueAction",
+		Const:     map[string]string{"Sub": "user-rekey"},
+		Args:      []Arg{{Name: "user", Type: ArgString, Field: "Name"}},
+		Flags:     userIssueFlags(),
+		Exclusive: []Rule{{Flags: []string{"out", "pubkey"}, Reason: "one generates the key here and the other registers a key made elsewhere"}},
+		Validate:  userIssueValidate("user rekey"),
+		Examples:  []string{"user rekey alice --out ./alice.cred"},
+	},
+	{
+		Path: []string{"user", "disable"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_Cancel},
+		WebUIDispatch: WebUIDispatch{Fn: "userDisable"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"stop a user: its connections close, its login and its credentials are refused, its schedules do not fire. Its tasks, running and queued, go on unless --cancel-tasks. user rekey enables it again. Operator only",
+		},
+		Action: "UserDisableAction",
+		Args:   []Arg{{Name: "user", Type: ArgString, Field: "User"}},
+		Flags: []Flag{
+			{Name: "cancel-tasks", Type: FlagBool, Default: false, Field: "CancelTasks",
+				Help: "also cancel every task it owns that has not ended"},
+		},
+		Examples: []string{"user disable alice", "user disable alice --cancel-tasks"},
+	},
+	{
+		Path: []string{"user", "rm"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_PruneTasks},
+		WebUIDispatch: WebUIDispatch{Fn: "userRm"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"forget a disabled user. Refused while a task or a schedule still belongs to it: prune the tasks and remove the schedules first. Operator only",
+		},
+		Action:   "UserRmAction",
+		Args:     []Arg{{Name: "user", Type: ArgString, Field: "User"}},
+		Examples: []string{"user rm alice"},
 	},
 	{
 		// CLI only. It renders a session's screen to STDOUT for something that

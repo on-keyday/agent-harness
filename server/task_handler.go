@@ -492,8 +492,14 @@ func (h *TaskHandler) serveListConns(c *call) {
 // in cancel's scope (no_such_task otherwise).
 func (h *TaskHandler) serveCancel(c *call) {
 	conn := c.Conn()
-	h.Tasks.Cancel(c.Target(), protocol.EndReason_Cancelled, h.lookupPrincipal(conn.ConnectionID()))
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_Cancel, RequestId: c.Req().Header.RequestId}
+	if h.Tasks.IsUser(c.Target()) && !c.IsOperator() {
+		// Only the operator disables a user (users U4), itself included.
+		resp.SetCancel(protocol.CancelStatus{Status: protocol.CancelResult_NoSuchTask})
+		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
+		return
+	}
+	h.Tasks.Cancel(c.Target(), protocol.EndReason_Cancelled, h.lookupPrincipal(conn.ConnectionID()))
 	resp.SetCancel(protocol.CancelStatus{Status: protocol.CancelResult_Ok})
 	conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 	if h.OnChange != nil {
@@ -1495,6 +1501,13 @@ func (h *TaskHandler) serveRunnerDrain(c *call) {
 	}
 }
 
+// serveRunnerServes serves RunnerServes.
+func (h *TaskHandler) serveRunnerServes(c *call) {
+	if r := c.Req().RunnerServes(); r != nil {
+		h.handleRunnerServes(c.Conn(), c.Req().Header.RequestId, c.Principal, r)
+	}
+}
+
 // serveRunnerUpdate serves RunnerUpdate.
 func (h *TaskHandler) serveRunnerUpdate(c *call) {
 	req := c.Req()
@@ -1716,6 +1729,14 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 	// granted it. Only a half being written is checked, as with the ids
 	// below, and every reason is given in one message, so one retry can fix
 	// the whole request.
+	// A user's task is bounded whoever writes the grant (users spec §4.2). A
+	// fresh one is bounded by its creator already: every owned task is.
+	if !isZeroOwner(base.owner) {
+		if _, why := ownedGrantProblem(orZero(u.Caps, r.Caps), orZero(u.DelegateCaps, r.DelegateCaps),
+			orZero(u.Scope, r.Scope), orZero(u.DelegateScope, r.DelegateScope)); why != "" {
+			return GrantUpdate{}, errors.New(why)
+		}
+	}
 	if err := g.RefuseGrant(writtenHalf(u.Caps, &r.Caps), writtenHalf(u.DelegateCaps, &r.DelegateCaps),
 		writtenHalf(u.Scope, &r.Scope), writtenHalf(u.DelegateScope, &r.DelegateScope)); err != nil {
 		return GrantUpdate{}, err
@@ -1774,6 +1795,15 @@ func (h *TaskHandler) grantFor(g *authority.Granter, r grantRequest, base grantB
 	}
 	u.To.DelegateCaps, u.To.DelegateScope = dcaps, dscope
 	return u, nil
+}
+
+// orZero is v when the half is written, its zero value when it is not.
+func orZero[T any](written bool, v T) T {
+	if written {
+		return v
+	}
+	var zero T
+	return zero
 }
 
 // writtenHalf is v when the half is being written, nil when it is not
@@ -2235,15 +2265,16 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 		profile = exactRec.AgentProfile
 	}
 
+	placed := h.Tasks.placing(existingTaskIDHex, creator)
 	// A foreground open cannot wait, so a drained runner is its answer when no
 	// other could take it, before any answer that reads the candidates.
-	if msg, ok := h.drainRefusal(p.RunnerView(), repo, req.Selector, existingTaskIDHex, profile, oneshot); ok {
+	if msg, ok := h.drainRefusal(p.RunnerView(), repo, req.Selector, placed, profile, oneshot); ok {
 		resp, body := errResp(protocol.OpenInteractiveStatus_RunnerDraining)
 		resp.SetErrorMsg([]byte(msg))
 		return resp, body
 	}
 
-	cands := h.Registry.Candidates(repo, req.Selector, existingTaskIDHex)
+	cands := h.Registry.Candidates(repo, req.Selector, placed)
 	if oneshot && len(cands) > 0 {
 		// Only a runner that said it runs --oneshot may take one; another
 		// would ignore the bit and start the interactive argv.
@@ -2264,7 +2295,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	case len(cands) == 0 && req.Selector.Kind != protocol.RunnerSelectorKind_Any:
 		// A runner the selector names is connected but none it picks has the
 		// repo as a root: said as that, not as "not found".
-		if msg, ok := h.lacksRootRefusal(p, req.Selector, repo, existingTaskIDHex); ok {
+		if msg, ok := h.lacksRootRefusal(p, req.Selector, repo, placed); ok {
 			resp, body := errResp(protocol.OpenInteractiveStatus_PinnedLacksRoot)
 			resp.SetErrorMsg([]byte(msg))
 			return resp, body
@@ -2413,7 +2444,7 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 	// a snapshot, and Tick may have taken the last slot since. On a refusal
 	// the just-created or resumed task is failed (still resumable).
 	if !h.Registry.BindTask(runner.ID, taskIDHex) {
-		if msg, ok := h.drainRefusal(p.RunnerView(), repo, req.Selector, taskIDHex, resolved, oneshot); ok {
+		if msg, ok := h.drainRefusal(p.RunnerView(), repo, req.Selector, h.Tasks.placing(taskIDHex, creator), resolved, oneshot); ok {
 			h.Tasks.MarkFailed(taskIDHex, "runner_draining")
 			resp, body := errResp(protocol.OpenInteractiveStatus_RunnerDraining)
 			resp.SetErrorMsg([]byte(msg))
@@ -3146,6 +3177,8 @@ func toTaskInfo(t TaskEntry, children map[string][]string) protocol.TaskInfo {
 	info.SetName([]byte(t.Name))
 	info.ExecRunPlace = t.ExecRunPlace
 	info.Usage = usageInfo(&t)
+	info.Owner = t.Owner
+	info.SetIsUser(t.IsUser)
 	return info
 }
 
@@ -3265,6 +3298,11 @@ func parentRow(full protocol.TaskInfo) protocol.TaskInfo {
 	row.CredentialExpiresAt = full.CredentialExpiresAt
 	row.CredentialLastUsedAt = full.CredentialLastUsedAt
 	row.SetName(full.Name)
+	// The caller has the same owner, and names it by this row when the creator
+	// is the user.
+	row.Owner = full.Owner
+	row.SetIsUser(full.IsUser())
+	row.SetReservedUser(full.ReservedUser())
 	row.SetGrantConditions(full.GrantConditions)
 	row.ActionOverlap = full.ActionOverlap
 	return row

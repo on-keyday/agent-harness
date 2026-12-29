@@ -64,7 +64,7 @@ func histEntry(o protocol.ScheduleOutcome, at time.Time) protocol.ScheduleHistor
 // a schedule that never fired says last=none, not nothing (checklist 31).
 func TestScheduleRowLine(t *testing.T) {
 	t.Run("pending_create", func(t *testing.T) {
-		got := ScheduleRowLine(schedRow(protocol.ScheduleTaskState_PendingCreate), schedNow)
+		got := ScheduleRowLine(schedRow(protocol.ScheduleTaskState_PendingCreate), schedNow, nil)
 		for _, want := range []string{
 			strings.Repeat("ab", 16), // the full id: it is the argument of show/edit/run/rm
 			"0 9 * * 1-5", "Asia/Tokyo",
@@ -79,7 +79,7 @@ func TestScheduleRowLine(t *testing.T) {
 		}
 	})
 	t.Run("unbound", func(t *testing.T) {
-		got := ScheduleRowLine(schedRow(protocol.ScheduleTaskState_Unbound), schedNow)
+		got := ScheduleRowLine(schedRow(protocol.ScheduleTaskState_Unbound), schedNow, nil)
 		if !strings.Contains(got, "task=no-task") {
 			t.Errorf("row %q lacks task=no-task", got)
 		}
@@ -88,7 +88,7 @@ func TestScheduleRowLine(t *testing.T) {
 		r := schedRow(protocol.ScheduleTaskState_Bound)
 		r.TaskId = schedTaskID(0xcd)
 		r.TaskStatus = protocol.TaskStatus_Running
-		got := ScheduleRowLine(r, schedNow)
+		got := ScheduleRowLine(r, schedNow, nil)
 		if !strings.Contains(got, "task=cdcdcdcd:running") {
 			t.Errorf("row %q lacks task=cdcdcdcd:running", got)
 		}
@@ -97,7 +97,7 @@ func TestScheduleRowLine(t *testing.T) {
 		r := schedRow(protocol.ScheduleTaskState_Bound)
 		r.SetLastPresent(true)
 		r.SetLast(histEntry(protocol.ScheduleOutcome_SkippedBusy, schedNow.Add(-90*time.Minute)))
-		got := ScheduleRowLine(r, schedNow)
+		got := ScheduleRowLine(r, schedNow, nil)
 		if !strings.Contains(got, "last=skipped_busy 1h ago") {
 			t.Errorf("row %q lacks last=skipped_busy 1h ago", got)
 		}
@@ -106,7 +106,7 @@ func TestScheduleRowLine(t *testing.T) {
 		r := schedRow(protocol.ScheduleTaskState_Bound)
 		r.SetPromptHidden(true)
 		r.SetPromptHead(nil)
-		got := ScheduleRowLine(r, schedNow)
+		got := ScheduleRowLine(r, schedNow, nil)
 		if !strings.Contains(got, "prompt=(hidden)") || strings.Contains(got, `prompt=""`) {
 			t.Errorf("row %q: want prompt=(hidden)", got)
 		}
@@ -114,14 +114,14 @@ func TestScheduleRowLine(t *testing.T) {
 	t.Run("no next firing says so", func(t *testing.T) {
 		r := schedRow(protocol.ScheduleTaskState_Unbound)
 		r.NextAt = 0
-		if got := ScheduleRowLine(r, schedNow); !strings.Contains(got, "next=none") {
+		if got := ScheduleRowLine(r, schedNow, nil); !strings.Contains(got, "next=none") {
 			t.Errorf("row %q lacks next=none", got)
 		}
 	})
 	t.Run("a prompt with a newline stays one line", func(t *testing.T) {
 		r := schedRow(protocol.ScheduleTaskState_Bound)
 		r.SetPromptHead([]byte("a\nb"))
-		if got := ScheduleRowLine(r, schedNow); strings.Contains(got, "\n") {
+		if got := ScheduleRowLine(r, schedNow, nil); strings.Contains(got, "\n") {
 			t.Errorf("row %q spans lines", got)
 		}
 	})
@@ -197,7 +197,7 @@ func schedDetail() protocol.ScheduleDetail {
 }
 
 func TestScheduleDetailTextShowsEverythingItHas(t *testing.T) {
-	got := ScheduleDetailText(schedDetail(), schedNow)
+	got := ScheduleDetailText(schedDetail(), schedNow, nil)
 	for _, want := range []string{
 		// the zone with every time, and the absolute instant beside it
 		"next: 2026-11-16 09:00 JST (2026-11-16T00:00:00Z)",
@@ -224,7 +224,7 @@ func TestScheduleDetailTextOperatorCreatorAndNeverEdited(t *testing.T) {
 	d.Creator = protocol.TaskID{}
 	d.EditedAt, d.EditedByCaller, d.EditedBy = 0, protocol.CallerOf(protocol.CallerKind_Unspecified), protocol.TaskID{}
 	d.SetHistory(nil)
-	got := ScheduleDetailText(d, schedNow)
+	got := ScheduleDetailText(d, schedNow, nil)
 	for _, want := range []string{"creator: operator", "edited: never", "waits: n=0", "history: none yet"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("detail lacks %q:\n%s", want, got)
@@ -236,7 +236,7 @@ func TestScheduleDetailTextHiddenPrompt(t *testing.T) {
 	d := schedDetail()
 	d.Row.SetPromptHidden(true)
 	d.SetPrompt(nil)
-	got := ScheduleDetailText(d, schedNow)
+	got := ScheduleDetailText(d, schedNow, nil)
 	if !strings.Contains(got, "prompt: (hidden") {
 		t.Errorf("detail does not say the prompt is hidden:\n%s", got)
 	}
@@ -245,7 +245,7 @@ func TestScheduleDetailTextHiddenPrompt(t *testing.T) {
 func TestScheduleDetailTextUnloadableZoneStillShowsTheInstant(t *testing.T) {
 	d := schedDetail()
 	d.Row.SetTz([]byte("Not/AZone"))
-	got := ScheduleDetailText(d, schedNow)
+	got := ScheduleDetailText(d, schedNow, nil)
 	if !strings.Contains(got, "2026-11-16T00:00:00Z") || !strings.Contains(got, "Not/AZone") {
 		t.Errorf("detail lost the instant or the zone name:\n%s", got)
 	}
@@ -625,7 +625,7 @@ func TestLsShowsSchedule(t *testing.T) {
 
 func TestScheduleJSONKeepsEveryField(t *testing.T) {
 	var buf bytes.Buffer
-	if err := writeScheduleListJSON(&buf, []protocol.ScheduleRow{schedRow(protocol.ScheduleTaskState_PendingCreate)}, schedNow); err != nil {
+	if err := writeScheduleListJSON(&buf, []protocol.ScheduleRow{schedRow(protocol.ScheduleTaskState_PendingCreate)}, schedNow, nil); err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
@@ -645,7 +645,7 @@ func TestScheduleJSONKeepsEveryField(t *testing.T) {
 	}
 
 	buf.Reset()
-	if err := writeScheduleDetailJSON(&buf, schedDetail(), schedNow); err != nil {
+	if err := writeScheduleDetailJSON(&buf, schedDetail(), schedNow, nil); err != nil {
 		t.Fatal(err)
 	}
 	var one map[string]any
@@ -793,7 +793,7 @@ func TestCliEmbedsTheZoneDatabase(t *testing.T) {
 // --- history instants, JSON spelling of an absent next ---
 
 func TestScheduleHistoryCarriesAbsoluteInstants(t *testing.T) {
-	got := ScheduleDetailText(schedDetail(), schedNow)
+	got := ScheduleDetailText(schedDetail(), schedNow, nil)
 	for _, want := range []string{
 		"queued=2026-11-14 21:00:00 JST (2026-11-14T12:00:00Z)",
 		"started=2026-11-14 21:00:42 JST (2026-11-14T12:00:42Z)",
@@ -812,7 +812,7 @@ func TestScheduleJSONAbsentNextSpelledLikeTheRow(t *testing.T) {
 	r := schedRow(protocol.ScheduleTaskState_Unbound)
 	r.NextAt = 0
 	var buf bytes.Buffer
-	if err := writeScheduleListJSON(&buf, []protocol.ScheduleRow{r}, schedNow); err != nil {
+	if err := writeScheduleListJSON(&buf, []protocol.ScheduleRow{r}, schedNow, nil); err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
@@ -830,7 +830,7 @@ func TestScheduleJSONAbsentNextSpelledLikeTheRow(t *testing.T) {
 // parts joined, so the two cannot word the same schedule differently.
 func TestScheduleDetailPartsAreTheTextCutUp(t *testing.T) {
 	d := schedDetail()
-	p := ScheduleDetailParts(d, schedNow)
+	p := ScheduleDetailParts(d, schedNow, nil)
 	var b strings.Builder
 	for _, l := range p.Head {
 		b.WriteString(l + "\n")
@@ -839,7 +839,7 @@ func TestScheduleDetailPartsAreTheTextCutUp(t *testing.T) {
 	for _, l := range p.History {
 		b.WriteString("  " + l + "\n")
 	}
-	if got := ScheduleDetailText(d, schedNow); got != b.String() {
+	if got := ScheduleDetailText(d, schedNow, nil); got != b.String() {
 		t.Errorf("text != parts joined:\n%s\n---\n%s", got, b.String())
 	}
 	if len(p.History) != 3 || !strings.HasPrefix(p.HistoryTitle, "history (3, oldest first)") {
@@ -848,7 +848,7 @@ func TestScheduleDetailPartsAreTheTextCutUp(t *testing.T) {
 	if !strings.HasPrefix(p.Waits, "waits: n=1 median=42s") {
 		t.Errorf("waits %q", p.Waits)
 	}
-	empty := ScheduleDetailParts(protocol.ScheduleDetail{Row: schedRow(protocol.ScheduleTaskState_Unbound)}, schedNow)
+	empty := ScheduleDetailParts(protocol.ScheduleDetail{Row: schedRow(protocol.ScheduleTaskState_Unbound)}, schedNow, nil)
 	if empty.HistoryTitle != "history: none yet" || len(empty.History) != 0 {
 		t.Errorf("empty history: %q %v", empty.HistoryTitle, empty.History)
 	}
@@ -946,7 +946,7 @@ func TestScheduleDetailShowsKind(t *testing.T) {
 	// must say what is true instead -- a stream session has no PTY.
 	d.SetPtySet(true)
 	d.SetPty(true)
-	got := ScheduleDetailText(d, schedNow)
+	got := ScheduleDetailText(d, schedNow, nil)
 	if !strings.Contains(got, "kind: stream") {
 		t.Errorf("detail lacks the kind:\n%s", got)
 	}
@@ -954,12 +954,12 @@ func TestScheduleDetailShowsKind(t *testing.T) {
 		t.Errorf("a stream schedule's pty line:\n%s", got)
 	}
 	d.Kind = protocol.TaskKind_Interactive
-	if got := ScheduleDetailText(d, schedNow); !strings.Contains(got, "kind: interactive") {
+	if got := ScheduleDetailText(d, schedNow, nil); !strings.Contains(got, "kind: interactive") {
 		t.Errorf("detail lacks the kind:\n%s", got)
 	}
 	var b bytes.Buffer
 	d.Kind = protocol.TaskKind_Stream
-	if err := ScheduleDetailJSON(&b, d, schedNow); err != nil {
+	if err := ScheduleDetailJSON(&b, d, schedNow, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(b.String(), `"pty":"none"`) {
@@ -986,19 +986,19 @@ func TestScheduleChangeListNamesStream(t *testing.T) {
 // surface that renders ScheduleDetailParts, and in --json always.
 func TestScheduleDetailShowsActionOverlap(t *testing.T) {
 	d := schedDetail()
-	if got := ScheduleDetailText(d, schedNow); strings.Contains(got, "action_overlap") {
+	if got := ScheduleDetailText(d, schedNow, nil); strings.Contains(got, "action_overlap") {
 		t.Fatalf("no overlap, yet a warning:\n%s", got)
 	}
 	var buf bytes.Buffer
-	if err := ScheduleDetailJSON(&buf, d, schedNow); err != nil || !strings.Contains(buf.String(), `"action_overlap":[]`) {
+	if err := ScheduleDetailJSON(&buf, d, schedNow, nil); err != nil || !strings.Contains(buf.String(), `"action_overlap":[]`) {
 		t.Fatalf("json without overlap: %v %s", err, buf.String())
 	}
 	d.ActionOverlap = protocol.Capability_FileWrite
-	if got := ScheduleDetailText(d, schedNow); !strings.Contains(got, "warn=action_overlap:file_write") {
+	if got := ScheduleDetailText(d, schedNow, nil); !strings.Contains(got, "warn=action_overlap:file_write") {
 		t.Fatalf("detail lacks the warning:\n%s", got)
 	}
 	buf.Reset()
-	if err := ScheduleDetailJSON(&buf, d, schedNow); err != nil || !strings.Contains(buf.String(), `"action_overlap":["file_write"]`) {
+	if err := ScheduleDetailJSON(&buf, d, schedNow, nil); err != nil || !strings.Contains(buf.String(), `"action_overlap":["file_write"]`) {
 		t.Fatalf("json: %v %s", err, buf.String())
 	}
 }
@@ -1026,14 +1026,14 @@ func TestScheduleLayoutFlags(t *testing.T) {
 
 func TestScheduleDetailShowsLayout(t *testing.T) {
 	d := schedDetail()
-	if got := ScheduleDetailText(d, schedNow); !strings.Contains(got, "worktree: the root's") || !strings.Contains(got, "inject: the root's") {
+	if got := ScheduleDetailText(d, schedNow, nil); !strings.Contains(got, "worktree: the root's") || !strings.Contains(got, "inject: the root's") {
 		t.Fatalf("no layout: %s", got)
 	}
 	var l protocol.OpenLayout
 	l.SetWorktreeSet(true)
 	d.SetLayoutPresent(true)
 	d.SetLayout(l)
-	got := ScheduleDetailText(d, schedNow)
+	got := ScheduleDetailText(d, schedNow, nil)
 	if !strings.Contains(got, "worktree: off") || !strings.Contains(got, "inject: the root's") {
 		t.Fatalf("layout: %s", got)
 	}

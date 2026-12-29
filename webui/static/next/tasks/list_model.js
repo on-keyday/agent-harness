@@ -31,7 +31,7 @@ export function searchTerms(text) {
 // task's name, its progress line and its window title (IA §4.4: a task could
 // not be found by its name).
 export function searchKeys(t) {
-  return [t.id, t.repoPath, t.status, t.agentProfile, t.prompt, t.name, t.progress, t.title]
+  return [t.id, t.repoPath, t.status, t.agentProfile, t.prompt, t.name, t.owner, t.progress, t.title]
     .map((v) => String(v || "").toLowerCase());
 }
 
@@ -39,16 +39,25 @@ export function searchKeys(t) {
 // "needs you" group (used only by the "needs" chip). parents is 親のみ: the
 // roots of the creator tree that have a child, which Go counted
 // (parentDescendants, cli.ParentRoots).
-export function filterTasks(tasks, { chip = "active", terms = [], needsIds = new Set(), parents = false } = {}) {
+export function filterTasks(tasks, { chip = "active", terms = [], needsIds = new Set(), parents = false, user = "" } = {}) {
   return (tasks || []).filter((t) => {
     if (chip === "active" && isTerminal(t)) return false;
     if (chip === "finished" && !isTerminal(t)) return false;
     if (chip === "needs" && !needsIds.has(t.id)) return false;
     if (parents && !(t.parentDescendants > 0)) return false;
+    if (user && (t.ownerId || "operator") !== user) return false;
     if (!terms.length) return true;
     const keys = searchKeys(t);
     return terms.every((term) => keys.some((k) => k.includes(term)));
   });
+}
+
+// userOptions: the choices of the user filter, none while nobody was added.
+// picked stays listed though its row left the snapshot.
+export function userOptions(tasks, picked = "") {
+  const users = (tasks || []).filter((t) => t.isUser).map((t) => ({ value: t.id, label: t.name })).sort((a, b) => a.label.localeCompare(b.label));
+  if (picked && picked !== "operator" && !users.some((u) => u.value === picked)) users.push({ value: picked, label: picked.slice(0, 8) });
+  return users.length ? [{ value: "", label: "全員" }, { value: "operator", label: "operator" }, ...users] : [];
 }
 
 // parentCount: the count on 親のみ, from the whole snapshot like the chips'.

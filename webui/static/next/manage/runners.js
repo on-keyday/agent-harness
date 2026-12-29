@@ -21,7 +21,7 @@ import {
   runnerRowModel, runnerTasks, runnerKeyRowModel, runnerDialRowModel, forceStep, enrollFormErrors, dialFormErrors, relayChoices, } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { report, errorText } from "./state.js";
-import { runnersInOrder, runnersEmptyText, runnersLimitedText } from "./runners_model.js";
+import { runnersInOrder, runnersEmptyText, runnersLimitedText, servesChoices } from "./runners_model.js";
 import { useLoad, Loading } from "./screen.js";
 import { TaskChecklist } from "./authority.js";
 import { maintChoices } from "./maint_model.js";
@@ -181,9 +181,32 @@ function MaintRecords({ text, records }) {
       : html`<dt>last</dt><dd>none since the server started</dd>`}`;
 }
 
+// ServesChecks: whose tasks a runner takes, as a checklist. picked holds words
+// `runner serves` takes.
+function ServesChecks({ picked, onChange }) {
+  const tasks = useStore(snapTasks);
+  return html`<div class="manage-list" role="group" aria-label="誰のタスクを受けるか">
+    ${servesChoices(tasks, picked).map((c) => html`<label key=${c.word} class="manage-choice">
+      <input type="checkbox" checked=${c.on} onChange=${(e) => onChange(e.currentTarget.checked ? [...picked, c.word] : picked.filter((w) => w !== c.word && w !== c.label))} />
+      <span>${c.label}</span></label>`)}
+  </div>`;
+}
+
+// ServesDialog is `runner serves` for one enrolled key.
+function ServesDialog({ keyHex, title, serves, onClose, onDone }) {
+  const [picked, setPicked] = useState(serves);
+  return html`<${FormDialog} title=${`${title}: 誰のタスクを受けるか`} onClose=${onClose} onDone=${onDone}
+      errsOf=${() => (picked.length ? [] : ["1 つは選ぶ。誰のも受けない runner は ✕ Unenroll"])}
+      send=${() => harness.runnerServes(keyHex, picked.join(","))}>
+    <${ServesChecks} picked=${picked} onChange=${setPicked} />
+    <p class="manage-note">次に置くタスクから効く。いま動いているものはそのまま。その runner で agent を動かす人は、その機械の中身を読める</p>
+  <//>`;
+}
+
 function RunnerCard({ r, tasks, runners, onLog }) {
   const m = runnerRowModel(r);
   const [roots, setRoots] = useState(false);
+  const [serves, setServes] = useState(false);
   const kick = async () => {
     if (!await askConfirm({ title: "runner を退出させる", danger: true, confirmLabel: "⏏ Kick",
       message: `Kick runner ${String(r.id).slice(0, 8)} (${m.host})?\nIt ends its tasks and exits; it comes back after its host restarts unless its key is unenrolled.` })) return;
@@ -205,6 +228,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
     ]} actions=${[
       html`<${MaintMenu} key="maint" machine=${{ runner: r }} runners=${runners} tasks=${tasks} />`,
       html`<${Button} key="roots" size="sm" title="this runner's roots and max tasks (runner roots / runner max-tasks)" onClick=${() => setRoots(true)}>📁 Roots…<//>`,
+      html`<${Button} key="serves" size="sm" title="whose tasks this runner takes (runner serves)" onClick=${() => setServes(true)}>👥 Serves…<//>`,
       html`<${Button} key="log" size="sm" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
       html`<${Button} key="drain" size="sm" title=${m.drainTitle} onClick=${drain}>${m.drainLabel}<//>`,
       html`<${Button} key="kick" size="sm" variant="danger" title="make this runner leave (runner kick)" onClick=${kick}>⏏ Kick<//>`,
@@ -215,6 +239,8 @@ function RunnerCard({ r, tasks, runners, onLog }) {
     <div class="manage-mono">${m.roots.map((x) => html`<div key=${x}>${x}</div>`)}</div>
     ${m.rootsFileError ? html`<p class="manage-warn">roots file: not reread — ${m.rootsFileError}</p>` : null}
     ${roots ? html`<${RootsDialog} r=${r} tasks=${tasks} onClose=${() => setRoots(false)} />` : null}
+    ${serves ? html`<${ServesDialog} keyHex=${r.key} title=${m.host} serves=${r.servesWords || []} onClose=${() => setServes(false)}
+        onDone=${() => invoke("refreshSnapshot").catch(() => {})} />` : null}
     <dl class="manage-kv">
       <dt>id</dt><dd><code>${m.id}…</code></dd>
       <dt>build</dt><dd><code>${m.revDetail}</code></dd>
@@ -224,6 +250,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       <${MaintRecords} text=${m.maint} records=${m.lastMaint} />
       <dt>remote edit</dt><dd>${r.remoteEdit || "-"}</dd>
       <dt>binding</dt><dd>${m.binding}</dd>
+      <dt>serves</dt><dd>${r.serves || "-"}</dd>
       <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}</dd>
       <dt>cid</dt><dd><code>${m.cid}</code></dd>
     </dl>
@@ -236,6 +263,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
 function KeyCard({ k, onChanged }) {
   const m = runnerKeyRowModel(k);
   const [said, setSaid] = useState("");
+  const [serves, setServes] = useState(false);
   const unenroll = async () => {
     if (!await askConfirm({ title: "鍵の登録を外す", danger: true, confirmLabel: "✕ Unenroll",
       message: `Unenroll key ${m.prefix}${m.hasLabel ? ` (${m.label})` : ""}?\nA runner holding it can no longer register; the dial records on it are removed.` })) return;
@@ -250,8 +278,12 @@ function KeyCard({ k, onChanged }) {
       html`<${Badge} key="r" tone=${m.active ? "ok" : "muted"}>${m.active ? `● ${m.runners.length} ${m.runners.length === 1 ? "runner" : "runners"}` : "0 runners"}<//>`,
     ]} actions=${[
       ...(m.key ? [html`<${Button} key="c" size="sm" onClick=${copy}>${said || "⧉ Copy key"}<//>`] : []),
+      html`<${Button} key="s" size="sm" title="whose tasks the runners on this key take (runner serves)" onClick=${() => setServes(true)}>👥 Serves…<//>`,
       html`<${Button} key="u" size="sm" variant="danger" onClick=${unenroll}>✕ Unenroll<//>`,
     ]}>
+    <p class="manage-note">Serves: ${m.serves.join(", ") || "nobody"}</p>
+    ${serves ? html`<${ServesDialog} keyHex=${m.key} title=${m.hasLabel ? m.label : m.prefix} serves=${m.serves} onClose=${() => setServes(false)}
+        onDone=${() => { invoke("refreshSnapshot").catch(() => {}); onChanged(); }} />` : null}
     ${m.runners.length ? html`<p class="manage-note">Runners: ${m.runners.join(", ")}</p>` : null}
     ${m.bound.length ? html`<p class="manage-note">Bound tasks: ${m.bound.map((b) => html`<code key=${b.id} title=${b.id}>${b.short} </code>`)}</p>` : null}
     <p class="manage-note">Enrolled by ${m.enrolledBy}${m.enrolledAt ? ` · ${m.enrolledAt}` : ""}</p>
@@ -301,14 +333,17 @@ function EnrollForm({ onClose, onDone }) {
   const [pub, setPub] = useState("");
   const [label, setLabel] = useState("");
   const [ids, setIds] = useState([]);
+  const [serves, setServes] = useState(["operator"]);
+  const users = useStore(snapTasks).some((t) => t.isUser);
   return html`<${FormDialog} title="runner enroll" onClose=${onClose} onDone=${onDone}
-      errsOf=${() => enrollFormErrors({ pubkey: pub })}
-      send=${() => harness.runnerEnroll(pub.trim(), label, ids.length ? ids.join(",") : null)}>
+      errsOf=${() => [...enrollFormErrors({ pubkey: pub }), ...(serves.length ? [] : ["誰のタスクを受けるか"])]}
+      send=${() => harness.runnerEnroll(pub.trim(), label, ids.length ? ids.join(",") : null, users ? serves.join(",") : "")}>
     <${Field} label="public key" hint="64 hex: agent-runner --print-pubkey on the runner host">
       <input type="text" value=${pub} autocomplete="off" spellcheck="false" onInput=${(e) => setPub(e.currentTarget.value)} /><//>
     <${Field} label="label (optional)"><input type="text" value=${label} onInput=${(e) => setLabel(e.currentTarget.value)} /><//>
     <p class="manage-note">${ids.length ? `bound to ${ids.length} task(s): the runner takes only them` : "none checked = unbound: the runner takes any task"}</p>
     <details class="manage-fold"><summary>bind (${ids.length})</summary><${TaskChecklist} ids=${ids} onChange=${setIds} /></details>
+    ${users ? html`<p class="manage-label">誰のタスクを受けるか</p><${ServesChecks} picked=${serves} onChange=${setServes} />` : null}
   <//>`;
 }
 

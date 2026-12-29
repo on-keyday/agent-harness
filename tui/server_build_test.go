@@ -127,7 +127,7 @@ func TestRunnerRevCellSaysOlderNewerDiverged(t *testing.T) {
 		}
 	}
 	detail := func(i int) string {
-		return formatRunnerDetailVs(rs[i], m.RunnerBuild(rs[i]), m.RunnerBuildRelation(rs[i]))
+		return formatRunnerDetailVs(rs[i], m.RunnerBuild(rs[i]), m.RunnerBuildRelation(rs[i]), nil)
 	}
 	for i, want := range []string{
 		"vs server:     the server's build\n",
@@ -167,7 +167,7 @@ func TestRunnerRevCellSaysOlderNewerDiverged(t *testing.T) {
 		t.Errorf("server detail with no order:\n%s", d)
 	}
 	// The bare form, with nothing to compare: both lines still print.
-	if d := formatRunnerDetail(rs[1]); !strings.Contains(d, "build order:   not reported") || !strings.Contains(d, "vs server:     cannot be compared") {
+	if d := formatRunnerDetail(rs[1], nil); !strings.Contains(d, "build order:   not reported") || !strings.Contains(d, "vs server:     cannot be compared") {
 		t.Errorf("detail with no orders:\n%s", d)
 	}
 }

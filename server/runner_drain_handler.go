@@ -87,17 +87,17 @@ const (
 // name one to anybody, as lacksRootRefusal does. profile is "" when the start
 // resolved none. ok is false when some other runner could take it, or no
 // drained one could.
-func (h *TaskHandler) drainRefusal(rv gate.RunnerView, repo string, sel protocol.RunnerSelector, taskID, profile string, oneshot bool) (string, bool) {
+func (h *TaskHandler) drainRefusal(rv gate.RunnerView, repo string, sel protocol.RunnerSelector, t placedTask, profile string, oneshot bool) (string, bool) {
 	if h.Registry == nil {
 		return "", false
 	}
-	if len(runsKind(h.Registry.PlacementCandidates(repo, sel, taskID, profile), oneshot)) > 0 {
+	if len(runsKind(h.Registry.PlacementCandidates(repo, sel, t, profile), oneshot)) > 0 {
 		return "", false
 	}
-	drained := runsKind(h.Registry.DrainedCandidates(repo, sel, taskID, profile), oneshot)
-	if len(drained) == 0 && len(h.Registry.PlacementCandidates(repo, sel, taskID, "")) == 0 {
+	drained := runsKind(h.Registry.DrainedCandidates(repo, sel, t, profile), oneshot)
+	if len(drained) == 0 && len(h.Registry.PlacementCandidates(repo, sel, t, "")) == 0 {
 		// Every runner of the repo is drained, whatever it offers.
-		drained = h.Registry.DrainedCandidates(repo, sel, taskID, "")
+		drained = h.Registry.DrainedCandidates(repo, sel, t, "")
 	}
 	if len(drained) == 0 {
 		return "", false
@@ -125,21 +125,21 @@ func (h *TaskHandler) drainRefusal(rv gate.RunnerView, repo string, sel protocol
 // pinnedDrainRefusal is drainRefusal for a start that is queued: one whose
 // selector names runners is refused, one that names none waits for any
 // (WaitReason.runner_draining).
-func (h *TaskHandler) pinnedDrainRefusal(rv gate.RunnerView, repo string, sel protocol.RunnerSelector, taskID, profile string, kind protocol.TaskKind) (string, bool) {
+func (h *TaskHandler) pinnedDrainRefusal(rv gate.RunnerView, repo string, sel protocol.RunnerSelector, t placedTask, profile string, kind protocol.TaskKind) (string, bool) {
 	if sel.Kind == protocol.RunnerSelectorKind_Any {
 		return "", false
 	}
-	return h.drainRefusal(rv, repo, sel, taskID, profile, kind == protocol.TaskKind_Oneshot)
+	return h.drainRefusal(rv, repo, sel, t, profile, kind == protocol.TaskKind_Oneshot)
 }
 
 // pinnedDrained is pinnedDrainRefusal for a start the server makes itself,
 // whose refusal is stored where any reader finds it: it names no runner but
 // the selector's.
-func (s *Server) pinnedDrained(repo string, sel protocol.RunnerSelector, taskID, profile string, kind protocol.TaskKind) (string, bool) {
+func (s *Server) pinnedDrained(repo string, sel protocol.RunnerSelector, t placedTask, profile string, kind protocol.TaskKind) (string, bool) {
 	if s.taskHandler == nil {
 		return "", false
 	}
-	return s.taskHandler.pinnedDrainRefusal(gate.RunnerView{}, repo, sel, taskID, profile, kind)
+	return s.taskHandler.pinnedDrainRefusal(gate.RunnerView{}, repo, sel, t, profile, kind)
 }
 
 // runsKind is rs without the runners that do not run --oneshot, when the

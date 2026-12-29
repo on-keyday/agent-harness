@@ -188,6 +188,8 @@ func populatedTaskEntry(now time.Time) TaskEntry {
 		ExpiresAt:  now.Add(time.Hour),
 		LastUsedAt: now.Add(-time.Minute),
 		Name:       "nightly",
+		Owner:      protocol.TaskID{Id: [16]byte{0x6b}},
+		IsUser:     true,
 		UsageAt:    now.UnixNano(),
 		Usage: []UsageRow{{Host: "h", Agent: "claude", State: uint8(protocol.TaskUsageStatus_Measured), Incomplete: true, ReadAt: 1,
 			Total: UsageCounts{5, 4, 3, 2, 1}, Subagents: UsageCounts{1, 1, 1, 1, 1}, Cost: &UsageCost{MicroUSD: 7, Partial: true}}},
@@ -204,7 +206,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp12367": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp12419": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",
@@ -304,6 +306,7 @@ func TestToRunnerInfoMapsEveryField(t *testing.T) {
 		// re-enroll, so the list handler reads it there at List time.
 		"KeyLabelLen": "filled by the list handler from the enrollment store, not from RunnerEntry",
 		"KeyLabel":    "filled by the list handler from the enrollment store, not from RunnerEntry",
+		"Serves":      "filled by the list handler from the enrollment store, as the caller may read it (servedOwners.shownTo)",
 	} {
 		skip[k] = v
 	}
@@ -449,6 +452,9 @@ func TestWhoamiResponseMapsEveryField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Owned by a user, so owner and owner_name are non-zero.
+	alice := addUser(t, h, "alice")
+	h.Tasks.tasks[child].Owner = taskIDFromHex(alice)
 	// One task under the principal, so descendants and the room are non-zero.
 	h.Tasks.Create("/r", "ggc", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Credential),
 		hexToTaskID(t, child), "", protocol.RunnerSelector{}, nil, authority.Grant{}, "")

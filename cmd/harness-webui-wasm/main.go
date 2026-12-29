@@ -35,8 +35,8 @@ import (
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/cli"
-	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/cli/cliopts"
+	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/runner/streamagent"
@@ -201,6 +201,12 @@ func main() {
 		"serverLog":             js.FuncOf(harnessServerLog),
 		"runnerLog":             js.FuncOf(harnessRunnerLog),
 		"runnerEnroll":          js.FuncOf(harnessRunnerEnroll),
+		"runnerServes":          js.FuncOf(harnessRunnerServes),
+		"userAdd":               js.FuncOf(harnessUserAdd),
+		"userRekey":             js.FuncOf(harnessUserRekey),
+		"userList":              js.FuncOf(harnessUserList),
+		"userDisable":           js.FuncOf(harnessUserDisable),
+		"userRm":                js.FuncOf(harnessUserRm),
 		"runnerKeys":            js.FuncOf(harnessRunnerKeys),
 		"actionPut":             js.FuncOf(harnessActionPut),
 		"actionRemove":          js.FuncOf(harnessActionRemove),
@@ -2089,6 +2095,7 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 				rejectErr(reject, fmt.Errorf("snapshot: %w", err))
 				return
 			}
+			names := cli.UserNamesIn(lr.Tasks)
 			runners := make([]any, 0, len(lr.Runners))
 			for _, r := range lr.Runners {
 				roots := make([]any, 0, len(r.AllowedRoots))
@@ -2176,6 +2183,11 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// (bound enrollment, C2); boundTasks the full ids.
 					"binding":    cli.BindingLabel(r.Bound),
 					"boundTasks": boundTasks,
+					// serves is ls's serves=: whose tasks it takes;
+					// servesWords the same list with whole ids, which
+					// runnerServes takes back.
+					"serves":      cli.ServesLabel(r.Serves, names),
+					"servesWords": stringsJS(cli.ServesWords(r.Serves)),
 					// link is the display string ls prints as link=; the
 					// raw kind, record id and relay identity ride beside it.
 					"link":       cli.RunnerLinkStr(r),
@@ -2220,7 +2232,12 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// credential, or a last use not seen since the server
 					// started) beside credentialMeta, the ls row's own words
 					// (cli.CredentialColumns) the row appends as they are.
-					"name":                 string(t.Name),
+					"name": string(t.Name),
+					// owner is ls's user= ("" for the operator's tasks),
+					// ownerId the raw id; isUser marks a user's own row.
+					"owner":                ownerJS(t.Owner, names),
+					"ownerId":              creatorFull(t.Owner),
+					"isUser":               t.IsUser(),
 					"credentialExpiresAt":  float64(t.CredentialExpiresAt),
 					"credentialLastUsedAt": float64(t.CredentialLastUsedAt),
 					"credentialMeta":       strings.TrimSpace(cli.CredentialColumns(&t)),
@@ -3806,10 +3823,11 @@ func runnerKeyPromise(fn func(c *cli.Client) (string, bool, error)) any {
 	return js.Global().Get("Promise").New(executor)
 }
 
-// harness.runnerEnroll(pubkeyHex, label, bind) -> Promise<{text, ok}>
+// harness.runnerEnroll(pubkeyHex, label, bind, serves) -> Promise<{text, ok}>
 //
 // bind is --bind's raw text, or null when --bind was not given; parsed here
-// by verb.ParseBindFlag so the browser applies the same rule as the CLI.
+// by verb.ParseBindFlag so the browser applies the same rule as the CLI. serves
+// is --serves' raw text, "" when not given (verb.ParseServes).
 func harnessRunnerEnroll(this js.Value, args []js.Value) any {
 	var pubkey, label, bindText string
 	bindGiven := false
@@ -3822,6 +3840,7 @@ func harnessRunnerEnroll(this js.Value, args []js.Value) any {
 	if len(args) > 2 && args[2].Type() == js.TypeString {
 		bindText, bindGiven = args[2].String(), true
 	}
+	servesText := argString(args, 3)
 	return runnerKeyPromise(func(c *cli.Client) (string, bool, error) {
 		key, err := hex.DecodeString(pubkey)
 		if err != nil {
@@ -3833,11 +3852,17 @@ func harnessRunnerEnroll(this js.Value, args []js.Value) any {
 				return "", false, fmt.Errorf("runner enroll: --bind: %w", err)
 			}
 		}
-		st, err := cli.RunnerEnrollWith(rootCtx, c, key, label, bound)
+		var serves []string
+		if servesText != "" {
+			if serves, err = verb.ParseServes(servesText); err != nil {
+				return "", false, fmt.Errorf("runner enroll: --serves: %w", err)
+			}
+		}
+		st, err := cli.RunnerEnrollWith(rootCtx, c, key, label, bound, serves)
 		if err != nil {
 			return "", false, err
 		}
-		return cli.FormatRunnerEnroll(st, key, label, bound), st == protocol.RunnerKeyStatus_Ok || st == protocol.RunnerKeyStatus_AlreadyEnrolled, nil
+		return cli.FormatRunnerEnroll(st, key, label, bound, serves), st == protocol.RunnerKeyStatus_Ok || st == protocol.RunnerKeyStatus_AlreadyEnrolled, nil
 	})
 }
 

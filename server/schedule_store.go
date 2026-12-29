@@ -41,10 +41,13 @@ type Schedule struct {
 	// (2026-11-17-schedule-stream-kind-design.md). Read it through runKind:
 	// TaskKind's zero value is oneshot, so a Schedule built without a Kind
 	// must still run as interactive, as every schedule did before the field.
-	Kind                protocol.TaskKind
-	Run                 RunSpec // Mode is always Background
-	Grant               authority.Grant
-	Creator             string // task hex, "" = operator
+	Kind    protocol.TaskKind
+	Run     RunSpec // Mode is always Background
+	Grant   authority.Grant
+	Creator string // task hex, "" = operator
+	// Owner is the user it belongs to, zero for the operator, kept because
+	// Creator may be pruned (users U6). Read it through scheduleOwner.
+	Owner               protocol.TaskID
 	CreatedAt, EditedAt time.Time
 	EditedBy            string // task hex, "" = the operator
 	EditedByCaller      protocol.Caller
@@ -599,6 +602,7 @@ type scheduleJSON struct {
 	Run                runSpecJSON                `json:"run"`
 	Grant              grantJSON                  `json:"grant"`
 	Creator            string                     `json:"creator"`
+	Owner              string                     `json:"owner,omitempty"`
 	CreatedAt          time.Time                  `json:"created_at"`
 	EditedAt           time.Time                  `json:"edited_at"`
 	EditedBy           string                     `json:"edited_by"`
@@ -659,7 +663,7 @@ func (s Schedule) toJSON() (scheduleJSON, error) {
 			DelegateCaps: s.Grant.DelegateCaps, DelegateScope: scopeToJSON(s.Grant.DelegateScope),
 			SpawnDepth: limitToJSON(s.Grant.SpawnDepth), MaxDescendants: limitToJSON(s.Grant.MaxDescendants),
 		},
-		Creator: s.Creator, CreatedAt: utc(s.CreatedAt), EditedAt: utc(s.EditedAt),
+		Creator: s.Creator, Owner: ownerToWAL(s.Owner), CreatedAt: utc(s.CreatedAt), EditedAt: utc(s.EditedAt),
 		EditedBy: s.EditedBy, EditedByKind: uint8(s.EditedByCaller.Kind), EditedBySurface: uint8(s.EditedByCaller.Surface), NextAt: utc(s.NextAt),
 	}
 	for _, e := range s.History {
@@ -703,7 +707,7 @@ func (j scheduleJSON) schedule() (Schedule, error) {
 			DelegateCaps: j.Grant.DelegateCaps, DelegateScope: scopeFromJSON(j.Grant.DelegateScope),
 			SpawnDepth: limitFromJSON(j.Grant.SpawnDepth), MaxDescendants: limitFromJSON(j.Grant.MaxDescendants),
 		},
-		Creator: j.Creator, CreatedAt: j.CreatedAt, EditedAt: j.EditedAt,
+		Creator: j.Creator, Owner: ownerFromWAL(j.ID, j.Owner), CreatedAt: j.CreatedAt, EditedAt: j.EditedAt,
 		EditedBy: j.EditedBy, EditedByCaller: storedCaller(j.EditedByKind, j.EditedBySurface), NextAt: j.NextAt,
 	}
 	for _, e := range j.History {

@@ -90,7 +90,7 @@ func (s *TaskStore) CreateWithinLimits(rec gate.RecordAuth, repo, prompt string,
 		return "", ErrRecordUnauthorized
 	}
 	id := newTaskID()
-	if err := s.createWithinLimits(id, repo, prompt, kind, origin, creatorTaskID, boundRunnerID, selector, extraArgs, g, agentProfile, run, nil, false); err != nil {
+	if err := s.createWithinLimits(id, repo, prompt, kind, origin, creatorTaskID, nil, boundRunnerID, selector, extraArgs, g, agentProfile, run, nil, false); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -121,7 +121,11 @@ var ErrNoIssueStart = errors.New("no issue start authority")
 // an issue's start (gate.FromDecision). The task is created with the grant the
 // permit carries, and records only if the permit covers it. A permit that was
 // never minted refuses with the error of its kind.
-func (s *TaskStore) CreateWithinLimitsID(fire gate.TaskCreatePermit, id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creator protocol.TaskID, selector protocol.RunnerSelector, extraArgs []string, agentProfile string, run RunSpec) error {
+//
+// owner is whose task it is when the creator does not say: a schedule keeps its
+// own, since its creator may have been pruned long before it fires. nil takes
+// the creator's.
+func (s *TaskStore) CreateWithinLimitsID(fire gate.TaskCreatePermit, id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creator protocol.TaskID, owner *protocol.TaskID, selector protocol.RunnerSelector, extraArgs []string, agentProfile string, run RunSpec) error {
 	if !fire.Valid() {
 		if _, issue := fire.(gate.IssueStart); issue {
 			return ErrNoIssueStart
@@ -131,10 +135,10 @@ func (s *TaskStore) CreateWithinLimitsID(fire gate.TaskCreatePermit, id, repo, p
 	if run.Record && !fire.CoversRecord(id) {
 		return ErrRecordUnauthorized
 	}
-	return s.createWithinLimits(id, repo, prompt, kind, origin, creator, "", selector, extraArgs, fire.Grant(), agentProfile, run, nil, fire.StartAdmitted())
+	return s.createWithinLimits(id, repo, prompt, kind, origin, creator, owner, "", selector, extraArgs, fire.Grant(), agentProfile, run, nil, fire.StartAdmitted())
 }
 
-func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields, startAdmitted bool) error {
+func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, ownerIs *protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields, startAdmitted bool) error {
 	s.mu.Lock()
 	if _, taken := s.tasks[id]; taken {
 		s.mu.Unlock()
@@ -143,6 +147,23 @@ func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.Ta
 	if err := s.checkSpawnLimitsLocked(creatorTaskID); err != nil {
 		s.mu.Unlock()
 		return err
+	}
+	owner, err := s.ownerOfLocked(creatorTaskID)
+	if ownerIs != nil {
+		owner, err = *ownerIs, nil
+	}
+	if err != nil {
+		s.mu.Unlock()
+		return &AgentRefusedError{err}
+	}
+	if cred != nil {
+		if err := cred.checkUserLocked(s); err != nil {
+			s.mu.Unlock()
+			return err
+		}
+		if cred.user {
+			owner = taskIDFromHex(id)
+		}
 	}
 	// A credential starts no agent.
 	if cred == nil && !startAdmitted {
@@ -159,7 +180,7 @@ func (s *TaskStore) createWithinLimits(id, repo, prompt string, kind protocol.Ta
 			g.SpawnDepth = authority.MinLimit(g.SpawnDepth, authority.DecLimit(c.SpawnDepth))
 		}
 	}
-	s.createLockedID(id, repo, prompt, kind, origin, creatorTaskID, boundRunnerID, selector, extraArgs, g, agentProfile, run, cred)
+	s.createLockedID(id, repo, prompt, kind, origin, creatorTaskID, owner, boundRunnerID, selector, extraArgs, g, agentProfile, run, cred)
 	queueDeadline := s.tasks[id].QueueDeadlineAt != 0
 	onCreate := s.OnCreate
 	s.mu.Unlock()

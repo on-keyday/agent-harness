@@ -181,11 +181,11 @@ func TestDrainRefusalHidesTheRunner(t *testing.T) {
 	h := newTestHandler(t)
 	e := addDrainable(t, h, "A", "/r", "claude")
 	setDrain(t, h.Registry, "A", true)
-	msg, ok := h.drainRefusal(taskView(t, h), "/r", anyRunner, "", "claude", false)
+	msg, ok := h.drainRefusal(taskView(t, h), "/r", anyRunner, placedTask{}, "claude", false)
 	if !ok || strings.Contains(msg, "host-A") || strings.Contains(msg, e.Identity.Hex()[:8]) {
 		t.Fatalf("%v %q", ok, msg)
 	}
-	if msg, _ := h.drainRefusal(operatorRunnerView(h), "/r", anyRunner, "", "claude", false); !strings.Contains(msg, "host-A") {
+	if msg, _ := h.drainRefusal(operatorRunnerView(h), "/r", anyRunner, placedTask{}, "claude", false); !strings.Contains(msg, "host-A") {
 		t.Fatalf("control: %q", msg)
 	}
 }
@@ -201,7 +201,7 @@ func TestDrainRefusalIsBounded(t *testing.T) {
 			ActiveTasks: map[string]struct{}{}, ConnectedAt: now, LastTaskActivity: now, Conn: &fakeConn{}})
 		h.Registry.SetDraining(runnerIDOf(fmt.Sprintf("%02d", i)), true)
 	}
-	msg, ok := h.drainRefusal(operatorRunnerView(h), "/r", anyRunner, "", "", false)
+	msg, ok := h.drainRefusal(operatorRunnerView(h), "/r", anyRunner, placedTask{}, "", false)
 	if !ok || len(msg) > 700 || !strings.Contains(msg, "35 more") {
 		t.Fatalf("%v %d bytes %q", ok, len(msg), msg)
 	}
@@ -215,7 +215,7 @@ func TestDrainRefusalIsBounded(t *testing.T) {
 		h.Registry.Add(&e)
 		h.Registry.SetDraining(e.Identity, true)
 	}
-	msg, ok = h.drainRefusal(operatorRunnerView(h), "/r", anyRunner, "", "", false)
+	msg, ok = h.drainRefusal(operatorRunnerView(h), "/r", anyRunner, placedTask{}, "", false)
 	if !ok || len(msg) > 700 || !utf8.ValidString(msg) || !strings.Contains(msg, "--off") {
 		t.Fatalf("%v %d bytes %q", ok, len(msg), msg)
 	}
@@ -250,11 +250,11 @@ func TestDrainSurvivesAReconnectAndEndsAtARestart(t *testing.T) {
 	if _, _, ok := r.SetDraining(first.Identity, false); ok {
 		t.Fatal("a runner that is not connected was undrained")
 	}
-	if e := add("ws:127.0.0.1:9703-1", "p1"); !e.Draining || len(r.Candidates("/r", anyRunner, "")) != 0 {
+	if e := add("ws:127.0.0.1:9703-1", "p1"); !e.Draining || len(r.Candidates("/r", anyRunner, placedTask{})) != 0 {
 		t.Fatal("a reconnect lost the mark")
 	}
 	r.Remove(buildTestCID("ws:127.0.0.1:9703-1"))
-	if e := add("ws:127.0.0.1:9704-1", "p2"); e.Draining || len(r.Candidates("/r", anyRunner, "")) != 1 {
+	if e := add("ws:127.0.0.1:9704-1", "p2"); e.Draining || len(r.Candidates("/r", anyRunner, placedTask{})) != 1 {
 		t.Fatal("a restarted runner is still drained")
 	}
 	if _, _, ok := r.SetDraining(protocol.RunnerID{}, true); ok {

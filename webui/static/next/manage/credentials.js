@@ -18,13 +18,19 @@ import { harness } from "./bridge.js";
 // field the screen draws is `value`.
 function shownOnce(r) {
   const m = credentialSecretModel(r);
-  return { kind: "once", id: String(r.id), title: m.title, head: m.head, value: m.secret, filename: m.filename, once: m.once, hint: m.hint };
+  return { kind: "once", id: String(r.id), title: m.title, head: m.head, value: m.secret, login: m.login ? pageAddress() + m.login : "", filename: m.filename, once: m.once, hint: m.hint };
+}
+
+// pageAddress: this page without its fragment, which is this browser's login.
+function pageAddress() {
+  const l = globalThis.location;
+  return l ? `${l.origin}${l.pathname}${l.search}` : "";
 }
 
 // resultModel: what the screen shows after an issue / re-key.
 function resultModel(r) {
   if (r && r.secret) return shownOnce(r);
-  return { kind: "issued", id: String((r && r.id) || ""), title: `credential ${String((r && r.id) || "").slice(0, 8)}: issued`, text: (r && r.text) || "" };
+  return { kind: "issued", id: String((r && r.id) || ""), title: r && r.name ? `user ${r.name}: issued` : `credential ${String((r && r.id) || "").slice(0, 8)}: issued`, text: (r && r.text) || "" };
 }
 
 // The answer's line for the command output: the bridge's text, and where the
@@ -43,6 +49,16 @@ export async function issueCredential(form, deps = {}) {
   const tokens = credentialIssueTokens(form);
   const r = form.mode === "rekey" ? await bridge.credentialRekey(tokens) : await bridge.credentialNew(tokens);
   say(outputLine(r));
+  return resultModel(r);
+}
+
+// issueUser: user add / rekey from the form ({mode, user, pubkey}).
+export async function issueUser(form, deps = {}) {
+  const bridge = deps.bridge || harness;
+  const say = deps.echo || echo;
+  const tokens = [form.user.trim(), ...(form.pubkey ? ["--pubkey", form.pubkey.trim()] : [])];
+  const r = form.mode === "rekey" ? await bridge.userRekey(tokens) : await bridge.userAdd(tokens);
+  say(r.secret ? `${r.text}\nlogin: shown once in the Users view; it is not printed here` : r.text);
   return resultModel(r);
 }
 

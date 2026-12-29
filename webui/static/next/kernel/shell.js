@@ -21,7 +21,7 @@ import { useStore, useSlice } from "./use_store.js";
 import { VIDEO_STYLE, VIDEO_SOURCES } from "./keepawake.js";
 import { appHost } from "./app_host.js";
 import { getLayers, subscribeLayers } from "./layers.js";
-import { principalText } from "./connection.js";
+import { principalText, userNameOf } from "./connection.js";
 import {
   route, navigate, mobileMode, lowBandwidthOn, keepAwakeState, keepAwake,
   toggleMobile, toggleLowBandwidth,
@@ -77,9 +77,10 @@ function ConnPill() {
   // On a credential the pill says so for as long as it is up: the page then
   // shows and does only what that credential may.
   const cred = conn.principal.kind === "credential";
+  const user = useStore((s) => userNameOf(s.conn.principal, s.snap && s.snap.tasks));
   return html`<span class=${`shell-pill kit-tone-${tone}`} data-phase=${conn.phase} data-bridge=${conn.bridge}
-    title=${cred ? `${principalText(conn.principal)} として接続(見えるもの・できることはこの credential の caps と scope まで)` : undefined}
-    role="status">${cred && conn.phase === "connected" ? `🔑 ${conn.principal.taskId.slice(0, 8)}` : label}</span>`;
+    title=${cred ? `${user ? `user ${user}` : principalText(conn.principal)} として接続(見えるもの・できることはその caps と scope まで)` : undefined}
+    role="status">${cred && conn.phase === "connected" ? (user ? `👤 ${user}` : `🔑 ${conn.principal.taskId.slice(0, 8)}`) : label}</span>`;
 }
 
 // The banner shows only while reconnecting or disconnected: the pill already

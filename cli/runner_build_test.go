@@ -55,7 +55,7 @@ func TestLsShowsEachRunnersBuild(t *testing.T) {
 	lr.RunnersLen = uint16(len(lr.Runners))
 
 	var human bytes.Buffer
-	renderListRunners(lr, &human)
+	renderListRunners(lr, listWanted{}, &human)
 	if !strings.Contains(human.String(), "rev=0123456789ab+dirty") || !strings.Contains(human.String(), "rev=unreported") {
 		t.Errorf("ls rows:\n%s", human.String())
 	}

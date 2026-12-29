@@ -47,6 +47,9 @@ package gate
 //   - killPortForward (its ForwardDirection permit, checked against the
 //     forward it reads) and runnersOnKey (the runners on a key the caller's
 //     runner_enroll reach admitted; its callers are in ReadHelperCallers).
+//   - Whose task it is (users spec §4): TaskStore.placing, OwnerOf, OwnerLive,
+//     IsUser and UserName, and Registry.serves / runnerServes, answer from ids
+//     the request already names or the caller's own; none returns a row.
 //   - The board (spec §5.7: reach stays agentboard's): its reach decisions
 //     are read only by the gate's Facts (gate_facts.go); its reads and the
 //     effects a reach check guards only by the wrappers in
@@ -142,7 +145,7 @@ var RawStoreAccess = map[string][]string{
 	"Registry.isCurrentRunner":           {"gate_facts.go:RunnerCurrentFor"},
 	"Registry.ownsTask":                  {"gate_facts.go:RunnerOwnsTask"},
 	"RunnerKeyStore.List":                {"read_access.go:maintRunners", "read_access.go:reachableRunnerKeys", "read_access.go:runnerNamer", "read_access.go:runnersAndOrdersFor", "runner_update_handler.go:opEnded"},
-	"RunnerKeyStore.Lookup":              {"psk.go:keyEnrolled", "read_access.go:dialRecordInReach", "read_access.go:runnersAndOrdersFor", "runner_dialer.go:attempt", "server.go:runnerKeyBinding"},
+	"RunnerKeyStore.Lookup":              {"psk.go:keyEnrolled", "read_access.go:dialRecordInReach", "read_access.go:runnersAndOrdersFor", "runner_dialer.go:attempt", "server.go:New", "server.go:runnerKeyBinding"},
 	// Resolve reaches every key regardless of scope; no production caller
 	// may use it (dial records resolve through ResolveIn, runner_admin by scope R1).
 	"RunnerKeyStore.Resolve":        {},
@@ -152,20 +155,25 @@ var RawStoreAccess = map[string][]string{
 	"ScheduleStore.BoundTo":         {"read_access.go:boundScheduleOf", "read_access.go:scheduleBindingOf", "server.go:eventSchedule"},
 	"ScheduleStore.EarliestNext":    {"schedule_fire.go:fireDueSchedules", "schedule_fire.go:runSchedules"},
 	"ScheduleStore.Get":             {"gate_facts.go:Schedule", "read_access.go:scheduleOf"},
-	"ScheduleStore.List":            {"read_access.go:actionHolders", "read_access.go:readableSchedules", "schedule_fire.go:fireDueSchedules", "schedule_fire.go:startSchedules"},
+	"ScheduleStore.List":            {"read_access.go:actionHolders", "read_access.go:readableSchedules", "schedule_fire.go:fireDueSchedules", "schedule_fire.go:startSchedules", "users.go:ownsSchedule"},
 	"ScheduleStore.m":               {"schedule_store.go:LoadScheduleStore"},
 	"TaskStore.BackgroundDeadlines": {"deadline_watch.go:runDeadlineWatcher"},
 	"TaskStore.CheckSpawnLimits":    {"read_access.go:spawnRoomOf"},
 	"TaskStore.CountByStatus":       {"server.go:serve"},
 	"TaskStore.CredentialLive":      {"gate_facts.go:LiveRecord", "gate_facts.go:RecordCredentialIdentity", "server.go:credentialRevived", "server.go:handleConnection", "taskstore_reach.go:Lapsed"},
 	"TaskStore.DescendantCounts":    {"read_access.go:descendantsFor"},
-	"TaskStore.Get":                 {"agent_handler.go:establishAgentIdentity", "agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "gate_facts.go:LastRunner", "gate_facts.go:LiveRecord", "gate_facts.go:RunEnded", "gate_facts.go:TaskExists", "hold.go:RunHoldSequence", "hold.go:captureHeldScreen", "hold.go:sweepHeldScreens", "issue_deliver.go:taskDirtyPaths", "issue_start.go:decideIssue", "issue_start.go:startIssues", "read_access.go:boundTaskStatus", "read_access.go:grantOnto", "read_access.go:liveTasksInRoot", "read_access.go:ownTask", "read_access.go:parentEntry", "read_access.go:recordsIn", "read_access.go:taskFor", "read_access.go:visibleTask", "readopt.go:readoptHeldTasks", "readopt.go:rebindHeldSessions", "record_wiring.go:finishRecording", "record_wiring.go:startRecording", "run_watch.go:runInputsOf", "schedule_fire.go:fireScheduleChecked", "schedule_fire.go:scheduleTaskEvent", "schedule_fire.go:startSchedules", "scheduler.go:Tick", "server.go:SetBoard", "server.go:eventTask", "server.go:serve", "session_start.go:StartQueuedSession", "session_start.go:startSession", "task_handler.go:afterMuxStopped", "taskstore_reach.go:PeerCovers", "taskstore_reach.go:PeerGlobal"},
-	"TaskStore.List":                {"capabilities.go:childIndexOf", "hold.go:expireHeldTasks", "read_access.go:actionHolders", "read_access.go:runnerForHostLog", "read_access.go:visibleTasks", "readopt.go:readoptHeldTasks", "server.go:serve"},
+	"TaskStore.Get":                 {"agent_handler.go:establishAgentIdentity", "agent_wake.go:runnerForTask", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "gate_facts.go:LastRunner", "gate_facts.go:LiveRecord", "gate_facts.go:RunEnded", "gate_facts.go:TaskExists", "hold.go:RunHoldSequence", "hold.go:captureHeldScreen", "hold.go:sweepHeldScreens", "issue_deliver.go:taskDirtyPaths", "issue_start.go:decideIssue", "issue_start.go:startIssues", "read_access.go:boundTaskStatus", "read_access.go:grantOnto", "read_access.go:liveTasksInRoot", "read_access.go:ownTask", "read_access.go:parentEntry", "read_access.go:recordsIn", "read_access.go:taskFor", "read_access.go:visibleTask", "readopt.go:readoptHeldTasks", "readopt.go:rebindHeldSessions", "record_wiring.go:finishRecording", "record_wiring.go:startRecording", "run_watch.go:runInputsOf", "schedule_fire.go:fireScheduleChecked", "schedule_fire.go:scheduleTaskEvent", "schedule_fire.go:startSchedules", "scheduler.go:Tick", "server.go:SetBoard", "server.go:eventTask", "server.go:serve", "session_start.go:StartQueuedSession", "session_start.go:startSession", "task_handler.go:afterMuxStopped", "taskstore_reach.go:PeerCovers", "taskstore_reach.go:PeerGlobal", "users.go:scheduleOwner"},
+	"TaskStore.IsUser":              {"server.go:New", "task_handler.go:serveCancel", "task_rename.go:handleTaskRename", "users.go:servedFromWire"},
+	"TaskStore.List":                {"capabilities.go:childIndexOf", "hold.go:expireHeldTasks", "read_access.go:actionHolders", "read_access.go:runnerForHostLog", "read_access.go:visibleTasks", "readopt.go:readoptHeldTasks", "server.go:serve", "users.go:userEnded"},
 	"TaskStore.Live":                {"server.go:liveTasks"},
+	"TaskStore.OwnerLive":           {"schedule_fire.go:fireScheduleChecked"},
+	"TaskStore.OwnerOf":             {"schedule_handler.go:applySpec", "session_start.go:startSession", "users.go:actorHasOwner"},
 	"TaskStore.PeekRepo":            {"read_access.go:peekResume"},
 	"TaskStore.QueuedTasks":         {"scheduler.go:Tick"},
 	"TaskStore.SpawnStatus":         {"read_access.go:ownSpawnStatus"},
+	"TaskStore.UserName":            {"whoami.go:handleWhoami"},
 	"TaskStore.mu":                  {"taskstore_reach.go:CapsOf", "taskstore_reach.go:CreatorOf", "taskstore_reach.go:HasChild", "taskstore_reach.go:Len"},
+	"TaskStore.placing":             {"background_open.go:openBackground", "issue_start.go:decideIssue", "task_handler.go:handleOpenInteractiveWith"},
 	"TaskStore.progressLines":       {"progress_snapshot.go:writeProgressSnapshot"},
 	"TaskStore.restoreProgress":     {"progress_snapshot.go:loadProgressSnapshot"},
 	"TaskStore.tasks":               {"taskstore_reach.go:HasChild", "taskstore_reach.go:Len", "taskstore_reach.go:entry"},
@@ -175,6 +183,9 @@ var RawStoreAccess = map[string][]string{
 	"portForwardRegistry.get":       {"forward_datagram.go:relayForwardDatagram", "gate_facts.go:ForwardOf", "port_forward.go:handleForwardSetupResult", "port_forward.go:handleRemoteForwardConn", "port_forward_list.go:handleForwardEnded", "port_forward_list.go:killPortForward", "read_access.go:forwardForOpen", "read_access.go:forwardRegistered", "read_access.go:tappableForward", "telemetry.go:fillEndpointDrops"},
 	"portForwardRegistry.list":      {"forward_events.go:runStatsSweeper", "forward_events.go:sweepForwardStats", "port_forward_list.go:DropPortForwardsForConn", "port_forward_list.go:DropRunnerStateForwards", "port_forward_list.go:reapTaskPortForwards", "port_forward_list.go:visiblePortForwards"},
 	"portForwardRegistry.snapshot":  {"server.go:DumpTrsfState"},
+	"Registry.runnerServes":         {"server.go:New"},
+	"Registry.serves":               {"gate_facts.go:RunnerServes", "read_access.go:runnersAndOrdersFor", "session_start.go:startSession"},
+	"TaskStore.userNameTakenLocked": {"users.go:checkUserLocked"},
 }
 
 // StoreEffects are the guarded types' other methods: writes that take the
@@ -192,10 +203,10 @@ var StoreEffects = []string{
 	"Board.SetReach", "Board.Wake", "RecordStore.CompressLeftovers", "RecordStore.Delete",
 	"RecordStore.FinishRun", "RecordStore.OpenRun", "RecordStore.SetRetention", "Registry.Add",
 	"Registry.BindHeldTask", "Registry.BindTask", "Registry.NoteTaskActivity", "Registry.Remove", "Registry.SetLink",
-	"Registry.SetDraining", "Registry.SetHostStats", "Registry.SetHostCPUUsage", "Registry.SetUpdateTargets", "Registry.SetMaintenanceTargets", "Registry.SetRootsFileError", "Registry.UnbindTask", "Registry.UpdateAgents", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "ScheduleStore.Delete",
+	"Registry.SetDraining", "Registry.SetHostStats", "Registry.SetHostCPUUsage", "Registry.SetUpdateTargets", "Registry.SetMaintenanceTargets", "Registry.SetRootsFileError", "Registry.UnbindTask", "Registry.UpdateAgents", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "RunnerKeyStore.SetServes", "ScheduleStore.Delete",
 	"ScheduleStore.Put", "ScheduleStore.Settle", "ScheduleStore.Update", "ScheduleStore.UpdateForTask",
 	"TaskStore.Assign", "TaskStore.AssignIfQueued", "TaskStore.BindBackground", "TaskStore.Cancel",
-	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential",
+	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential", "TaskStore.CreateUser",
 	"TaskStore.CreateWithinLimits", "TaskStore.CreateWithinLimitsID", "TaskStore.ExpireCredential",
 	"TaskStore.FailHeld", "TaskStore.Finish", "TaskStore.MarkAttached", "TaskStore.MarkFailed",
 	"TaskStore.MarkHold", "TaskStore.MarkReadopted", "TaskStore.PersistReplaySweep", "TaskStore.PruneByIDs", "TaskStore.PruneTerminal",

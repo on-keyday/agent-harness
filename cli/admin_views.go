@@ -178,7 +178,9 @@ type RunnerKeyView struct {
 	EnrolledBy   string   `json:"enrolledBy"`
 	EnrolledAtMs int64    `json:"enrolledAtMs"`
 	Bound        []string `json:"bound"`
-	Runners      []string `json:"runners"`
+	// Serves is whose tasks it takes (ServesList).
+	Serves  []string `json:"serves"`
+	Runners []string `json:"runners"`
 }
 
 func runnerUserLabel(u RunnerKeyUser) string {
@@ -190,7 +192,7 @@ func RunnerKeyViews(rows []RunnerKeyRow) []RunnerKeyView {
 	out := make([]RunnerKeyView, 0, len(rows))
 	for _, r := range rows {
 		v := RunnerKeyView{Key: hex.EncodeToString(r.Key), Prefix: KeyPrefix16(r.Key), Label: r.Label,
-			EnrolledBy: r.EnrolledBy, Bound: []string{}, Runners: []string{}}
+			EnrolledBy: r.EnrolledBy, Bound: []string{}, Serves: append([]string{}, r.Serves...), Runners: []string{}}
 		if !r.EnrolledAt.IsZero() {
 			v.EnrolledAtMs = r.EnrolledAt.UnixMilli()
 		}

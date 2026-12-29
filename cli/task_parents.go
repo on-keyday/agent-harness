@@ -91,11 +91,11 @@ type ListParentsOpts struct {
 
 // ListParents snapshots the server and writes `ls --parents`.
 func (c *Client) ListParents(ctx context.Context, out io.Writer, o ListParentsOpts, finished uint32) error {
-	lr, err := c.SnapshotFinished(ctx, finished)
+	lr, names, err := c.snapshotForLs(ctx, finished)
 	if err != nil {
 		return err
 	}
-	renderListParents(lr, c.listWanted(ctx), out, o, time.Now())
+	renderListParents(lr, c.listWanted(ctx).with(names), out, o, time.Now())
 	return nil
 }
 
@@ -118,7 +118,7 @@ func parentsLine(lr *protocol.ListResultBody, parents int) string {
 func renderListParents(lr *protocol.ListResultBody, w listWanted, out io.Writer, o ListParentsOpts, now time.Time) {
 	roots, _ := ParentRootTasks(lr.Tasks)
 	if o.Tree {
-		runnerByID := renderListRunners(lr, out)
+		runnerByID := renderListRunners(lr, w, out)
 		fmt.Fprintln(out, "TASKS (by creator, parents only)")
 		writeTaskTree(ParentTreeTasks(lr.Tasks), runnerByID, w, out)
 		fmt.Fprintf(out, "  %s\n", parentsLine(lr, len(roots)))
@@ -145,7 +145,7 @@ func renderListParents(lr *protocol.ListResultBody, w listWanted, out io.Writer,
 		renderListJSONGroups(&filtered, w, out, labels)
 		return
 	}
-	runnerByID := renderListRunners(lr, out)
+	runnerByID := renderListRunners(lr, w, out)
 	fmt.Fprintln(out, "TASKS (parents only)")
 	if len(roots) == 0 {
 		fmt.Fprintln(out, "  (none)")
@@ -156,7 +156,7 @@ func renderListParents(lr *protocol.ListResultBody, w listWanted, out io.Writer,
 			fmt.Fprintf(out, "  == %s (%d) ==\n", g.Label, len(g.Tasks))
 		}
 		for _, t := range g.Tasks {
-			fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t), levels.Of(&t)))
+			fmt.Fprintf(out, "  %s\n", taskLine(t, runnerByID, w.of(&t), levels.Of(&t), w.names))
 		}
 	}
 	fmt.Fprintf(out, "  %s\n", parentsLine(lr, len(roots)))

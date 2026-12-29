@@ -444,7 +444,7 @@ func (h *TaskHandler) handleAgentListRetained(conn ConnHandle, requestID uint32,
 		// A connection with no board identity has no "own" rows: they would
 		// otherwise be every operator and server publish.
 		read, _ := p.RequireBoardRead(conn.ConnectionID(), string(r.Topic))
-		if msgs, found, ownOnly := h.boardOwnRetained(gate.ReadOf(read), st, string(r.Topic)); found {
+		if msgs, found, ownOnly := h.boardOwnRetained(gate.ReadOf(read), st, string(r.Topic)); found && !(ownOnly && len(msgs) == 0 && h.actorHasOwner(p)) {
 			out.Status = protocol.BoardStatus_Ok
 			out.SetOwnOnly(ownOnly)
 			metas := make([]protocol.RetainedMeta, 0, len(msgs))

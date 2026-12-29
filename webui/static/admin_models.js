@@ -397,6 +397,7 @@ function runnerKeyRowModel(k) {
     enrolledAtFull,
     bound,
     unbound: bound.length === 0,
+    serves: ((k && k.serves) || []).map(String),
     runners,
     active: runners.length > 0,
   };

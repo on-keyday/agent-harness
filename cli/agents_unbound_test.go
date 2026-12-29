@@ -56,10 +56,10 @@ func TestAgentsUnboundIsShownWhereAGrantIs(t *testing.T) {
 		if err := WriteWhoAmIWith(&whoJSON, who, conds, true); err != nil {
 			t.Fatal(err)
 		}
-		if err := ScheduleDetailJSON(&schedJSON, d, schedNow); err != nil {
+		if err := ScheduleDetailJSON(&schedJSON, d, schedNow, nil); err != nil {
 			t.Fatal(err)
 		}
-		for name, text := range map[string]string{"ls": taskLine(info, nil, 0, nil), "whoami": whoText.String(), "schedule show": ScheduleDetailText(d, schedNow)} {
+		for name, text := range map[string]string{"ls": taskLine(info, nil, 0, nil, nil), "whoami": whoText.String(), "schedule show": ScheduleDetailText(d, schedNow, nil)} {
 			if strings.Contains(text, unboundWarn) != open {
 				t.Errorf("%s, open=%v:\n%s", name, open, text)
 			}

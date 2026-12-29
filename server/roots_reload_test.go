@@ -93,15 +93,15 @@ func TestRunnerConfigReplacesEntry(t *testing.T) {
 
 func TestRunnerConfigPlacement(t *testing.T) {
 	r := newReloadRig(t, []string{"/a"}, 2)
-	if len(r.h.Registry.Candidates("/b", protocol.RunnerSelector{}, "")) != 0 {
+	if len(r.h.Registry.Candidates("/b", protocol.RunnerSelector{}, placedTask{})) != 0 {
 		t.Fatal("a candidate for a repo no runner serves")
 	}
 	r.send(t, runnerConfigMsg([]string{"/a", "/b"}, []protocol.TaskWorkMode{workMode(false, true), workMode(false, true)}, 2, ""))
-	if len(r.h.Registry.Candidates("/b", protocol.RunnerSelector{}, "")) != 1 {
+	if len(r.h.Registry.Candidates("/b", protocol.RunnerSelector{}, placedTask{})) != 1 {
 		t.Fatal("an added root finds no candidate")
 	}
 	r.send(t, runnerConfigMsg([]string{"/b"}, []protocol.TaskWorkMode{workMode(false, true)}, 2, ""))
-	if len(r.h.Registry.Candidates("/a", protocol.RunnerSelector{}, "")) != 0 {
+	if len(r.h.Registry.Candidates("/a", protocol.RunnerSelector{}, placedTask{})) != 0 {
 		t.Fatal("a removed root is still a candidate")
 	}
 }

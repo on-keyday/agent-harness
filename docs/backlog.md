@@ -424,6 +424,17 @@ isolation unit:
    cluster directing a child one? If yes, C is out, and A needs a
    cross-tenant send that some capability gates.
 
+**Partly done (2026-12-29): one tenant per person.** Users
+(`2026-12-29-users-design.md`, stage 1) are shape A for the case where the
+tenants are different people the operator trusts: a task records its owner, a
+runner key records whose tasks it takes, and placement filters by it. Left:
+
+- That spec's stage 2 (§6): free-form board topics, `chat.operator`, the topic
+  limit, issue keys and workspace copies are still one namespace for everybody.
+- Clusters of ONE person's agents, which is what this entry asked for first. An
+  owner is a person with a login, so splitting the operator's own agents still
+  has no field.
+
 ---
 
 ## Task labels

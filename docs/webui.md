@@ -25,13 +25,13 @@ WebSocket upgrades on `/ws` to the server. Before putting one on the internet:
 - The page's files are served without a login; only the connection is
   authenticated. Put the front's own login (or a VPN) before it if the page
   should not be reachable by anyone.
-- A `#psk=` link is the operator, with every power. For someone else, issue a
-  credential with the few capabilities they need and an expiry, and give them
-  its `#cred=` link ([Credential tasks](credentials.md)).
-- A server has one trust domain, not tenants: free-form board topics are
-  readable by every task, and an agent runs as its runner's user unless
-  sandboxed. Someone who needs to run their own agents is better served by
-  their own server.
+- A `#psk=` link is the operator, with every power. Add somebody who runs agents
+  of their own as a [user](users.md), with a runner of their own; for a single
+  purpose, issue a credential with the few capabilities it needs and an expiry
+  ([Credential tasks](credentials.md)). Both open the page with a `#cred=` link.
+- Users are for people you trust: free-form board topics are readable by every
+  task, and an agent runs as its runner's OS user unless sandboxed. Give
+  somebody you do not trust a server of their own.
 - `harness-cli` and `harness-tui` go through the same front with a URL as the
   address: `--server-cid wss://harness.example/ws`. `agent-runner` takes no URL
   ([Architecture](architecture.md)), and a login page on the front stops the

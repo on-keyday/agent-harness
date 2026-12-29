@@ -74,6 +74,10 @@ func (h *TaskHandler) handleWhoami(c *call) {
 	// Always sent, stamped or not: an unstamped build says so itself.
 	w.SetServerOrderPresent(true)
 	w.SetServerOrder(h.ServerOrder)
+	if t, ok := h.ownTask(c.Principal); ok {
+		w.Owner = t.Owner
+		w.SetOwnerName([]byte(h.Tasks.UserName(t.Owner)))
+	}
 	resp.SetWhoami(w)
 	out := resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})
 	conn.SendMessage(out) //nolint:errcheck

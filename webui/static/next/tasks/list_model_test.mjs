@@ -3,7 +3,7 @@ import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  filterTasks, parentCount, searchTerms, chipCounts, groupsFrom, pinGroups, rowText, filteredText, historyNote,
+  filterTasks, parentCount, searchTerms, chipCounts, groupsFrom, pinGroups, rowText, filteredText, historyNote, userOptions,
 } from "./list_model.js";
 // The row itself is kit's (kit/task_row_model_test.mjs); ls --filtered prints it.
 import { rowModel } from "../kit/task_row_model.js";
@@ -100,4 +100,19 @@ test("A1: needs you counts the pending caps requests too, and says when they are
   const rows = capsRequestRows(caps, new Map(ts.map((t) => [t.id, t])), (t) => `title-${t.id[0]}`);
   assert.deepEqual(rows.map((r) => [r.short, r.bits, r.title]), [["b0000000", "file_read,notify", "title-b"], ["c0000000", "spawn", ""]]);
   assert.deepEqual(capsRequestRows({ known: false, tasks: [] }, new Map(), () => ""), []);
+});
+
+test("the user filter: one owner's tasks, and no choices before anybody was added", () => {
+  const alice = T("a1", { isUser: true, name: "alice", ownerId: "a1".padEnd(32, "0"), owner: "alice" });
+  const hers = T("a2", { ownerId: alice.id, owner: "alice" });
+  const ops = T("b1", {});
+  const all = [alice, hers, ops];
+  const ids = (user) => filterTasks(all, { chip: "all", user }).map((t) => t.id);
+  assert.deepEqual(ids(alice.id), [alice.id, hers.id]);
+  assert.deepEqual(ids("operator"), [ops.id]);
+  assert.deepEqual(ids(""), all.map((t) => t.id));
+  assert.deepEqual(filterTasks(all, { chip: "all", terms: ["alice"] }).map((t) => t.id), [alice.id, hers.id], "found by the owner's name");
+  assert.deepEqual(userOptions([ops]), []);
+  assert.deepEqual(userOptions(all).map((o) => o.value), ["", "operator", alice.id]);
+  assert.deepEqual(userOptions(all, "f".repeat(32)).map((o) => o.value), ["", "operator", alice.id, "f".repeat(32)], "the picked one stays listed");
 });

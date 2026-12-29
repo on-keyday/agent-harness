@@ -147,6 +147,14 @@ form. A generated secret appears once in the cmdresult pane (or goes to
 `--out FILE`). `keygen` and `bind` are CLI-only. The tasks table shows a
 credential as `Active` with an About text `credential <name|id8> expires <time>`.
 
+**Users** (`&`, or the command line's `user …`) open a modal list of the people
+who have a login on this server ([Users](users.md)): add, re-key, disable and
+remove them, and `Enter` narrows the tasks table to the selected one's tasks.
+`%` on the tasks table steps through the owners without the modal. A user's task
+has their name before its About text. `U` on the runners table, or `s` in Runner
+keys (`K`), picks whose tasks a runner takes. Logged in as a user, the header
+says `user <name>`.
+
 The **notify** pane lists one line per notification (the last 200). With focus
 on it (`Tab`), `↑` / `↓` select an entry and `Enter` opens it whole in a popup —
 time, level, origin, title and the text with its line breaks kept — which `Esc`
@@ -191,11 +199,11 @@ synopsis and every flag, as `<command> -h` prints them into the results pane.
 
 The cmdline accepts `session {new,attach,ls,kill}
 / session await-idle [ls,kill] / await-progress [ls,kill] / session stream attach / file {ls,push,pull,delete} / git / exec
-/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,stats,edit,propose,decide,close,reopen,archive,unarchive,rm} / credential {new,rekey,ls,revoke} / transcript {ls,get,time,usage}
+/ record {ls,get,rm,keep,on,off} / schedule {new,ls,show,edit,run,rm} / issue {new,ls,show,stats,edit,propose,decide,close,reopen,archive,unarchive,rm} / credential {new,rekey,ls,revoke} / user {add,ls,rekey,disable,rm} / transcript {ls,get,time,usage}
 / forward {ls,kill,tap} / conns
 / grid / overview / topology / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
-/ server {dial-runner,log,maint} / runner {enroll,keys,unenroll,kick,update,maint,max-tasks,log} / runner roots {add,set,rm} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
+/ server {dial-runner,log,maint} / runner {enroll,keys,serves,unenroll,kick,update,maint,max-tasks,log} / runner roots {add,set,rm} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
 `u` on the runners table lists the selected machine's maintenance operations
 (`runner maint`; on the server row, `server maint`; see
 [Operations](operations.md#maintenance-operations-runner-maint--server-maint)),

@@ -43,7 +43,8 @@ harness-cli schedule edit --cron '*/30 * * * *' <schedule-id>
 # run fires it now, outside its times (recorded run_now); the next firing is
 # unchanged. It exists so a schedule set for 09:00 can be tried at once. A
 # firing that starts nothing (skipped_busy while the task is queued or running,
-# skipped_no_task, skipped_task_gone, skipped_refused) is recorded as such and
+# skipped_no_task, skipped_task_gone, skipped_refused,
+# skipped_owner_disabled) is recorded as such and
 # answered as an error naming the outcome, so the exit code is non-zero (the
 # TUI and the WebUI show it as an error line); --allow-skip prints it as the
 # result and exits 0.
@@ -88,6 +89,7 @@ the last 50:
 | `skipped_no_task` | the schedule has no task (it was unbound); `schedule edit --task` binds one |
 | `skipped_task_gone` | the task was pruned; `restore` brings it back and the next firing runs |
 | `skipped_refused` | the resume or the creation was refused (spawn limit, …); the message is kept, and a refused first creation is tried again at the next firing |
+| `skipped_owner_disabled` | the schedule belongs to a [user](users.md) who is disabled; `user rekey` lets it fire again |
 | `resumed_by` | the task was resumed by someone other than the schedule (who, and from which program, is kept) |
 | `unbound` | a foreground resume / `session mode … foreground` took the task away; who and when |
 | `pending` / `lost` | see below |

@@ -391,6 +391,8 @@ function runnerRowModel(r) {
     // binding=, rendered by the bridge (cli.BindingLabel). "unbound" is an
     // answer, so it is shown, never left out.
     binding: r.binding || "unbound",
+    // Whose tasks it takes, as `ls` prints serves=.
+    serves: r.serves || "operator",
     // How it is connected — in / out / dial:<id> / via:<id>, the string `ls`
     // prints as link=, rendered by the bridge (cli.RunnerLinkStr).
     link: r.link || "-",
@@ -439,7 +441,7 @@ function runnerStatusColor(status) {
 // runnerMetaLine is the line under a runner's row: its id, key, binding, how it is connected
 // (link=, a URL's target=, and relay= for a record's runner behind another record's) and its cid.
 function runnerMetaLine(m) {
-  return `${m.id}…  key=${m.key}  binding=${m.binding}  link=${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}  ${m.cid}`;
+  return `${m.id}…  key=${m.key}  binding=${m.binding}  serves=${m.serves}  link=${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}  ${m.cid}`;
 }
 
 // renderRunnerRows draws the Runners list into container, one row per runner:
@@ -1098,6 +1100,19 @@ function credentialIssueTokens(f) {
 // shown here and nowhere else; the page drops it when the dialog closes.
 function credentialSecretModel(r) {
   const id8 = String(r.id).slice(0, 8);
+  // A user's (r.login): the login link is what a person opens; the secret in a
+  // file is for harness-cli and harness-tui.
+  if (r.login) {
+    return {
+      title: `user ${r.name}: login`,
+      head: r.text,
+      secret: r.secret,
+      login: r.login,
+      filename: `${r.name}.cred`,
+      once: "shown once: copy the link or download the file now. Leaving this view removes both, and nothing here keeps a copy.",
+      hint: "whoever has the link or the file is this user. For harness-cli and harness-tui: save the file readable by them only (chmod 600) and set HARNESS_CREDENTIAL_FILE=<that file>",
+    };
+  }
   return {
     title: `credential ${id8}: secret`,
     head: r.text,

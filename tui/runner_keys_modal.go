@@ -411,7 +411,7 @@ func (m *RunnerKeysModal) View() string {
 		case rkEnroll:
 			b.WriteString(mark(m.row == 0) + "public key  " + m.pubkey.View() + "\n")
 			b.WriteString(mark(m.row == 1) + "label       " + m.label.View() + "\n")
-			b.WriteString(MutedStyle.Render("  bind (space): none checked = unbound, the runner takes any task") + "\n")
+			b.WriteString(MutedStyle.Render("  bind (space): none checked = unbound, the runner takes any task. It serves the operator until s on its key says otherwise") + "\n")
 			for i, t := range m.tasks {
 				h := FormatTaskID(t.Id)
 				box := "[ ]"
@@ -494,7 +494,7 @@ func (m *RunnerKeysModal) View() string {
 				}
 				runnerBadge = OKStyle.Render(fmt.Sprintf("● %d %s", n, unit))
 			}
-			b.WriteString(mark(i == m.cur) + head + "  " + scopeBadge + "  " + runnerBadge + "\n")
+			b.WriteString(mark(i == m.cur) + head + "  " + scopeBadge + "  serves=" + strings.Join(k.Serves, ",") + "  " + runnerBadge + "\n")
 
 			if len(k.Runners) > 0 {
 				b.WriteString("    " + MutedStyle.Render("runners: ") + OKStyle.Render(strings.Join(k.Runners, ", ")) + "\n")
@@ -567,7 +567,7 @@ func (m *RunnerKeysModal) View() string {
 		} else if m.status != "" {
 			b.WriteString(m.status + "\n")
 		}
-		b.WriteString(MutedStyle.Render("↑/↓ select · x unenroll / remove · n enroll · a add dial record · o dial once · r reload · esc close"))
+		b.WriteString(MutedStyle.Render("↑/↓ select · x unenroll / remove · n enroll · s whose tasks · a add dial record · o dial once · r reload · esc close"))
 	}
 	tail := 1
 	switch {

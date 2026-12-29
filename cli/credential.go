@@ -67,12 +67,14 @@ var credentialStatusGloss = map[protocol.CredentialStatus]string{
 	protocol.CredentialStatus_NotCredential:      "that task is not a credential",
 	protocol.CredentialStatus_NoSuchTask:         "no such credential within your reach",
 	protocol.CredentialStatus_MaskedCap:          "a credential can never hold credential_issue or schedule_edit",
-	protocol.CredentialStatus_BadName:            "--name is at most 64 bytes of text, with no control characters",
+	protocol.CredentialStatus_BadName:            "a name is at most 64 bytes of text, with no control characters",
+	protocol.CredentialStatus_UserOperatorOnly:   "refused",
+	protocol.CredentialStatus_UserNameTaken:      "refused",
 	protocol.CredentialStatus_BadGrantConditions: "the server refused the --grant-condition body",
 }
 
 // credentialStatusError is the error for a credential answer: nil for ok,
-// otherwise `credential <verb>: <cause>`. A server message, when there is one,
+// otherwise `<verb>: <cause>`. A server message, when there is one,
 // is the more exact; no_such_task always reads "no such credential within
 // your reach", since an unreachable id and a missing one are the same answer.
 func credentialStatusError(verbName string, r *protocol.CredentialResponse) error {
@@ -86,7 +88,7 @@ func credentialStatusError(verbName string, r *protocol.CredentialResponse) erro
 	if len(r.Message) > 0 && r.Status != protocol.CredentialStatus_NoSuchTask {
 		what += ": " + string(r.Message)
 	}
-	return fmt.Errorf("credential %s: %s", verbName, what)
+	return fmt.Errorf("%s: %s", verbName, what)
 }
 
 // credentialTTLMs is --ttl on the wire: milliseconds, a duration and never a
@@ -104,9 +106,15 @@ func credentialTTLMs(s string) (uint64, error) {
 // that rides its own stream (nil when there is none; setGrantConditionsStream
 // names the stream on the request).
 func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey) (*protocol.TaskControlRequest, []byte, error) {
-	ttl, err := credentialTTLMs(a.TTL)
-	if err != nil {
-		return nil, nil, err
+	var ttl uint64 // a user has no expiry
+	user := issuesUser(a)
+	if !user {
+		var err error
+		if ttl, err = credentialTTLMs(a.TTL); err != nil {
+			return nil, nil, err
+		}
+	} else if a.Sub == verb.SubUserAdd {
+		a = withUserDefaults(a)
 	}
 	if len(pub) != ed25519.PublicKeySize {
 		return nil, nil, fmt.Errorf("credential: public key is %d bytes, want %d", len(pub), ed25519.PublicKeySize)
@@ -150,7 +158,7 @@ func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey)
 		desc = *a.MaxDescendants
 	}
 
-	if a.Sub == verb.SubRekey {
+	if rekeys(a) {
 		tid, err := parseTaskIDHex(a.ID)
 		if err != nil {
 			return nil, nil, fmt.Errorf("credential id: %w", err)
@@ -180,6 +188,7 @@ func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey)
 		return nil, nil, fmt.Errorf("--name is %d bytes, at most 64", len(a.Name))
 	}
 	is.SetOverrides(overrides)
+	is.SetUser(user)
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_CredentialIssue}}
 	req.SetCredentialIssue(is)
 	return req, condBody, nil
@@ -206,13 +215,10 @@ type CredentialIssued struct {
 // CredentialIssue sends credential new or rekey and returns the credential
 // task and its expiry.
 func (c *Client) CredentialIssue(ctx context.Context, a verb.CredentialIssueAction, pub ed25519.PublicKey) (CredentialIssued, error) {
-	verbName := "new"
-	if a.Sub == verb.SubRekey {
-		verbName = "rekey"
-	}
+	verbName := issueVerb(a)
 	req, condBody, err := credentialIssueRequest(a, pub)
 	if err != nil {
-		return CredentialIssued{}, fmt.Errorf("credential %s: %w", verbName, err)
+		return CredentialIssued{}, fmt.Errorf("%s: %w", verbName, err)
 	}
 	resp, err := roundTripWithBody(ctx, c, condBody, func(id uint64) *protocol.TaskControlRequest {
 		setGrantConditionsStream(req, id)
@@ -222,14 +228,14 @@ func (c *Client) CredentialIssue(ctx context.Context, a verb.CredentialIssueActi
 		return CredentialIssued{}, err
 	}
 	if resp.Kind != req.Header.Kind {
-		return CredentialIssued{}, fmt.Errorf("credential %s: unexpected response kind %v", verbName, resp.Kind)
+		return CredentialIssued{}, fmt.Errorf("%s: unexpected response kind %v", verbName, resp.Kind)
 	}
 	r := resp.CredentialIssue()
-	if a.Sub == verb.SubRekey {
+	if rekeys(a) {
 		r = resp.CredentialRekey()
 	}
 	if r == nil {
-		return CredentialIssued{}, fmt.Errorf("credential %s: empty response", verbName)
+		return CredentialIssued{}, fmt.Errorf("%s: empty response", verbName)
 	}
 	if err := credentialStatusError(verbName, r); err != nil {
 		return CredentialIssued{}, err
@@ -243,6 +249,7 @@ func (c *Client) CredentialIssue(ctx context.Context, a verb.CredentialIssueActi
 // the holder's public key was registered (--pubkey): no secret exists here.
 type CredentialHandover struct {
 	CredentialIssued
+	User string // the user's name, for user add / user rekey
 	Cred *connauth.Credential
 }
 
@@ -251,16 +258,17 @@ type CredentialHandover struct {
 // public half is sent. It is the core every surface shares; where the secret
 // then goes (stdout, a --out file, the WebUI's one-time view) is the caller's.
 func IssueCredential(ctx context.Context, c *Client, a verb.CredentialIssueAction) (CredentialHandover, error) {
-	verbName := "new"
-	if a.Sub == verb.SubRekey {
-		verbName = "rekey"
-	}
+	verbName := issueVerb(a)
 	var pub ed25519.PublicKey
 	var priv ed25519.PrivateKey
+	user := ""
+	if a.Sub == verb.SubUserAdd {
+		user = a.Name
+	}
 	if a.Pubkey != "" {
 		raw, err := hex.DecodeString(a.Pubkey)
 		if err != nil || len(raw) != ed25519.PublicKeySize {
-			return CredentialHandover{}, fmt.Errorf("credential %s: --pubkey: want 64 hex characters", verbName)
+			return CredentialHandover{}, fmt.Errorf("%s: --pubkey: want 64 hex characters", verbName)
 		}
 		pub = raw
 	} else {
@@ -269,11 +277,22 @@ func IssueCredential(ctx context.Context, c *Client, a verb.CredentialIssueActio
 			return CredentialHandover{}, err
 		}
 	}
+	if a.Sub == verb.SubUserRekey {
+		tasks, err := c.allTasks(ctx)
+		if err != nil {
+			return CredentialHandover{}, err
+		}
+		id, err := resolveUserIn(tasks, a.Name)
+		if err != nil {
+			return CredentialHandover{}, fmt.Errorf("%s: %w", verbName, err)
+		}
+		a.ID, user = hex.EncodeToString(id.Id[:]), UserNamesIn(tasks).Label(id)
+	}
 	got, err := c.CredentialIssue(ctx, a, pub)
 	if err != nil {
 		return CredentialHandover{}, err
 	}
-	h := CredentialHandover{CredentialIssued: got}
+	h := CredentialHandover{CredentialIssued: got, User: user}
 	if priv != nil {
 		h.Cred = &connauth.Credential{TaskID: got.TaskID, Key: priv}
 	}
@@ -295,11 +314,12 @@ func CredentialBindHint(id string) string {
 
 // --- the rows ---
 
-// CredentialRows are the credential tasks in a snapshot, in its order.
+// CredentialRows are the credential tasks in a snapshot, in its order. A user
+// is one too, and is listed by `user ls` instead (UserRows).
 func CredentialRows(tasks []protocol.TaskInfo) []protocol.TaskInfo {
 	var out []protocol.TaskInfo
 	for _, t := range tasks {
-		if t.Kind == protocol.TaskKind_Credential {
+		if t.Kind == protocol.TaskKind_Credential && !t.IsUser() {
 			out = append(out, t)
 		}
 	}
@@ -307,8 +327,12 @@ func CredentialRows(tasks []protocol.TaskInfo) []protocol.TaskInfo {
 }
 
 // CredentialExpiryLabel is a credential's expiry as RFC3339, in the zone of
-// the machine that prints it. A credential row always has one.
+// the machine that prints it, or "never" for a user, the one credential
+// without one.
 func CredentialExpiryLabel(t *protocol.TaskInfo) string {
+	if t.IsUser() {
+		return "never"
+	}
 	return time.Unix(0, int64(t.CredentialExpiresAt)).Format(time.RFC3339)
 }
 
@@ -341,6 +365,9 @@ func credentialAboutText(t protocol.TaskInfo) string {
 	who := hex.EncodeToString(t.Id.Id[:])[:8]
 	if len(t.Name) > 0 {
 		who = taskNameText(t.Name)
+	}
+	if t.IsUser() {
+		return "user " + who
 	}
 	return "credential " + who + " expires " + CredentialExpiryLabel(&t)
 }

@@ -56,6 +56,10 @@ type mainKeyMap struct {
 	// is x on the runners table: ScheduleDelete's letter, in a scope of its
 	// own, as the credentials table's revoke is.)
 	RunnerKeys string
+	// Users opens the Users screen; UserFilter steps the task table through
+	// the owners.
+	Users      string
+	UserFilter string
 	HostLog    string
 	// LowBandwidth toggles low-bandwidth mode: attaches send the current
 	// screen without the scrollback.
@@ -121,6 +125,8 @@ var mainKeys = mainKeyMap{
 	Actions:         "M",
 	RunAction:       "!",
 	RunnerKeys:      "K",
+	Users:           "&",
+	UserFilter:      "%",
 	HostLog:         "l",
 	LowBandwidth:    "h",
 
@@ -230,6 +236,15 @@ type modalKeyMap struct {
 	RunnerKeysDialAdd  string
 	RunnerKeysDialOnce string
 	RunnerKeysRefresh  string
+	// RunnerKeysServes opens the checklist of whose tasks the key takes.
+	RunnerKeysServes string
+	UsersAdd         string
+	UsersRekey       string
+	UsersDisable     string
+	UsersRemove      string
+	UsersRefresh     string
+	// UsersCancelTasks answers the disable question with "and cancel its tasks".
+	UsersCancelTasks string
 }
 
 var modalKeys = modalKeyMap{
@@ -331,6 +346,13 @@ var modalKeys = modalKeyMap{
 	RunnerKeysDialAdd:  "a",
 	RunnerKeysDialOnce: "o",
 	RunnerKeysRefresh:  "r",
+	RunnerKeysServes:   "s",
+	UsersAdd:           "n",
+	UsersRekey:         "r",
+	UsersDisable:       "x",
+	UsersRemove:        "D",
+	UsersRefresh:       "R",
+	UsersCancelTasks:   "c",
 }
 
 // keyScope is a bitmask of the panes a main-view binding applies to. These
@@ -460,6 +482,8 @@ var mainKeyBindings = []keyBinding{
 		Short: "u maint", Long: "the selected machine's maintenance operations (runner maint; server maint on the server row): a list of what it offers; one that restarts asks once, listing the tasks that end, one that does not runs on Enter"},
 	{Keys: []string{mainKeys.RunMode}, Scope: scopeRunners, Do: (*App).onRunnerRoots,
 		Short: "E roots", Long: "the selected runner's roots and max tasks: add, change or remove a root and set how many tasks run at once (runner roots, runner max-tasks), on a runner whose roots file says \"remote_edit\": true"},
+	{Keys: []string{mainKeys.ResumeAnyFresh}, Scope: scopeRunners, Do: (*App).onRunnerServes,
+		Short: "U serves", Long: "whose tasks the selected runner's key takes (runner serves): a checklist of the operator and every user, applied to the next task placed"},
 	{Keys: []string{mainKeys.HostLog}, Scope: scopeRunners, Do: (*App).onRunnerLog,
 		Short: "l log", Long: "read the selected runner's process log (runner log; press s inside the viewer to switch to the server log)"},
 
@@ -484,7 +508,11 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.Order}, Scope: scopeGlobal, Do: (*App).onOrder, Short: "o order", Long: "cycle the flat task list's order: created → activity → live → state → repo (the last three grouped under headers; not in the tree view)"},
 	{Keys: []string{mainKeys.Forwards}, Scope: scopeGlobal, Do: (*App).onForwards, Short: "f forwards", Long: "port-forward list (t taps the selected row's traffic, r refreshes, x kills)"},
 	{Keys: []string{mainKeys.RunnerKeys}, Scope: scopeGlobal, Do: (*App).onRunnerKeys, Short: "K runner keys",
-		Long: "enrolled runner keys and the server's dial records: enroll (n), unenroll / remove (x), add a dial record (a), dial a listening runner once (o)"},
+		Long: "enrolled runner keys and the server's dial records: enroll (n), unenroll / remove (x), say whose tasks a key takes (s), add a dial record (a), dial a listening runner once (o)"},
+	{Keys: []string{mainKeys.Users}, Scope: scopeGlobal, Do: (*App).onUsers, Short: "& users",
+		Long: "the people who have a login of their own: add (n), re-key or enable (r), disable (x), remove (D), show only one's tasks (enter)"},
+	{Keys: []string{mainKeys.UserFilter}, Scope: scopeGlobal, Do: (*App).onUserFilter, Short: "% by user",
+		Long: "step the task list through the owners: every task, the operator's, then each user's"},
 	{Keys: []string{mainKeys.Actions}, Scope: scopeGlobal, Do: (*App).onActions, Short: "M actions", Long: "the server's actions: list, define (n), edit (e), delete (x)"},
 	{Keys: []string{mainKeys.Execs}, Scope: scopeGlobal, Do: (*App).onExecs, Short: "e execs", Long: "running-exec list (t taps the selected row's stdin/stdout/stderr, x kills)"},
 	{Keys: []string{mainKeys.IdleWatchers}, Scope: scopeGlobal, Do: (*App).onIdleWatchers, Short: "I watchers", Long: "armed await-idle watchers (x kills the selected row)"},

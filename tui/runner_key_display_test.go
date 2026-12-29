@@ -51,7 +51,7 @@ func TestRunnerDetailShowsKey(t *testing.T) {
 	r := protocol.RunnerInfo{}
 	r.Key[0] = 0xab
 	r.SetKeyLabel([]byte("gmk"))
-	if d := formatRunnerDetail(r); !strings.Contains(d, "key:           gmk (ab00000000000000") {
+	if d := formatRunnerDetail(r, nil); !strings.Contains(d, "key:           gmk (ab00000000000000") {
 		t.Errorf("enrolled runner detail:\n%s", d)
 	}
 }
@@ -102,23 +102,23 @@ func TestRunnerTableLinkColumnAtItsThreshold(t *testing.T) {
 
 func TestRunnerDetailShowsLink(t *testing.T) {
 	r := protocol.RunnerInfo{Link: protocol.RunnerLink_DialRecord, LinkRecord: 0x3fa9c012}
-	if d := formatRunnerDetail(r); !strings.Contains(d, "link:          dial:3fa9c012") {
+	if d := formatRunnerDetail(r, nil); !strings.Contains(d, "link:          dial:3fa9c012") {
 		t.Errorf("detail:\n%s", d)
 	}
 	r = protocol.RunnerInfo{Link: protocol.RunnerLink_Via}
 	r.LinkVia.Id[0] = 0xab
-	if d := formatRunnerDetail(r); !strings.Contains(d, "link:          via:ab000000 (relay ab000000000000000000000000000000)") {
+	if d := formatRunnerDetail(r, nil); !strings.Contains(d, "link:          via:ab000000 (relay ab000000000000000000000000000000)") {
 		t.Errorf("via detail:\n%s", d)
 	}
 }
 
 func TestRunnerDetailShowsLinkTarget(t *testing.T) {
 	r := protocol.RunnerInfo{Link: protocol.RunnerLink_DialRecord, LinkRecord: 0x3fa9c012}
-	if d := formatRunnerDetail(r); strings.Contains(d, "target:") {
+	if d := formatRunnerDetail(r, nil); strings.Contains(d, "target:") {
 		t.Errorf("detail without a link target shows target:\n%s", d)
 	}
 	r.SetLinkTarget([]byte("wss://agent-1.example.com/ws"))
-	if d := formatRunnerDetail(r); !strings.Contains(d, "target:        wss://agent-1.example.com/ws") {
+	if d := formatRunnerDetail(r, nil); !strings.Contains(d, "target:        wss://agent-1.example.com/ws") {
 		t.Errorf("detail:\n%s", d)
 	}
 }

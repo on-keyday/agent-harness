@@ -27,6 +27,7 @@ export const INTENTS = {
   showInTree: { unit: "tasks", args: "(taskId)" },
   enterReach: { unit: "tasks", args: "(taskId)" },
   showWhatIf: { unit: "tasks", args: "(result)" },
+  showUserTasks: { unit: "tasks", args: "(userId)" },
   // session
   showTerminal: { unit: "session", args: "(taskId)" },
   reattach: { unit: "session", args: "(taskId)" },

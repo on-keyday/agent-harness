@@ -8722,6 +8722,7 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
       // kindLabel is cli.KindLabel, the ls row's kind column: a
       // `session new --oneshot` run reads interactive+oneshot (A-D29).
       let metaText = `${t.id.slice(0, 12)}…  ${t.kindLabel || t.kind}  from=${t.origin || "-"}`;
+      if (t.ownerId) metaText += `  user=${t.owner}`; // the user it belongs to (users spec)
       if (t.createdBy) metaText += `  by=${t.createdBy}`;
       if (t.resumedBy) metaText += `  resumed_by=${t.resumedBy}`;
       // The bound schedule (pillar S), from the snapshot -- which every task
@@ -8944,6 +8945,12 @@ const POLL_INTERVAL_MOBILE_MS = 60000;
         meta.className = "task-id";
         meta.textContent = `credential: ${t.credentialMeta}`;
         sheet.appendChild(meta);
+      }
+      if (t.isUser) {
+        // A user's re-key takes no ttl, so the credential form is not for it:
+        // the user verbs are in the command input below, and in the new page.
+        addAuthorityItems();
+        return;
       }
       addItem("🔑 Credentials", "", () => openCredentials());
       addItem("⟳ Re-key…", "", () => openCredentials({ rekey: t.id }));

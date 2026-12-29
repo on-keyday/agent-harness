@@ -67,7 +67,7 @@ func TestLacksRootRefusalHidesRootsFromAConfinedCaller(t *testing.T) {
 	if v, _ := p.Listing(); v.All() {
 		t.Fatal("setup: the task's principal sees every task")
 	}
-	msg, ok := h.lacksRootRefusal(p, hostSel(t, "cloud-vm"), "/x/repo", "")
+	msg, ok := h.lacksRootRefusal(p, hostSel(t, "cloud-vm"), "/x/repo", placedTask{})
 	if !ok || msg != "runner cloud-vm is connected but does not serve /x/repo" {
 		t.Fatalf("refusal (%v) %q", ok, msg)
 	}

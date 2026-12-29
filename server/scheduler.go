@@ -78,7 +78,7 @@ func (s *Scheduler) Tick() {
 		if task.RunMode != protocol.RunMode_Background || s.start == nil {
 			continue
 		}
-		for _, c := range s.reg.PlacementCandidates(task.RepoPath, task.Selector, task.ID, task.AgentProfile) {
+		for _, c := range s.reg.PlacementCandidates(task.RepoPath, task.Selector, placedOf(task), task.AgentProfile) {
 			if c.Status() != protocol.RunnerStatus_Idle || s.reg.displaced(c.ID) {
 				continue
 			}

@@ -156,11 +156,11 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 		// it), so a script can compare it against a sha without parsing the
 		// "unknown …" prose the text form prints.
 		_, err = fmt.Fprintf(out,
-			"{\"operator\":%t,\"principal_task_id\":%q,\"creator_task_id\":%q,\"capabilities\":%q,\"scope\":%q,\"scope_by_cap\":%s,\"conditions_by_cap\":%s,\"action_overlap\":%s,\"agents_unbound\":%s,\"delegate_caps\":%q,\"delegate_scope\":%q,\"spawn_depth\":%s,\"max_descendants\":%s,\"descendants\":%d,\"spawn_room\":%s,\"server_revision\":%q,\"server_dirty\":%t,\"server_order\":%s,\"principal_kind\":%q,\"surface\":%q,\"credential_expires_at\":%q}\n",
+			"{\"operator\":%t,\"principal_task_id\":%q,\"creator_task_id\":%q,\"capabilities\":%q,\"scope\":%q,\"scope_by_cap\":%s,\"conditions_by_cap\":%s,\"action_overlap\":%s,\"agents_unbound\":%s,\"delegate_caps\":%q,\"delegate_scope\":%q,\"spawn_depth\":%s,\"max_descendants\":%s,\"descendants\":%d,\"spawn_room\":%s,\"server_revision\":%q,\"server_dirty\":%t,\"server_order\":%s,\"principal_kind\":%q,\"surface\":%q,\"credential_expires_at\":%q,\"owner_id\":%q,\"owner\":%q}\n",
 			operator, taskHex, creatorHex, CapsLabel(resp.Capabilities), ScopeLabel(resp.Scope), byCap, condByCap, overlap, unbound,
 			CapsLabel(resp.DelegateCaps), ScopeLabel(resp.DelegateScope),
 			limitJSONText(resp.SpawnDepth), limitJSONText(resp.MaxDescendants), resp.Descendants, limitJSONText(resp.SpawnRoom),
-			string(resp.ServerRevision), resp.ServerDirty(), whoamiServerOrderJSON(resp), whoamiKindWord(resp), resp.Caller.Surface.Word(), whoamiCredentialExpiry(resp))
+			string(resp.ServerRevision), resp.ServerDirty(), whoamiServerOrderJSON(resp), whoamiKindWord(resp), resp.Caller.Surface.Word(), whoamiCredentialExpiry(resp), taskIDHexOrEmpty(resp.Owner.Id[:]), string(resp.OwnerName))
 		return err
 	}
 	caps := "caps=" + CapsLabel(resp.Capabilities)
@@ -199,9 +199,13 @@ func WriteWhoAmIWith(out io.Writer, resp protocol.WhoAmIResponse, conds []protoc
 	if !isZeroTaskID(resp.CreatorTaskId) {
 		by = "  by=" + hex.EncodeToString(resp.CreatorTaskId.Id[:])[:8]
 	}
+	// The user this caller is, or belongs to.
+	if u := WhoAmIUser(resp); u != "" {
+		by += "  user=" + u
+	}
 	// A credential says so, with the time it ends: the one thing about its
-	// authority that is not in the caps and scope.
-	if resp.Caller.Kind == protocol.CallerKind_Credential {
+	// authority that is not in the caps and scope. A user has no such time.
+	if resp.Caller.Kind == protocol.CallerKind_Credential && resp.Owner != resp.PrincipalTaskId {
 		by += "  kind=credential expires=" + whoamiCredentialExpiry(resp)
 	}
 	_, err := fmt.Fprintf(out, "task=%s%s  %s\nserver=%s  commit=%s\n",
@@ -216,6 +220,18 @@ func whoamiCredentialExpiry(resp protocol.WhoAmIResponse) string {
 		return ""
 	}
 	return time.Unix(0, int64(resp.CredentialExpiresAt)).Format(time.RFC3339)
+}
+
+// WhoAmIUser is the name of the user the caller is or belongs to, its id8 when
+// the server sent no name, "" for the operator's side.
+func WhoAmIUser(resp protocol.WhoAmIResponse) string {
+	if isZeroTaskID(resp.Owner) {
+		return ""
+	}
+	if len(resp.OwnerName) > 0 {
+		return taskNameText(resp.OwnerName)
+	}
+	return hex.EncodeToString(resp.Owner.Id[:4])
 }
 
 // whoamiKindWord is the principal's connection kind as its wire name, empty

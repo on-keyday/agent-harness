@@ -45,6 +45,12 @@ test("IA §5.2: stream, held, queued, finished, credential", () => {
   assert.deepEqual(detailModel(T({ status: "Failed", runMode: "background" })).primary, ["resumeDialog"]);
   assert.deepEqual(detailModel(T({ kind: "Credential", status: "Running" })).primary, ["rekey", "credentials"]);
   assert.deepEqual(detailModel(T({ kind: "Credential", status: "Succeeded" })).primary, ["credentials"]);
+  // A user's row: its re-key takes no ttl, so the credential forms are not offered.
+  const user = detailModel(T({ kind: "Credential", isUser: true, status: "Active" }));
+  assert.deepEqual(user.primary, ["users"]);
+  const ids = user.categories.flatMap((c) => c.ids);
+  for (const id of ["credentials", "rekey", "revoke", "cancel"]) assert.ok(!ids.includes(id), id);
+  assert.ok(ids.includes("regrant"));
 });
 
 test("old sheet gates: no assigned resumes without assignedTo, no cancel when ended, revoke only for a live credential", () => {

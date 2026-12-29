@@ -720,6 +720,11 @@ a line in the TUI `d` popup; the WebUI task row. They are edited in the TUI
 `a` picker, the WebUI compose form and re-grant dialog, and with `caps
 set-defaults --spawn-depth / --max-descendants`.
 
+**A task that belongs to a [user](users.md)** never holds a bit that acts on
+the server, the runners or everybody's board topics, and never a `global`
+scope, whoever grants it: `caps set` refuses both. The list of bits is in
+[Users](users.md#what-a-user-may-do).
+
 **Prune is how a place is freed, and it lifts limits too.** Pruning an
 ended task in the middle of a tree removes the parent link its descendants
 are counted through, so they leave every ancestor's count. Grant only what

@@ -233,7 +233,7 @@ func CapDescription(c protocol.Capability) string {
 	case protocol.Capability_RunnerEnroll:
 		return "decide which runner keys may register: runner enroll, runner keys, runner unenroll; " +
 			"make one runner leave (runner kick), and give one no new task (runner drain); NOT implied by runner_admin, and not runner maint / runner update (that is runner_maint). " +
-			"Its scope is the tasks a key may be bound to (runner enroll --bind): an unbound key, and a runner on one, need it global"
+			"Its scope is the tasks a key may be bound to (runner enroll --bind): an unbound key, and a runner on one, need it global. Whose tasks a key takes (runner serves, runner enroll --serves) is the operator's alone"
 	case protocol.Capability_RunnerMaint:
 		return "run a named maintenance operation of a runner's machine (runner maint; runner update is its \"update\"): the command written in the roots file " +
 			"of the runner that can act on that machine. One that restarts ends the live tasks there. Names an operation, never a command. NOT implied by runner_enroll. " +
@@ -298,7 +298,7 @@ func CapDescription(c protocol.Capability) string {
 			"also needs spawn before its task is created, or resume or resume_exact over its bound task. " +
 			"Does not authorize creating, editing, deleting or unbinding schedules"
 	case protocol.Capability_CredentialIssue:
-		return "issue credential tasks: a key pair whose holder connects with the issued task's caps and scope (credential new / rekey); attenuated like spawn, and a credential can never hold this bit. Issuing names no task; re-key reaches only credentials in your own subtree (your descendants) within this bit's scope, and an operator hands someone else's credential over by reparenting it"
+		return "issue credential tasks: a key pair whose holder connects with the issued task's caps and scope (credential new / rekey); attenuated like spawn, and a credential can never hold this bit (a user can). Issuing names no task; re-key reaches only credentials in your own subtree (your descendants) within this bit's scope, and an operator hands someone else's credential over by reparenting it"
 	case protocol.Capability_ActionAdmin:
 		return "define, edit and delete server-defined actions, the named commands an ActionSet-conditioned exec_run or exec_host may run (action new / edit / rm; action ls also admits exec_run and exec_host). No scope; an edit is refused unless you could re-grant every task and schedule whose grant names the action, as caps set would need, and never when your own grant names it"
 	case protocol.Capability_HostLog:

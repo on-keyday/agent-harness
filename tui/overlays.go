@@ -47,6 +47,9 @@ var appOverlays = []overlay{
 	{func(a *App) bool { return a.execsModal.IsOpen() }, (*App).inExecsModal},
 	{func(a *App) bool { return a.actionRunForm.IsOpen() }, (*App).inActionRunForm},
 	{func(a *App) bool { return a.actionsModal.IsOpen() }, (*App).inActionsModal},
+	// Opened from the Runner keys screen too, and drawn over it.
+	{func(a *App) bool { return a.serves.IsOpen() }, (*App).inServes},
+	{func(a *App) bool { return a.users.IsOpen() }, (*App).inUsers},
 	{func(a *App) bool { return a.runnerKeysModal.IsOpen() }, (*App).inRunnerKeysModal},
 	{func(a *App) bool { return a.hostLogModal.IsOpen() }, (*App).inHostLogModal},
 	{func(a *App) bool { return a.maintModal.IsOpen() }, (*App).inMaintModal},
@@ -287,6 +290,15 @@ func (a *App) inRunnerKeysModal(msg tea.KeyMsg) tea.Cmd {
 		m.BeginRemove()
 	case modalKeys.RunnerKeysEnroll:
 		m.OpenEnrollForm()
+	case modalKeys.RunnerKeysServes:
+		if m.cur < len(m.keys) {
+			k := m.keys[m.cur]
+			title := k.Prefix
+			if k.Label != "" {
+				title = k.Label + " (" + k.Prefix + ")"
+			}
+			a.openServes(k.Key, title, k.Serves)
+		}
 	case modalKeys.RunnerKeysDialAdd:
 		m.OpenDialForm()
 	case modalKeys.RunnerKeysDialOnce:
@@ -312,7 +324,7 @@ func (a *App) sendRunnerKeyRequest(r rkRequest) tea.Cmd {
 	case "dial rm":
 		return DoRunnerDialRemove(a.client, r.ref)
 	case "enroll":
-		return DoRunnerEnroll(a.client, r.pubkey, r.label, r.bound)
+		return DoRunnerEnroll(a.client, r.pubkey, r.label, r.bound, nil)
 	case "dial add":
 		return DoRunnerDialAdd(a.client, r.cands, r.ref, r.label, r.viaRecord)
 	case "dial once":

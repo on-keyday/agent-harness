@@ -80,3 +80,15 @@ export function agentOptions(runners, extra) {
   if (extra && !names.includes(extra)) names.push(extra);
   return [{ value: "", label: "(default)" }, ...names.map((n) => ({ value: n, label: n }))];
 }
+
+// servesChoices: the rows of "whose tasks does this runner take" — the operator,
+// the users in the snapshot, and any word in serves neither answers to (a
+// disabled user the snapshot left out), so sending the list back does not drop
+// it unseen. serves holds "operator", names or whole ids.
+export function servesChoices(tasks, serves) {
+  const users = (tasks || []).filter((t) => t.isUser).map((t) => ({ word: t.id, label: t.name, on: serves.includes(t.id) || serves.includes(t.name) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const known = new Set(["operator", ...users.flatMap((u) => [u.word, u.label])]);
+  const rest = serves.filter((w) => !known.has(w)).map((w) => ({ word: w, label: `${w.slice(0, 8)} (一覧に無い)`, on: true }));
+  return [{ word: "operator", label: "operator", on: serves.includes("operator") }, ...users, ...rest];
+}

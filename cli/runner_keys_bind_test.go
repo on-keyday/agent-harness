@@ -69,17 +69,17 @@ func TestFormatRunnerEnrollNewStatuses(t *testing.T) {
 		protocol.RunnerKeyStatus_BindingDiffers: "unenroll it and enroll again",
 		protocol.RunnerKeyStatus_BadBinding:     "at most 16",
 	} {
-		if got := FormatRunnerEnroll(st, k, "", nil); !strings.Contains(got, want) {
+		if got := FormatRunnerEnroll(st, k, "", nil, nil); !strings.Contains(got, want) {
 			t.Errorf("%v: %q lacks %q", st, got, want)
 		}
 	}
-	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_OutOfReach, k, "", []protocol.TaskID{bindID(0xa1)}); !strings.Contains(got, "a --bind task is outside your runner_enroll scope") {
+	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_OutOfReach, k, "", []protocol.TaskID{bindID(0xa1)}, nil); !strings.Contains(got, "a --bind task is outside your runner_enroll scope") {
 		t.Errorf("out_of_reach, bound: %q", got)
 	}
-	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_Ok, k, "vm", []protocol.TaskID{bindID(0xa1)}); got != "enrolled abababababababab label=vm binding=a1a1a1a1" {
+	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_Ok, k, "vm", []protocol.TaskID{bindID(0xa1)}, nil); got != "enrolled abababababababab label=vm binding=a1a1a1a1 serves=operator" {
 		t.Errorf("ok, bound: %q", got)
 	}
-	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_Ok, k, "gmk", nil); got != "enrolled abababababababab label=gmk binding=unbound" {
+	if got := FormatRunnerEnroll(protocol.RunnerKeyStatus_Ok, k, "gmk", nil, nil); got != "enrolled abababababababab label=gmk binding=unbound serves=operator" {
 		t.Errorf("ok, unbound: %q", got)
 	}
 }
@@ -89,12 +89,14 @@ func TestRunnerRowShowsBinding(t *testing.T) {
 	free.SetHostname([]byte("h1"))
 	bound.SetHostname([]byte("h2"))
 	bound.SetBound([]protocol.TaskID{bindID(0xa1)})
+	free.Serves.SetOperator(true)
+	bound.Serves.SetUsers([]protocol.TaskID{bindID(0xb2)})
 	var lr protocol.ListResultBody
 	lr.SetRunners([]protocol.RunnerInfo{free, bound})
 
 	var human bytes.Buffer
 	renderList(&lr, listWanted{}, &human)
-	if !strings.Contains(human.String(), "binding=unbound") || !strings.Contains(human.String(), "binding=a1a1a1a1") {
+	if !strings.Contains(human.String(), "binding=unbound  serves=operator") || !strings.Contains(human.String(), "binding=a1a1a1a1  serves=b2b2b2b2") {
 		t.Fatalf("ls runner rows lack the binding:\n%s", human.String())
 	}
 	var js bytes.Buffer

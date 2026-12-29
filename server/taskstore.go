@@ -214,6 +214,10 @@ type TaskEntry struct {
 	// is applied over Mode (or the root's) and cleared.
 	Layout *LayoutChoice
 
+	// Owner is the user the task belongs to, zero for the operator; a user's own
+	// row names itself. IsUser: this credential task is a user (users.go).
+	Owner  protocol.TaskID
+	IsUser bool
 	// Credential tasks (Kind == TaskKind_Credential; credential_store.go).
 	// CredentialPubKey is the Ed25519 public key a connection must sign with;
 	// the server never holds the private half. ExpiresAt ends the credential
@@ -260,6 +264,10 @@ type TaskStore struct {
 	// datagram. Separate from OnCancel because the transition — the WAL record
 	// and the task_ended event — happened the first time and must not repeat.
 	OnCancelRepeated func(id string)
+	// RunnerServes, when set, reports whether a runner takes an owner's tasks
+	// (Registry.runnerServes); SetParent asks it before a running task changes
+	// owner. Called with mu held.
+	RunnerServes func(runner protocol.RunnerID, owner protocol.TaskID) bool
 
 	// OnHold / OnReadopt are the hold axis's two edges, and they exist because
 	// a held task publishes NOTHING otherwise. Every other non-terminal
@@ -369,17 +377,20 @@ func (s *TaskStore) Create(repo, prompt string, kind protocol.TaskKind, origin p
 // createLocked inserts a task and writes its task_created record. Caller holds
 // s.mu and fires OnCreate after releasing it.
 func (s *TaskStore) createLocked(repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec) string {
-	return s.createLockedID(newTaskID(), repo, prompt, kind, origin, creatorTaskID, boundRunnerID, selector, extraArgs, g, agentProfile, run, nil)
+	owner, _ := s.ownerOfLocked(creatorTaskID)
+	return s.createLockedID(newTaskID(), repo, prompt, kind, origin, creatorTaskID, owner, boundRunnerID, selector, extraArgs, g, agentProfile, run, nil)
 }
 
 // createLockedID is createLocked under a caller-chosen id (a schedule's
 // pre-chosen creation id, S-D22). The caller has checked the id is free.
 // cred is non-nil for a credential task only (CreateCredential): it is
 // created active rather than Queued, and its record carries the key.
-func (s *TaskStore) createLockedID(id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields) string {
+func (s *TaskStore) createLockedID(id, repo, prompt string, kind protocol.TaskKind, origin protocol.Caller, creatorTaskID, owner protocol.TaskID, boundRunnerID string, selector protocol.RunnerSelector, extraArgs []string, g authority.Grant, agentProfile string, run RunSpec, cred *credentialFields) string {
 	now := time.Now()
+	g = boundToOwner(owner, g)
 	s.tasks[id] = &TaskEntry{
 		ID:             id,
+		Owner:          owner,
 		RepoPath:       repo,
 		Prompt:         prompt,
 		Kind:           kind,
@@ -428,6 +439,7 @@ func (s *TaskStore) createLockedID(id, repo, prompt string, kind protocol.TaskKi
 			ExtraArgs:     extraArgs,
 			Capabilities:  uint64(g.Caps),
 			AgentProfile:  agentProfile,
+			Owner:         ownerToWAL(owner),
 		}
 		s.tasks[id].runSpecToWAL(&ev)
 		applyScopeToWAL(g.Scope, &ev)
@@ -694,7 +706,7 @@ func (s *TaskStore) SetCaps(p gate.Permit[gate.Regrant], id string, u GrantUpdat
 // credential's re-key share, so the credential mask (D14) is applied here
 // once. Caller holds s.mu.
 func (s *TaskStore) applyGrantUpdateLocked(e *TaskEntry, u GrantUpdate, by AuthorityWrite) {
-	if e.Kind == protocol.TaskKind_Credential {
+	if e.Kind == protocol.TaskKind_Credential && !e.IsUser {
 		u.To.Caps &^= CredentialMaskedCaps
 		u.To.DelegateCaps &^= CredentialMaskedCaps
 	}
@@ -706,6 +718,7 @@ func (s *TaskStore) applyGrantUpdateLocked(e *TaskEntry, u GrantUpdate, by Autho
 	}
 	e.applyBound(u)
 	e.applyLimits(u)
+	e.boundAuthority()
 	e.stampAuthority(by)
 	s.writeCapsChangedLocked(e)
 }
@@ -736,26 +749,39 @@ func (s *TaskStore) writeParentChangedLocked(e *TaskEntry, by protocol.TaskID) {
 }
 
 // SetParent re-points a task's parent link (running or ended); by is who does it (zero = the
-// operator), recorded with the time beside the link. The store itself only
-// refuses a missing task. Cycle prevention is the HANDLER's job
+// operator), recorded with the time beside the link. The subtree takes the new
+// parent's owner with it (users spec §4.3): ErrOwnerRefused when it may not,
+// ErrMoveUser for a user's own row. Cycle prevention is the HANDLER's job
 // (authority.DescendantsOf) — by the time this runs the request is valid.
 //
 // p is the reparent permit (RequireReparent); without it nothing moves.
-func (s *TaskStore) SetParent(p gate.Permit[gate.Reparent], id string, parent protocol.TaskID, by protocol.TaskID) (TaskEntry, bool) {
+func (s *TaskStore) SetParent(p gate.Permit[gate.Reparent], id string, parent protocol.TaskID, by protocol.TaskID) (TaskEntry, error) {
 	if !p.Covers(id, 0) {
-		return TaskEntry{}, false
+		return TaskEntry{}, ErrNoSuchTask
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	e, ok := s.tasks[id]
 	if !ok {
-		s.mu.Unlock()
-		return TaskEntry{}, false
+		return TaskEntry{}, ErrNoSuchTask
+	}
+	if e.IsUser {
+		return TaskEntry{}, ErrMoveUser
+	}
+	owner, err := s.ownerOfLocked(parent)
+	if err != nil {
+		owner = e.Owner // the new parent was pruned meanwhile: nothing says otherwise
+	}
+	if owner != e.Owner {
+		subtree := s.subtreeLocked(id)
+		if err := checkMoveLocked(subtree, owner, s.RunnerServes); err != nil {
+			return TaskEntry{}, err
+		}
+		s.setOwnerLocked(subtree, owner)
 	}
 	e.CreatorTaskID = parent
 	s.writeParentChangedLocked(e, by)
-	snapshot := *e
-	s.mu.Unlock()
-	return snapshot, true
+	return *e, nil
 }
 
 // Typed errors SwapWithParent returns; the handler maps them to wire-level
@@ -764,6 +790,9 @@ var (
 	ErrSwapNotFound      = errors.New("set_parent: task not found")
 	ErrSwapNoParent      = errors.New("set_parent: task has no parent to swap with")
 	ErrSwapParentMissing = errors.New("set_parent: parent record is gone")
+	// ErrMoveUser: the task, or the parent it would swap with, is a user's own
+	// row, which stays a root.
+	ErrMoveUser = errors.New("set_parent: a user stays at the root of its tasks")
 )
 
 // SwapWithParent inverts id with its current parent A: id takes A's own parent
@@ -793,6 +822,9 @@ func (s *TaskStore) SwapWithParent(op gate.Permit[gate.Reparent], id string, by 
 	p, ok := s.tasks[pHex]
 	if !ok {
 		return TaskEntry{}, TaskEntry{}, ErrSwapParentMissing
+	}
+	if p.IsUser {
+		return TaskEntry{}, TaskEntry{}, ErrMoveUser
 	}
 	tid := taskIDFromHex(id)
 	if tid.Id == ([16]byte{}) {
@@ -975,6 +1007,7 @@ func (s *TaskStore) Resume(by gate.ResumeAuth, rec gate.RecordAuth, id, prompt s
 		}
 		e.applyBound(u)
 		e.applyLimits(u)
+		e.boundAuthority()
 		// One event carries the post-change state of BOTH halves, whichever was
 		// asked for: replay applies what the record says, so writing only the
 		// changed half would leave the other reading as its zero on restart.
@@ -1677,6 +1710,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				BoundRunnerID: ev.BoundRunnerID,
 				Selector:      ev.Selector,
 				ExtraArgs:     ev.ExtraArgs,
+				Owner:         ownerFromWAL(ev.TaskID, ev.Owner),
 			}
 			s.tasks[ev.TaskID].authorityFromWAL(ev)
 			s.tasks[ev.TaskID].DelegateCaps, s.tasks[ev.TaskID].DelegateScope = delegationFromWAL(ev)
@@ -1693,6 +1727,7 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 				t.CredentialPubKey = credentialKeyFromWAL(ev.TaskID, ev.CredentialPubKey)
 				t.ExpiresAt = expiryFromWAL(ev.ExpiresAtNs)
 				t.Name = ev.Name
+				t.IsUser = ev.IsUser
 			}
 			s.order = append(s.order, ev.TaskID)
 		case "task_assigned":
@@ -1886,6 +1921,12 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 					}
 				}
 			}
+		case "task_owner_changed":
+			// An absent owner on this event is the operator, as an absent
+			// parent on task_parent_changed is the root.
+			if t, ok := s.tasks[ev.TaskID]; ok {
+				t.Owner = ownerFromWAL(ev.TaskID, ev.Owner)
+			}
 		case "task_restored":
 			// Nothing to apply: the entry is rebuilt by the events this
 			// record protects from the prune above it.
@@ -1968,7 +2009,10 @@ func (s *TaskStore) PruneByIDs(allowed map[string]bool, ids []string) (removed, 
 		case protocol.TaskStatus_Succeeded, protocol.TaskStatus_Failed, protocol.TaskStatus_Cancelled:
 			terminal = true
 		}
-		if !terminal {
+		// A user's row stays while a task names it as owner: those tasks would
+		// belong to nobody who exists (users spec §4.4).
+		// Only the operator (allowed == nil) forgets one.
+		if !terminal || (t.IsUser && (allowed != nil || s.ownsOtherLocked(id))) {
 			skippedActive++
 			continue
 		}
@@ -2030,7 +2074,8 @@ func (s *TaskStore) PruneTerminal(allowed map[string]bool, cutoff time.Time) int
 		case protocol.TaskStatus_Succeeded, protocol.TaskStatus_Failed, protocol.TaskStatus_Cancelled:
 			terminal = true
 		}
-		if terminal && t.EndedAt != nil && t.EndedAt.Before(cutoff) {
+		// Never a user's row: only `user rm` forgets one.
+		if terminal && !t.IsUser && t.EndedAt != nil && t.EndedAt.Before(cutoff) {
 			pruned = append(pruned, id)
 			delete(s.tasks, id)
 			continue
@@ -2241,7 +2286,7 @@ func (s *TaskStore) BackgroundDeadlines(now int64) (due []DeadlineHit, next int6
 			continue
 		}
 		if e.Kind == protocol.TaskKind_Credential {
-			if e.Status == protocol.TaskStatus_Active {
+			if e.Status == protocol.TaskStatus_Active && !e.IsUser { // a user has no expiry
 				// At least 1, so a zero expiry (which CredentialLive already
 				// reads as expired) is due at once rather than "none".
 				consider(id, max(expiryToWAL(e.ExpiresAt), 1), protocol.EndReason_Expired, 0)

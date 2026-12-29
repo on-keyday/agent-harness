@@ -92,7 +92,7 @@ func TestOpenOfARemovedAgentNamesIt(t *testing.T) {
 func TestProfileUnavailableTextBounds(t *testing.T) {
 	h := newTestHandler(t)
 	cloudVM(h)
-	cands := h.Registry.Candidates("/cloud/agent-repo", protocol.RunnerSelector{}, "")
+	cands := h.Registry.Candidates("/cloud/agent-repo", protocol.RunnerSelector{}, placedTask{})
 	if got := profileUnavailableText(operatorRunnerView(h), "x", "/cloud/agent-repo", cands); !strings.HasSuffix(got, "(they offer: claude)") {
 		t.Fatalf("operator: %q", got)
 	}

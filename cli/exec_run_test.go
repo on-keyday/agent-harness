@@ -226,7 +226,7 @@ func TestTaskExecRunPlace(t *testing.T) {
 		if got := TaskExecRunPlace(ti); got != want {
 			t.Errorf("place %d: %q, want %q", p, got, want)
 		}
-		if line := taskLine(*ti, nil, 0, nil); !strings.Contains(line, "  exec_run="+want) {
+		if line := taskLine(*ti, nil, 0, nil, nil); !strings.Contains(line, "  exec_run="+want) {
 			t.Errorf("place %d: ls row lacks exec_run=%s: %s", p, want, line)
 		}
 		if j := newTaskJSON(ti, nil); j.ExecRunPlace != want {
@@ -239,14 +239,14 @@ func TestTaskExecRunPlace(t *testing.T) {
 	if got := TaskExecRunPlace(held); got != "" {
 		t.Errorf("a withheld place reads %q, want none", got)
 	}
-	if line := taskLine(*held, nil, 0, nil); strings.Contains(line, "exec_run=") {
+	if line := taskLine(*held, nil, 0, nil, nil); strings.Contains(line, "exec_run=") {
 		t.Errorf("a withheld place is on the ls row: %s", line)
 	}
 	never := &protocol.TaskInfo{}
 	if got := TaskExecRunPlace(never); got != "" {
 		t.Errorf("a task that has started no run: %q, want nothing", got)
 	}
-	if line := taskLine(*never, nil, 0, nil); strings.Contains(line, "exec_run=") {
+	if line := taskLine(*never, nil, 0, nil, nil); strings.Contains(line, "exec_run=") {
 		t.Errorf("a task that has started no run prints a place: %s", line)
 	}
 	// A report without a start time (the report precedes TaskStarted) is shown.

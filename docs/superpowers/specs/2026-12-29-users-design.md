@@ -2,7 +2,8 @@
 
 Date: 2026-12-29. Line references are to `main` at `69c2b8ce`.
 
-Status: DRAFT, for the operator's review. No code yet.
+Status: stage 1 (§8) implemented 2026-12-29. Stage 2 is not started. Where the
+code differs from the text below, §12 says so.
 
 Takes up `docs/backlog.md`, "Multi-tenancy: agent clusters that do not
 interfere", in a narrower form: the unit of separation is a person.
@@ -295,3 +296,37 @@ The formats for both stages are defined in stage 1's schema change, so that
 6. **No users.** The existing suite passes with its expectations unchanged.
 7. **Live.** A dummy harness with two users and a runner each, driven through
    the CLI, the TUI and the WebUI.
+
+## 12. Amendment 2026-12-29: stage 1 as built
+
+Where this differs from the sections above, this is what the code does.
+
+- **§4.1: no `no_expiry` field.** `is_user` says it: a user has no expiry, and
+  a zero expiry on any other credential still reads as expired.
+- **§4.1: no `user_add` request.** Adding, re-keying and disabling a user are
+  the credential issue, re-key and cancel requests with a user mark; removing
+  one is a prune of its id. The one new request kind is `runner_serves`.
+- **§4.2: a `global` scope is refused for every task with an owner**, the
+  operator's own grant included, not only for the user's row.
+- **§4.4: the schedule outcome is `skipped_owner_disabled`**, like the other
+  `skipped_*` ones.
+- **§4.4: a queued task of a disabled user still starts.** It was started
+  before the disable, as a running one was. `--cancel-tasks` cancels both.
+- **§4.4: a user cannot end, re-key, rename or prune its own row.** U4 reserves
+  that to the operator, and `subtree` contains the row itself.
+- **§5: an existence leak closed.** `agent retained` on another task's direct
+  topic told an owned task whether the topic existed. It answers `not_found`
+  unless the caller's own tasks wrote there.
+- **§7: the add forms of the TUI and the WebUI have no capability fields.** A
+  user starts with everything §4.2 allows and is narrowed with the re-grant
+  screen. The CLI's `user add` takes `--caps`.
+- **§7: the Users and Serves screens are on the new WebUI page only.** The old
+  page shows `user=` and `serves=` in its rows and takes the verbs on its
+  command line.
+- **§7: the TUI task row** shows the owner before the About text, not in a
+  column of its own.
+- **§8: stage 2's formats are not in stage 1's schema.** They are fields of
+  other records (issues, workspaces, retained topics), so defining them early
+  would only have fixed them before their design was tried.
+- **Non-goals: OIDC** was asked for on 2026-12-29 as an optional login. It gets
+  a design of its own; nothing here depends on it.

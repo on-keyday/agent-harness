@@ -32,6 +32,7 @@ export const VIEWS = {
   issuestats:  { title: "Issue 統計",  icon: "📈", owner: "manage", back: "issues" },
   workspaces:  { title: "Workspaces",  icon: "🗂", owner: "manage" },
   credentials: { title: "Credentials", icon: "🔑", owner: "manage" },
+  users:       { title: "Users",       icon: "👥", owner: "manage" },
   actions:     { title: "Actions",     icon: "⚙",  owner: "manage" },
   runners:     { title: "Runners",     icon: "🖥",  owner: "manage" },
   perms:       { title: "権限",        icon: "🛡",  owner: "manage" },
@@ -45,7 +46,7 @@ export const VIEWS = {
 };
 
 // The groups both the wide nav and the hub show (IA §6.1, §9).
-const MANAGE = ["schedules", "issues", "workspaces", "credentials", "actions", "runners", "perms"];
+const MANAGE = ["schedules", "issues", "workspaces", "credentials", "users", "actions", "runners", "perms"];
 const DATA = ["files", "git", "conns", "machines"];
 
 // Narrow screens: a bottom nav of five (IA N1, U3 = B, DECIDED). The terminal

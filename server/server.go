@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -414,7 +415,18 @@ func New(cfg Config) *Server {
 			for i := range req.TaskIds {
 				ids = append(ids, hex.EncodeToString(req.TaskIds[i].Id[:]))
 			}
-			return s.tasks.PruneByIDs(allowed, ids)
+			// A user who still owns a schedule keeps its row, as one who owns a
+			// task does (PruneByIDs): the schedule would name nobody.
+			kept := 0
+			ids = slices.DeleteFunc(ids, func(id string) bool {
+				keep := s.tasks.IsUser(id) && s.ownsSchedule(id)
+				if keep {
+					kept++
+				}
+				return keep
+			})
+			removed, skippedActive, skippedMissing = s.tasks.PruneByIDs(allowed, ids)
+			return removed, skippedActive + kept, skippedMissing
 		},
 		// The undo half of PruneFn. It re-reads the WAL from disk each time
 		// rather than holding the events in memory: a restore is rare, the
@@ -811,6 +823,14 @@ func New(cfg Config) *Server {
 	}
 	s.runnerHandler.AuthOf = s.authOf
 	s.runnerHandler.BindingOf = s.runnerKeyBinding
+	s.registry.ServesOf = func(key ed25519.PublicKey) servedOwners {
+		if s.cfg.RunnerKeys == nil {
+			return servedOwners{}
+		}
+		rec, _ := s.cfg.RunnerKeys.Lookup(key)
+		return rec.Serves
+	}
+	s.tasks.RunnerServes = s.registry.runnerServes
 	s.runnerHandler.KickConn = s.kickConn
 	s.taskHandler.KickConn = s.kickConn
 	s.runnerHandler.OnConnIdentified = func(cid objproto.ConnectionID) {
@@ -876,6 +896,9 @@ func New(cfg Config) *Server {
 			s.dropStaleCredentialConns(id)
 			if !revived {
 				s.revokeDataPlaneForTask(id)
+			}
+			if t.IsUser {
+				s.userEnded(id)
 			}
 		}
 	}

@@ -336,15 +336,16 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 	prompt := issuePrompt(shown, *snap.Decision, spec.Cond)
 	var actErr error
 	offered := true
+	placed := s.tasks.placing(taskID, in.Decider)
 	if s.taskHandler != nil {
-		offered, _ = s.taskHandler.profileOffered(repo, in.Selector, taskID, agent)
+		offered, _ = s.taskHandler.profileOffered(repo, in.Selector, placed, agent)
 	}
 	if !offered {
 		// As `session new --agent` in the background: a name no candidate runner
 		// advertises is refused now rather than left queued until the queue
 		// timeout. No candidate at all still queues, as it does there.
 		actErr = &issueProfileError{profile: agent, repo: repo}
-	} else if msg, ok := s.pinnedDrained(repo, in.Selector, taskID, agent, kind); ok {
+	} else if msg, ok := s.pinnedDrained(repo, in.Selector, placed, agent, kind); ok {
 		actErr = &runnerDrainingError{msg}
 	} else if resuming {
 		// The grant replaces the task's authority: what the decider grants,
@@ -360,7 +361,7 @@ func (s *Server) decideIssue(id string, in IssueDecideInput) (string, protocol.I
 		}
 	} else {
 		actErr = s.tasks.CreateWithinLimitsID(in.Permit, taskID, repo, prompt,
-			kind, protocol.CallerOf(protocol.CallerKind_Issue), in.Decider, in.Selector, args, agent, spec)
+			kind, protocol.CallerOf(protocol.CallerKind_Issue), in.Decider, nil, in.Selector, args, agent, spec)
 	}
 
 	// The outcome. Events may have closed the issue already (a task that ends

@@ -75,6 +75,7 @@ export async function run(actionId, t, extra = {}) {
     }
     case "schedule": return quiet(invoke("openSchedules", { id: t.scheduleId }));
     case "issue": return quiet(invoke("openIssues", { id: t.issueId }));
+    case "users": return quiet(invoke("navigate", "users"));
     case "credentials": return quiet(invoke("openCredentials"));
     case "rekey": return quiet(invoke("openCredentials", { rekey: t.id }));
     case "revoke": return quiet(invoke("revokeCredential", t.id));

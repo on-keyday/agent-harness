@@ -226,6 +226,8 @@ func TestWALEventJSONRoundTripCopiesEveryField(t *testing.T) {
 		RunnerKey:                   "0202020202020202020202020202020202020202020202020202020202020202",
 		RunnerHostname:              "box",
 		RunnerIsolated:              true,
+		Owner:                       "03030303030303030303030303030303",
+		IsUser:                      true,
 		Ts:                          1234567890,
 		Selector:                    sel,
 	}

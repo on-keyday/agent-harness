@@ -54,14 +54,14 @@ func TestPickerShowsCurrentDescendantsAndLevel(t *testing.T) {
 func TestTaskDetailShowsLevel(t *testing.T) {
 	task := levelTask(3, 2, 0)
 	l := cli.TaskLevel{N: 2}
-	if got := formatTaskDetail(task, nil, &l); !strings.Contains(got, "level:         2") {
+	if got := formatTaskDetail(task, nil, &l, nil); !strings.Contains(got, "level:         2") {
 		t.Errorf("no level line:\n%s", got)
 	}
 	l = cli.TaskLevel{N: 2, AtLeast: true}
-	if got := formatTaskDetail(task, nil, &l); !strings.Contains(got, "level:         2+") {
+	if got := formatTaskDetail(task, nil, &l, nil); !strings.Contains(got, "level:         2+") {
 		t.Errorf("no 2+ line:\n%s", got)
 	}
-	if got := formatTaskDetail(task, nil, nil); strings.Contains(got, "level:") {
+	if got := formatTaskDetail(task, nil, nil, nil); strings.Contains(got, "level:") {
 		t.Errorf("level line printed with no level:\n%s", got)
 	}
 }

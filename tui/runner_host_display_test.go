@@ -106,13 +106,13 @@ func TestRunnerTableServerRow(t *testing.T) {
 
 // The runner detail carries the reading, stale said in words.
 func TestRunnerDetailShowsMachine(t *testing.T) {
-	d := formatRunnerDetail(runnerWithHost(1, 9000, 120_000))
+	d := formatRunnerDetail(runnerWithHost(1, 9000, 120_000), nil)
 	for _, want := range []string{"machine:       read 2m0s ago -- STALE", "load:          9.00 0.00 0.00", "HIGH", "memory:        "} {
 		if !strings.Contains(d, want) {
 			t.Errorf("detail lacks %q:\n%s", want, d)
 		}
 	}
-	if d := formatRunnerDetail(protocol.RunnerInfo{}); !strings.Contains(d, "machine:       unreported") {
+	if d := formatRunnerDetail(protocol.RunnerInfo{}, nil); !strings.Contains(d, "machine:       unreported") {
 		t.Errorf("no reading must say unreported:\n%s", d)
 	}
 }

@@ -28,6 +28,13 @@ export function principalText(p) {
   return p && p.kind === "credential" ? `credential ${p.taskId.slice(0, 8)}` : "operator";
 }
 
+// userNameOf: the user's name when the login is a user's, which its own row in
+// the snapshot says; "" otherwise.
+export function userNameOf(p, tasks) {
+  const me = p && p.kind === "credential" && (tasks || []).find((t) => t.id === p.taskId);
+  return me && me.isUser ? me.name : "";
+}
+
 // createConnection: bridge is a facade with connect / onConnectionChange /
 // reconnectNow / setPageVisible / probeConnection / setLowBandwidth / principal; storage
 // is a getItem/setItem pair (prefs.storageFor). write defaults to the store.

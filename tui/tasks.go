@@ -17,6 +17,8 @@ import (
 
 type TasksModel struct {
 	table table.Model
+	// userNames are the users of the rows SetRows was given, before any filter.
+	userNames cli.UserNames
 	// baseCols is the natural sizing; see RunnersModel.baseCols.
 	baseCols []table.Column
 	focused  bool
@@ -67,6 +69,10 @@ type TasksModel struct {
 	// given, which Rows answers from: the pickers choose among tasks, not among
 	// what the table happens to show. descendants is each parent's count.
 	parentsOnly bool
+	// userOn narrows the table to userOwner's tasks (`%`), named userName.
+	userOn      bool
+	userOwner   protocol.TaskID
+	userName    string
 	unfiltered  []protocol.TaskInfo
 	descendants map[string]int
 }
@@ -74,6 +80,13 @@ type TasksModel struct {
 // SetParentsOnly turns the parents filter on or off; the next SetRows applies
 // it.
 func (m *TasksModel) SetParentsOnly(on bool) { m.parentsOnly = on }
+
+// SetUserFilter takes effect at the next SetRows; UserFilter reads it.
+func (m *TasksModel) SetUserFilter(on bool, owner protocol.TaskID, name string) {
+	m.userOn, m.userOwner, m.userName = on, owner, name
+}
+
+func (m *TasksModel) UserFilter() (bool, protocol.TaskID) { return m.userOn, m.userOwner }
 
 // ParentsOnly reports whether the parents filter is on.
 func (m *TasksModel) ParentsOnly() bool { return m.parentsOnly }
@@ -367,14 +380,23 @@ func (m *TasksModel) swapColumnsAndRebuild(cols []table.Column) {
 // rebuild alone — the order does not change, only how many columns there are.
 func (m *TasksModel) SetRows(ts []protocol.TaskInfo, runners []protocol.RunnerInfo) {
 	m.unfiltered, m.descendants = nil, nil
+	m.userNames = cli.UserNamesIn(ts)
 	parentsNote := ""
-	if m.parentsOnly {
+	if m.userOn {
 		m.unfiltered = ts
+		ts = cli.TasksOwnedBy(ts, m.userOwner)
+		parentsNote = fmt.Sprintf("── %s's only: %d of %d tasks (%s: the next user's) ──", m.userName, len(ts), len(m.unfiltered), mainKeys.UserFilter)
+	}
+	if m.parentsOnly {
+		owned := ts
+		if !m.userOn {
+			m.unfiltered = ts
+		}
 		var roots []protocol.TaskInfo
 		roots, m.descendants = cli.ParentRootTasks(ts)
-		parentsNote = fmt.Sprintf("── parents only: %d of %d tasks (%s: every task) ──", len(roots), len(ts), mainKeys.Parents)
+		parentsNote = fmt.Sprintf("── parents only: %d of %d tasks (%s: every task) ──", len(roots), len(ts), mainKeys.Parents) + parentsNote
 		if ts = roots; m.tree {
-			ts = cli.ParentTreeTasks(m.unfiltered)
+			ts = cli.ParentTreeTasks(owned)
 		}
 	}
 	// One ordering decision, applied to the row cells AND to the parallel
@@ -557,7 +579,7 @@ func (m *TasksModel) rebuild() {
 		}
 		row = append(row,
 			truncateLeft(string(t.RepoPath), m.repoCellWidth()),
-			m.descendantsMark(idHex)+aboutCell(t),
+			m.descendantsMark(idHex)+m.ownerMark(t)+aboutCell(t),
 		)
 		if m.isHeader(i) {
 			// Every cell blank but a marker the view swaps for the header
@@ -576,6 +598,16 @@ func (m *TasksModel) rebuild() {
 	// setTableRows, not table.SetRows: it carries the negative-cursor lift that
 	// keeps this table from rendering one row short. See its doc comment.
 	setTableRows(&m.table, rows)
+}
+
+// ownerMark is "alice: " before a user's task's About text, as ls prints
+// user=. The operator's tasks belong to nobody, and a user's own row already
+// says its name.
+func (m *TasksModel) ownerMark(t protocol.TaskInfo) string {
+	if t.Owner == (protocol.TaskID{}) || t.IsUser() {
+		return ""
+	}
+	return m.userNames.Label(t.Owner) + ": "
 }
 
 // descendantsMark is "+n " before a parent's About text while the parents
@@ -674,7 +706,7 @@ func (m *TasksModel) repoCellWidth() int {
 // that need the full snapshot (the authority picker's id checklist). Under the
 // parents filter it is every task all the same, in the order SetRows got them.
 func (m *TasksModel) Rows() []protocol.TaskInfo {
-	if m.parentsOnly {
+	if m.parentsOnly || m.userOn {
 		return append([]protocol.TaskInfo(nil), m.unfiltered...)
 	}
 	out := make([]protocol.TaskInfo, 0, len(m.rowTasks))

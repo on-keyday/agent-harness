@@ -109,10 +109,11 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 	if !req.ConditionsPresent() {
 		wc = nil
 	}
-	if st, msg := h.checkBackgroundRun(kind, profile, wc, b.prompt, b.repo, req.Selector, b.resumeHex, b.view); st != protocol.OpenInteractiveStatus_Ok {
+	placed := h.Tasks.placing(b.resumeHex, b.creator)
+	if st, msg := h.checkBackgroundRun(kind, profile, wc, b.prompt, b.repo, req.Selector, placed, b.view); st != protocol.OpenInteractiveStatus_Ok {
 		return refuse(st, msg)
 	}
-	if msg, ok := h.pinnedDrainRefusal(b.view, b.repo, req.Selector, b.resumeHex, profile, kind); ok {
+	if msg, ok := h.pinnedDrainRefusal(b.view, b.repo, req.Selector, placed, profile, kind); ok {
 		return refuse(protocol.OpenInteractiveStatus_RunnerDraining, msg)
 	}
 
@@ -173,10 +174,10 @@ func (h *TaskHandler) openBackground(b backgroundOpen) protocol.OpenInteractiveR
 // registry once, for the candidate set; a schedule's own "a candidate must
 // exist now" is its caller's check.
 //
-// taskID is the task being run when it exists already (a resume), else "":
+// t is the task being run, with the id "" when it does not exist yet:
 // Candidates' binding rule (bound enrollment, C2). rv is the caller's: it
 // decides what a refused agent's message may list.
-func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string, wc *protocol.BackgroundConditions, prompt, repo string, sel protocol.RunnerSelector, taskID string, rv gate.RunnerView) (protocol.OpenInteractiveStatus, string) {
+func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string, wc *protocol.BackgroundConditions, prompt, repo string, sel protocol.RunnerSelector, t placedTask, rv gate.RunnerView) (protocol.OpenInteractiveStatus, string) {
 	if profile == "" {
 		return protocol.OpenInteractiveStatus_ProfileRequired, "a background open must name its agent"
 	}
@@ -192,7 +193,7 @@ func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string,
 	case condBadTurnEnd:
 		return protocol.OpenInteractiveStatus_TurnEndUnsupported, msg
 	}
-	if ok, cands := h.profileOffered(repo, sel, taskID, profile); !ok {
+	if ok, cands := h.profileOffered(repo, sel, t, profile); !ok {
 		return protocol.OpenInteractiveStatus_ProfileUnavailable, profileUnavailableText(rv, profile, repo, cands)
 	}
 	return protocol.OpenInteractiveStatus_Ok, ""
@@ -204,11 +205,11 @@ func (h *TaskHandler) checkBackgroundRun(kind protocol.TaskKind, profile string,
 // and waits for one (no_candidate), as any background run does. A background
 // open, a schedule and an issue decision check the same way. Also returned: the
 // runners it looked at.
-func (h *TaskHandler) profileOffered(repo string, sel protocol.RunnerSelector, taskID, profile string) (bool, []RunnerEntry) {
+func (h *TaskHandler) profileOffered(repo string, sel protocol.RunnerSelector, t placedTask, profile string) (bool, []RunnerEntry) {
 	if h.Registry == nil {
 		return true, nil
 	}
-	cands := append(h.Registry.Candidates(repo, sel, taskID), h.Registry.DrainedCandidates(repo, sel, taskID, "")...)
+	cands := append(h.Registry.Candidates(repo, sel, t), h.Registry.DrainedCandidates(repo, sel, t, "")...)
 	return len(cands) == 0 || advertised(cands, profile), cands
 }
 
@@ -285,10 +286,10 @@ func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.Wa
 	if rv.None() || t.Status != protocol.TaskStatus_Queued || t.RunMode != protocol.RunMode_Background || h.Registry == nil {
 		return protocol.WaitReason_None
 	}
-	cands := h.Registry.Candidates(t.RepoPath, t.Selector, t.ID)
-	every := append(slices.Clone(cands), h.Registry.DrainedCandidates(t.RepoPath, t.Selector, t.ID, "")...)
+	cands := h.Registry.Candidates(t.RepoPath, t.Selector, placedOf(t))
+	every := append(slices.Clone(cands), h.Registry.DrainedCandidates(t.RepoPath, t.Selector, placedOf(t), "")...)
 	if len(every) == 0 {
-		if picked := h.runnersLackingRoot(t.Selector, t.ID); len(picked) > 0 {
+		if picked := h.runnersLackingRoot(t.Selector, placedOf(t)); len(picked) > 0 {
 			if !showsEach(rv, picked) {
 				return protocol.WaitReason_None
 			}
@@ -309,7 +310,7 @@ func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.Wa
 		}
 	}
 	if len(matching) == 0 {
-		drained := runsKind(h.Registry.DrainedCandidates(t.RepoPath, t.Selector, t.ID, t.AgentProfile), t.Kind == protocol.TaskKind_Oneshot)
+		drained := runsKind(h.Registry.DrainedCandidates(t.RepoPath, t.Selector, placedOf(t), t.AgentProfile), t.Kind == protocol.TaskKind_Oneshot)
 		if len(drained) > 0 {
 			if !showsEach(rv, drained) {
 				return protocol.WaitReason_None
@@ -330,16 +331,16 @@ func (h *TaskHandler) waitReasonFor(rv gate.RunnerView, t TaskEntry) protocol.Wa
 }
 
 // runnersLackingRoot is, for a selector that names runners, the connected
-// runners it picks that would take taskID, regardless of their roots. Asked
+// runners it picks that would take t, regardless of their roots. Asked
 // only once Candidates found none for the repo, so a non-empty answer means
 // every runner the caller pointed at lacks it as a root (G9: a root must BE
 // the repo). Nil for the any selector: there no runner was named, and "no
 // connected runner serves the repo" already says everything.
-func (h *TaskHandler) runnersLackingRoot(sel protocol.RunnerSelector, taskID string) []RunnerEntry {
+func (h *TaskHandler) runnersLackingRoot(sel protocol.RunnerSelector, t placedTask) []RunnerEntry {
 	if sel.Kind == protocol.RunnerSelectorKind_Any {
 		return nil
 	}
-	return h.Registry.Selected(sel, taskID)
+	return h.Registry.Selected(sel, t)
 }
 
 // setWaitReason writes a listing row's wait reason and, with lacks_root, the

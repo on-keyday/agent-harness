@@ -426,6 +426,7 @@ const schedulesFixtureV1 = `{
         "max_descendants": {"limited": true, "value": 7}
       },
       "creator": "45454545454545454545454545454545",
+      "owner": "56565656565656565656565656565656",
       "created_at": "2026-11-15T09:30:00Z",
       "edited_at": "2026-11-15T09:31:00Z",
       "edited_by": "operator",
@@ -507,7 +508,7 @@ func TestScheduleFileFixtureV1(t *testing.T) {
 					Cond: &authority.Condition{Kind: protocol.ConditionKind_ActionSet, Actions: [][16]byte{{10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10}}}}}},
 			SpawnDepth: authority.LimitOf(3), MaxDescendants: authority.LimitOf(7),
 		},
-		Creator: cid("45"), CreatedAt: base, EditedAt: base.Add(time.Minute), EditedBy: "operator", EditedByCaller: protocol.OperatorOn(protocol.ClientSurface_Tui), NextAt: base.Add(2 * time.Minute),
+		Creator: cid("45"), Owner: taskIDFromHex(cid("56")), CreatedAt: base, EditedAt: base.Add(time.Minute), EditedBy: "operator", EditedByCaller: protocol.OperatorOn(protocol.ClientSurface_Tui), NextAt: base.Add(2 * time.Minute),
 		History: []HistoryEntry{{
 			Outcome: protocol.ScheduleOutcome_ResumedBy, DueAt: base, At: base.Add(time.Second), ExpectRun: 4,
 			TaskID: cid("ab"), QueuedAt: base.Add(2 * time.Second), StartedAt: base.Add(3 * time.Second),

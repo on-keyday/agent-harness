@@ -28,6 +28,9 @@ type RunnerKeyRecord struct {
 	// nil = unbound, which is every key enrolled before the binding existed.
 	// Fixed at enroll: changing it is unenroll + enroll.
 	Bound []protocol.TaskID
+	// Serves is whose tasks the runners on this key take (users U9). Unlike
+	// Bound it can be changed (SetServes).
+	Serves servedOwners
 }
 
 type runnerKeyJSON struct {
@@ -36,6 +39,13 @@ type runnerKeyJSON struct {
 	EnrolledAt time.Time `json:"enrolled_at"`
 	EnrolledBy string    `json:"enrolled_by"`
 	BoundTasks []string  `json:"bound_tasks,omitempty"` // 32-hex task ids
+	// Serves absent = the operator only: every key from before users.
+	Serves *runnerServesJSON `json:"serves,omitempty"`
+}
+
+type runnerServesJSON struct {
+	Operator bool     `json:"operator"`
+	Users    []string `json:"users,omitempty"` // 32-hex ids of users' rows
 }
 
 // maxBoundTasks is RunnerEnrollRequest.bound's limit.
@@ -118,6 +128,18 @@ func LoadRunnerKeyStore(path string, initial []RunnerKeyRecord) (*RunnerKeyStore
 					return nil, fmt.Errorf("runner keys %s: key %q is not a hex Ed25519 public key", path, r.Key)
 				}
 				rec := RunnerKeyRecord{Key: k, Label: r.Label, EnrolledAt: r.EnrolledAt, EnrolledBy: r.EnrolledBy}
+				if r.Serves != nil {
+					rec.Serves = servedOwners{notOperator: !r.Serves.Operator}
+					for _, u := range r.Serves.Users {
+						raw, err := hex.DecodeString(u)
+						if err != nil || len(raw) != 16 {
+							return nil, fmt.Errorf("runner keys %s: key %q: served user %q is not a 32-hex id", path, r.Key, u)
+						}
+						var id protocol.TaskID
+						copy(id.Id[:], raw)
+						rec.Serves.users = append(rec.Serves.users, id)
+					}
+				}
 				for _, b := range r.BoundTasks {
 					raw, err := hex.DecodeString(b)
 					if err != nil || len(raw) != 16 {
@@ -178,6 +200,25 @@ func (st *RunnerKeyStore) Enroll(rec RunnerKeyRecord) (added bool, err error) {
 	}
 	st.keys[id] = rec
 	return true, st.saveLocked()
+}
+
+// SetServes writes whose tasks the runners on pub take.
+func (st *RunnerKeyStore) SetServes(pub ed25519.PublicKey, v servedOwners) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	id := hex.EncodeToString(pub)
+	cur, ok := st.keys[id]
+	if !ok {
+		return ErrKeyNotFound
+	}
+	before := cur
+	cur.Serves = v
+	st.keys[id] = cur
+	if err := st.saveLocked(); err != nil {
+		st.keys[id] = before
+		return err
+	}
+	return nil
 }
 
 // Resolve finds the one enrolled key whose hex starts with prefixHex.
@@ -251,6 +292,14 @@ func (st *RunnerKeyStore) saveLocked() error {
 		row := runnerKeyJSON{Key: id, Label: r.Label, EnrolledAt: r.EnrolledAt, EnrolledBy: r.EnrolledBy}
 		for _, b := range r.Bound {
 			row.BoundTasks = append(row.BoundTasks, hex.EncodeToString(b.Id[:]))
+		}
+		// Written only when it differs from what an absent one means, so a
+		// server without users keeps the file it had.
+		if r.Serves.notOperator || len(r.Serves.users) > 0 {
+			row.Serves = &runnerServesJSON{Operator: !r.Serves.notOperator}
+			for _, u := range r.Serves.users {
+				row.Serves.Users = append(row.Serves.Users, hex.EncodeToString(u.Id[:]))
+			}
 		}
 		rows = append(rows, row)
 	}

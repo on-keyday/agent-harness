@@ -30,6 +30,23 @@ so: skipping the walk is itself a datum about when the trigger fails to fire.
 
 ## Entries
 
+### 2026-12-29 — users, stage 1: `user {add,ls,rekey,disable,rm}`, `runner serves`, an owner on tasks and schedules
+
+done:    1, 2 (`--out` with `--pubkey`), 4 (`&`, `%`, `U`; `s` in Runner keys), 5 (the serves checklist), 6 (new
+         page: Users, the user filter, Serves…), 7, 8, 11, 12 (`owner_id`, `owner`, `is_user`, `serves`), 13, 14, 15
+         (`runner_enroll`, `credential_issue`), 16 (a prefix of About, no column), 17, 18, 20, 21 (a user's row
+         offers its own actions, not a credential's), 23, 24 (every way to start or place a task: open, resume,
+         queued, schedule, issue, reparent), 25 (no `--serves` keeps nothing: it means the operator), 27, 28
+         (old records read as the operator's), 29, 31, 32 (`cli.ServesLabel`, `UserNames`), 33, 34a (checklists,
+         not text), 35 (users.md new), 36 (the skill's trust model), 37, 39.
+omitted: 6 (the old page has no Users or Serves screen, whose replacement is in progress; its rows and command
+         line have both), 18a (`serves` is in the runner detail; the table is over-subscribed), 19 (the
+         pickers show id, repo and prompt), caps fields on the TUI and WebUI add forms (re-grant narrows).
+n/a:     the rest (no session default, live screen or agent launch change).
+missed:  1, found on a dummy harness: `runner enroll --serves NAME` was refused because the verb did not declare
+         that it sends a listing, and `runner keys` and `schedule ls` printed ids where names belong. No unit
+         test ran a verb through its declaration; `TestVerbsThatNameUsersDeclareTheListing` does.
+
 ### 2026-12-29 — the WebUI, then the CLI and the TUI, reach a server by host name (`wss://host/path`)
 
 done:    1 (help of `--server-cid`, global and on the agent verbs), 24 (flag, env, workspace: one reader,

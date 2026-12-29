@@ -25,6 +25,7 @@ export function TaskRowBody({ r, compact = false }) {
     </div>`}
     <div class="kit-taskrow-line kit-taskrow-line3">
       <span>${r.id8}</span><span>${r.kind}</span><span>from=${r.origin}</span>
+      ${r.owner ? html`<span>user=${r.owner}</span>` : null}
       ${r.tokens ? html`<span title="使った token の合計">tok=${r.tokens}</span>` : null}
       ${r.heldFor ? html`<span class="kit-taskrow-warn">held_for=${r.heldFor}</span>` : null}
       ${r.err ? html`<span class="kit-taskrow-err kit-taskrow-grow">err=${r.err}</span>` : null}

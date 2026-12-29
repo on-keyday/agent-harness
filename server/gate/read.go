@@ -44,6 +44,10 @@ func (p Principal) Visibility() VisibleSet {
 type RunnerView struct {
 	held bool
 	cond *authority.Condition // nil: every runner
+	// serving is nil for a caller no user owns; else whether the runner on key
+	// serves the caller's user (users spec §5): one that does not is not shown.
+	serving func(key []byte) bool
+	owner   protocol.TaskID
 }
 
 // RunnerView is the caller's RunnerView: every runner for the operator and an
@@ -59,23 +63,32 @@ func (p Principal) RunnerView() RunnerView {
 	if !ok || r.Grant.Caps&authority.RunnerViewCap == 0 {
 		return RunnerView{}
 	}
-	return RunnerView{held: true, cond: r.Grant.Scope.CondFor(authority.RunnerViewCap)}
+	v := RunnerView{held: true, cond: r.Grant.Scope.CondFor(authority.RunnerViewCap)}
+	if r.Owner.Id != ([16]byte{}) {
+		v.owner = r.Owner
+		v.serving = func(key []byte) bool { return p.f.RunnerServes(key, r.Owner) }
+	}
+	return v
 }
 
+// Owner is the user the caller belongs to, zero for the operator's side.
+func (r RunnerView) Owner() protocol.TaskID { return r.owner }
+
 // All reports whether every runner is shown.
-func (r RunnerView) All() bool { return r.held && r.cond == nil }
+func (r RunnerView) All() bool { return r.held && r.cond == nil && r.serving == nil }
 
 // None reports whether the caller does not hold the bit, so no runner is shown.
 func (r RunnerView) None() bool { return !r.held }
 
-// Limited reports whether the bit is held under a condition: some runners may
+// Limited reports whether the bit is held under a condition, or by a user's
+// task, which is shown the runners serving that user: some runners may
 // be shown, and the caller is to be told that others are not.
-func (r RunnerView) Limited() bool { return r.held && r.cond != nil }
+func (r RunnerView) Limited() bool { return r.held && (r.cond != nil || r.serving != nil) }
 
 // Shows reports whether the runner registered with key may be named or
 // described. A runner without a key is shown only by All.
 func (r RunnerView) Shows(key []byte) bool {
-	if !r.held {
+	if !r.held || (r.serving != nil && !r.serving(key)) {
 		return false
 	}
 	return r.cond.AdmitsRunner(authority.RunnerKeyName(key))

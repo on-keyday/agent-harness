@@ -109,7 +109,7 @@ func scheduleIDPromise(act verb.ScheduleIDAction) any {
 // scheduleRowJS is one `schedule ls` row as the dialog reads it. Every cell is
 // the cli cell the TUI table shows, and line is ScheduleRowLine (what the
 // command line prints).
-func scheduleRowJS(r protocol.ScheduleRow, now time.Time) map[string]any {
+func scheduleRowJS(r protocol.ScheduleRow, now time.Time, names cli.UserNames) map[string]any {
 	taskID := ""
 	if r.TaskState == protocol.ScheduleTaskState_Bound {
 		taskID = hex.EncodeToString(r.TaskId.Id[:])
@@ -126,7 +126,9 @@ func scheduleRowJS(r protocol.ScheduleRow, now time.Time) map[string]any {
 		"agent":     string(r.Agent),
 		"repo":      string(r.Repo),
 		"about":     cli.ScheduleAboutCell(r),
-		"line":      cli.ScheduleRowLine(r, now),
+		// owner is "" for the operator's, else the user's name.
+		"owner": ownerJS(r.Owner, names),
+		"line":  cli.ScheduleRowLine(r, now, names),
 	}
 }
 
@@ -140,18 +142,19 @@ func harnessScheduleList(this js.Value, args []js.Value) any {
 			return nil, err
 		}
 		now := time.Now()
+		names := c.ScheduleOwnerNames(rootCtx, rows)
 		out := make([]any, 0, len(rows))
 		for _, r := range rows {
-			out = append(out, scheduleRowJS(r, now))
+			out = append(out, scheduleRowJS(r, now, names))
 		}
 		var text bytes.Buffer
 		if asJSON {
 			// The one JSON document: its serializer is cli's.
-			if err := cli.ScheduleListJSON(&text, rows, now); err != nil {
+			if err := cli.ScheduleListJSON(&text, rows, now, names); err != nil {
 				return nil, err
 			}
 		} else {
-			cli.ScheduleListText(&text, rows, now)
+			cli.ScheduleListText(&text, rows, now, names)
 		}
 		return map[string]any{"rows": out, "text": text.String()}, nil
 	})
@@ -169,7 +172,8 @@ func harnessScheduleShow(this js.Value, args []js.Value) any {
 			return nil, err
 		}
 		now := time.Now()
-		p := cli.ScheduleDetailParts(d, now)
+		names := c.ScheduleOwnerNames(rootCtx, []protocol.ScheduleRow{d.Row})
+		p := cli.ScheduleDetailParts(d, now, names)
 		head := make([]any, 0, len(p.Head))
 		for _, l := range p.Head {
 			head = append(head, l)
@@ -181,15 +185,15 @@ func harnessScheduleShow(this js.Value, args []js.Value) any {
 		n, median, max := cli.WaitStats(d.History)
 		var text bytes.Buffer
 		if asJSON {
-			if err := cli.ScheduleDetailJSON(&text, d, now); err != nil {
+			if err := cli.ScheduleDetailJSON(&text, d, now, names); err != nil {
 				return nil, err
 			}
 		} else {
-			text.WriteString(cli.ScheduleDetailText(d, now))
+			text.WriteString(cli.ScheduleDetailText(d, now, names))
 		}
 		return map[string]any{
 			"id":           hex.EncodeToString(d.Row.Id.Id[:]),
-			"row":          scheduleRowJS(d.Row, now),
+			"row":          scheduleRowJS(d.Row, now, names),
 			"head":         head,
 			"waits":        p.Waits,
 			"waitN":        float64(n),

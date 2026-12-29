@@ -23,6 +23,7 @@ export const ACTIONS = {
   credentials:       { src: "C4",  label: "🔑 Credentials" },
   rekey:             { src: "C5",  label: "⟳ Re-key…" },
   revoke:            { src: "C6",  label: "✕ Revoke", danger: true },
+  users:             { src: "-",   label: "👥 Users" }, // re-key and disable are there: a user's take no ttl
   chat:              { src: "C7",  label: "💬 チャット" },
   board:             { src: "C36", label: "💬 Board のやり取り" },
   reattach:          { src: "C8",  label: "↪ Reattach" },
@@ -67,7 +68,7 @@ export const CATEGORIES = [
   { title: "worktree", ids: ["files", "git", "exec", "actionRun"] },
   { title: "権限", ids: ["around", "reach", "whatIf", "regrant"] },
   { title: "関係と名前", ids: ["tree", "parent", "rename"] },
-  { title: "紐づき", ids: ["schedule", "issue", "credentials", "rekey"] },
+  { title: "紐づき", ids: ["schedule", "issue", "users", "credentials", "rekey"] },
   { title: "危険", ids: ["cancel", "revoke"] },
 ];
 
@@ -78,6 +79,7 @@ export function offered(t) {
   const on = new Set();
   if (taskScheduleModel(t)) on.add("schedule");
   if (taskIssueModel(t)) on.add("issue");
+  if (t.isUser) return new Set([...on, "users", ...AUTHORITY]);
   if (t.kind === "Credential") {
     on.add("credentials"); on.add("rekey");
     AUTHORITY.forEach((a) => on.add(a));
@@ -117,6 +119,7 @@ export function offered(t) {
 // drawn by its own component (resumeContinue / resumeFresh).
 export function primaryOf(t, on) {
   const pick = (...ids) => ids.filter((id) => on.has(id) || id === "resumeContinue" || id === "resumeFresh");
+  if (t.isUser) return pick("users");
   if (t.kind === "Credential") return isTerminal(t) ? pick("credentials") : pick("rekey", "credentials");
   if (isTerminal(t)) return t.runMode === "background" ? pick("resumeDialog") : pick("resumeContinue", "resumeFresh");
   if (isLive(t) && isPTYKind(t)) return pick("preview", "files", "watch");
@@ -174,6 +177,7 @@ export function infoRows(t, held, level) {
   if (t.agentProfile) add("agent", agentLabel(t.agentProfile, t.skillsInjected));
   add("from", t.origin || "-");
   if (t.name) add("name", t.name);
+  if (t.owner) add("user", t.owner);
   if (t.createdBy) add("by", t.createdBy);
   if (t.resumedBy) add("resumed_by", t.resumedBy);
   const sched = taskScheduleModel(t);

@@ -24,7 +24,7 @@ func TestCreateWithinLimitsIDRefusesInvalidPermits(t *testing.T) {
 	} {
 		id := newTaskID()
 		err := s.CreateWithinLimitsID(c.permit, id, "/r", "p", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli),
-			protocol.TaskID{}, protocol.RunnerSelector{}, nil, "", RunSpec{})
+			protocol.TaskID{}, nil, protocol.RunnerSelector{}, nil, "", RunSpec{})
 		if !errors.Is(err, c.want) {
 			t.Errorf("%s: err = %v, want %v", name, err, c.want)
 		}
@@ -49,7 +49,7 @@ func TestCreateWithinLimitsIDActsForAnIssueStart(t *testing.T) {
 	}
 	id := newTaskID()
 	if err := h.Tasks.CreateWithinLimitsID(start, id, "/r", "p", protocol.TaskKind_Stream, protocol.OperatorOn(protocol.ClientSurface_Webui),
-		protocol.TaskID{}, protocol.RunnerSelector{}, nil, "", RunSpec{Mode: protocol.RunMode_Background}); err != nil {
+		protocol.TaskID{}, nil, protocol.RunnerSelector{}, nil, "", RunSpec{Mode: protocol.RunMode_Background}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	e, ok := h.Tasks.Get(id)
@@ -57,7 +57,7 @@ func TestCreateWithinLimitsIDActsForAnIssueStart(t *testing.T) {
 		t.Fatalf("created task = %+v, %v; want the permit's grant", e, ok)
 	}
 	err := h.Tasks.CreateWithinLimitsID(start, newTaskID(), "/r", "p", protocol.TaskKind_Stream, protocol.OperatorOn(protocol.ClientSurface_Webui),
-		protocol.TaskID{}, protocol.RunnerSelector{}, nil, "", RunSpec{Mode: protocol.RunMode_Background, Record: true})
+		protocol.TaskID{}, nil, protocol.RunnerSelector{}, nil, "", RunSpec{Mode: protocol.RunMode_Background, Record: true})
 	if !errors.Is(err, ErrRecordUnauthorized) {
 		t.Errorf("record under a permit minted with record=false: %v, want ErrRecordUnauthorized", err)
 	}

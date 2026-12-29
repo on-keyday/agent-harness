@@ -2,7 +2,7 @@
 import "./testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createConnection, serverUrl, principalText } from "./connection.js";
+import { createConnection, serverUrl, principalText, userNameOf } from "./connection.js";
 
 function fakes({ hash = "#psk=one" } = {}) {
   const calls = [];
@@ -85,4 +85,12 @@ test("the low-bandwidth state reaches the bridge at start", () => {
   f.c.start({ win: f.win, doc: f.doc, loc: f.loc });
   assert.ok(f.calls.some((c) => c[0] === "setLowBandwidth" && c[1] === false));
   assert.ok(f.calls.some((c) => c[0] === "setPageVisible" && c[1] === true));
+});
+
+test("userNameOf: the login's own row says it is a user's", () => {
+  const me = { kind: "credential", taskId: "a".repeat(32) };
+  assert.equal(userNameOf(me, [{ id: me.taskId, isUser: true, name: "alice" }]), "alice");
+  assert.equal(userNameOf(me, [{ id: me.taskId, name: "ci" }]), "");
+  assert.equal(userNameOf({ kind: "operator" }, [{ id: me.taskId, isUser: true, name: "alice" }]), "");
+  assert.equal(userNameOf(null, null), "");
 });

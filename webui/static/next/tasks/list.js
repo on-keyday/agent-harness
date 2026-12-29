@@ -23,7 +23,7 @@ import { resolveTaskIdInput } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { uiSlice, setUi, listMemory, ORDERS } from "./state.js";
 import {
-  CHIPS, NEEDS_GROUP, searchTerms, filterTasks, parentCount, chipCounts, chipLabelCount, capsRequestRows, groupsFrom, pinGroups, historyNote,
+  CHIPS, NEEDS_GROUP, searchTerms, filterTasks, parentCount, userOptions, chipCounts, chipLabelCount, capsRequestRows, groupsFrom, pinGroups, historyNote,
 } from "./list_model.js";
 import { TreePanel } from "./tree.js";
 import { TaskDetail } from "./detail.js";
@@ -69,6 +69,7 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
   const canWiden = hit.kind === "none" && looksId && !allFinished && (snap.finishedOmitted || 0) > 0;
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [pruneOpen, setPruneOpen] = useState(false);
+  const users = userOptions(tasks, ui.user);
   const onKey = (e) => {
     if (isKey(e) && hit.kind === "one") { e.preventDefault(); invoke("navigate", "task", hit.task.id); }
   };
@@ -89,6 +90,9 @@ function Toolbar({ ui, counts, snap, tasks, allFinished }) {
           onClick=${() => setUi({ chip: c })}>${CHIP_LABEL[c]} ${chipLabelCount(c, counts)}<//>`)}
       <${Button} size="sm" pressed=${ui.parents} title="親がいなくて子がいる task だけにする。一覧は親の行だけ、ツリーはその配下も出す"
           onClick=${() => setUi({ parents: !ui.parents })}>親のみ ${parentCount(tasks)}<//>
+      ${users.length ? html`<select class="tasks-order" value=${ui.user} aria-label="ユーザーで絞り込み" onChange=${(e) => setUi({ user: e.currentTarget.value })}>
+        ${users.map((u) => html`<option key=${u.value} value=${u.value}>${u.label}</option>`)}
+      </select>` : null}
     </div>
     <div class="tasks-toolbar-line">
       <${Button} size="sm" pressed=${!ui.tree} onClick=${() => setUi({ tree: false, reach: null, whatIf: null, around: null })}>一覧<//>
@@ -167,13 +171,13 @@ export function ListPane({ selectedId, narrow }) {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const state = order("state", tasks);
   const needsIds = new Set((state.find((g) => g.label === NEEDS_GROUP) || { ids: [] }).ids);
-  const admittedList = filterTasks(tasks, { chip: ui.chip, terms: searchTerms(ui.search), needsIds, parents: ui.parents });
+  const admittedList = filterTasks(tasks, { chip: ui.chip, terms: searchTerms(ui.search), needsIds, parents: ui.parents, user: ui.user });
   const admitted = new Set(admittedList.map((t) => t.id));
   const fresh = ui.order === "state" ? groupsFrom(state.map((g) => ({ group: g.label, ids: g.ids })), admittedList) : order(ui.order, admittedList);
 
   // Re-sort only on an explicit act (IA §4.3): the page's first draw, a
   // change of order / chip / search / 親のみ, or the bar below.
-  const key = `${ui.order}|${ui.chip}|${ui.search}|${ui.parents}|${allFinished}`;
+  const key = `${ui.order}|${ui.chip}|${ui.search}|${ui.parents}|${ui.user}|${allFinished}`;
   if (!listMemory.pin || listMemory.pin.key !== key) listMemory.pin = { key, groups: fresh };
   const pinned = pinGroups(listMemory.pin.groups, fresh, new Set(tasks.map((t) => t.id)));
   listMemory.shown = pinned.groups.flatMap((g) => g.ids).map((id) => listRow(byId.get(id), ui, nowMs));

@@ -136,7 +136,7 @@ func TestCreateWithinLimitsReparentOverLimit(t *testing.T) {
 	a := mustChild(t, s, "", authority.Unbounded(), authority.LimitOf(1))
 	mustChild(t, s, a, authority.Unbounded(), authority.Unbounded())
 	stray := mustChild(t, s, "", authority.Unbounded(), authority.Unbounded())
-	if _, ok := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), stray, taskIDFromHex(a), protocol.TaskID{}); !ok {
+	if _, err := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), stray, taskIDFromHex(a), protocol.TaskID{}); err != nil {
 		t.Fatal("set parent failed")
 	}
 	_, err := limitedChild(s, a, authority.Unbounded(), authority.Unbounded())

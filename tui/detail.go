@@ -416,16 +416,16 @@ func formatServerHostDetail(h cli.HostReading, build, order string, maint *proto
 
 // formatRunnerDetail is formatRunnerDetailVs for a runner with no order and
 // no server build to compare its own with.
-func formatRunnerDetail(r protocol.RunnerInfo) string {
+func formatRunnerDetail(r protocol.RunnerInfo, names cli.UserNames) string {
 	b := cli.BuildOfRunner(r, nil)
-	return formatRunnerDetailVs(r, b, b.Vs(cli.Build{}))
+	return formatRunnerDetailVs(r, b, b.Vs(cli.Build{}), names)
 }
 
 // formatRunnerDetailVs renders a multi-line, label:value description of a
 // RunnerInfo for the detail popup; build is its build with its order
 // (RunnersModel.RunnerBuild) and vs that build against the server's
 // (RunnersModel.RunnerBuildRelation).
-func formatRunnerDetailVs(r protocol.RunnerInfo, build cli.Build, vs cli.BuildRelation) string {
+func formatRunnerDetailVs(r protocol.RunnerInfo, build cli.Build, vs cli.BuildRelation, names cli.UserNames) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "status:        %s\n", cli.RunnerStatusWord(r.Status))
 	fmt.Fprintf(&sb, "id:            %s\n", r.Id.Hex())
@@ -456,6 +456,8 @@ func formatRunnerDetailVs(r protocol.RunnerInfo, build cli.Build, vs cli.BuildRe
 		binding = cli.BindingIDs(r.Bound)
 	}
 	fmt.Fprintf(&sb, "binding:       %s\n", binding)
+	// Whose tasks it takes; U in the runners table changes it.
+	fmt.Fprintf(&sb, "serves:        %s\n", cli.ServesLabel(r.Serves, names))
 	// How it is connected, at every width (the table shows it from linkColumnMinWidth).
 	if relay, ok := cli.RunnerRelay(r); ok {
 		fmt.Fprintf(&sb, "link:          %s (relay %s)\n", cli.RunnerLinkStr(r), relay.Hex())
@@ -534,7 +536,7 @@ func assignedToDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 	return fmt.Sprintf("%s  at %s (%s)", id, cli.RunnerCIDStr(r.Cid), string(r.Hostname))
 }
 
-func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, level *cli.TaskLevel) string {
+func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.RunnerInfo, level *cli.TaskLevel, names cli.UserNames) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "id:            %s\n", hex.EncodeToString(t.Id.Id[:]))
 	// The marks name a `session new --oneshot` run and a PTY choice that is
@@ -634,6 +636,9 @@ func formatTaskDetail(t protocol.TaskInfo, runnerByID map[string]protocol.Runner
 		fmt.Fprintf(&sb, "attached:      %s\n", attachDetail(t))
 	}
 	fmt.Fprintf(&sb, "from:          %s\n", t.Origin.Label())
+	if t.Owner.Id != ([16]byte{}) {
+		fmt.Fprintf(&sb, "user:          %s %s\n", names.Label(t.Owner), hex.EncodeToString(t.Owner.Id[:]))
+	}
 	// The schedule this task is bound to (pillar S): the full id, which is what
 	// `schedule show` / `edit` / `run` / `rm` take. Gated on the binding
 	// existing, never on its value, as `ls` does.

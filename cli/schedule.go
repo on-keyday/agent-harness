@@ -655,10 +655,11 @@ func (f ScheduleFiring) Started() bool { return f.Outcome == protocol.ScheduleOu
 // scheduleSkipGloss is docs/schedules.md's meaning of each outcome a
 // `schedule run` can be skipped with, for the answers that carry no message.
 var scheduleSkipGloss = map[protocol.ScheduleOutcome]string{
-	protocol.ScheduleOutcome_SkippedBusy:     "its task is still queued or running",
-	protocol.ScheduleOutcome_SkippedNoTask:   "the schedule has no task (it was unbound); schedule edit --task binds one",
-	protocol.ScheduleOutcome_SkippedTaskGone: "its task was pruned; restore brings it back",
-	protocol.ScheduleOutcome_SkippedRefused:  "the resume or the creation was refused",
+	protocol.ScheduleOutcome_SkippedBusy:          "its task is still queued or running",
+	protocol.ScheduleOutcome_SkippedNoTask:        "the schedule has no task (it was unbound); schedule edit --task binds one",
+	protocol.ScheduleOutcome_SkippedTaskGone:      "its task was pruned; restore brings it back",
+	protocol.ScheduleOutcome_SkippedRefused:       "the resume or the creation was refused",
+	protocol.ScheduleOutcome_SkippedOwnerDisabled: "the user it belongs to is disabled; user rekey enables them again",
 }
 
 // skipped is a skipped firing as the results word it: the outcome, then the
@@ -880,32 +881,43 @@ func ScheduleLsWith(ctx context.Context, c *Client, asJSON bool, out io.Writer) 
 		return err
 	}
 	now := time.Now()
+	names := c.ScheduleOwnerNames(ctx, rows)
 	if asJSON {
-		return ScheduleListJSON(out, rows, now)
+		return ScheduleListJSON(out, rows, now, names)
 	}
-	ScheduleListText(out, rows, now)
+	ScheduleListText(out, rows, now, names)
 	return nil
+}
+
+// ScheduleOwnerNames are the names of the users who own rows, nil when none
+// does.
+func (c *Client) ScheduleOwnerNames(ctx context.Context, rows []protocol.ScheduleRow) UserNames {
+	owners := make([]protocol.TaskID, len(rows))
+	for i := range rows {
+		owners[i] = rows[i].Owner
+	}
+	return c.namesFor(ctx, owners)
 }
 
 // ScheduleListText prints the rows `schedule ls` prints; ScheduleListJSON is
 // its --json document. A surface that fetched the rows itself (the WebUI,
 // which also draws them) renders through these, not a second copy.
-func ScheduleListText(out io.Writer, rows []protocol.ScheduleRow, now time.Time) {
+func ScheduleListText(out io.Writer, rows []protocol.ScheduleRow, now time.Time, names UserNames) {
 	if len(rows) == 0 {
 		fmt.Fprintln(out, "no schedules")
 	}
 	for _, r := range rows {
-		fmt.Fprintln(out, ScheduleRowLine(r, now))
+		fmt.Fprintln(out, ScheduleRowLine(r, now, names))
 	}
 }
 
-func ScheduleListJSON(out io.Writer, rows []protocol.ScheduleRow, now time.Time) error {
-	return writeScheduleListJSON(out, rows, now)
+func ScheduleListJSON(out io.Writer, rows []protocol.ScheduleRow, now time.Time, names UserNames) error {
+	return writeScheduleListJSON(out, rows, now, names)
 }
 
 // ScheduleDetailJSON is `schedule show --json`.
-func ScheduleDetailJSON(out io.Writer, d protocol.ScheduleDetail, now time.Time) error {
-	return writeScheduleDetailJSON(out, d, now)
+func ScheduleDetailJSON(out io.Writer, d protocol.ScheduleDetail, now time.Time, names UserNames) error {
+	return writeScheduleDetailJSON(out, d, now, names)
 }
 
 // ScheduleShowWith runs schedule show.
@@ -915,10 +927,11 @@ func ScheduleShowWith(ctx context.Context, c *Client, id string, asJSON bool, ou
 		return err
 	}
 	now := time.Now()
+	names := c.ScheduleOwnerNames(ctx, []protocol.ScheduleRow{d.Row})
 	if asJSON {
-		return writeScheduleDetailJSON(out, d, now)
+		return writeScheduleDetailJSON(out, d, now, names)
 	}
-	_, err = io.WriteString(out, ScheduleDetailText(d, now))
+	_, err = io.WriteString(out, ScheduleDetailText(d, now, names))
 	return err
 }
 
@@ -1086,9 +1099,9 @@ func ScheduleLastCell(r protocol.ScheduleRow, now time.Time) string {
 // it is the argument of show, edit, run and rm, and an id8 could not be pasted
 // into them (the rule taskIDStr states). The prompt is quoted so a newline in
 // it cannot split the row, and a prompt the caller may not read says so.
-func ScheduleRowLine(r protocol.ScheduleRow, now time.Time) string {
-	return fmt.Sprintf("%s  %s  %s  next=%s  last=%s  %s  %s  %s  %s",
-		hex.EncodeToString(r.Id.Id[:]), string(r.Cron), string(r.Tz), ScheduleNextCell(r), ScheduleLastCell(r, now),
+func ScheduleRowLine(r protocol.ScheduleRow, now time.Time, names UserNames) string {
+	return fmt.Sprintf("%s  %s  %s  next=%s  last=%s%s  %s  %s  %s  %s",
+		hex.EncodeToString(r.Id.Id[:]), string(r.Cron), string(r.Tz), ScheduleNextCell(r), ScheduleLastCell(r, now), userColumn(r.Owner, names),
 		schedTaskField(r), string(r.Agent), string(r.Repo), schedPromptField(r))
 }
 
@@ -1134,8 +1147,8 @@ func schedByLabel(c protocol.Caller, id protocol.TaskID) string {
 // the schedule's zone with the absolute instant beside the ones that matter
 // (S-D3: every surface shows a firing with its zone); an absent time is `-`,
 // never dropped; a history field that exists is always printed.
-func ScheduleDetailText(d protocol.ScheduleDetail, now time.Time) string {
-	p := ScheduleDetailParts(d, now)
+func ScheduleDetailText(d protocol.ScheduleDetail, now time.Time, names UserNames) string {
+	p := ScheduleDetailParts(d, now, names)
 	var b strings.Builder
 	for _, l := range p.Head {
 		b.WriteString(l + "\n")
@@ -1161,7 +1174,7 @@ type ScheduleDetailPartsOf struct {
 }
 
 // ScheduleDetailParts renders d as its parts; ScheduleDetailText joins them.
-func ScheduleDetailParts(d protocol.ScheduleDetail, now time.Time) ScheduleDetailPartsOf {
+func ScheduleDetailParts(d protocol.ScheduleDetail, now time.Time, names UserNames) ScheduleDetailPartsOf {
 	r := d.Row
 	loc := scheduleLocation(string(r.Tz))
 	var head []string
@@ -1222,6 +1235,7 @@ func ScheduleDetailParts(d protocol.ScheduleDetail, now time.Time) ScheduleDetai
 	} else {
 		line("creator: %s", hex.EncodeToString(d.Creator.Id[:]))
 	}
+	line("owner: %s", names.Label(r.Owner))
 	line("created: %s (%s)", schedTime(d.CreatedAt, loc, schedMinute), schedInstant(d.CreatedAt))
 	if d.EditedAt == 0 {
 		line("edited: never")
@@ -1323,15 +1337,22 @@ type scheduleRowJSON struct {
 	Repo         string               `json:"repo"`
 	PromptHead   string               `json:"prompt_head"`
 	PromptHidden bool                 `json:"prompt_hidden"`
+	// OwnerID and Owner are the user it belongs to, "" for the operator's.
+	OwnerID string `json:"owner_id"`
+	Owner   string `json:"owner"`
 }
 
-func newScheduleRowJSON(r protocol.ScheduleRow) scheduleRowJSON {
+func newScheduleRowJSON(r protocol.ScheduleRow, names UserNames) scheduleRowJSON {
 	j := scheduleRowJSON{
 		ID: hex.EncodeToString(r.Id.Id[:]), Cron: string(r.Cron), Tz: string(r.Tz),
 		TaskState: schedTaskStateWord(r.TaskState), NextAt: r.NextAt,
 		NextLocal: schedNextLocal(r.NextAt, scheduleLocation(string(r.Tz))),
 		Agent:     string(r.Agent), Repo: string(r.Repo),
 		PromptHead: string(r.PromptHead), PromptHidden: r.PromptHidden(),
+		OwnerID: taskIDHexOrEmpty(r.Owner.Id[:]),
+	}
+	if j.OwnerID != "" {
+		j.Owner = names.Label(r.Owner)
 	}
 	if r.TaskState == protocol.ScheduleTaskState_Bound {
 		j.TaskID = hex.EncodeToString(r.TaskId.Id[:])
@@ -1346,12 +1367,12 @@ func newScheduleRowJSON(r protocol.ScheduleRow) scheduleRowJSON {
 	return j
 }
 
-func writeScheduleListJSON(w io.Writer, rows []protocol.ScheduleRow, now time.Time) error {
+func writeScheduleListJSON(w io.Writer, rows []protocol.ScheduleRow, now time.Time, names UserNames) error {
 	doc := struct {
 		Schedules []scheduleRowJSON `json:"schedules"`
 	}{Schedules: []scheduleRowJSON{}}
 	for _, r := range rows {
-		doc.Schedules = append(doc.Schedules, newScheduleRowJSON(r))
+		doc.Schedules = append(doc.Schedules, newScheduleRowJSON(r, names))
 	}
 	return json.NewEncoder(w).Encode(doc)
 }
@@ -1396,12 +1417,12 @@ type scheduleDetailJSON struct {
 	History         []scheduleHistoryJSON `json:"history"`
 }
 
-func writeScheduleDetailJSON(w io.Writer, d protocol.ScheduleDetail, now time.Time) error {
+func writeScheduleDetailJSON(w io.Writer, d protocol.ScheduleDetail, now time.Time, names UserNames) error {
 	n, median, max := WaitStats(d.History)
 	wt, inj := scheduleDetailLayout(d, "default")
 	j := scheduleDetailJSON{
 		Worktree: wt, Inject: inj,
-		scheduleRowJSON: newScheduleRowJSON(d.Row),
+		scheduleRowJSON: newScheduleRowJSON(d.Row, names),
 		Prompt:          string(d.Prompt), ExtraArgs: append([]string{}, d.ExtraArgs.AsStrings()...),
 		Selector:           schedSelectorLabel(d.Selector),
 		ResumeConversation: d.ResumeConversation(), Kind: ScheduleKindWord(d.Kind), Oneshot: d.Kind == protocol.TaskKind_Oneshot,

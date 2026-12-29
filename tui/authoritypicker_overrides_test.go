@@ -652,11 +652,11 @@ func TestFormatTaskDetailAgentsUnbound(t *testing.T) {
 	ov := protocol.ScopeOverride{Caps: protocol.Capability_Spawn, Base: protocol.ScopeBase_None}
 	ov.SetConditioned(true)
 	task := protocol.TaskInfo{Capabilities: protocol.Capability_Spawn | protocol.Capability_Resume, Overrides: []protocol.ScopeOverride{ov}}
-	if got := formatTaskDetail(task, nil, nil); !strings.Contains(got, "warn=agents_unbound:resume") {
+	if got := formatTaskDetail(task, nil, nil, nil); !strings.Contains(got, "warn=agents_unbound:resume") {
 		t.Errorf("detail lacks the warning:\n%s", got)
 	}
 	task.Capabilities = protocol.Capability_Spawn
-	if got := formatTaskDetail(task, nil, nil); strings.Contains(got, "agents_unbound") {
+	if got := formatTaskDetail(task, nil, nil, nil); strings.Contains(got, "agents_unbound") {
 		t.Errorf("only spawn held, yet a warning:\n%s", got)
 	}
 }

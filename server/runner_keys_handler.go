@@ -47,14 +47,31 @@ func (h *TaskHandler) handleRunnerEnroll(conn ConnHandle, requestID uint32, p ga
 			status = protocol.RunnerKeyStatus_BadBinding
 			break
 		}
+		var serves *servedOwners
+		if w := r.Serves(); r.ServesPresent() && w != nil {
+			v, st := h.servesFor(p, *w)
+			if st != protocol.RunnerKeyStatus_Ok {
+				status = st
+				break
+			}
+			serves = &v
+		}
 		if !h.enrollReach(p).Covers(bound) {
 			status = protocol.RunnerKeyStatus_OutOfReach
 			break
 		}
-		added, err := h.RunnerKeys.Enroll(RunnerKeyRecord{
+		rec := RunnerKeyRecord{
 			Key: key, Label: string(r.Label), EnrolledAt: time.Now().UTC(),
 			EnrolledBy: h.enrolledBy(conn.ConnectionID()), Bound: bound,
-		})
+		}
+		if serves != nil {
+			rec.Serves = *serves
+		}
+		added, err := h.RunnerKeys.Enroll(rec)
+		if err == nil && !added && serves != nil {
+			// Already enrolled: the named list is written over the key's own.
+			err = h.setServes(key, *serves)
+		}
 		switch {
 		case errors.Is(err, ErrBindingDiffers):
 			status = protocol.RunnerKeyStatus_BindingDiffers
@@ -71,6 +88,71 @@ func (h *TaskHandler) handleRunnerEnroll(conn ConnHandle, requestID uint32, p ga
 	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerEnroll, RequestId: requestID}
 	resp.SetRunnerEnroll(protocol.RunnerEnrollResponse{Status: status})
 	respondAgent(conn, resp)
+}
+
+// servesFor reads a request's served owners. Only the operator says whose tasks
+// a runner takes (users U4, U10).
+func (h *TaskHandler) servesFor(p gate.Principal, w protocol.RunnerServes) (servedOwners, protocol.RunnerKeyStatus) {
+	if !p.IsOperator() {
+		return servedOwners{}, protocol.RunnerKeyStatus_OperatorOnly
+	}
+	v, err := h.servedFromWire(w)
+	if err != nil {
+		slog.Warn("runner serves refused", "err", err)
+		return servedOwners{}, protocol.RunnerKeyStatus_NoSuchUser
+	}
+	return v, protocol.RunnerKeyStatus_Ok
+}
+
+// setServes stores v on key and lets the queue place what may now start.
+func (h *TaskHandler) setServes(key ed25519.PublicKey, v servedOwners) error {
+	if err := h.RunnerKeys.SetServes(key, v); err != nil {
+		return err
+	}
+	slog.Info("runner key serves", "key", keyPrefix(key), "operator", !v.notOperator, "users", len(v.users))
+	if h.OnChange != nil {
+		go h.OnChange()
+	}
+	return nil
+}
+
+func (h *TaskHandler) handleRunnerServes(conn ConnHandle, requestID uint32, p gate.Principal, r *protocol.RunnerServesRequest) {
+	out := protocol.RunnerServesResponse{}
+	v, st := h.servesFor(p, r.Serves)
+	if st == protocol.RunnerKeyStatus_Ok {
+		var rec RunnerKeyRecord
+		if rec, st = h.runnerKeyByPrefix(p, r.Prefix); st == protocol.RunnerKeyStatus_Ok {
+			copy(out.Key[:], rec.Key)
+			if err := h.setServes(rec.Key, v); err != nil {
+				slog.Error("runner serves: store write failed", "err", err)
+				st = protocol.RunnerKeyStatus_NotFound
+			}
+		}
+	}
+	out.Status = st
+	resp := protocol.TaskControlResponse{Kind: protocol.TaskControlKind_RunnerServes, RequestId: requestID}
+	resp.SetRunnerServes(out)
+	respondAgent(conn, resp)
+}
+
+// runnerKeyByPrefix is the enrolled key a request names by 8 to 64 hex
+// characters, within the caller's runner_enroll reach.
+func (h *TaskHandler) runnerKeyByPrefix(p gate.Principal, raw []byte) (RunnerKeyRecord, protocol.RunnerKeyStatus) {
+	prefix := strings.ToLower(string(raw))
+	if len(prefix) < 8 || len(prefix) > 64 || h.RunnerKeys == nil {
+		return RunnerKeyRecord{}, protocol.RunnerKeyStatus_InvalidKey
+	}
+	if _, err := hex.DecodeString(prefix[:len(prefix)&^1]); err != nil {
+		return RunnerKeyRecord{}, protocol.RunnerKeyStatus_InvalidKey
+	}
+	rec, err := h.reachableRunnerKey(h.enrollReach(p), prefix)
+	switch {
+	case errors.Is(err, ErrAmbiguousPrefix):
+		return RunnerKeyRecord{}, protocol.RunnerKeyStatus_AmbiguousPrefix
+	case err != nil:
+		return RunnerKeyRecord{}, protocol.RunnerKeyStatus_NotFound
+	}
+	return rec, protocol.RunnerKeyStatus_Ok
 }
 
 // runnersOnKey lists the registered runners that authenticated with key.
@@ -103,22 +185,9 @@ func (h *TaskHandler) handleRunnerUnenroll(conn ConnHandle, requestID uint32, p 
 		respondWithBody(conn, "runner_unenroll", body, send)
 	}
 
-	prefix := strings.ToLower(string(r.Prefix))
-	if len(prefix) < 8 || len(prefix) > 64 || h.RunnerKeys == nil {
-		reply(protocol.RunnerKeyStatus_InvalidKey, nil)
-		return
-	}
-	if _, err := hex.DecodeString(prefix[:len(prefix)&^1]); err != nil {
-		reply(protocol.RunnerKeyStatus_InvalidKey, nil)
-		return
-	}
-	rec, err := h.reachableRunnerKey(h.enrollReach(p), prefix)
-	switch {
-	case errors.Is(err, ErrAmbiguousPrefix):
-		reply(protocol.RunnerKeyStatus_AmbiguousPrefix, nil)
-		return
-	case err != nil:
-		reply(protocol.RunnerKeyStatus_NotFound, nil)
+	rec, st := h.runnerKeyByPrefix(p, r.Prefix)
+	if st != protocol.RunnerKeyStatus_Ok {
+		reply(st, nil)
 		return
 	}
 
@@ -159,6 +228,7 @@ func (h *TaskHandler) handleRunnerKeys(conn ConnHandle, requestID uint32, p gate
 		for _, rec := range h.reachableRunnerKeys(h.enrollReach(p)) {
 			row := protocol.RunnerKeyRow{EnrolledAtUnixMs: uint64(rec.EnrolledAt.UnixMilli())}
 			row.SetBound(rec.Bound)
+			row.Serves = rec.Serves.wire()
 			copy(row.Key[:], rec.Key)
 			row.SetLabel([]byte(rec.Label))
 			row.SetEnrolledBy([]byte(rec.EnrolledBy))

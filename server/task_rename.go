@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"unicode/utf8"
@@ -32,17 +33,21 @@ func taskNameProblem(name []byte) string {
 }
 
 // SetName stores a task's display name and records it as task_renamed
-// (delegated-regrant R10). false when the task does not exist, or p (the
+// (delegated-regrant R10). ErrNoSuchTask when it does not exist, or p (the
 // re-grant permit, RequireRegrant) does not cover it.
-func (s *TaskStore) SetName(p gate.Permit[gate.Regrant], id, name string) bool {
+// ErrUserNameTaken when it is a user's row and another user has the name.
+func (s *TaskStore) SetName(p gate.Permit[gate.Regrant], id, name string) error {
 	if !p.Covers(id, 0) {
-		return false
+		return ErrNoSuchTask
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	e, ok := s.tasks[id]
 	if !ok {
-		s.mu.Unlock()
-		return false
+		return ErrNoSuchTask
+	}
+	if e.IsUser && s.userNameTakenLocked(name, id) {
+		return ErrUserNameTaken
 	}
 	e.Name = name
 	if s.wal != nil {
@@ -50,8 +55,7 @@ func (s *TaskStore) SetName(p gate.Permit[gate.Regrant], id, name string) bool {
 			slog.Error("WAL write failed", "op", "task_renamed", "task_id", id, "err", err)
 		}
 	}
-	s.mu.Unlock()
-	return true
+	return nil
 }
 
 // handleTaskRename is session rename (delegated-regrant R3). The operator may
@@ -76,12 +80,26 @@ func (h *TaskHandler) handleTaskRename(conn ConnHandle, requestID uint32, cid ob
 		respond(protocol.TaskRenameStatus_NotFound)
 		return
 	}
-	if why := taskNameProblem(req.Name); why != "" {
+	why := taskNameProblem(req.Name)
+	if h.Tasks.IsUser(targetHex) {
+		// A user's name is the operator's to choose (users U4), and `runner
+		// serves` and `ls --user` read it.
+		if !p.IsOperator() {
+			respond(protocol.TaskRenameStatus_NotFound)
+			return
+		}
+		why = userNameProblem(string(req.Name))
+	}
+	if why != "" {
 		slog.Warn("task_rename refused", "cid", cid, "task", targetHex, "why", why)
 		respond(protocol.TaskRenameStatus_BadName)
 		return
 	}
-	if !h.Tasks.SetName(permit, targetHex, string(req.Name)) {
+	switch err := h.Tasks.SetName(permit, targetHex, string(req.Name)); {
+	case errors.Is(err, ErrUserNameTaken):
+		respond(protocol.TaskRenameStatus_UserNameTaken)
+		return
+	case err != nil:
 		respond(protocol.TaskRenameStatus_NotFound)
 		return
 	}

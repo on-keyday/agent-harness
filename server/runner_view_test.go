@@ -140,7 +140,7 @@ func TestLacksRootRefusalRootsFollowRunnerView(t *testing.T) {
 	h := newTestHandler(t)
 	cloudVM(h)
 	for _, c := range runnerViewCallers(t, h, "9340", 0) {
-		msg, ok := h.lacksRootRefusal(pOf(h, c.cid), hostSel(t, "cloud-vm"), "/x/repo", "")
+		msg, ok := h.lacksRootRefusal(pOf(h, c.cid), hostSel(t, "cloud-vm"), "/x/repo", placedTask{})
 		if !ok {
 			t.Fatalf("%s: no refusal", c.name)
 		}

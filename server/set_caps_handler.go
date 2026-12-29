@@ -106,7 +106,7 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 	// A credential can never hold credential_issue or schedule_edit (D14).
 	// Naming one is refused rather than left to the store's mask, which would
 	// answer ok to a grant that did not take effect.
-	if before.Kind == protocol.TaskKind_Credential {
+	if before.Kind == protocol.TaskKind_Credential && !before.IsUser {
 		var named protocol.Capability
 		if req.CapsPresent() {
 			named |= req.Caps
@@ -118,6 +118,22 @@ func (h *TaskHandler) applySetCaps(conn ConnHandle, cid objproto.ConnectionID, p
 			slog.Warn("set_caps denied: a masked bit on a credential", "cid", cid, "task", targetHex,
 				"masked", authority.CapsLabel(named&CredentialMaskedCaps))
 			respond(protocol.SetCapsStatus_MaskedCap, nil, 0)
+			return 0
+		}
+	}
+
+	// A user, and every task a user owns, is bounded whoever grants (users §4.2).
+	if !isZeroOwner(before.Owner) {
+		masked, why := ownedGrantProblem(orZero(req.CapsPresent(), req.Caps), orZero(req.DelegateCapsPresent(), req.DelegateCaps),
+			orZero(req.ScopePresent(), authority.ScopeFromWire(req.Scope, req.Overrides)),
+			orZero(req.DelegateScopePresent(), authority.ScopeFromWire(req.DelegateScope, nil)))
+		if why != "" {
+			slog.Warn("set_caps denied: not for a user's task", "cid", cid, "task", targetHex, "why", why)
+			st := protocol.SetCapsStatus_InvalidScope
+			if masked != 0 {
+				st = protocol.SetCapsStatus_MaskedCap
+			}
+			respondMsg(st, nil, 0, why)
 			return 0
 		}
 	}

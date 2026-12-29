@@ -1188,16 +1188,16 @@ func TestSetParentRepoints(t *testing.T) {
 	b, _ := reparentCreate(t, s, aID)
 
 	// detach
-	got, ok := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), b, protocol.TaskID{}, protocol.TaskID{})
-	if !ok || got.CreatorTaskID.Id != ([16]byte{}) {
-		t.Fatalf("detach: ok=%v creator=%x", ok, got.CreatorTaskID.Id)
+	got, err := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), b, protocol.TaskID{}, protocol.TaskID{})
+	if err != nil || got.CreatorTaskID.Id != ([16]byte{}) {
+		t.Fatalf("detach: err=%v creator=%x", err, got.CreatorTaskID.Id)
 	}
 	// re-point a under b
-	got, ok = s.SetParent(gate.TestPermit[gate.Reparent]("", 0), a, taskIDFromHex(b), protocol.TaskID{})
-	if !ok || got.CreatorTaskID != taskIDFromHex(b) {
-		t.Fatalf("repoint: ok=%v creator=%x", ok, got.CreatorTaskID.Id)
+	got, err = s.SetParent(gate.TestPermit[gate.Reparent]("", 0), a, taskIDFromHex(b), protocol.TaskID{})
+	if err != nil || got.CreatorTaskID != taskIDFromHex(b) {
+		t.Fatalf("repoint: err=%v creator=%x", err, got.CreatorTaskID.Id)
 	}
-	if _, ok := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), "00000000000000000000000000000000", protocol.TaskID{}, protocol.TaskID{}); ok {
+	if _, err := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), "00000000000000000000000000000000", protocol.TaskID{}, protocol.TaskID{}); err == nil {
 		t.Fatal("missing task should return ok=false")
 	}
 }
@@ -1233,7 +1233,7 @@ func TestSwapWithParent(t *testing.T) {
 	// dangling parent link: point c at a pruned id, then swap
 	var ghost protocol.TaskID
 	ghost.Id[15] = 0xEE
-	if _, ok := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), c, ghost, protocol.TaskID{}); !ok {
+	if _, err := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), c, ghost, protocol.TaskID{}); err != nil {
 		t.Fatal("SetParent to dangling id must succeed at the store layer")
 	}
 	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.Reparent]("", 0), c, protocol.TaskID{}); err != ErrSwapParentMissing {
@@ -1261,7 +1261,7 @@ func TestWALReplayRestoresParentChange(t *testing.T) {
 	if _, _, err := s.SwapWithParent(gate.TestPermit[gate.Reparent]("", 0), b, protocol.TaskID{}); err != nil {
 		t.Fatalf("SwapWithParent: %v", err)
 	}
-	if _, ok := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), d, protocol.TaskID{}, protocol.TaskID{}); !ok {
+	if _, err := s.SetParent(gate.TestPermit[gate.Reparent]("", 0), d, protocol.TaskID{}, protocol.TaskID{}); err != nil {
 		t.Fatal("SetParent detach failed")
 	}
 	wal.Close() //nolint:errcheck

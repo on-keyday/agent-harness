@@ -12,6 +12,9 @@ import (
 type Record struct {
 	Grant   authority.Grant
 	Creator protocol.TaskID
+	// Owner is the user the task belongs to, zero for the operator. It bounds
+	// which runners the caller may be told about; it grants nothing.
+	Owner protocol.TaskID
 }
 
 // Facts is the server state the gate reads. The server has exactly one
@@ -74,6 +77,8 @@ type Facts interface {
 	// of the same runner owns nothing); the connection a data-plane grant was
 	// issued on; whether an answer of kind to requestID is awaited from cid.
 	RunnerOwnsTask(cid objproto.ConnectionID, taskHex string) bool
+	// RunnerServes: the runner on key takes owner's tasks.
+	RunnerServes(key []byte, owner protocol.TaskID) bool
 	// LastRunner is the runner the task runs on, or ran on last; false for a
 	// task the store does not hold or one no runner was given since its last
 	// resume.

@@ -243,6 +243,12 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 				sc.NextAt = next
 			}
 		}
+		// Nothing a disabled user owns starts (users U11), by timer or by hand.
+		if !s.tasks.OwnerLive(scheduleOwner(s.tasks, *sc)) {
+			record(protocol.ScheduleOutcome_SkippedOwnerDisabled, "")
+			advance()
+			return nil
+		}
 		switch sc.State {
 		case protocol.ScheduleTaskState_Unbound:
 			record(protocol.ScheduleOutcome_SkippedNoTask, "")
@@ -310,11 +316,11 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 	if act.creates {
 		bindTask = "" // no runner's key is bound to a task that does not exist
 	}
-	if msg, ok := s.pinnedDrained(sc.Repo, sc.Selector, bindTask, sc.Agent, sc.runKind()); ok {
+	if msg, ok := s.pinnedDrained(sc.Repo, sc.Selector, placedTask{id: bindTask, owner: scheduleOwner(s.tasks, sc)}, sc.Agent, sc.runKind()); ok {
 		actErr = &runnerDrainingError{msg}
 	} else if act.creates {
 		actErr = s.tasks.CreateWithinLimitsID(fire, act.taskID, sc.Repo, sc.Prompt, sc.runKind(),
-			protocol.CallerOf(protocol.CallerKind_Schedule), act.creatorTID, sc.Selector, sc.ExtraArgs, sc.Agent, run)
+			protocol.CallerOf(protocol.CallerKind_Schedule), act.creatorTID, &sc.Owner, sc.Selector, sc.ExtraArgs, sc.Agent, run)
 		if actErr == nil {
 			s.tasks.SetResumeConversation(act.taskID, sc.ResumeConversation)
 		}

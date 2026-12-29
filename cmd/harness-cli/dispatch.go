@@ -253,20 +253,20 @@ func (h cliVerbs) Ls(a verb.ListAction) error {
 			return err
 		}
 	}
-	if a.Parents {
-		return cli.ListParents(h.ctx, h.cid(), h.stdout(), cli.ListParentsOpts{Tree: a.Tree, JSON: a.JSON, Order: o}, finished)
-	}
-	if a.Order != "" {
-		return cli.ListOrdered(h.ctx, h.cid(), h.stdout(), o, a.JSON, finished)
-	}
-	switch {
-	case a.Tree:
-		return cli.ListTree(h.ctx, h.cid(), h.stdout(), finished)
-	case a.JSON:
-		return cli.ListJSON(h.ctx, h.cid(), h.stdout(), finished)
-	default:
-		return cli.List(h.ctx, h.cid(), h.stdout(), finished)
-	}
+	return h.withClient(func(c *cli.Client) error {
+		c.OnlyUser(a.User)
+		switch {
+		case a.Parents:
+			return c.ListParents(h.ctx, h.stdout(), cli.ListParentsOpts{Tree: a.Tree, JSON: a.JSON, Order: o}, finished)
+		case a.Order != "":
+			return c.ListOrdered(h.ctx, h.stdout(), o, a.JSON, finished)
+		case a.Tree:
+			return c.ListTree(h.ctx, h.stdout(), finished)
+		case a.JSON:
+			return c.ListJSON(h.ctx, h.stdout(), finished)
+		}
+		return c.List(h.ctx, h.stdout(), finished)
+	})
 }
 
 func (h cliVerbs) Conns(a verb.ConnsAction) error {
@@ -708,11 +708,11 @@ func (h cliVerbs) RunnerEnroll(a verb.RunnerEnrollAction) error {
 	if err != nil {
 		return fmt.Errorf("runner enroll: %w", err)
 	}
-	st, err := cli.RunnerEnroll(h.ctx, h.cid(), key, a.Label, a.Bind)
+	st, err := cli.RunnerEnroll(h.ctx, h.cid(), key, a.Label, a.Bind, a.Serves)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(h.stdout(), cli.FormatRunnerEnroll(st, key, a.Label, a.Bind))
+	fmt.Fprintln(h.stdout(), cli.FormatRunnerEnroll(st, key, a.Label, a.Bind, a.Serves))
 	if st != protocol.RunnerKeyStatus_Ok && st != protocol.RunnerKeyStatus_AlreadyEnrolled {
 		return exitCodeError{code: 1}
 	}
@@ -729,6 +729,23 @@ func (h cliVerbs) RunnerKeys(a verb.RunnerKeysAction) error {
 		return nil
 	}
 	fmt.Fprint(h.stdout(), cli.FormatRunnerKeys(rows))
+	return nil
+}
+
+func (h cliVerbs) RunnerServes(a verb.RunnerServesAction) error {
+	serves, err := verb.ParseServes(a.Serves)
+	if err != nil {
+		return fmt.Errorf("runner serves: %w", err)
+	}
+	st, key, err := cli.RunnerServes(h.ctx, h.cid(), a.Prefix, serves)
+	if err != nil {
+		return err
+	}
+	out, ok := cli.FormatRunnerServes(st, key, serves)
+	fmt.Fprintln(h.stdout(), out)
+	if !ok {
+		return exitCodeError{code: 1}
+	}
 	return nil
 }
 
@@ -1626,6 +1643,28 @@ func (h cliVerbs) CredentialLs(a verb.CredentialLsAction) error {
 
 func (h cliVerbs) CredentialRevoke(a verb.CredentialRevokeAction) error {
 	return cli.CredentialRevokeOut(h.ctx, h.cid(), a.ID, h.stdout())
+}
+
+// --- Users (docs/superpowers/specs/2026-12-29-users-design.md) ---
+
+func (h cliVerbs) UserAdd(a verb.CredentialIssueAction) error {
+	return cli.CredentialIssueOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) UserRekey(a verb.CredentialIssueAction) error {
+	return cli.CredentialIssueOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) UserLs(a verb.UserLsAction) error {
+	return cli.UserLsOut(h.ctx, h.cid(), a.JSON, h.stdout())
+}
+
+func (h cliVerbs) UserDisable(a verb.UserDisableAction) error {
+	return cli.UserDisableOut(h.ctx, h.cid(), a, h.stdout())
+}
+
+func (h cliVerbs) UserRm(a verb.UserRmAction) error {
+	return cli.UserRmOut(h.ctx, h.cid(), a.User, h.stdout())
 }
 
 // --- Schedules (pillar S) ------------------------------------------------------

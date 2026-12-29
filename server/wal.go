@@ -156,6 +156,11 @@ type WALEvent struct {
 	// Written on task_assigned; legacy entries default to false, which reads
 	// as "unknown / not declared" rather than a positive "bare agent" claim.
 	SkillsInjected bool `json:"skills_injected,omitempty"`
+	// Owner is the user the task belongs to (32 hex), "" = the operator, which
+	// is what a record from before users reads as. On task_created and
+	// task_owner_changed. IsUser marks a user's own row, on task_created.
+	Owner  string `json:"owner,omitempty"`
+	IsUser bool   `json:"is_user,omitempty"`
 	// Mode is the task's worktree mode and injection (roots-file spec D8):
 	// on task_created / task_resumed when the opener chose one (or the task
 	// already had one), on task_assigned always once known. Absent in a
@@ -348,12 +353,16 @@ type walEventJSON struct {
 	// SelectorB64 holds the base64-encoded wire bytes of the RunnerSelector.
 	// Empty / absent means Kind == RunnerSelectorKind_Any (zero value).
 	SelectorB64 string `json:"selector_b64,omitempty"`
+	Owner       string `json:"owner,omitempty"`
+	IsUser      bool   `json:"is_user,omitempty"`
 }
 
 // MarshalJSON encodes the Selector as base64 wire bytes and delegates the rest
 // of the fields to the plain walEventJSON struct.
 func (e WALEvent) MarshalJSON() ([]byte, error) {
 	j := walEventJSON{
+		Owner:            e.Owner,
+		IsUser:           e.IsUser,
 		Type:             e.Type,
 		TaskID:           e.TaskID,
 		RunnerID:         e.RunnerID,
@@ -447,6 +456,8 @@ func (e *WALEvent) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	e.Type = j.Type
+	e.Owner = j.Owner
+	e.IsUser = j.IsUser
 	e.TaskID = j.TaskID
 	e.RunnerID = j.RunnerID
 	e.RunnerKey, e.RunnerHostname, e.RunnerIsolated = j.RunnerKey, j.RunnerHostname, j.RunnerIsolated

@@ -894,7 +894,7 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     tasks: 8, maxTasks: 8,
     agentProfiles: ["claude", "codex"], skillsInjected: true, roots: ["/a", "/b"],
     id: "0123456789abcdef0123456789abcdef", cid: "ws:h:1-2", keyLabel: "gmk", link: "dial:3fa9c012",
-    linkTarget: "wss://agent-1.example.com/ws", binding: "a1a1a1a1",
+    linkTarget: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", serves: "operator,alice",
   }), {
     status: "Busy", host: "host1", os: "linux", rev: "0123456789ab+dirty",
     revDetail: "0123456789abcdef0123456789abcdef01234567 DIRTY (the revision does not describe this binary)",
@@ -903,7 +903,7 @@ test("a runner row: agents as a list, roots one per line, load and status", () =
     drainTitle: "give this runner no new task, before a restart of it; what it runs goes on (runner drain)",
     agents: ["claude", "codex"], roots: ["/a", "/b"],
     id: "01234567", cid: "ws:h:1-2", key: "gmk", maint: "none", lastMaint: [], link: "dial:3fa9c012",
-    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", rootsFileError: "", agentsFileError: "", relay: "", machine: null,
+    target: "wss://agent-1.example.com/ws", binding: "a1a1a1a1", serves: "operator,alice", rootsFileError: "", agentsFileError: "", relay: "", machine: null,
   });
 });
 

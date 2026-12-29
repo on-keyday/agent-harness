@@ -38,6 +38,7 @@ type fakeFacts struct {
 	schedules     map[string]StoredSchedule
 	issues        map[string]string // task hex → the issue its row names
 	board         fakeBoard
+	serves        map[string]protocol.TaskID // runner key → the one user it serves
 	rf            fakeRunnerFacts
 }
 
@@ -118,6 +119,11 @@ func (f *fakeFacts) Children() map[string][]string {
 		}
 	}
 	return out
+}
+
+// RunnerServes: every runner serves everybody, unless the test says which do.
+func (f *fakeFacts) RunnerServes(key []byte, owner protocol.TaskID) bool {
+	return f.serves == nil || f.serves[string(key)] == owner
 }
 
 func (f *fakeFacts) TaskExists(taskHex string) bool { _, ok := f.tasks[taskHex]; return ok }

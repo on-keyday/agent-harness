@@ -713,7 +713,12 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	// to that task counts (bound enrollment, C2); a pending create has no
 	// task yet, and "" matches no binding.
 	wc := sc.Run.Cond.Wire()
-	if st, msg := h.checkBackgroundRun(sc.runKind(), sc.Agent, &wc, sc.Prompt, sc.Repo, sc.Selector, d.bindTask, who.Principal.RunnerView()); st != protocol.OpenInteractiveStatus_Ok {
+	if create {
+		sc.Owner = h.Tasks.OwnerOf(actorHex(who.Principal))
+	}
+	// Placed as its owner's, whoever edits it (users U6).
+	placed := placedTask{id: d.bindTask, owner: scheduleOwner(h.Tasks, *sc)}
+	if st, msg := h.checkBackgroundRun(sc.runKind(), sc.Agent, &wc, sc.Prompt, sc.Repo, sc.Selector, placed, who.Principal.RunnerView()); st != protocol.OpenInteractiveStatus_Ok {
 		return refuse(scheduleStatusFromOpen(st), "%s", msg)
 	}
 	// The whole schedule as it would be stored, whatever this edit changes: a
@@ -721,11 +726,11 @@ func (h *TaskHandler) applySpec(who caller, base Schedule, spec *protocol.Schedu
 	if err := scheduleStartRefused(who, *sc, false); err != nil {
 		return refuse(protocol.ScheduleStatus_AgentNotPermitted, "%s", err.Error())
 	}
-	if msg, ok := h.drainRefusal(who.Principal.RunnerView(), sc.Repo, sc.Selector, d.bindTask, sc.Agent, sc.runKind() == protocol.TaskKind_Oneshot); create && ok {
+	if msg, ok := h.drainRefusal(who.Principal.RunnerView(), sc.Repo, sc.Selector, placed, sc.Agent, sc.runKind() == protocol.TaskKind_Oneshot); create && ok {
 		return refuse(protocol.ScheduleStatus_RunnerDraining, "%s", msg)
 	}
-	if create && len(h.Registry.Candidates(sc.Repo, sc.Selector, d.bindTask)) == 0 {
-		if msg, ok := h.lacksRootRefusal(who.Principal, sc.Selector, sc.Repo, d.bindTask); ok {
+	if create && len(h.Registry.Candidates(sc.Repo, sc.Selector, placed)) == 0 {
+		if msg, ok := h.lacksRootRefusal(who.Principal, sc.Selector, sc.Repo, placed); ok {
 			return refuse(protocol.ScheduleStatus_NoCandidate, "%s", msg)
 		}
 		return refuse(protocol.ScheduleStatus_NoCandidate, "no connected runner serves %s", sc.Repo)
@@ -852,6 +857,9 @@ func (h *TaskHandler) scheduleCreateChecked(state gate.Permit[gate.ScheduleState
 	grant, err := h.storedGrant(g, req, grantOnto(h, bind, d.bindTask))
 	if err != nil {
 		return scheduleGrantRefusal(err)
+	}
+	if why := ownedStoredGrantProblem(sc.Owner, grant); why != "" {
+		return scheduleRefusal(protocol.ScheduleStatus_ScopeNotPermitted, "%s", why)
 	}
 	sc.Grant = grant
 	sc.ID = newTaskID()
@@ -1005,6 +1013,9 @@ func (h *TaskHandler) scheduleEditChecked(state gate.Permit[gate.ScheduleState],
 	grant, err := h.storedGrant(g, greq, base)
 	if err != nil {
 		return scheduleGrantRefusal(err)
+	}
+	if why := ownedStoredGrantProblem(scheduleOwner(h.Tasks, next), grant); why != "" {
+		return scheduleRefusal(protocol.ScheduleStatus_ScopeNotPermitted, "%s", why)
 	}
 	next.Grant = grant
 	if d.timeChange {
@@ -1200,6 +1211,8 @@ func scheduleOutcomeName(o protocol.ScheduleOutcome) string {
 		return "skipped_task_gone"
 	case protocol.ScheduleOutcome_SkippedRefused:
 		return "skipped_refused"
+	case protocol.ScheduleOutcome_SkippedOwnerDisabled:
+		return "skipped_owner_disabled"
 	case protocol.ScheduleOutcome_ResumedBy:
 		return "resumed_by"
 	case protocol.ScheduleOutcome_Unbound:
@@ -1248,7 +1261,7 @@ func historyEntryWire(e HistoryEntry) protocol.ScheduleHistoryEntry {
 // scheduleRow is one `schedule ls` line. The prompt is shown only where the
 // caller could read the target's prompt in `ls` (S-D17): its visible set.
 func (h *TaskHandler) scheduleRow(who caller, sc Schedule, visAll bool, visible map[string]bool) protocol.ScheduleRow {
-	row := protocol.ScheduleRow{Id: scheduleIDFromHex(sc.ID), TaskState: sc.State, NextAt: unixNano(sc.NextAt)}
+	row := protocol.ScheduleRow{Id: scheduleIDFromHex(sc.ID), TaskState: sc.State, NextAt: unixNano(sc.NextAt), Owner: scheduleOwner(h.Tasks, sc)}
 	if sc.State == protocol.ScheduleTaskState_Bound {
 		row.TaskId = taskIDFromHex(sc.TaskID)
 		if st, ok := h.boundTaskStatus(who.Principal, sc); ok {

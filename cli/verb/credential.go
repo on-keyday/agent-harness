@@ -168,3 +168,60 @@ var credentialSecretNotes = map[Surface][]string{
 	TUI:   {"the generated secret is printed once into the results pane, which keeps it in memory only (or written to --out on this host)"},
 	WebUI: {"the generated secret is shown once in the Credentials dialog, with copy and download; it never reaches this output, and closing the dialog removes it"},
 }
+
+// userIssueFlags are `user add` / `user rekey`'s flags: a credential's without
+// an expiry (a user has none) or a name (the argument is it).
+func userIssueFlags() []Flag {
+	var out []Flag
+	for _, f := range credentialIssueFlags(false) {
+		if f.Name != "ttl" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func userIssueValidate(verbName string) func(Bound) error {
+	return func(b Bound) error {
+		if pk := b.Str("pubkey"); pk != "" {
+			if raw, err := hex.DecodeString(pk); err != nil || len(raw) != 32 {
+				return fmt.Errorf("%s: --pubkey: want 64 hex characters (an Ed25519 public key; `credential keygen` prints one)", verbName)
+			}
+		}
+		return nil
+	}
+}
+
+// maxServed is the server's bound on the users one runner serves.
+const maxServed = 16
+
+// ParseServes reads --serves and `runner serves`' list: "operator" and users'
+// names or ids, comma-separated. The words are resolved against the server's
+// users when the request is built. A list with nothing in it is refused, so an
+// unset shell variable does not leave a runner that serves nobody.
+func ParseServes(s string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, w := range strings.Split(s, ",") {
+		w = strings.TrimSpace(w)
+		if w == "" || seen[w] {
+			continue
+		}
+		seen[w] = true
+		out = append(out, w)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no owner given: name operator, or users by name or id")
+	}
+	if len(out) > maxServed+1 {
+		return nil, fmt.Errorf("at most %d users", maxServed)
+	}
+	return out, nil
+}
+
+// userSecretNotes are credentialSecretNotes for a user's login.
+var userSecretNotes = map[Surface][]string{
+	CLI:   {"the generated secret and the WebUI login made of it are printed once, or the secret is written to --out; an agent identity may not print it (use --out or --pubkey)"},
+	TUI:   {"the generated secret and the WebUI login made of it are printed once into the results pane, which keeps them in memory only (or the secret is written to --out on this host)"},
+	WebUI: {"the generated secret and the login link are shown once in the Users view; they never reach this output, and closing the box removes them"},
+}

@@ -20,7 +20,7 @@ import { issueCredential, receive } from "./credentials.js";
 import { AuthorityBlock } from "./authority.js";
 import { ListHead, Loading, useLoad } from "./screen.js";
 
-const reloaders = new Set();
+export const reloaders = new Set(); // the Users list too
 // credentialsChanged: a typed credential verb changed the list. Only the list
 // reloads: a one-time view on screen is never replaced under the operator.
 export function credentialsChanged() { for (const fn of [...reloaders]) fn(); }
@@ -131,7 +131,7 @@ function CredentialForm({ mode, id, onDone, onCancel }) {
   </div>`;
 }
 
-function Shown({ model, onBack }) {
+export function Shown({ model, onBack }) {
   const [said, setSaid] = useState("");
   if (model.kind === "issued") {
     return html`<div class="manage-detail">
@@ -146,6 +146,10 @@ function Shown({ model, onBack }) {
     <h2 class="manage-h">${model.title}</h2>
     <p>${model.head}</p>
     <p class="manage-warn">${model.once}</p>
+    ${model.login ? html`<p class="manage-label">ログインリンク</p>
+      <pre class="manage-pre manage-once">${model.login}</pre>
+      <div class="manage-actions"><${CopyButton} text=${model.login} label="⧉ リンクをコピー" /></div>
+      <p class="manage-label">鍵</p>` : null}
     <pre class="manage-pre manage-once">${model.value}</pre>
     <div class="manage-actions">
       <${Button} variant="primary" onClick=${copy}>${said || "⧉ Copy"}<//>

@@ -22,7 +22,7 @@ func TestFormatTaskDetailCapsLine(t *testing.T) {
 	task.SetRepoPath([]byte("/home/user/repo"))
 	task.SetPrompt([]byte("fix the bug"))
 
-	got := formatTaskDetail(task, nil, nil)
+	got := formatTaskDetail(task, nil, nil, nil)
 
 	if !strings.Contains(got, "caps:") {
 		t.Errorf("expected caps: label in detail output:\n%s", got)
@@ -47,7 +47,7 @@ func TestFormatTaskDetailActLine(t *testing.T) {
 	}
 	task.SetRepoPath([]byte("/repo"))
 
-	got := formatTaskDetail(task, nil, nil)
+	got := formatTaskDetail(task, nil, nil, nil)
 
 	if !strings.Contains(got, "act:") {
 		t.Errorf("expected act: label in detail output:\n%s", got)
@@ -60,7 +60,7 @@ func TestFormatTaskDetailActLine(t *testing.T) {
 	}
 
 	task.OutputIdleMs = 10_000
-	got = formatTaskDetail(task, nil, nil)
+	got = formatTaskDetail(task, nil, nil, nil)
 	if !strings.Contains(got, "idle:10s") {
 		t.Errorf("expected idle:10s badge in detail output:\n%s", got)
 	}
@@ -79,7 +79,7 @@ func TestFormatTaskDetailNoActWithoutLiveSession(t *testing.T) {
 	}
 	task.SetRepoPath([]byte("/repo"))
 
-	got := formatTaskDetail(task, nil, nil)
+	got := formatTaskDetail(task, nil, nil, nil)
 
 	if strings.Contains(got, "act:") {
 		t.Errorf("did not expect act: label for a task without live session:\n%s", got)
@@ -101,7 +101,7 @@ func TestFormatTaskDetailCapsNone(t *testing.T) {
 	}
 	task.SetRepoPath([]byte("/repo"))
 
-	got := formatTaskDetail(task, nil, nil)
+	got := formatTaskDetail(task, nil, nil, nil)
 
 	if !strings.Contains(got, "caps:") {
 		t.Errorf("expected caps: label in detail output:\n%s", got)
@@ -133,7 +133,7 @@ func TestTaskDetailAssignedToNamesTheRunnerAndWhereItIs(t *testing.T) {
 	cid.UniqueNumber = 7
 	runner.Cid = cid
 
-	body := formatTaskDetail(task, runnerIndex([]protocol.RunnerInfo{runner}), nil)
+	body := formatTaskDetail(task, runnerIndex([]protocol.RunnerInfo{runner}), nil, nil)
 	for _, want := range []string{identity.Hex(), "ws:192.0.2.1:8539-7", "kvm-ebpf"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("detail body does not carry %q:\n%s", want, body)
@@ -143,7 +143,7 @@ func TestTaskDetailAssignedToNamesTheRunnerAndWhereItIs(t *testing.T) {
 	// A runner that has since disconnected is not in the snapshot. The identity
 	// is still the right answer to "what ran this"; saying so beats a line that
 	// looks truncated.
-	gone := formatTaskDetail(task, runnerIndex(nil), nil)
+	gone := formatTaskDetail(task, runnerIndex(nil), nil, nil)
 	if !strings.Contains(gone, identity.Hex()) || !strings.Contains(gone, "not connected") {
 		t.Errorf("an offline runner should still be named, and said to be offline:\n%s", gone)
 	}
@@ -153,14 +153,14 @@ func TestTaskDetailAssignedToNamesTheRunnerAndWhereItIs(t *testing.T) {
 // surface shares; a pre-provenance task says unknown rather than nothing.
 func TestFormatTaskDetailShowsAuthority(t *testing.T) {
 	task := protocol.TaskInfo{Status: protocol.TaskStatus_Running}
-	if got := formatTaskDetail(task, nil, nil); !strings.Contains(got, "granter:       unknown") {
+	if got := formatTaskDetail(task, nil, nil, nil); !strings.Contains(got, "granter:       unknown") {
 		t.Errorf("legacy task lacks authority: unknown:\n%s", got)
 	}
 	task.AuthoritySource = protocol.AuthoritySource_Spawn
 	task.AuthorityActor.Id[0] = 0x3f
 	task.AuthorityAt = 1
 	task.AuthorityAgeMs = 2 * 3600 * 1000
-	if got := formatTaskDetail(task, nil, nil); !strings.Contains(got, "granter:       spawn@3f000000 (2h ago)") {
+	if got := formatTaskDetail(task, nil, nil, nil); !strings.Contains(got, "granter:       spawn@3f000000 (2h ago)") {
 		t.Errorf("spawned task lacks its authority line:\n%s", got)
 	}
 }
@@ -169,10 +169,10 @@ func TestFormatTaskDetailShowsAuthority(t *testing.T) {
 // when the server reports one, and absent otherwise.
 func TestFormatTaskDetailActionOverlap(t *testing.T) {
 	task := protocol.TaskInfo{Status: protocol.TaskStatus_Running, ActionOverlap: protocol.Capability_FileWrite}
-	if got := formatTaskDetail(task, nil, nil); !strings.Contains(got, "warning:       warn=action_overlap:file_write") {
+	if got := formatTaskDetail(task, nil, nil, nil); !strings.Contains(got, "warning:       warn=action_overlap:file_write") {
 		t.Fatalf("detail lacks the warning:\n%s", got)
 	}
-	if got := formatTaskDetail(protocol.TaskInfo{}, nil, nil); strings.Contains(got, "action_overlap") {
+	if got := formatTaskDetail(protocol.TaskInfo{}, nil, nil, nil); strings.Contains(got, "action_overlap") {
 		t.Fatalf("a grant with no overlap warns:\n%s", got)
 	}
 }
@@ -182,16 +182,16 @@ func TestFormatTaskDetailActionOverlap(t *testing.T) {
 func TestFormatRunnerDetailNamesTheRelayOfARelayedRecordRunner(t *testing.T) {
 	r := protocol.RunnerInfo{Link: protocol.RunnerLink_DialRecord, LinkRecord: 0x3fa9c012}
 	r.LinkVia.Id[0] = 0xab
-	if got := formatRunnerDetail(r); !strings.Contains(got, "link:          dial:3fa9c012 (relay ab000000") {
+	if got := formatRunnerDetail(r, nil); !strings.Contains(got, "link:          dial:3fa9c012 (relay ab000000") {
 		t.Errorf("relayed record runner:\n%s", got)
 	}
 	direct := protocol.RunnerInfo{Link: protocol.RunnerLink_DialRecord, LinkRecord: 7}
-	if got := formatRunnerDetail(direct); strings.Contains(got, "relay") {
+	if got := formatRunnerDetail(direct, nil); strings.Contains(got, "relay") {
 		t.Errorf("direct record runner names a relay:\n%s", got)
 	}
 	one := protocol.RunnerInfo{Link: protocol.RunnerLink_Via}
 	one.LinkVia.Id[0] = 0xcd
-	if got := formatRunnerDetail(one); !strings.Contains(got, "(relay cd000000") {
+	if got := formatRunnerDetail(one, nil); !strings.Contains(got, "(relay cd000000") {
 		t.Errorf("one-shot via runner lost its relay:\n%s", got)
 	}
 }
@@ -209,11 +209,11 @@ func TestFormatTaskDetailExecRunPlace(t *testing.T) {
 		{protocol.TaskInfo{StartedAt: 1, ExecRunPlace: protocol.ExecRunPlace_Refused}, "exec_run:      refused\n"},
 		{protocol.TaskInfo{StartedAt: 1}, "exec_run:      unknown\n"},
 	} {
-		if got := formatTaskDetail(tc.info, nil, nil); !strings.Contains(got, tc.want) {
+		if got := formatTaskDetail(tc.info, nil, nil, nil); !strings.Contains(got, tc.want) {
 			t.Errorf("place %v: detail lacks %q:\n%s", tc.info.ExecRunPlace, tc.want, got)
 		}
 	}
-	if got := formatTaskDetail(protocol.TaskInfo{}, nil, nil); strings.Contains(got, "exec_run:") {
+	if got := formatTaskDetail(protocol.TaskInfo{}, nil, nil, nil); strings.Contains(got, "exec_run:") {
 		t.Errorf("a task that has started no run shows a place:\n%s", got)
 	}
 }

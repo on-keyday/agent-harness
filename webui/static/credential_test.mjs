@@ -174,3 +174,16 @@ test("credentialSecretModel: a download name and the env the script runs with", 
   assert.ok(m.hint.includes("HARNESS_CREDENTIAL_FILE"), m.hint);
   assert.ok(m.once.length > 0);
 });
+
+test("the user verbs reach their bridge calls, and a login is shown once, not printed", async () => {
+  for (const [sub, fn] of Object.entries({ add: "userAdd", rekey: "userRekey", ls: "userList", disable: "userDisable", rm: "userRm" })) {
+    assert.equal(typeof page.bridge[fn], "function", fn);
+    const how = page.bridge.dispatch()[`user ${sub}`];
+    assert.ok(how && how.fn === fn, `user ${sub}: dispatch ${JSON.stringify(how)}`);
+  }
+  assert.equal(page.bridge.dispatch()["runner serves"].fn, "runnerServes");
+  const m = page.credentialSecretModel({ id: ID, name: "alice", text: "user alice: added", secret: SECRET, login: `#cred=${SECRET}` });
+  assert.equal(m.login, `#cred=${SECRET}`);
+  assert.equal(m.filename, "alice.cred");
+  assert.ok(m.title.includes("alice"));
+});

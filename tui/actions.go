@@ -518,9 +518,11 @@ func (a *App) onParents(msg tea.KeyMsg) (tea.Cmd, bool) {
 // selectTask puts the cursor on a task another view pointed at, dropping the
 // parents filter when that is what hides it.
 func (a *App) selectTask(id string) {
-	if a.tasks.SelectID(id) || !a.tasks.ParentsOnly() {
+	on, _ := a.tasks.UserFilter()
+	if a.tasks.SelectID(id) || (!on && !a.tasks.ParentsOnly()) {
 		return
 	}
+	a.tasks.SetUserFilter(false, protocol.TaskID{}, "")
 	a.tasks.SetParentsOnly(false)
 	a.refreshTasksTable()
 	a.tasks.SelectID(id)
@@ -661,14 +663,14 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 		if a.runners.SelectedServer() {
 			a.detail.Open("Server machine", formatServerHostDetail(a.runners.ServerReading(), a.runners.ServerBuildDetail(), a.runners.ServerBuildOrderDetail(), a.serverMaint))
 		} else if r := a.runners.SelectedRunner(); r != nil {
-			a.detail.Open("Runner detail", formatRunnerDetailVs(*r, a.runners.RunnerBuild(*r), a.runners.RunnerBuildRelation(*r)))
+			a.detail.Open("Runner detail", formatRunnerDetailVs(*r, a.runners.RunnerBuild(*r), a.runners.RunnerBuildRelation(*r), a.userNames()))
 		} else {
 			a.cmdresult.Append(WarnStyle.Render("no runner selected"))
 		}
 		return nil, true
 	case focusTasks:
 		if t := a.tasks.SelectedTask(); t != nil {
-			a.detail.Open("Task detail", formatTaskDetail(*t, runnerIndex(a.runnersSnapshot), a.levelOf(t.Id)))
+			a.detail.Open("Task detail", formatTaskDetail(*t, runnerIndex(a.runnersSnapshot), a.levelOf(t.Id), a.userNames()))
 			// The task's PTY records arrive after the popup opens (A-D28).
 			id := a.tasks.SelectedID()
 			// The agents' transcripts are read from the task's runner (pillar B),

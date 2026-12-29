@@ -231,6 +231,7 @@ func (h *TaskHandler) runnersAndOrdersFor(rv gate.RunnerView) ([]protocol.Runner
 	orders := make([]protocol.BuildOrder, len(runners))
 	for i, r := range runners {
 		out[i] = toRunnerInfo(r)
+		out[i].Serves = h.Registry.serves(r.Key).shownTo(rv.Owner())
 		if !r.LinkVia.IsZero() && !rv.Shows(h.runnerKeyOf(r.LinkVia)) {
 			out[i].LinkVia = protocol.RunnerID{}
 		}
@@ -287,10 +288,10 @@ func (h *TaskHandler) runnersAndOrdersFor(rv gate.RunnerView) ([]protocol.Runner
 // roots those runners do serve are added only when the caller's runner view
 // shows every one of them: the roots of some would read as all of them. ok is
 // false when the selector is any or picks no connected runner that would take
-// taskID — pinned_not_found's case.
+// t — pinned_not_found's case.
 // Asked only once Candidates found none for repo.
-func (h *TaskHandler) lacksRootRefusal(p gate.Principal, sel protocol.RunnerSelector, repo, taskID string) (string, bool) {
-	picked := h.runnersLackingRoot(sel, taskID)
+func (h *TaskHandler) lacksRootRefusal(p gate.Principal, sel protocol.RunnerSelector, repo string, t placedTask) (string, bool) {
+	picked := h.runnersLackingRoot(sel, t)
 	if len(picked) == 0 {
 		return "", false
 	}
@@ -398,13 +399,14 @@ type grantBase struct {
 	caps                       protocol.Capability
 	scope                      authority.Scope // read only to bound caps added over it and the conditions and ranges a written scope changes
 	spawnDepth, maxDescendants protocol.SpawnLimit
+	owner                      protocol.TaskID // the user it belongs to, zero for the operator
 }
 
 func grantBaseOf(id string, t TaskEntry, found bool) grantBase {
 	if !found {
 		return grantBase{id: id}
 	}
-	return grantBase{id: id, found: true, caps: t.Capabilities, scope: t.Scope, spawnDepth: t.SpawnDepth, maxDescendants: t.MaxDescendants}
+	return grantBase{id: id, found: true, caps: t.Capabilities, scope: t.Scope, spawnDepth: t.SpawnDepth, maxDescendants: t.MaxDescendants, owner: t.Owner}
 }
 
 // grantOnto is the grant base of idHex, read through the permit that admitted

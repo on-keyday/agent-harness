@@ -29,6 +29,9 @@ import (
 type Client struct {
 	conn *peer.Conn
 
+	// lsUser narrows the `ls` forms to one owner (OnlyUser); "" shows all.
+	lsUser string
+
 	// kind is what this process ANNOUNCED itself as — the effective kind, not
 	// the one the caller asked for. Kept rather than discarded after the
 	// handshake because the telemetry answer reports a row about THIS

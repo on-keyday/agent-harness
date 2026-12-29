@@ -154,6 +154,7 @@ test("runnerKeyRowModel shapes label, timestamp, bound tasks, and active runners
     enrolledAtMs: ts,
     enrolledBy: "operator",
     bound: [A, B],
+    serves: ["operator", "alice"],
     runners: ["11223344 host-a"],
   });
   eq(m, {
@@ -169,6 +170,7 @@ test("runnerKeyRowModel shapes label, timestamp, bound tasks, and active runners
       { id: B, short: B.slice(0, 8) },
     ],
     unbound: false,
+    serves: ["operator", "alice"],
     runners: ["11223344 host-a"],
     active: true,
   });

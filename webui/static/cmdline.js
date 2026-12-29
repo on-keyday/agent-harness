@@ -419,6 +419,30 @@ async function runVerbCommandDispatch(tokens, ctx) {
       if (ctx.credentialsChanged) ctx.credentialsChanged();
       break;
     }
+    case "user": {
+      // add / rekey / ls / disable / rm, as the credential case above; a
+      // generated secret goes to the same one-time view.
+      const b = parseOrHelp(ctx, tokens, {});
+      const rest = tokens.slice(2);
+      switch (tokens[1]) {
+        case "add":
+        case "rekey": {
+          const r = tokens[1] === "add" ? await ctx.harness.userAdd(rest) : await ctx.harness.userRekey(rest);
+          out = r.text;
+          if (r.secret) {
+            ctx.credentialSecret(r);
+            out = `${r.text}\nlogin: shown once in the box that opened (copy or download it there); it is not printed here`;
+          }
+          break;
+        }
+        case "ls": out = (await ctx.harness.userList({ json: !!b.flags.json })).text; break;
+        case "disable": out = await ctx.harness.userDisable(b.args[0], !!b.flags["cancel-tasks"]); break;
+        case "rm": out = await ctx.harness.userRm(b.args[0]); break;
+        default: throw new Error(`user: unknown sub-verb ${tokens[1]}`);
+      }
+      if (ctx.credentialsChanged) ctx.credentialsChanged();
+      break;
+    }
     case "scope":
     case "caps": {
       // Which of the three, by the SUB-VERB word rather than by counting
@@ -696,7 +720,8 @@ async function runVerbCommandDispatch(tokens, ctx) {
       switch (b.path[1]) {
         // --bind crosses as null when not given: a given-but-empty --bind
         // is refused in Go, never read as unbound.
-        case "enroll": r = await ctx.harness.runnerEnroll(b.args[0], b.flags.label || "", (b.set || {}).bind ? (b.flags.bind || "") : null); break;
+        case "enroll": r = await ctx.harness.runnerEnroll(b.args[0], b.flags.label || "", (b.set || {}).bind ? (b.flags.bind || "") : null, b.flags.serves || ""); break;
+        case "serves": r = await ctx.harness.runnerServes(b.args[0], b.args[1]); break;
         case "keys": r = await ctx.harness.runnerKeys(); break;
         case "unenroll": r = await ctx.harness.runnerUnenroll(b.args[0], !!b.flags.force); break;
         case "kick": r = await ctx.harness.runnerKick(b.args[0], !!b.flags.force); break;

@@ -23,7 +23,7 @@ export function searchTerms(text) {
 // searchKeys: the old page's five keys (main.js:8479) plus the task's name,
 // its progress line and its window title (IA §4.4).
 export function searchKeys(t) {
-  return [t.id, t.repoPath, t.status, t.agentProfile, t.prompt, t.name, t.progress, t.title]
+  return [t.id, t.repoPath, t.status, t.agentProfile, t.prompt, t.name, t.owner, t.progress, t.title]
     .map((v) => String(v || "").toLowerCase());
 }
 
@@ -96,6 +96,7 @@ export function rowModel(t, nowMs, repoPaths) {
     id8: String(t.id || "").slice(0, 8),
     kind: t.kindLabel || t.kind || "",
     origin: t.origin || "-",
+    owner: t.ownerId ? t.owner || "" : "", // the user it belongs to; the operator's says nothing
     tokens: t.tokens || "",
     heldFor: heldFor(t, nowMs),
     err: t.errorMsg || "",

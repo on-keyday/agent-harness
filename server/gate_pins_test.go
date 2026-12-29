@@ -99,6 +99,12 @@ var outOfReachWant = map[protocol.TaskControlKind]func(r *protocol.TaskControlRe
 // trying each Set* method, which accepts only its own kind.
 func withBody(t *testing.T, req *protocol.TaskControlRequest, target protocol.TaskID) *protocol.TaskControlRequest {
 	t.Helper()
+	return withBodyPointed(t, req, func(body reflect.Value) { pointBodyAt(body, target) })
+}
+
+// withBodyPointed is withBody with the caller's own way to name the target.
+func withBodyPointed(t *testing.T, req *protocol.TaskControlRequest, point func(body reflect.Value)) *protocol.TaskControlRequest {
+	t.Helper()
 	out := *req
 	rv := reflect.ValueOf(&out)
 	for i := 0; i < rv.NumMethod(); i++ {
@@ -114,7 +120,7 @@ func withBody(t *testing.T, req *protocol.TaskControlRequest, target protocol.Ta
 				body.Set(cur.Elem())
 			}
 		}
-		pointBodyAt(body, target)
+		point(body)
 		// A send's body must name its payload stream and a topic.
 		if f := body.FieldByName("PayloadStreamId"); f.IsValid() && f.Kind() == reflect.Uint64 && f.Uint() == 0 {
 			f.SetUint(7)

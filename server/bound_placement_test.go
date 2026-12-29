@@ -41,7 +41,7 @@ func TestCandidatesSkipsBoundRunnerForOtherTask(t *testing.T) {
 	r := idleRunner("bound", "h", nil)
 	r.Bound = boundTo(taskT)
 	reg.Add(r)
-	if got := reg.Candidates("/x", protocol.RunnerSelector{}, taskU); len(got) != 0 {
+	if got := reg.Candidates("/x", protocol.RunnerSelector{}, placedTask{id: taskU}); len(got) != 0 {
 		t.Fatalf("candidates for U = %v, want none: the runner is bound to T", candidateIDs(got))
 	}
 }
@@ -51,7 +51,7 @@ func TestCandidatesBoundRunnerTakesItsTask(t *testing.T) {
 	r := idleRunner("bound", "h", nil)
 	r.Bound = boundTo(taskT)
 	reg.Add(r)
-	if got := reg.Candidates("/x", protocol.RunnerSelector{}, taskT); len(got) != 1 {
+	if got := reg.Candidates("/x", protocol.RunnerSelector{}, placedTask{id: taskT}); len(got) != 1 {
 		t.Fatalf("candidates for T = %v, want the bound runner", candidateIDs(got))
 	}
 }
@@ -64,7 +64,7 @@ func TestCandidatesNoTaskMatchesNoBinding(t *testing.T) {
 	b.Bound = boundTo(taskT)
 	reg.Add(b)
 	reg.Add(idleRunner("free", "h", nil))
-	got := reg.Candidates("/x", protocol.RunnerSelector{}, "")
+	got := reg.Candidates("/x", protocol.RunnerSelector{}, placedTask{})
 	if len(got) != 1 || got[0].ID != tcid("free") {
 		t.Fatalf("candidates for no task = %v, want only the unbound runner", candidateIDs(got))
 	}

@@ -61,11 +61,11 @@ func TestRunnerTableRevColumnAtItsThreshold(t *testing.T) {
 }
 
 func TestRunnerDetailShowsBuild(t *testing.T) {
-	d := formatRunnerDetail(runnerInfoWithBuild("0123456789abcdef0123456789abcdef01234567", false))
+	d := formatRunnerDetail(runnerInfoWithBuild("0123456789abcdef0123456789abcdef01234567", false), nil)
 	if !strings.Contains(d, "build:         0123456789abcdef0123456789abcdef01234567\n") {
 		t.Errorf("detail:\n%s", d)
 	}
-	if d := formatRunnerDetail(protocol.RunnerInfo{}); !strings.Contains(d, "build:         unreported") {
+	if d := formatRunnerDetail(protocol.RunnerInfo{}, nil); !strings.Contains(d, "build:         unreported") {
 		t.Errorf("detail of a runner from before the field:\n%s", d)
 	}
 }
