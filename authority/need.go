@@ -395,6 +395,7 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	protocol.TaskControlKind_UserInvite:      NeedIdentity,
 	protocol.TaskControlKind_UserUnlink:      NeedIdentity,
 	protocol.TaskControlKind_UserEnable:      NeedIdentity,
+	protocol.TaskControlKind_UserExpiry:      NeedIdentity,
 	// The operator, or the user themself.
 	protocol.TaskControlKind_UserLogins:   NeedIdentity,
 	protocol.TaskControlKind_UserLoginEnd: NeedIdentity,

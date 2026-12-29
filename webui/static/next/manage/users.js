@@ -36,6 +36,30 @@ const regrant = (id) => {
   if (task) invoke("openRegrant", task);
 };
 
+function ExpiryDialog({ u, onClose }) {
+  const [ttl, setTtl] = useState("30d");
+  const [err, setErr] = useState("");
+  const go = async (words) => {
+    try {
+      report(await harness.userExpiry([u.id, ...words]));
+      onClose();
+      changed();
+    } catch (e) {
+      setErr(errorText(e));
+    }
+  };
+  return html`<${Dialog} open size="sm" title=${`${u.name} の期限`} onClose=${onClose}
+      actions=${[html`<${Button} key="c" onClick=${onClose}>やめる<//>`,
+        u.expires ? html`<${Button} key="n" needs="UserExpiry" onClick=${() => go(["--never"])}>期限をなくす<//>` : null,
+        html`<${Button} key="g" variant="primary" needs="UserExpiry" onClick=${() => go(["--ttl", ttl.trim()])}>設定する<//>`]}>
+    <p>いまの期限: ${u.expires || "なし"}。期限が来ると「無効にする」と同じになる。動いているタスクは止まらない。${u.status === "expired" ? "期限切れのユーザーは、期限を直すとすぐ有効に戻る。" : ""}</p>
+    <${Field} label="いまから" hint="30d、12h など">
+      <input type="text" value=${ttl} autocomplete="off" autocapitalize="none" spellcheck="false" onInput=${(e) => setTtl(e.currentTarget.value)} />
+    <//>
+    ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
+  <//>`;
+}
+
 function DisableDialog({ u, onClose }) {
   const [cancel, setCancel] = useState(false);
   const go = () => { onClose(); run(() => harness.userDisable(u.id, cancel)); };
@@ -79,6 +103,7 @@ function Access({ u }) {
 function UserList({ onAdd, onRekey, onShown }) {
   const st = useLoad(() => harness.userList({}), []);
   const [disabling, setDisabling] = useState(null);
+  const [expiring, setExpiring] = useState(null);
   useEffect(() => { reloaders.add(st.reload); return () => reloaders.delete(st.reload); });
   const rows = (st.data && st.data.rows) || [];
   const remove = async (u) => {
@@ -95,21 +120,23 @@ function UserList({ onAdd, onRekey, onShown }) {
     <div class="manage-list">
       ${rows.map((u) => html`<div key=${u.id} class="manage-card-row">
         <${Row} title=${html`${u.name} <code>${u.id.slice(0, 8)}</code>`}
-          badges=${[html`<${Badge} key="s" tone=${u.live ? "ok" : "muted"}>${u.live ? "有効" : "無効"}<//>`]}
-          meta=${[`タスク ${u.tasks}(動作中 ${u.liveTasks})`, `runner ${u.runners}`, `最後のログイン ${u.lastUsed}`, `caps=${u.caps}`, `scope=${u.scope}`].map((t, i) => html`<span key=${i}>${t}</span>`)} />
+          badges=${[html`<${Badge} key="s" tone=${u.live ? "ok" : "muted"}>${u.live ? "有効" : u.status === "expired" ? "期限切れ" : "無効"}<//>`]}
+          meta=${[`期限 ${u.expires || "なし"}`, `タスク ${u.tasks}(動作中 ${u.liveTasks})`, `runner ${u.runners}`, `最後のログイン ${u.lastUsed}`, `caps=${u.caps}`, `scope=${u.scope}`].map((t, i) => html`<span key=${i}>${t}</span>`)} />
         ${u.live && !u.runners ? html`<p class="manage-warn">接続中の runner がこのユーザーのタスクを受けない。Runners で割り当てる</p>` : null}
         <${Access} u=${u} />
         <div class="manage-actions">
           <${Button} size="sm" onClick=${() => invoke("showUserTasks", u.id)}>☰ タスク<//>
           <${Button} size="sm" needs="operator" onClick=${() => onRekey(u)}>⟳ 鍵を作り直す…<//>
+          <${Button} size="sm" needs="UserExpiry" onClick=${() => setExpiring(u)}>⏳ 期限…<//>
           ${u.live ? html`<${Button} size="sm" needs="UserInvite" onClick=${() => invite(u)}>✉ 招待<//>
             <${Button} size="sm" needs="operator" onClick=${() => regrant(u.id)}>🔑 caps/scope…<//>
             <${Button} size="sm" variant="danger" needs="operator" onClick=${() => setDisabling(u)}>無効にする…<//>`
-            : html`<${Button} size="sm" needs="UserEnable" onClick=${() => run(() => harness.userEnable([u.id]))}>有効に戻す<//>
+            : html`${u.status === "expired" ? null : html`<${Button} size="sm" needs="UserEnable" onClick=${() => run(() => harness.userEnable([u.id]))}>有効に戻す<//>`}
             <${Button} size="sm" variant="danger" needs="operator" onClick=${() => remove(u)}>✕ 削除<//>`}
         </div>
       </div>`)}
     </div>
+    ${expiring ? html`<${ExpiryDialog} u=${expiring} onClose=${() => setExpiring(null)} />` : null}
     ${disabling ? html`<${DisableDialog} u=${disabling} onClose=${() => setDisabling(null)} />` : null}
   </div>`;
 }
@@ -119,12 +146,13 @@ function UserForm({ user, onDone, onCancel }) {
   const [how, setHow] = useState("make"); // make | own | invite
   const own = how === "own";
   const [pubkey, setPubkey] = useState("");
+  const [ttl, setTtl] = useState("");
   const [err, setErr] = useState("");
   const submit = async () => {
     setErr("");
     if (own && !pubkey.trim()) { setErr("公開鍵を入れる"); return; }
     try {
-      const model = await issueUser({ mode: user ? "rekey" : "add", user: name, pubkey: own ? pubkey : "", invite: how === "invite" });
+      const model = await issueUser({ mode: user ? "rekey" : "add", user: name, pubkey: own ? pubkey : "", invite: how === "invite", ttl: ttl.trim() });
       changed();
       onDone(model);
     } catch (e) {
@@ -149,6 +177,9 @@ function UserForm({ user, onDone, onCancel }) {
     ${own ? html`<${Field} label="公開鍵" hint="64 hex。本人が harness-cli credential keygen --out FILE で作る">
       <input type="text" value=${pubkey} autocomplete="off" spellcheck="false" onInput=${(e) => setPubkey(e.currentTarget.value)} />
     <//>` : null}
+    <${Field} label="期限" hint=${user ? "いまから 30d、12h など。空なら今の期限のまま" : "いまから 30d、12h など。空なら期限なし"}>
+      <input type="text" value=${ttl} autocomplete="off" autocapitalize="none" spellcheck="false" onInput=${(e) => setTtl(e.currentTarget.value)} />
+    <//>
     ${user ? null : html`<p class="manage-note">持てる caps はすべて付く。絞るときは追加した後に 🔑 caps/scope…</p>`}
     ${err ? html`<p class="manage-warn" role="alert">${err}</p>` : null}
     <div class="manage-actions">

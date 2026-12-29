@@ -164,7 +164,7 @@ func credentialOK(id string, expiresAt time.Time) protocol.CredentialResponse {
 // server's clock plus the ttl, never a client's absolute time.
 func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.Caller, req *protocol.CredentialIssueRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
 	if req.User() {
-		return h.userAdd(p, origin, req, conds)
+		return h.userAdd(p, origin, req, now, conds)
 	}
 	ttl, refusal := credentialTTL(req.TtlMs)
 	if refusal != nil {
@@ -196,14 +196,19 @@ func (h *TaskHandler) credentialIssue(p gate.Principal, origin protocol.Caller, 
 	return credentialOK(id, expiresAt)
 }
 
-// userTTLRefusal: a user has no expiry (users U5), so a ttl is refused rather
-// than dropped.
-func userTTLRefusal(ms uint64) *protocol.CredentialResponse {
-	if ms == 0 {
-		return nil
+// UserMaxTTL bounds a user's expiry: far enough for anybody, near enough that
+// adding it to the clock cannot overflow.
+const UserMaxTTL = 3650 * 24 * time.Hour
+
+// userExpiry is when a user given ms from now stops; 0 = never.
+func userExpiry(ms uint64, now time.Time) (time.Time, error) {
+	switch {
+	case ms == 0:
+		return time.Time{}, nil
+	case ms > uint64(UserMaxTTL/time.Millisecond):
+		return time.Time{}, fmt.Errorf("a user's expiry is at most %d days ahead, or none", UserMaxTTL/(24*time.Hour))
 	}
-	r := credentialRefusal(protocol.CredentialStatus_TtlInvalid, "a user has no expiry: pass no ttl")
-	return &r
+	return now.Add(time.Duration(ms) * time.Millisecond), nil
 }
 
 // ownedRefusal is the answer to a grant no task of a user may hold (users
@@ -245,13 +250,14 @@ func (h *TaskHandler) userKeyRefusal(req *protocol.CredentialIssueRequest) *prot
 }
 
 // userAdd is a credential_issue request that adds a user (users U1, U4): the
-// operator's alone, a root with no expiry that owns itself.
-func (h *TaskHandler) userAdd(p gate.Principal, origin protocol.Caller, req *protocol.CredentialIssueRequest, conds protocol.GrantConditions) protocol.CredentialResponse {
+// operator's alone, a root that owns itself.
+func (h *TaskHandler) userAdd(p gate.Principal, origin protocol.Caller, req *protocol.CredentialIssueRequest, now time.Time, conds protocol.GrantConditions) protocol.CredentialResponse {
 	if !p.IsOperator() {
 		return credentialRefusal(protocol.CredentialStatus_UserOperatorOnly, "only the operator adds a user")
 	}
-	if refusal := userTTLRefusal(req.TtlMs); refusal != nil {
-		return *refusal
+	expiresAt, err := userExpiry(req.TtlMs, now)
+	if err != nil {
+		return credentialRefusal(protocol.CredentialStatus_TtlTooLong, "%s", err.Error())
 	}
 	if refusal := h.userKeyRefusal(req); refusal != nil {
 		return *refusal
@@ -270,15 +276,15 @@ func (h *TaskHandler) userAdd(p gate.Principal, origin protocol.Caller, req *pro
 	if err != nil {
 		return credentialRefusal(protocol.CredentialStatus_ScopeNotPermitted, "%s", err.Error())
 	}
-	id, err := h.Tasks.CreateUser(origin, u.To, req.Pubkey, string(req.Name))
+	id, err := h.Tasks.CreateUser(origin, u.To, req.Pubkey, expiresAt, string(req.Name))
 	switch {
 	case errors.Is(err, ErrUserNameTaken):
 		return credentialRefusal(protocol.CredentialStatus_UserNameTaken, "another user is named %s", req.Name)
 	case err != nil:
 		return credentialRefusal(protocol.CredentialStatus_BadName, "%s", err.Error())
 	}
-	slog.Info("user added", "task", id, "name", string(req.Name), "caps", u.To.Caps.String())
-	return protocol.CredentialResponse{Status: protocol.CredentialStatus_Ok, TaskId: taskIDFromHex(id)}
+	slog.Info("user added", "task", id, "name", string(req.Name), "caps", u.To.Caps.String(), "expires_at", expiresAt)
+	return credentialOK(id, expiresAt)
 }
 
 // credentialRekey is a credential's resume (D18): a new key and a new expiry
@@ -300,20 +306,27 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 	if rec.Kind != protocol.TaskKind_Credential {
 		return credentialRefusal(protocol.CredentialStatus_NotCredential, "task %s is a %s task, not a credential", short(idHex), rec.Kind)
 	}
-	var ttl time.Duration
-	var refusal *protocol.CredentialResponse
+	var expiresAt time.Time
 	if rec.IsUser {
 		// The re-key makes a disabled user live again, so it is the operator's
 		// (users U4). The user reaches its own row through its scope.
 		if !p.IsOperator() {
 			return credentialRefusal(protocol.CredentialStatus_UserOperatorOnly, "only the operator re-keys a user")
 		}
-		refusal = userTTLRefusal(req.TtlMs)
+		if expiresAt = rec.ExpiresAt; req.TtlMs != 0 {
+			var err error
+			if expiresAt, err = userExpiry(req.TtlMs, now); err != nil {
+				return credentialRefusal(protocol.CredentialStatus_TtlTooLong, "%s", err.Error())
+			}
+		} else if rec.expired(now) {
+			return credentialRefusal(protocol.CredentialStatus_TtlInvalid, "the user expired at %s: pass a new ttl, or set the expiry first", expiresAt.Format(time.RFC3339))
+		}
 	} else {
-		ttl, refusal = credentialTTL(req.TtlMs)
-	}
-	if refusal != nil {
-		return *refusal
+		ttl, refusal := credentialTTL(req.TtlMs)
+		if refusal != nil {
+			return *refusal
+		}
+		expiresAt = now.Add(ttl)
 	}
 	if refusal := credentialKeyRefusal(req.Pubkey); refusal != nil {
 		return *refusal
@@ -371,10 +384,6 @@ func (h *TaskHandler) credentialRekey(p gate.Principal, req *protocol.Credential
 			"the credential's scope %s reaches further than you could issue (%s); narrow it with --scope", scope, issuable)
 	}
 
-	var expiresAt time.Time // a user's: none
-	if !rec.IsUser {
-		expiresAt = now.Add(ttl)
-	}
 	after, publish, err := h.rekeyLocked(permit, idHex, req.Pubkey, expiresAt, &u,
 		AuthorityWrite{Source: protocol.AuthoritySource_Resume, Actor: p.Actor()})
 	switch {

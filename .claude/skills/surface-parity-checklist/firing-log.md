@@ -5985,3 +5985,14 @@ omitted: 4 and 5 (the TUI's keys still send and show the refusal; reported to th
          (fixes only), 7 (a typed command is answered by the server).
 n/a:     the rest (no field, option, capability, request or launch change).
 missed:  none known.
+
+## 2026-12-30 — a user's optional expiry (`user expiry`, `--ttl` on `user add` / `user rekey`)
+
+done:    1, 2 (one of --ttl and --never), 4 (`t` in Users), 5 (add, re-key and expiry forms), 6 (⏳ 期限…, the
+         form's field), 7, 11 and 12 (`user ls`; `ls --json` said "never" for every user before), 13 (whoami had
+         it), 16 (About), 23, 24 (add: none; rekey: kept, or refused once passed; enable: kept), 25 (ttl 0 = none
+         at add, kept at rekey), 28 (`user_expiry_changed`; a record without it = no expiry), 29, 31 (`expires=never`
+         is printed), 33, 35, 36 (no skill names the user verbs), 37 (users spec §15), 39.
+omitted: 6 on the old page (command line only, as the other user verbs).
+n/a:     the rest.
+missed:  none known.

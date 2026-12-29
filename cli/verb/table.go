@@ -4710,7 +4710,7 @@ var Verbs = []VerbSpec{
 			"its tasks start only on a runner that serves it: runner enroll --serves NAME, or runner serves KEY NAME",
 			"best with --pubkey, from `credential keygen` on the person's own machine: then no secret passes through here, and the output names the `credential bind` they run. Without it the secret is handed over once",
 			"with an identity provider configured (oidc provider set), --invite adds them with no key at all: they open the link it prints and log in there",
-			"it does not expire: user disable stops it",
+			"it does not expire unless --ttl says when; user disable stops it at any time",
 		},
 		Action:    "CredentialIssueAction",
 		Const:     map[string]string{"Sub": "user-add"},
@@ -4722,6 +4722,7 @@ var Verbs = []VerbSpec{
 			"user add alice --pubkey 0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
 			"user add alice --out ./alice.cred",
 			"user add alice --invite",
+			"user add alice --ttl 30d",
 		},
 	},
 	{
@@ -4733,7 +4734,7 @@ var Verbs = []VerbSpec{
 			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
 		},
 		Notes: []string{
-			"one row per user you can see: id, live or disabled, name, the tasks it owns and how many are live, the connected runners that serve it, how it can log in and how many logins it has, last login (unknown after a server restart), caps and scope",
+			"one row per user you can see: id, live, disabled or expired, name, when it expires, the tasks it owns and how many are live, the connected runners that serve it, how it can log in and how many logins it has, last login (unknown after a server restart), caps and scope",
 		},
 		Action: "UserLsAction",
 		Flags: []Flag{
@@ -4751,7 +4752,8 @@ var Verbs = []VerbSpec{
 		},
 		SurfaceNotes: userSecretNotes,
 		Notes: []string{
-			"give a user a new key; the old one and every login of theirs stop at once. A disabled user is enabled again, with its schedules and credentials as they were. Operator only",
+			"give a user a new key; the old one and every login of theirs stop at once. A disabled or expired user is enabled again, with its schedules and credentials as they were. Operator only",
+			"the expiry stays as it was unless --ttl; one that has passed needs a new --ttl, or user expiry --never first",
 			"--caps / --scope / ... only narrow what the user holds; naming none keeps it",
 		},
 		Action:    "CredentialIssueAction",
@@ -4805,11 +4807,36 @@ var Verbs = []VerbSpec{
 			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
 		},
 		Notes: []string{
-			"make a disabled user live again with the key and the identity links it had; its schedules fire and its credentials work again. Its ended logins stay ended. Operator only",
+			"make a disabled user live again with the key and the identity links it had; its schedules fire and its credentials work again. Its ended logins stay ended. An expiry it had still holds; one that has passed is moved with user expiry. Operator only",
 		},
 		Action:   "UserEnableAction",
 		Args:     []Arg{{Name: "user", Type: ArgString, Field: "User"}},
 		Examples: []string{"user enable alice"},
+	},
+	{
+		Path: []string{"user", "expiry"}, CmdlineSurfaces: CLI | TUI | WebUI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_List, protocol.TaskControlKind_UserExpiry},
+		WebUIDispatch: WebUIDispatch{Fn: "userExpiry"},
+		ModalSurfaces: []ModalSurface{
+			{Surface: TUI, At: "tui/users.go:UsersModel"},
+			{Surface: WebUI, At: "webui/static/next/manage/users.js:UsersView"},
+		},
+		Notes: []string{
+			"set when a user stops by itself, or that it never does. At that time it is as if disabled: its login and credentials are refused and its schedules do not fire, while its running and queued tasks go on. Operator only",
+			"a user the expiry stopped is live again at once; one stopped with user disable stays disabled",
+		},
+		Action: "UserExpiryAction",
+		Args:   []Arg{{Name: "user", Type: ArgString, Field: "User"}},
+		AtLeastOne: []Rule{{Flags: []string{"ttl", "never"},
+			Reason: "say when the user expires, or --never"}},
+		Exclusive: []Rule{{Flags: []string{"ttl", "never"}, Reason: "one sets an expiry and the other removes it"}},
+		Flags: []Flag{
+			{Name: "ttl", Type: FlagString, Default: "", Field: "TTL",
+				Help: "how long from now, on the server's clock: a Go duration or days (`30d`), at most 3650d"},
+			{Name: "never", Type: FlagBool, Default: false, Field: "Never", Help: "remove the expiry"},
+		},
+		Validate: userTTLValidate("user expiry"),
+		Examples: []string{"user expiry alice --ttl 30d", "user expiry alice --never"},
 	},
 	{
 		Path: []string{"user", "invite"}, CmdlineSurfaces: CLI | TUI | WebUI,

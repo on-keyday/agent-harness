@@ -349,6 +349,8 @@ func (c *Client) userLoginRoundTrip(ctx context.Context, verbName, word string, 
 		r = resp.UserUnlink()
 	case protocol.TaskControlKind_UserEnable:
 		r = resp.UserEnable()
+	case protocol.TaskControlKind_UserExpiry:
+		r = resp.UserExpiry()
 	}
 	if r == nil || resp.Kind != req.Header.Kind {
 		return nil, fmt.Errorf("%s: unexpected response kind=%v", verbName, resp.Kind)
@@ -497,6 +499,43 @@ func UserEnableWith(ctx context.Context, c *Client, word string, out io.Writer) 
 		return err
 	}
 	fmt.Fprintf(out, "user %s: enabled, with the key and identity links it had; its schedules fire again and its credentials work. Its ended logins stay ended\n", name)
+	return nil
+}
+
+// UserExpiryWith runs user expiry and prints the user as it is afterwards.
+func UserExpiryWith(ctx context.Context, c *Client, a verb.UserExpiryAction, out io.Writer) error {
+	r := protocol.UserExpiryRequest{}
+	if !a.Never {
+		d, err := verb.ParseUserTTL(a.TTL)
+		if err != nil {
+			return fmt.Errorf("user expiry: %w", err)
+		}
+		r.TtlMs = uint64(d / time.Millisecond)
+	}
+	id, name, err := c.userByWord(ctx, "user expiry", a.User)
+	if err != nil {
+		return err
+	}
+	r.User = id
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_UserExpiry}}
+	req.SetUserExpiry(r)
+	if _, err := c.userLoginRoundTrip(ctx, "user expiry", a.User, req); err != nil {
+		return err
+	}
+	tasks, err := c.allTasks(ctx)
+	if err != nil {
+		return fmt.Errorf("user expiry: %s was changed, but could not be read back: %w", name, err)
+	}
+	for i := range tasks {
+		if tasks[i].Id != id {
+			continue
+		}
+		line := fmt.Sprintf("user %s: expires %s", name, CredentialExpiryLabel(&tasks[i]))
+		if protocol.FinishedStatus(tasks[i].Status) {
+			line += "; still disabled (user enable " + name + " enables it)"
+		}
+		fmt.Fprintln(out, line)
+	}
 	return nil
 }
 

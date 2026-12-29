@@ -317,6 +317,10 @@ func UserUnlinkOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.Us
 	return credentialDial(ctx, peerCID, func(c *Client) error { return UserUnlinkWith(ctx, c, a, out) })
 }
 
+func UserExpiryOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.UserExpiryAction, out io.Writer) error {
+	return credentialDial(ctx, peerCID, func(c *Client) error { return UserExpiryWith(ctx, c, a, out) })
+}
+
 func UserEnableOut(ctx context.Context, peerCID objproto.ConnectionID, user string, out io.Writer) error {
 	return credentialDial(ctx, peerCID, func(c *Client) error { return UserEnableWith(ctx, c, user, out) })
 }

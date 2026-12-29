@@ -1537,6 +1537,7 @@ enum TaskControlKind:
     user_invite             # appended: a one-time link that links an identity to a user
     user_unlink             # appended: remove a user's links to one issuer; those logins end
     user_enable             # appended: make a disabled user live again, with the key it had
+    user_expiry             # appended: when a user stops by itself, or never
 
 # CallerKind is on whose behalf something was asked for. It is recorded (task
 # origin, issue and schedule history), so its numbers are on disk as well as on
@@ -4297,6 +4298,7 @@ format TaskControlRequest:
         TaskControlKind.user_invite              => user_invite              :UserIDRequest
         TaskControlKind.user_unlink              => user_unlink              :UserUnlinkRequest
         TaskControlKind.user_enable              => user_enable              :UserIDRequest
+        TaskControlKind.user_expiry              => user_expiry              :UserExpiryRequest
         TaskControlKind.issue_archive            => issue_archive            :IssueIDRequest
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueIDRequest
         TaskControlKind.schedule_create          => schedule_create          :ScheduleCreateRequest
@@ -4362,9 +4364,9 @@ format CredentialIssueRequest:
     # GrantConditions for the overrides marked conditioned. 0 = none.
     grant_conditions_stream_id :u64
     # Appended (2026-12-29-users-design.md): 1 = add a user, not a credential.
-    # The operator only (user_operator_only otherwise). ttl_ms must be 0: a user
-    # has no expiry, and a server from before this bit refuses the 0 as
-    # ttl_invalid. name is required and follows the user rule (bad_name).
+    # The operator only (user_operator_only otherwise). ttl_ms 0 = no expiry; a
+    # server from before users had one refuses any other value as ttl_invalid.
+    # name is required and follows the user rule (bad_name).
     user :u1
     # Appended (2026-12-29-oidc-login-design.md): 1 = the user gets no key of
     # its own and logs in through an identity provider only; pubkey is all zero.
@@ -4377,7 +4379,8 @@ format CredentialIssueRequest:
 # attenuation against the recorded grant), not as resume. Each *_present bit
 # says whether the matching grant field below narrows what the task recorded;
 # with none set the recorded caps, scope and bounds are kept (resume's rule).
-# On a user's row it makes the user live again: the operator only, ttl_ms 0.
+# On a user's row it makes the user live again: the operator only. ttl_ms 0 then
+# keeps the user's expiry, and is refused (ttl_invalid) when that has passed.
 format CredentialRekeyRequest:
     task_id :TaskID
     pubkey :[32]u8
@@ -4571,6 +4574,7 @@ format TaskControlResponse:
         TaskControlKind.user_invite              => user_invite              :UserLoginResponse
         TaskControlKind.user_unlink              => user_unlink              :UserLoginResponse
         TaskControlKind.user_enable              => user_enable              :UserLoginResponse
+        TaskControlKind.user_expiry              => user_expiry              :UserLoginResponse
         TaskControlKind.issue_archive            => issue_archive            :IssueResponse
         TaskControlKind.issue_unarchive          => issue_unarchive          :IssueResponse
         TaskControlKind.schedule_create          => schedule_create          :ScheduleResponse
@@ -4720,6 +4724,12 @@ format UserLoginsRequest:
 
 format UserIDRequest:
     user :TaskID
+
+# ttl_ms counts from now on the server's clock; 0 = never. A user whom the
+# expiry stopped is live again; one disabled by hand stays disabled.
+format UserExpiryRequest:
+    user :TaskID
+    ttl_ms :u64
 
 # key_prefix is hex text, 8 to 64 characters; empty = every login of the user.
 format UserLoginEndRequest:

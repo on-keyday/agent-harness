@@ -562,7 +562,7 @@ func (h *oidcHTTP) logIn(c oidcCode, now time.Time) (user string, expires time.T
 		return "", expires, err
 	}
 	if !h.userLive(user) {
-		return "", expires, errors.New("this user is disabled")
+		return "", expires, errors.New("this user is disabled or has expired")
 	}
 	expires, err = h.store.LogIn(user, c, now)
 	if errors.Is(err, ErrNoProvider) {

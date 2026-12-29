@@ -1671,6 +1671,10 @@ func (h cliVerbs) UserEnable(a verb.UserEnableAction) error {
 	return cli.UserEnableOut(h.ctx, h.cid(), a.User, h.stdout())
 }
 
+func (h cliVerbs) UserExpiry(a verb.UserExpiryAction) error {
+	return cli.UserExpiryOut(h.ctx, h.cid(), a, h.stdout())
+}
+
 func (h cliVerbs) UserInvite(a verb.UserInviteAction) error {
 	return cli.UserInviteOut(h.ctx, h.cid(), a.User, h.stdout())
 }

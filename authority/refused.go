@@ -23,6 +23,7 @@ var operatorOnly = map[protocol.TaskControlKind]bool{
 	protocol.TaskControlKind_UserInvite:      true,
 	protocol.TaskControlKind_UserUnlink:      true,
 	protocol.TaskControlKind_UserEnable:      true,
+	protocol.TaskControlKind_UserExpiry:      true,
 }
 
 // OperatorOnly reports whether kind is one of those.

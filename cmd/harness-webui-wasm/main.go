@@ -206,6 +206,7 @@ func main() {
 		"userRekey":             js.FuncOf(harnessUserRekey),
 		"userList":              js.FuncOf(harnessUserList),
 		"userEnable":            js.FuncOf(harnessUserEnable),
+		"userExpiry":            js.FuncOf(harnessUserExpiry),
 		"userInvite":            js.FuncOf(harnessUserInvite),
 		"userUnlink":            js.FuncOf(harnessUserUnlink),
 		"userLogins":            js.FuncOf(harnessUserLogins),

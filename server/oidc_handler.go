@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -185,6 +186,8 @@ func (h *TaskHandler) serveUserLogins(c *call) {
 			resp.SetUserUnlink(r)
 		case protocol.TaskControlKind_UserEnable:
 			resp.SetUserEnable(r)
+		case protocol.TaskControlKind_UserExpiry:
+			resp.SetUserExpiry(r)
 		}
 		respondAgent(conn, resp)
 	}
@@ -265,6 +268,10 @@ func (h *TaskHandler) serveUserLogins(c *call) {
 			if r := req.UserEnable(); r != nil {
 				id = r.User
 			}
+		case protocol.TaskControlKind_UserExpiry:
+			if r := req.UserExpiry(); r != nil {
+				id = r.User
+			}
 		case protocol.TaskControlKind_UserUnlink:
 			if r := req.UserUnlink(); r != nil {
 				id = r.User
@@ -287,7 +294,7 @@ func (h *TaskHandler) serveUserLogins(c *call) {
 				return
 			}
 			if !u.Live {
-				answer(protocol.UserLoginStatus_Refused, "the user is disabled: enable it first")
+				answer(protocol.UserLoginStatus_Refused, "the user is disabled or has expired: enable it first (user enable, or user expiry)")
 				return
 			}
 			secret, expires, err := logins.Invite(u.ID, time.Now())
@@ -308,14 +315,15 @@ func (h *TaskHandler) serveUserLogins(c *call) {
 			}
 			done(logins.Unlink(u.ID, issuer))
 		case protocol.TaskControlKind_UserEnable:
-			done(h.enableUser(p, u))
+			done(h.enableUser(p, u, time.Now()))
+		case protocol.TaskControlKind_UserExpiry:
+			done(h.setUserExpiry(p, u, req.UserExpiry().TtlMs, time.Now()))
 		}
 	}
 }
 
-// enableUser makes a disabled user live again with the key it had, if any. The
-// logins that ended with the disabling stay ended.
-func (h *TaskHandler) enableUser(p gate.Principal, u userRow) error {
+// enableUser makes a disabled user live again, until the expiry it had.
+func (h *TaskHandler) enableUser(p gate.Principal, u userRow, now time.Time) error {
 	if u.Live {
 		return errors.New("the user is not disabled")
 	}
@@ -327,13 +335,47 @@ func (h *TaskHandler) enableUser(p gate.Principal, u userRow) error {
 	if !ok {
 		return ErrNoSuchTask
 	}
-	_, publish, err := h.rekeyLocked(permit, u.ID, rec.CredentialPubKey, time.Time{}, nil,
+	if rec.expired(now) {
+		return fmt.Errorf("the user expired at %s: set a new expiry (user expiry)", rec.ExpiresAt.Format(time.RFC3339))
+	}
+	return h.reviveUser(p, permit, u, rec.CredentialPubKey, rec.ExpiresAt)
+}
+
+// setUserExpiry moves or drops a user's expiry. It revives a user the expiry
+// stopped, and not one disabled by hand.
+func (h *TaskHandler) setUserExpiry(p gate.Principal, u userRow, ttlMs uint64, now time.Time) error {
+	expiresAt, err := userExpiry(ttlMs, now)
+	if err != nil {
+		return err
+	}
+	permit, ok := p.RequireRekey(u.ID)
+	if !ok {
+		return ErrNoSuchTask
+	}
+	err = h.Tasks.SetUserExpiry(permit, u.ID, expiresAt)
+	if errors.Is(err, ErrUserExpired) {
+		rec, ok := taskFor(h, permit)
+		if !ok {
+			return ErrNoSuchTask
+		}
+		return h.reviveUser(p, permit, u, rec.CredentialPubKey, expiresAt)
+	}
+	if err == nil {
+		slog.Info("user expiry changed", "user", u.Name, "expires_at", expiresAt)
+	}
+	return err
+}
+
+// reviveUser makes an ended user live again with the key it had, if any. The
+// logins that ended with it stay ended.
+func (h *TaskHandler) reviveUser(p gate.Principal, permit gate.Permit[gate.Rekey], u userRow, pub [32]byte, expiresAt time.Time) error {
+	_, publish, err := h.rekeyLocked(permit, u.ID, pub, expiresAt, nil,
 		AuthorityWrite{Source: protocol.AuthoritySource_Resume, Actor: p.Actor()})
 	if err != nil {
 		return err
 	}
 	publish()
-	slog.Info("user enabled", "user", u.Name)
+	slog.Info("user enabled", "user", u.Name, "expires_at", expiresAt)
 	return nil
 }
 

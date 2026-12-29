@@ -1695,6 +1695,16 @@ type UserEnableAction struct {
 	User string
 }
 
+// UserExpiryAction is built by: user expiry.
+type UserExpiryAction struct {
+	ActionMarker
+	// how long from now, on the server's clock: a Go duration or days (`30d`), at most 3650d
+	TTL string
+	// remove the expiry
+	Never bool
+	User  string
+}
+
 // UserInviteAction is built by: user invite.
 type UserInviteAction struct {
 	ActionMarker
@@ -7828,6 +7838,7 @@ func init() {
 		"user add\x00cli": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-add"
+			a.TTL = b.Str("ttl")
 			a.Invite = b.Bool("invite")
 			a.Out = b.Str("out")
 			a.Pubkey = b.Str("pubkey")
@@ -7901,6 +7912,7 @@ func init() {
 		"user add\x00tui": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-add"
+			a.TTL = b.Str("ttl")
 			a.Invite = b.Bool("invite")
 			a.Out = b.Str("out")
 			a.Pubkey = b.Str("pubkey")
@@ -7974,6 +7986,7 @@ func init() {
 		"user add\x00webui": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-add"
+			a.TTL = b.Str("ttl")
 			a.Invite = b.Bool("invite")
 			a.Pubkey = b.Str("pubkey")
 			a.CapsPresent = b.Set["caps"]
@@ -8061,6 +8074,7 @@ func init() {
 		"user rekey\x00cli": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-rekey"
+			a.TTL = b.Str("ttl")
 			a.Out = b.Str("out")
 			a.Pubkey = b.Str("pubkey")
 			a.CapsPresent = b.Set["caps"]
@@ -8133,6 +8147,7 @@ func init() {
 		"user rekey\x00tui": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-rekey"
+			a.TTL = b.Str("ttl")
 			a.Out = b.Str("out")
 			a.Pubkey = b.Str("pubkey")
 			a.CapsPresent = b.Set["caps"]
@@ -8205,6 +8220,7 @@ func init() {
 		"user rekey\x00webui": func(b Bound) (Action, error) {
 			a := CredentialIssueAction{}
 			a.Sub = "user-rekey"
+			a.TTL = b.Str("ttl")
 			a.Pubkey = b.Str("pubkey")
 			a.CapsPresent = b.Set["caps"]
 			if b.Set["caps"] {
@@ -8334,6 +8350,33 @@ func init() {
 		},
 		"user enable\x00webui": func(b Bound) (Action, error) {
 			a := UserEnableAction{}
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user expiry\x00cli": func(b Bound) (Action, error) {
+			a := UserExpiryAction{}
+			a.TTL = b.Str("ttl")
+			a.Never = b.Bool("never")
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user expiry\x00tui": func(b Bound) (Action, error) {
+			a := UserExpiryAction{}
+			a.TTL = b.Str("ttl")
+			a.Never = b.Bool("never")
+			if len(b.Args) > 0 {
+				a.User = b.Args[0]
+			}
+			return a, nil
+		},
+		"user expiry\x00webui": func(b Bound) (Action, error) {
+			a := UserExpiryAction{}
+			a.TTL = b.Str("ttl")
+			a.Never = b.Bool("never")
 			if len(b.Args) > 0 {
 				a.User = b.Args[0]
 			}
@@ -9061,6 +9104,7 @@ const (
 	CmdUserDisable            = "user disable"
 	CmdUserRm                 = "user rm"
 	CmdUserEnable             = "user enable"
+	CmdUserExpiry             = "user expiry"
 	CmdUserInvite             = "user invite"
 	CmdUserUnlink             = "user unlink"
 	CmdUserLogins             = "user logins"
@@ -12961,6 +13005,27 @@ func ParseCmdUserEnable(sf Surface, args []string, ctx map[string]string) (UserE
 	return a, nil
 }
 
+func ParseCmdUserExpiry(sf Surface, args []string, ctx map[string]string) (UserExpiryAction, error) {
+	var zero UserExpiryAction
+	sp, ok := Lookup("user", "expiry")
+	if !ok {
+		return zero, fmt.Errorf("user expiry: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(UserExpiryAction)
+	return a, nil
+}
+
 func ParseCmdUserInvite(sf Surface, args []string, ctx map[string]string) (UserInviteAction, error) {
 	var zero UserInviteAction
 	sp, ok := Lookup("user", "invite")
@@ -13915,6 +13980,8 @@ type CLIDispatch[R any] interface {
 	UserRm(UserRmAction) R
 	// user enable
 	UserEnable(UserEnableAction) R
+	// user expiry
+	UserExpiry(UserExpiryAction) R
 	// user invite
 	UserInvite(UserInviteAction) R
 	// user unlink
@@ -14936,6 +15003,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.UserEnable(a), true, nil
+	case CmdUserExpiry:
+		a, perr := ParseCmdUserExpiry(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserExpiry(a), true, nil
 	case CmdUserInvite:
 		a, perr := ParseCmdUserInvite(CLI, args, ctx)
 		if perr != nil {
@@ -15510,6 +15583,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.UserRm(a), true
 	case UserEnableAction:
 		return h.UserEnable(a), true
+	case UserExpiryAction:
+		return h.UserExpiry(a), true
 	case UserInviteAction:
 		return h.UserInvite(a), true
 	case UserUnlinkAction:
@@ -16533,6 +16608,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 				return nil, true, perr
 			}
 			return a, true, nil
+		case CmdUserExpiry:
+			a, perr := ParseCmdUserExpiry(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
 		case CmdUserInvite:
 			a, perr := ParseCmdUserInvite(CLI, tokens[n:], ctx)
 			if perr != nil {
@@ -16985,6 +17066,8 @@ type TUIDispatch[R any] interface {
 	UserRm(UserRmAction) R
 	// user enable
 	UserEnable(UserEnableAction) R
+	// user expiry
+	UserExpiry(UserExpiryAction) R
 	// user invite
 	UserInvite(UserInviteAction) R
 	// user unlink
@@ -17850,6 +17933,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.UserEnable(a), true, nil
+	case CmdUserExpiry:
+		a, perr := ParseCmdUserExpiry(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.UserExpiry(a), true, nil
 	case CmdUserInvite:
 		a, perr := ParseCmdUserInvite(TUI, args, ctx)
 		if perr != nil {
@@ -18284,6 +18373,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.UserRm(a), true
 	case UserEnableAction:
 		return h.UserEnable(a), true
+	case UserExpiryAction:
+		return h.UserExpiry(a), true
 	case UserInviteAction:
 		return h.UserInvite(a), true
 	case UserUnlinkAction:
@@ -19146,6 +19237,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdUserEnable:
 			a, perr := ParseCmdUserEnable(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdUserExpiry:
+			a, perr := ParseCmdUserExpiry(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

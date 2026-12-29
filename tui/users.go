@@ -21,7 +21,7 @@ import (
 
 // UsersModel is the TUI's Users screen (&): `user ls` as a list, with n to add
 // a user, r to re-key, i to invite, L for a user's links and logins, x to disable, e to
-// enable, D to remove, enter to show only that user's tasks, P for the identity
+// enable, t to set when the user expires, D to remove, enter to show only that user's tasks, P for the identity
 // providers (oidc.go). It asks the server on opening and after each change, because
 // a disabled user is an ended task the snapshot may have left out. A generated
 // secret goes to the results pane and nowhere else, so the screen closes on it.
@@ -32,9 +32,11 @@ type UsersModel struct {
 	cur    int
 	status string // the last answer, or why the list could not be read
 	bad    bool   // status is a refusal
-	// The open form: add takes both fields, re-key the key alone.
+	// The open form: add takes all three fields, re-key the last two, expiry
+	// the ttl alone.
 	name   textinput.Model
 	pubkey textinput.Model
+	ttl    textinput.Model
 	// noKey is the add form's choice of an invitation over a key.
 	noKey bool
 	row   int
@@ -51,6 +53,7 @@ const (
 	usersList usersMode = iota
 	usersAdd
 	usersRekey
+	usersExpiry
 	usersAskDisable
 	usersAskRemove
 	usersAccess
@@ -80,6 +83,7 @@ func NewUsers() UsersModel {
 	return UsersModel{
 		name:   in(34, 32, "a-z, digits, -"),
 		pubkey: in(66, 64, "64 hex from credential keygen; empty = make a key here"),
+		ttl:    in(34, 32, ""),
 	}
 }
 
@@ -107,6 +111,8 @@ func (m *UsersModel) openForm(mode usersMode) {
 	m.mode, m.row, m.status, m.bad, m.noKey = mode, 0, "", false, false
 	m.name.SetValue("")
 	m.pubkey.SetValue("")
+	m.ttl.SetValue("")
+	m.ttl.Placeholder = map[usersMode]string{usersAdd: "30d, 12h; empty = never", usersRekey: "30d, 12h; empty = as it is", usersExpiry: "30d, 12h, or never"}[mode]
 	m.focusRow()
 }
 
@@ -147,18 +153,21 @@ func (m *UsersModel) accessRows() []accessRow {
 // fields are the open form's inputs, in order; the add form then has the
 // invitation's box, and the last row submits.
 func (m *UsersModel) fields() []*textinput.Model {
-	if m.mode == usersAdd && m.noKey {
-		return []*textinput.Model{&m.name}
+	switch {
+	case m.mode == usersExpiry:
+		return []*textinput.Model{&m.ttl}
+	case m.mode == usersAdd && m.noKey:
+		return []*textinput.Model{&m.name, &m.ttl}
+	case m.mode == usersAdd:
+		return []*textinput.Model{&m.name, &m.pubkey, &m.ttl}
 	}
-	if m.mode == usersAdd {
-		return []*textinput.Model{&m.name, &m.pubkey}
-	}
-	return []*textinput.Model{&m.pubkey}
+	return []*textinput.Model{&m.pubkey, &m.ttl}
 }
 
 func (m *UsersModel) focusRow() {
 	m.name.Blur()
 	m.pubkey.Blur()
+	m.ttl.Blur()
 	if f := m.fields(); m.row < len(f) {
 		f[m.row].Focus()
 	}
@@ -216,6 +225,19 @@ func (m *UsersModel) formWords() []string {
 			return nil
 		}
 		words = []string{"rekey", u.ID}
+		if m.mode == usersExpiry {
+			words[0] = "expiry"
+		}
+	}
+	ttl := strings.TrimSpace(m.ttl.Value())
+	switch {
+	case m.mode == usersExpiry && ttl == "":
+		m.status, m.bad = "a time from now, or never", true
+		return nil
+	case m.mode == usersExpiry && ttl == "never":
+		return append(words, "--never")
+	case ttl != "":
+		words = append(words, "--ttl", ttl)
 	}
 	if m.mode == usersAdd && m.noKey {
 		return append(words, "--invite")
@@ -250,6 +272,17 @@ func (m *UsersModel) View() string {
 			b.WriteString(status + "\n")
 		}
 	}
+	if m.mode == usersExpiry {
+		u, _ := m.Selected()
+		b.WriteString(FocusedStyle.Render("user expiry "+u.Name) + "\n\n")
+		b.WriteString("  now         " + userExpiryText(u) + "\n")
+		b.WriteString(mark(m.row == 0) + "expires in  " + m.ttl.View() + "\n")
+		b.WriteString(mark(m.row == 1) + "[ send ]\n\n")
+		b.WriteString(MutedStyle.Render("  then it is as if disabled: no login, no schedule, no credential. Its tasks go on.") + "\n")
+		line()
+		b.WriteString(MutedStyle.Render("↑/↓ move · type to edit · enter on [ send ] · esc back"))
+		return modalFrame(b.String(), tail, m.w, m.h, 120)
+	}
 	if m.mode == usersAdd || m.mode == usersRekey {
 		n := 0
 		if m.mode == usersAdd {
@@ -264,6 +297,8 @@ func (m *UsersModel) View() string {
 			b.WriteString(mark(m.row == n) + "public key  " + m.pubkey.View() + "\n")
 			n++
 		}
+		b.WriteString(mark(m.row == n) + "expires in  " + m.ttl.View() + "\n")
+		n++
 		if m.mode == usersAdd {
 			box := "[ ]"
 			if m.noKey {
@@ -329,14 +364,14 @@ func (m *UsersModel) View() string {
 	for i, u := range m.rows {
 		state := OKStyle.Render("● live")
 		if !u.Live {
-			state = MutedStyle.Render("○ disabled")
+			state = MutedStyle.Render("○ " + u.Status())
 		}
 		runners := fmt.Sprintf("runners=%d", u.Runners)
 		if u.Runners == 0 && u.Live {
 			runners = WarnStyle.Render("runners=0: its tasks do not start (K, then s on a key)")
 		}
 		b.WriteString(mark(i == m.cur) + HeaderStyle.Render(u.Name) + " " + MutedStyle.Render(u.ID[:8]) + "  " + state + "  " + runners + "\n")
-		b.WriteString("    " + MutedStyle.Render(fmt.Sprintf("tasks=%d live=%d · last login %s", u.Owned, u.LiveRuns, cli.CredentialLastUsedLabel(&u.Task))) + "\n")
+		b.WriteString("    " + MutedStyle.Render(fmt.Sprintf("expires %s · tasks=%d live=%d · last login %s", userExpiryText(u), u.Owned, u.LiveRuns, cli.CredentialLastUsedLabel(&u.Task))) + "\n")
 		if x := u.Access; x != nil {
 			way := "logs in with: "
 			if x.HasKey() {
@@ -376,8 +411,16 @@ func (m *UsersModel) View() string {
 	}
 	line()
 	tail += 2 // the keys take three lines
-	b.WriteString(MutedStyle.Render("↑/↓ select · enter its tasks · n add · i invite\nL links and logins · r re-key · x disable · e enable · D remove\nP identity providers · R reload · esc close"))
+	b.WriteString(MutedStyle.Render("↑/↓ select · enter its tasks · n add · i invite\nL links and logins · r re-key · x disable · e enable · t expiry · D remove\nP identity providers · R reload · esc close"))
 	return modalFrame(b.String(), tail, m.w, m.h, 120)
+}
+
+// userExpiryText is when the user expires, in local time, or "never".
+func userExpiryText(u cli.UserRow) string {
+	if u.Task.CredentialExpiresAt == 0 {
+		return "never"
+	}
+	return cli.CredentialTimeCell(u.Task.CredentialExpiresAt)
 }
 
 // --- the App's side ---
@@ -397,7 +440,7 @@ func (a *App) inUsers(msg tea.KeyMsg) tea.Cmd {
 	m := &a.users
 	u, ok := m.Selected()
 	switch m.mode {
-	case usersAdd, usersRekey:
+	case usersAdd, usersRekey, usersExpiry:
 		if msg.Type == tea.KeyEsc {
 			m.mode, m.status = usersList, ""
 			return nil
@@ -405,6 +448,14 @@ func (a *App) inUsers(msg tea.KeyMsg) tea.Cmd {
 		words := m.updateForm(msg)
 		if len(words) == 0 {
 			return nil
+		}
+		if m.mode == usersExpiry {
+			act, err := verb.ParseCmdUserExpiry(verb.TUI, words[1:], nil)
+			if err != nil {
+				m.status, m.bad = err.Error(), true
+				return nil
+			}
+			return a.userExpiry(act)
 		}
 		act, err := verb.ParseCmdUserAdd(verb.TUI, words[1:], nil)
 		if m.mode == usersRekey {
@@ -464,6 +515,8 @@ func (a *App) inUsers(msg tea.KeyMsg) tea.Cmd {
 		return a.userInvite(u.ID)
 	case modalKeys.UsersEnable:
 		return a.userEnable(u.ID)
+	case modalKeys.UsersExpiry:
+		m.openForm(usersExpiry)
 	case modalKeys.UsersLogins:
 		m.mode, m.status, m.sub, m.confirm = usersAccess, "", 0, false
 	case modalKeys.UsersDisable:
@@ -560,6 +613,12 @@ func (a *App) userEnable(user string) tea.Cmd {
 	})
 }
 
+func (a *App) userExpiry(act verb.UserExpiryAction) tea.Cmd {
+	return a.credentialRecord("user expiry", act, func(ctx context.Context, c *cli.Client, out io.Writer) error {
+		return cli.UserExpiryWith(ctx, c, act, out)
+	})
+}
+
 func (a *App) userUnlink(act verb.UserUnlinkAction) tea.Cmd {
 	return a.credentialRecord("user unlink", act, func(ctx context.Context, c *cli.Client, out io.Writer) error {
 		return cli.UserUnlinkWith(ctx, c, act, out)
@@ -574,6 +633,7 @@ func (a *App) userLogins(act verb.UserLoginsAction) tea.Cmd {
 
 func (h tuiVerbs) UserInvite(v verb.UserInviteAction) tea.Cmd { return h.a.userInvite(v.User) }
 func (h tuiVerbs) UserEnable(v verb.UserEnableAction) tea.Cmd { return h.a.userEnable(v.User) }
+func (h tuiVerbs) UserExpiry(v verb.UserExpiryAction) tea.Cmd { return h.a.userExpiry(v) }
 func (h tuiVerbs) UserUnlink(v verb.UserUnlinkAction) tea.Cmd { return h.a.userUnlink(v) }
 func (h tuiVerbs) UserLogins(v verb.UserLoginsAction) tea.Cmd { return h.a.userLogins(v) }
 func (h tuiVerbs) Logout(v verb.LogoutAction) tea.Cmd {

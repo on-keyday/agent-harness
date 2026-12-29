@@ -22,7 +22,7 @@ func addUser(t *testing.T, h *TaskHandler, name string) string {
 	t.Helper()
 	_, pub := newCredentialKey(t)
 	id, err := h.Tasks.CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli),
-		authority.Grant{Caps: authority.UserDefaultCaps, DelegateCaps: authority.UserDefaultCaps}, pub, name)
+		authority.Grant{Caps: authority.UserDefaultCaps, DelegateCaps: authority.UserDefaultCaps}, pub, time.Time{}, name)
 	if err != nil {
 		t.Fatalf("add user %s: %v", name, err)
 	}
@@ -184,7 +184,7 @@ func TestATaskIsPlacedOnlyWhereItsOwnerIsServed(t *testing.T) {
 func TestTheOwnerSurvivesAPrunedParentAndARestart(t *testing.T) {
 	s, path := storeWithWAL(t)
 	_, pub := newCredentialKey(t)
-	alice, err := s.CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: authority.UserDefaultCaps}, pub, "alice")
+	alice, err := s.CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: authority.UserDefaultCaps}, pub, time.Time{}, "alice")
 	if err != nil {
 		t.Fatal(err)
 	}

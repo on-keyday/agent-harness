@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -86,7 +87,7 @@ func TestUsersFormMakesTheTypedVerb(t *testing.T) {
 	a.users.Open()
 	a.users.setUsers(cli.UserRows(&protocol.ListResultBody{Tasks: tasks}))
 	a.users.openForm(usersAdd)
-	for range 3 {
+	for range 4 {
 		a.users.updateForm(enterKey)
 	}
 	if w := a.users.updateForm(enterKey); w != nil || !a.users.bad {
@@ -101,8 +102,12 @@ func TestUsersFormMakesTheTypedVerb(t *testing.T) {
 		a.users.updateForm(k)
 	}
 	a.users.updateForm(enterKey)
+	for _, k := range keys("30d") {
+		a.users.updateForm(k)
+	}
 	a.users.updateForm(enterKey)
-	if w := a.users.updateForm(enterKey); !slices.Equal(w, []string{"add", "carol", "--pubkey", "0a"}) {
+	a.users.updateForm(enterKey)
+	if w := a.users.updateForm(enterKey); !slices.Equal(w, []string{"add", "carol", "--ttl", "30d", "--pubkey", "0a"}) {
 		t.Fatalf("add form: %v", w)
 	}
 	// The invitation's box takes the key's row away and sends --invite.
@@ -110,8 +115,9 @@ func TestUsersFormMakesTheTypedVerb(t *testing.T) {
 	for _, k := range keys("dave") {
 		a.users.updateForm(k)
 	}
-	a.users.updateForm(enterKey)
-	a.users.updateForm(enterKey)
+	for range 3 {
+		a.users.updateForm(enterKey)
+	}
 	a.users.updateForm(keys(" ")[0])
 	if v := a.users.View(); strings.Contains(v, "public key") {
 		t.Errorf("an invitation still asks for a key:\n%s", v)
@@ -122,9 +128,39 @@ func TestUsersFormMakesTheTypedVerb(t *testing.T) {
 	}
 	a.users.openForm(usersRekey)
 	a.users.updateForm(enterKey)
+	a.users.updateForm(enterKey)
 	alice := hex.EncodeToString(tasks[0].Id.Id[:])
 	if w := a.users.updateForm(enterKey); !slices.Equal(w, []string{"rekey", alice}) {
 		t.Fatalf("re-key form: %v", w)
+	}
+	for typed, want := range map[string][]string{"": nil, "12h": {"expiry", alice, "--ttl", "12h"}, "never": {"expiry", alice, "--never"}} {
+		a.users.openForm(usersExpiry)
+		if v := a.users.View(); !strings.Contains(v, "user expiry alice") || !strings.Contains(v, "now         never") {
+			t.Errorf("expiry form:\n%s", v)
+		}
+		for _, k := range keys(typed) {
+			a.users.updateForm(k)
+		}
+		a.users.updateForm(enterKey)
+		if w := a.users.updateForm(enterKey); !slices.Equal(w, want) || a.users.bad != (want == nil) {
+			t.Errorf("expiry form with %q: %v", typed, w)
+		}
+	}
+}
+
+func TestUsersScreenShowsTheExpiry(t *testing.T) {
+	a, tasks := usersApp(t)
+	at := time.Now().Add(48 * time.Hour)
+	tasks[0].CredentialExpiresAt = uint64(at.UnixNano())
+	tasks[1].Status, tasks[1].EndReason = protocol.TaskStatus_Cancelled, protocol.EndReason_Expired
+	a.users.SetSize(140, 40)
+	a.users.Open()
+	a.users.setUsers(cli.UserRows(&protocol.ListResultBody{Tasks: tasks}))
+	v := a.users.View()
+	for _, want := range []string{"expires " + at.Format("2006-01-02 15:04"), "○ expired", "expires never", "t expiry"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("screen lacks %q:\n%s", want, v)
+		}
 	}
 }
 

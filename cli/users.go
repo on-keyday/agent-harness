@@ -211,8 +211,11 @@ type UserRow struct {
 
 // Status is "live" or "disabled".
 func (u UserRow) Status() string {
-	if u.Live {
+	switch {
+	case u.Live:
 		return "live"
+	case u.Task.EndReason == protocol.EndReason_Expired:
+		return "expired"
 	}
 	return "disabled"
 }
@@ -249,8 +252,8 @@ func UserRows(lr *protocol.ListResultBody) []UserRow {
 // UserRowLine is one `user ls` row. runners=0 is printed: it is why a user's
 // tasks do not start.
 func UserRowLine(u UserRow) string {
-	return fmt.Sprintf("%s  %-8s  %s  tasks=%d live=%d  runners=%d%s  last_used=%s  caps=%s  scope=%s",
-		u.ID, u.Status(), u.Name, u.Owned, u.LiveRuns, u.Runners, userAccessColumn(u.Access), CredentialLastUsedLabel(&u.Task),
+	return fmt.Sprintf("%s  %-8s  %s  tasks=%d live=%d  runners=%d%s  expires=%s  last_used=%s  caps=%s  scope=%s",
+		u.ID, u.Status(), u.Name, u.Owned, u.LiveRuns, u.Runners, userAccessColumn(u.Access), CredentialExpiryLabel(&u.Task), CredentialLastUsedLabel(&u.Task),
 		CapsLabel(u.Task.Capabilities), ScopeLabel(u.Task.Scope))
 }
 
@@ -271,6 +274,7 @@ type userJSON struct {
 	Tasks      int    `json:"tasks"`
 	LiveTasks  int    `json:"live_tasks"`
 	Runners    int    `json:"runners"`
+	ExpiresAt  string `json:"expires_at"` // "never" for a user without an expiry
 	LastUsedAt string `json:"last_used_at"`
 	Caps       string `json:"caps"`
 	Scope      string `json:"scope"`
@@ -287,7 +291,7 @@ func UserListJSON(out io.Writer, users []UserRow) error {
 			access = &d
 		}
 		rows = append(rows, userJSON{Access: access, ID: u.ID, Name: u.Name, Status: u.Status(), Tasks: u.Owned, LiveTasks: u.LiveRuns, Runners: u.Runners,
-			LastUsedAt: CredentialLastUsedLabel(&u.Task), Caps: CapsLabel(u.Task.Capabilities), Scope: ScopeLabel(u.Task.Scope)})
+			ExpiresAt: CredentialExpiryLabel(&u.Task), LastUsedAt: CredentialLastUsedLabel(&u.Task), Caps: CapsLabel(u.Task.Capabilities), Scope: ScopeLabel(u.Task.Scope)})
 	}
 	return writeIndented(out, rows)
 }
@@ -460,7 +464,11 @@ func UserIssuedLine(a verb.CredentialIssueAction, h CredentialHandover) string {
 	if a.Sub == verb.SubUserRekey {
 		what = "re-keyed; the old key stopped"
 	}
-	return fmt.Sprintf("user %s: %s, id %s", h.User, what, hex.EncodeToString(h.TaskID.Id[:]))
+	line := fmt.Sprintf("user %s: %s, id %s", h.User, what, hex.EncodeToString(h.TaskID.Id[:]))
+	if !h.ExpiresAt.IsZero() {
+		line += ", expires " + h.ExpiresAt.Format(time.RFC3339)
+	}
+	return line
 }
 
 // UserLoginFragment is the WebUI login for cred: what goes after the page's

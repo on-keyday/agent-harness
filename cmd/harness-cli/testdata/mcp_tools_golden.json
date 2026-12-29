@@ -4768,6 +4768,10 @@
         "spawn-depth": {
           "default": "",
           "type": "string"
+        },
+        "ttl": {
+          "default": "",
+          "type": "string"
         }
       },
       "required": [
@@ -4782,7 +4786,7 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "one row per user you can see: id, live or disabled, name, the tasks it owns and how many are live, the connected runners that serve it, how it can log in and how many logins it has, last login (unknown after a server restart), caps and scope",
+    "description": "one row per user you can see: id, live, disabled or expired, name, when it expires, the tasks it owns and how many are live, the connected runners that serve it, how it can log in and how many logins it has, last login (unknown after a server restart), caps and scope",
     "inputSchema": {
       "properties": {
         "json": {
@@ -4799,7 +4803,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "give a user a new key; the old one and every login of theirs stop at once. A disabled user is enabled again, with its schedules and credentials as they were. Operator only",
+    "description": "give a user a new key; the old one and every login of theirs stop at once. A disabled or expired user is enabled again, with its schedules and credentials as they were. Operator only",
     "inputSchema": {
       "properties": {
         "caps": {
@@ -4843,6 +4847,10 @@
           "type": "array"
         },
         "spawn-depth": {
+          "default": "",
+          "type": "string"
+        },
+        "ttl": {
           "default": "",
           "type": "string"
         },
@@ -4904,7 +4912,7 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
-    "description": "make a disabled user live again with the key and the identity links it had; its schedules fire and its credentials work again. Its ended logins stay ended. Operator only",
+    "description": "make a disabled user live again with the key and the identity links it had; its schedules fire and its credentials work again. Its ended logins stay ended. An expiry it had still holds; one that has passed is moved with user expiry. Operator only",
     "inputSchema": {
       "properties": {
         "user": {
@@ -4917,6 +4925,33 @@
       "type": "object"
     },
     "name": "user_enable"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "set when a user stops by itself, or that it never does. At that time it is as if disabled: its login and credentials are refused and its schedules do not fire, while its running and queued tasks go on. Operator only",
+    "inputSchema": {
+      "properties": {
+        "never": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ttl": {
+          "default": "",
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user"
+      ],
+      "type": "object"
+    },
+    "name": "user_expiry"
   },
   {
     "annotations": {

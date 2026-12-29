@@ -27,8 +27,18 @@ const credentialMaxTTLDays = 90
 // required"), and more days than a time.Duration holds (about 106751; the
 // conversion would wrap to a negative or garbage duration).
 func ParseCredentialTTL(s string) (time.Duration, error) {
+	return parseTTL(s, fmt.Sprintf("a credential expires: a positive duration of at most %dd, such as 30d, 12h or 1d12h", credentialMaxTTLDays))
+}
+
+// ParseUserTTL reads the --ttl of the user verbs, by ParseCredentialTTL's
+// rules. The server holds the bound.
+func ParseUserTTL(s string) (time.Duration, error) {
+	return parseTTL(s, "a positive duration, such as 30d, 12h or 1d12h")
+}
+
+func parseTTL(s, want string) (time.Duration, error) {
 	bad := func(why string) (time.Duration, error) {
-		return 0, fmt.Errorf("--ttl %q: %s (a credential expires: a positive duration of at most %dd, such as 30d, 12h or 1d12h)", s, why, credentialMaxTTLDays)
+		return 0, fmt.Errorf("--ttl %q: %s (%s)", s, why, want)
 	}
 	if strings.TrimSpace(s) != s || s == "" {
 		return bad("not a duration")
@@ -169,10 +179,15 @@ var credentialSecretNotes = map[Surface][]string{
 	WebUI: {"the generated secret is shown once in the Credentials dialog, with copy and download; it never reaches this output, and closing the dialog removes it"},
 }
 
-// userIssueFlags are `user add` / `user rekey`'s flags: a credential's without
-// an expiry (a user has none) or a name (the argument is it).
+// userIssueFlags are `user add` / `user rekey`'s flags: a credential's, with
+// the expiry optional and without a name (the argument is it).
 func userIssueFlags(isNew bool) []Flag {
-	var out []Flag
+	ttl := Flag{Name: "ttl", Type: FlagString, Default: "", Field: "TTL",
+		Help: "a new expiry, from now on the server's clock: a Go duration or days (`30d`); not given, the user keeps the one they have"}
+	if isNew {
+		ttl.Help = "stop the user after this long, from now on the server's clock: a Go duration or days (`30d`); not given, they do not expire. user expiry changes it"
+	}
+	out := []Flag{ttl}
 	if isNew {
 		out = append(out, Flag{Name: "invite", Type: FlagBool, Default: false, Field: "Invite",
 			Help: "add the user without a key, and print a one-time link with which they log in through an identity provider (oidc ls)"})
@@ -190,6 +205,17 @@ func userIssueValidate(verbName string) func(Bound) error {
 		if pk := b.Str("pubkey"); pk != "" {
 			if raw, err := hex.DecodeString(pk); err != nil || len(raw) != 32 {
 				return fmt.Errorf("%s: --pubkey: want 64 hex characters (an Ed25519 public key; `credential keygen` prints one)", verbName)
+			}
+		}
+		return userTTLValidate(verbName)(b)
+	}
+}
+
+func userTTLValidate(verbName string) func(Bound) error {
+	return func(b Bound) error {
+		if ttl := b.Str("ttl"); ttl != "" {
+			if _, err := ParseUserTTL(ttl); err != nil {
+				return fmt.Errorf("%s: %w", verbName, err)
 			}
 		}
 		return nil

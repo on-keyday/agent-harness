@@ -384,3 +384,22 @@ missing capability closes with the reason). The rows below are this spec's.
 - **Screens** are left out of the menus when their list is refused. Users stays:
   a user sees and ends their own logins there.
 - **Not covered:** typed commands, the old WebUI page (fixes only), and the TUI.
+
+## 15. Amendment 2026-12-30: a user may have an expiry (changes U5)
+
+Decided by: operator, 2026-12-30 (optional, off by default). The rows below are
+this spec's.
+
+- **Record.** `ExpiresAt` of the user's row; zero = none, on a user's row only. On
+  any other credential a zero still reads as expired. A change is written as
+  `user_expiry_changed`; an older server ignores it and the user goes on.
+- **At the expiry** the user is stopped as `user disable` does it, with end reason
+  `expired`. The time is compared wherever liveness is asked (`ownerLiveLocked`),
+  so nothing depends on when the watcher runs.
+- **`user expiry` revives a user the expiry stopped, not one disabled by hand.**
+  Moving the date is the whole request in the first case. In the second somebody
+  decided to stop them, and only `enable` or `rekey` takes that back.
+- **`rekey` keeps the expiry unless given a `--ttl`.** Dropping it would turn a
+  time-limited user into a permanent one as a side effect of replacing a key.
+- **A key alone cannot expire.** That would keep the schedules firing while the
+  person is locked out; not built until somebody needs it.

@@ -245,6 +245,7 @@ type modalKeyMap struct {
 	UsersRefresh     string
 	UsersInvite      string
 	UsersEnable      string
+	UsersExpiry      string
 	// UsersLogins opens the selected user's identity links and logins.
 	UsersLogins string
 	// UsersProviders opens the identity providers' screen, whose own keys are
@@ -365,6 +366,7 @@ var modalKeys = modalKeyMap{
 	UsersRefresh:       "R",
 	UsersInvite:        "i",
 	UsersEnable:        "e",
+	UsersExpiry:        "t",
 	UsersLogins:        "L",
 	UsersProviders:     "P",
 	OIDCAdd:            "n",

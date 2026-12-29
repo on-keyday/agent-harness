@@ -400,7 +400,7 @@ func TestLoginExpiryClosesItsConnection(t *testing.T) {
 	ctx, e := startPubsubAuthzServer(t)
 	// A user has a key of their own too; the login's end leaves that one.
 	_, own := newCredentialKey(t)
-	id, err := e.s.Tasks().CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{}, own, "alice")
+	id, err := e.s.Tasks().CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{}, own, time.Time{}, "alice")
 	must(t, err)
 	o := e.s.cfg.OIDC
 	p := provider(t, o, "a", "https://a.example")

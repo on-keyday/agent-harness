@@ -29,7 +29,7 @@ const commandHarness = bridgeFor("command", [
   "runnerUnenroll", "runnerUpdate", "runnerMaint", "runnerRootsAdd", "runnerRootsSet", "runnerRootsRemove", "runnerMaxTasks", "serverMaint", "scheduleCreate", "scheduleDelete", "scheduleEdit", "scheduleList",
   "scheduleRun", "scheduleShow", "serverDialRunner", "serverLog", "setCaps", "setParent", "streamAnswer",
   "streamApprove", "streamFinish", "streamInterrupt", "streamTurn", "taskRename",
-  "userAdd", "userDisable", "userEnable", "userInvite", "userList", "userLogins", "userRekey", "userRm", "userUnlink",
+  "userAdd", "userDisable", "userEnable", "userExpiry", "userInvite", "userList", "userLogins", "userRekey", "userRm", "userUnlink",
   "logout", "oidcList", "oidcProviderRm", "oidcProviderSet", "oidcSet",
 ]);
 

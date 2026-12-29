@@ -80,6 +80,14 @@ test("a pubkey issue carries no value and says so plainly", async () => {
   assert.equal(model.text, "credential new: issued; run credential bind …");
 });
 
+test("issueUser: an expiry is sent only when typed", async () => {
+  const sent = [];
+  const deps = { bridge: { userAdd: async (t) => { sent.push(t); return { id: ID, name: "a", text: "x" }; } }, echo: () => {} };
+  await issueUser({ mode: "add", user: "a", pubkey: "", ttl: " 30d " }, deps);
+  await issueUser({ mode: "add", user: "a", pubkey: "", ttl: "" }, deps);
+  assert.deepEqual(sent, [["a", "--ttl", "30d"], ["a"]]);
+});
+
 test("issueUser: add and re-key use the user verbs, and the login goes to the view only", async () => {
   const asked = [], said = [];
   const bridge = {

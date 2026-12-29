@@ -221,7 +221,8 @@ type TaskEntry struct {
 	// Credential tasks (Kind == TaskKind_Credential; credential_store.go).
 	// CredentialPubKey is the Ed25519 public key a connection must sign with;
 	// the server never holds the private half. ExpiresAt ends the credential
-	// (D7, D8). Both are written at issue and replaced by a re-key (D18).
+	// (D7, D8); zero = a user without one. Both are written at issue and
+	// replaced by a re-key (D18).
 	// LastUsedAt is the last accepted use, memory only (D20).
 	CredentialPubKey [32]byte
 	ExpiresAt        time.Time
@@ -1891,6 +1892,10 @@ func (s *TaskStore) ReplayEvents(events []WALEvent) {
 			if t, ok := s.tasks[ev.TaskID]; ok {
 				t.rekey(credentialKeyFromWAL(ev.TaskID, ev.CredentialPubKey), expiryFromWAL(ev.ExpiresAtNs))
 			}
+		case "user_expiry_changed":
+			if t, ok := s.tasks[ev.TaskID]; ok {
+				t.ExpiresAt = expiryFromWAL(ev.ExpiresAtNs)
+			}
 		case "task_renamed":
 			// session rename (delegated-regrant R10): the event carries the
 			// whole new name; an absent key is the empty name, a clear.
@@ -2292,7 +2297,7 @@ func (s *TaskStore) BackgroundDeadlines(now int64) (due []DeadlineHit, next int6
 			continue
 		}
 		if e.Kind == protocol.TaskKind_Credential {
-			if e.Status == protocol.TaskStatus_Active && !e.IsUser { // a user has no expiry
+			if e.Status == protocol.TaskStatus_Active && !(e.IsUser && e.ExpiresAt.IsZero()) { // zero: a user without an expiry
 				// At least 1, so a zero expiry (which CredentialLive already
 				// reads as expired) is due at once rather than "none".
 				consider(id, max(expiryToWAL(e.ExpiresAt), 1), protocol.EndReason_Expired, 0)

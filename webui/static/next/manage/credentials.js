@@ -76,11 +76,11 @@ export async function saveProvider(f, force, deps = {}) {
   return r;
 }
 
-// issueUser: user add / rekey from the form ({mode, user, pubkey, invite}).
+// issueUser: user add / rekey from the form ({mode, user, pubkey, invite, ttl}).
 export async function issueUser(form, deps = {}) {
   const bridge = deps.bridge || harness;
   const say = deps.echo || echo;
-  const tokens = [form.user.trim(), ...(form.pubkey ? ["--pubkey", form.pubkey.trim()] : []), ...(form.invite ? ["--invite"] : [])];
+  const tokens = [form.user.trim(), ...(form.pubkey ? ["--pubkey", form.pubkey.trim()] : []), ...(form.invite ? ["--invite"] : []), ...(form.ttl ? ["--ttl", form.ttl.trim()] : [])];
   const r = form.mode === "rekey" ? await bridge.userRekey(tokens) : await bridge.userAdd(tokens);
   say(r.secret || r.invite ? `${r.text}\n${r.invite ? "invitation" : "login"}: shown once in the Users view; it is not printed here` : r.text);
   return resultModel(r);

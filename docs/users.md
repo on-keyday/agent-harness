@@ -168,8 +168,16 @@ harness-cli user disable alice                # running tasks go on
 harness-cli user disable --cancel-tasks alice # and they are cancelled too
 harness-cli user enable alice                 # back, with the key and links it had
 harness-cli user rekey alice [--pubkey HEX | --out FILE]   # new key; enables again
+harness-cli user expiry alice --ttl 30d       # or --never
 harness-cli user rm alice
 ```
+
+**An expiry is optional**: a user has none unless `user add --ttl 30d` or `user
+expiry` sets one, up to 3650 days ahead. When it passes, the user is stopped as
+`disable` would stop them (`expired` in `user ls`): running and queued tasks go
+on, and their schedules stop firing without another warning. `user expiry` brings
+an expired user back at once, but not one you disabled. `rekey` and `enable` keep
+the expiry; once it has passed, `rekey` needs a `--ttl` and `enable` is refused.
 
 `disable` closes the user's connections and refuses the login. Their schedules
 do not fire (`skipped_owner_disabled` in `schedule show`), and the credentials
@@ -183,12 +191,14 @@ logins too.
 tasks and remove the schedules first. `prune` itself never removes a user. `rm`
 also deletes the user's workspace copies on the server, for good.
 
-All six need the operator. A user cannot disable, re-key or rename themselves.
+All of these need the operator, except that a user sees their own row in `user
+ls`. A user cannot disable, re-key, extend or rename themselves; their own
+`whoami` shows the expiry.
 
 ## Screens
 
 - **TUI**: `&` opens Users (add, invite, links and logins, re-key, disable,
-  enable, remove, enter = that user's tasks only); `P` there opens the identity
+  enable, expiry, remove, enter = that user's tasks only); `P` there opens the identity
   providers. `%` steps the task table through the owners. `U` on a runner, or `s`
   in Runner keys, picks whom it serves.
 - **WebUI**: Users and ログイン(IdP) under 管理, a user filter over the task list,
@@ -203,4 +213,6 @@ tasks on any runner. Before a downgrade, run `user disable --cancel-tasks` on
 every user and remove their schedules. A server from before identity providers
 knows no logins through one: give those users a key first (`user rekey`). A
 server from before per-user workspace copies does not start while a user has one:
-have each user `workspace rm --server` theirs first.
+have each user `workspace rm --server` theirs first. A server from before users'
+expiries ignores them, so those users go on: `user disable` the ones who should
+stop.

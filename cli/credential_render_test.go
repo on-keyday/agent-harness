@@ -153,3 +153,16 @@ func TestTaskNameIsSanitizedAtEveryCLIRenderSite(t *testing.T) {
 		}
 	}
 }
+
+// A user's expiry is optional, so a refused one is not told that a credential
+// needs one, nor a credential's bound.
+func TestAUsersTTLRefusalIsTheServersOwnWords(t *testing.T) {
+	r := &protocol.CredentialResponse{Status: protocol.CredentialStatus_TtlInvalid}
+	r.SetMessage([]byte("the user expired"))
+	if got := credentialStatusError("user rekey", r).Error(); got != "user rekey: the user expired" {
+		t.Errorf("user: %q", got)
+	}
+	if got := credentialStatusError("credential rekey", r).Error(); got != "credential rekey: a credential needs an expiry: pass --ttl: the user expired" {
+		t.Errorf("control, credential: %q", got)
+	}
+}

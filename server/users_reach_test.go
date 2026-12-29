@@ -115,7 +115,7 @@ func newUsersFixture(t *testing.T) *usersFixture {
 	add := func(name string) (string, [32]byte) {
 		_, pub := newCredentialKey(t)
 		id, err := s.tasks.CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli),
-			authority.Grant{Caps: authority.UserDefaultCaps, DelegateCaps: authority.UserDefaultCaps}, pub, name)
+			authority.Grant{Caps: authority.UserDefaultCaps, DelegateCaps: authority.UserDefaultCaps}, pub, time.Time{}, name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -347,6 +347,7 @@ var reachCases = map[protocol.TaskControlKind]reachCase{
 	protocol.TaskControlKind_UserInvite:         {class: operatorsOnly},
 	protocol.TaskControlKind_UserUnlink:         {class: operatorsOnly},
 	protocol.TaskControlKind_UserEnable:         {class: operatorsOnly},
+	protocol.TaskControlKind_UserExpiry:         {class: operatorsOnly},
 	protocol.TaskControlKind_UserLogins:         {class: ownOnly},
 	protocol.TaskControlKind_UserLoginEnd:       {class: ownOnly},
 	protocol.TaskControlKind_RunnerUpdate:       {class: operatorsOnly},
@@ -609,7 +610,7 @@ func TestAUserIsRefusedWhatIsTheOperators(t *testing.T) {
 			return true
 		case protocol.TaskControlKind_OidcShow, protocol.TaskControlKind_OidcSet, protocol.TaskControlKind_OidcProviderSet, protocol.TaskControlKind_OidcProviderRm:
 			return protocol.OIDCStatus(raw[5]) == protocol.OIDCStatus_OperatorOnly
-		case protocol.TaskControlKind_UserInvite, protocol.TaskControlKind_UserUnlink, protocol.TaskControlKind_UserEnable:
+		case protocol.TaskControlKind_UserInvite, protocol.TaskControlKind_UserUnlink, protocol.TaskControlKind_UserEnable, protocol.TaskControlKind_UserExpiry:
 			return protocol.UserLoginStatus(raw[5]) == protocol.UserLoginStatus_OperatorOnly
 		}
 		return false

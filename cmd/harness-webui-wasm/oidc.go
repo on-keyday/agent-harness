@@ -84,6 +84,12 @@ func harnessUserEnable(this js.Value, args []js.Value) any {
 	})
 }
 
+func harnessUserExpiry(this js.Value, args []js.Value) any {
+	return verbTextPromise(args, verb.ParseCmdUserExpiry, func(ctx context.Context, c *cli.Client, a verb.UserExpiryAction, out *bytes.Buffer) error {
+		return cli.UserExpiryWith(ctx, c, a, out)
+	})
+}
+
 func harnessUserUnlink(this js.Value, args []js.Value) any {
 	return verbTextPromise(args, verb.ParseCmdUserUnlink, func(ctx context.Context, c *cli.Client, a verb.UserUnlinkAction, out *bytes.Buffer) error {
 		return cli.UserUnlinkWith(ctx, c, a, out)

@@ -183,7 +183,7 @@ func TestVerbsThatNameUsersDeclareTheListing(t *testing.T) {
 		return vctx, c
 	}
 	k := [32]byte{7}
-	owner, err := s.Tasks().CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: authority.UserDefaultCaps}, k, "alice")
+	owner, err := s.Tasks().CreateUser(protocol.OperatorOn(protocol.ClientSurface_Cli), authority.Grant{Caps: authority.UserDefaultCaps}, k, time.Time{}, "alice")
 	if err != nil {
 		t.Fatal(err)
 	}

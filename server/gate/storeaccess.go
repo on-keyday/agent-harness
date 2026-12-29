@@ -227,7 +227,7 @@ var StoreEffects = []string{
 	"TaskStore.RestoreFromWAL", "TaskStore.Resume", "TaskStore.SetCaps", "TaskStore.SetDetached",
 	"TaskStore.SetLifecycle", "TaskStore.SetName", "TaskStore.SetParent", "TaskStore.SetProgress",
 	"TaskStore.SetRecord", "TaskStore.SetResumeConversation", "TaskStore.SetRingBufferBytes",
-	"TaskStore.SetExecRunPlace", "TaskStore.SetUsage", "TaskStore.SetWAL", "TaskStore.SetWorktreeDir", "TaskStore.SwapWithParent", "TaskStore.SwitchRunMode",
+	"TaskStore.SetExecRunPlace", "TaskStore.SetUsage", "TaskStore.SetUserExpiry", "TaskStore.SetWAL", "TaskStore.SetWorktreeDir", "TaskStore.SwapWithParent", "TaskStore.SwitchRunMode",
 	"TaskStore.TouchCredential", "execRegistry.add", "execRegistry.markConnGone", "execRegistry.remove",
 	"portForwardRegistry.add", "portForwardRegistry.addPending", "portForwardRegistry.remove",
 	"portForwardRegistry.removePending", "portForwardRegistry.signalSetup",

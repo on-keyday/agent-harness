@@ -61,7 +61,7 @@ type credentialFields struct {
 	pub       [32]byte
 	expiresAt time.Time
 	name      string
-	user      bool // a user (users.go): no expiry, owner of itself
+	user      bool // a user (users.go): its expiry may be zero (never), owner of itself
 }
 
 // apply sets the credential's row at creation. Caller holds s.mu.
@@ -129,15 +129,16 @@ func (s *TaskStore) CreateCredential(creator protocol.TaskID, origin protocol.Ca
 	return id, nil
 }
 
-// CreateUser adds a user (users spec U1, U4): a root credential task with no
-// expiry that owns itself. Only the operator's request reaches it. g is bounded
+// CreateUser adds a user (users spec U1, U4): a root credential task that
+// owns itself, until expiresAt (zero = no expiry). Only the operator's request reaches it. g is bounded
 // to what a user may hold where every owned task's grant is (createLockedID).
-func (s *TaskStore) CreateUser(origin protocol.Caller, g authority.Grant, pub [32]byte, name string) (string, error) {
+func (s *TaskStore) CreateUser(origin protocol.Caller, g authority.Grant, pub [32]byte, expiresAt time.Time, name string) (string, error) {
 	id := newTaskID()
-	cred := &credentialFields{pub: pub, name: name, user: true}
+	cred := &credentialFields{pub: pub, expiresAt: expiresAt, name: name, user: true}
 	if err := s.createWithinLimits(id, "", "", protocol.TaskKind_Credential, origin, protocol.TaskID{}, nil, "", protocol.RunnerSelector{}, nil, g, "", RunSpec{}, cred, false); err != nil {
 		return "", err
 	}
+	s.deadlineSet(!expiresAt.IsZero())
 	return id, nil
 }
 
@@ -259,11 +260,11 @@ func (s *TaskStore) credentialStateLocked(id string, now time.Time) (CredentialS
 		return 0, false
 	}
 	switch {
-	// A credential whose user was disabled is as good as revoked (users U11);
-	// it works again once the user does.
-	case !s.ownerLiveLocked(e.Owner):
+	// A credential whose user was disabled or has expired is as good as revoked
+	// (users U11); it works again once the user does.
+	case !e.IsUser && !s.ownerLiveLocked(e.Owner, now):
 		return CredentialRevoked, true
-	case e.Status == protocol.TaskStatus_Active && (e.IsUser || e.ExpiresAt.After(now)):
+	case e.Status == protocol.TaskStatus_Active && !e.expired(now):
 		return CredentialLive, true
 	case e.Status == protocol.TaskStatus_Active,
 		e.Status == protocol.TaskStatus_Cancelled && e.EndReason == protocol.EndReason_Expired:
@@ -308,6 +309,6 @@ func (s *TaskStore) CredentialLoginKeys(id string, now time.Time) [][32]byte {
 // whether it ended the credential.
 func (s *TaskStore) ExpireCredential(id string, now time.Time) bool {
 	return s.cancel(id, protocol.EndReason_Expired, protocol.TaskID{}, func(e *TaskEntry) bool {
-		return e.Kind == protocol.TaskKind_Credential && e.Status == protocol.TaskStatus_Active && !e.IsUser && !e.ExpiresAt.After(now)
+		return e.Kind == protocol.TaskKind_Credential && e.Status == protocol.TaskStatus_Active && e.expired(now)
 	})
 }

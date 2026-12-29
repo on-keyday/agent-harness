@@ -14,6 +14,6 @@ export const harness = bridgeFor("manage", [
   "runnerUnenrollOffer", "runnerMaintOffer", "serverMaintOffer", "runnerRootsAdd", "runnerRootsSet", "runnerRootsRemove", "runnerMaxTasks", "scheduleCreate", "scheduleDelete", "scheduleEdit", "scheduleEditArgs",
   "scheduleForm", "scheduleList", "scheduleRun", "scheduleShow", "scopeSpec", "serverDialRunner",
   "serverLog", "setCaps", "setParent", "onOpenWarning", "startInteractive", "storeKinds", "taskRename", "oidcList", "oidcProviderRm", "oidcProviderSet", "oidcSet",
-  "userAdd", "userDisable", "userEnable", "userInvite", "userList", "userLogins", "userRekey", "userRm", "userUnlink", "whatIf", "workspaceBlank", "workspaceCopies", "workspaceFormCheck",
+  "userAdd", "userDisable", "userEnable", "userExpiry", "userInvite", "userList", "userLogins", "userRekey", "userRm", "userUnlink", "whatIf", "workspaceBlank", "workspaceCopies", "workspaceFormCheck",
   "workspaceOpen", "workspacePush", "workspaceRename", "workspaceRm",
 ]);

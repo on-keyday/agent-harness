@@ -42,7 +42,7 @@ func credentialRefusalError(cred connauth.Credential, err error) error {
 	case protocol.PskAuthStatus_Revoked:
 		why = "the credential was revoked; `credential rekey` gives its id a new key"
 	case protocol.PskAuthStatus_Expired:
-		why = "the credential expired; `credential rekey` gives its id a new key and expiry"
+		why = "the credential expired; `credential rekey` gives its id a new key and expiry (for a user, the operator's `user expiry` extends it)"
 	case protocol.PskAuthStatus_BadTicket:
 		why = "the key was not accepted: the task id is unknown, is not a credential task, the seed is not its key, or the login it was made for has ended (log in again)"
 	case protocol.PskAuthStatus_NoIdentity:
@@ -85,7 +85,13 @@ func credentialStatusError(verbName string, r *protocol.CredentialResponse) erro
 	if what == "" {
 		what = EnumWireName(r.Status.String())
 	}
-	if len(r.Message) > 0 && r.Status != protocol.CredentialStatus_NoSuchTask {
+	// The two ttl glosses are a credential's: a user needs no expiry.
+	userTTL := strings.HasPrefix(verbName, "user ") && (r.Status == protocol.CredentialStatus_TtlInvalid || r.Status == protocol.CredentialStatus_TtlTooLong)
+	switch {
+	case len(r.Message) == 0 || r.Status == protocol.CredentialStatus_NoSuchTask:
+	case userTTL:
+		what = string(r.Message)
+	default:
 		what += ": " + string(r.Message)
 	}
 	return fmt.Errorf("%s: %s", verbName, what)
@@ -106,15 +112,24 @@ func credentialTTLMs(s string) (uint64, error) {
 // that rides its own stream (nil when there is none; setGrantConditionsStream
 // names the stream on the request).
 func credentialIssueRequest(a verb.CredentialIssueAction, pub ed25519.PublicKey) (*protocol.TaskControlRequest, []byte, error) {
-	var ttl uint64 // a user has no expiry
+	var ttl uint64 // 0 for a user: no expiry at add, the one it has at rekey
 	user := issuesUser(a)
 	if !user {
 		var err error
 		if ttl, err = credentialTTLMs(a.TTL); err != nil {
 			return nil, nil, err
 		}
-	} else if a.Sub == verb.SubUserAdd {
-		a = withUserDefaults(a)
+	} else {
+		if a.TTL != "" {
+			d, err := verb.ParseUserTTL(a.TTL)
+			if err != nil {
+				return nil, nil, err
+			}
+			ttl = uint64(d / time.Millisecond)
+		}
+		if a.Sub == verb.SubUserAdd {
+			a = withUserDefaults(a)
+		}
 	}
 	if len(pub) != ed25519.PublicKeySize && !a.Invite {
 		return nil, nil, fmt.Errorf("credential: public key is %d bytes, want %d", len(pub), ed25519.PublicKeySize)
@@ -207,7 +222,7 @@ func setGrantConditionsStream(req *protocol.TaskControlRequest, id uint64) {
 }
 
 // CredentialIssued is a successful issue or re-key: the task, and when the
-// server's clock ends it.
+// server's clock ends it (zero = never, a user's only).
 type CredentialIssued struct {
 	TaskID    protocol.TaskID
 	ExpiresAt time.Time
@@ -241,7 +256,11 @@ func (c *Client) CredentialIssue(ctx context.Context, a verb.CredentialIssueActi
 	if err := credentialStatusError(verbName, r); err != nil {
 		return CredentialIssued{}, err
 	}
-	return CredentialIssued{TaskID: r.TaskId, ExpiresAt: time.Unix(0, int64(r.ExpiresAt))}, nil
+	got := CredentialIssued{TaskID: r.TaskId}
+	if r.ExpiresAt != 0 {
+		got.ExpiresAt = time.Unix(0, int64(r.ExpiresAt))
+	}
+	return got, nil
 }
 
 // CredentialHandover is an issue or re-key as its issuer receives it: the
@@ -339,10 +358,9 @@ func CredentialRows(tasks []protocol.TaskInfo) []protocol.TaskInfo {
 }
 
 // CredentialExpiryLabel is a credential's expiry as RFC3339, in the zone of
-// the machine that prints it, or "never" for a user, the one credential
-// without one.
+// the machine that prints it, or "never" for a user without one.
 func CredentialExpiryLabel(t *protocol.TaskInfo) string {
-	if t.IsUser() {
+	if t.IsUser() && t.CredentialExpiresAt == 0 {
 		return "never"
 	}
 	return time.Unix(0, int64(t.CredentialExpiresAt)).Format(time.RFC3339)
@@ -379,6 +397,9 @@ func credentialAboutText(t protocol.TaskInfo) string {
 		who = taskNameText(t.Name)
 	}
 	if t.IsUser() {
+		if t.CredentialExpiresAt != 0 {
+			who += " expires " + CredentialExpiryLabel(&t)
+		}
 		return "user " + who
 	}
 	return "credential " + who + " expires " + CredentialExpiryLabel(&t)

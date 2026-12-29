@@ -442,6 +442,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "disable": out = await ctx.harness.userDisable(b.args[0], !!b.flags["cancel-tasks"]); break;
         case "rm": out = await ctx.harness.userRm(b.args[0]); break;
         case "enable": out = await ctx.harness.userEnable(rest); break;
+        case "expiry": out = await ctx.harness.userExpiry(rest); break;
         case "unlink": out = await ctx.harness.userUnlink(rest); break;
         case "logins": out = await ctx.harness.userLogins(rest); break;
         case "invite": {

@@ -75,8 +75,8 @@ function declarations() {
 }
 const DECL = declarations();
 
-test("B1: the registration map in main.go has the 215 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage, +4 runner roots, +3 agents condition: agentsUnbound, condNameText, storeKinds, +1 onOpenWarning, +1 influenceOf, +1 topology, +1 runnerDrain, +1 principal, +6 users: userAdd, userRekey, userList, userDisable, userRm, runnerServes, +11 OIDC login: userEnable, userInvite, userUnlink, userLogins, loginKey, loginSign, logout, oidcList, oidcSet, oidcProviderSet, oidcProviderRm)", () => {
-  assert.equal(EXPORTS.size, 215);
+test("B1: the registration map in main.go has the 216 exports (170 this design counted, +7 workspaces, +2 issue archive, +1 transcript timing, +2 runner update, +3 maintenance: runnerMaintOffer, serverMaintOffer, runnerMaint, serverMaint replacing runnerUpdateOffer, +1 transcript usage, +4 runner roots, +3 agents condition: agentsUnbound, condNameText, storeKinds, +1 onOpenWarning, +1 influenceOf, +1 topology, +1 runnerDrain, +1 principal, +6 users: userAdd, userRekey, userList, userDisable, userRm, runnerServes, +11 OIDC login: userEnable, userInvite, userUnlink, userLogins, loginKey, loginSign, logout, oidcList, oidcSet, oidcProviderSet, oidcProviderRm, +1 userExpiry)", () => {
+  assert.equal(EXPORTS.size, 216);
 });
 
 test("an open's warning is shown by both pages", () => {

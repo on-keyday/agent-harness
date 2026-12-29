@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -16,7 +17,7 @@ import (
 )
 
 // Users (docs/superpowers/specs/2026-12-29-users-design.md): a user is a
-// credential task marked IsUser, with no expiry. Every task records the user it
+// credential task marked IsUser, whose expiry is optional. Every task records the user it
 // belongs to in TaskEntry.Owner, all-zero for the operator. The owner is written
 // at creation and inherited from the creator; it is not derived from the parent
 // links, which a prune can break. It decides where a task may run and what stops
@@ -85,23 +86,67 @@ func (s *TaskStore) placing(taskHex string, creator protocol.TaskID) placedTask 
 	return p
 }
 
-// ownerLiveLocked: the operator always is; a user is while its row is active,
-// with or without a key of its own (an OIDC user has none).
+// ownerLiveLocked: the operator always is; a user is while its row is active
+// and its expiry, if it has one, ahead, with or without a key of its own (an
+// OIDC user has none). The expiry is compared here because the deadline watcher
+// that ends the row runs a moment after it.
 // Caller holds s.mu.
-func (s *TaskStore) ownerLiveLocked(owner protocol.TaskID) bool {
+func (s *TaskStore) ownerLiveLocked(owner protocol.TaskID, now time.Time) bool {
 	if isZeroOwner(owner) {
 		return true
 	}
 	u, ok := s.tasks[hex.EncodeToString(owner.Id[:])]
-	return ok && u.IsUser && u.Status == protocol.TaskStatus_Active
+	return ok && u.IsUser && u.userLive(now)
 }
 
 // OwnerLive reports whether owner may still start things: false once the user
-// is disabled (U11), or its row is gone.
+// is disabled (U11) or past its expiry, or its row is gone.
 func (s *TaskStore) OwnerLive(owner protocol.TaskID) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.ownerLiveLocked(owner)
+	return s.ownerLiveLocked(owner, time.Now())
+}
+
+func (e *TaskEntry) userLive(now time.Time) bool {
+	return e.Status == protocol.TaskStatus_Active && !e.expired(now)
+}
+
+// expired reports a credential past its expiry; a user may have none.
+func (e *TaskEntry) expired(now time.Time) bool {
+	return !(e.IsUser && e.ExpiresAt.IsZero()) && !e.ExpiresAt.After(now)
+}
+
+// ErrUserExpired: the user was ended by its expiry, so changing that means
+// making it live again (TaskHandler.reviveUser).
+var ErrUserExpired = errors.New("the user has expired")
+
+// SetUserExpiry writes when user id stops by itself; zero = never. A live user
+// stays connected and a disabled one stays disabled. One the expiry has ended
+// is answered ErrUserExpired, with nothing written.
+func (s *TaskStore) SetUserExpiry(p gate.Permit[gate.Rekey], id string, expiresAt time.Time) error {
+	if !p.Covers(id, 0) {
+		return ErrNoSuchTask
+	}
+	s.mu.Lock()
+	e, ok := s.tasks[id]
+	if !ok || !e.IsUser {
+		s.mu.Unlock()
+		return ErrNoSuchTask
+	}
+	if e.Status != protocol.TaskStatus_Active && e.EndReason == protocol.EndReason_Expired {
+		s.mu.Unlock()
+		return ErrUserExpired
+	}
+	e.ExpiresAt = expiresAt
+	if s.wal != nil {
+		ev := WALEvent{Type: "user_expiry_changed", TaskID: id, ExpiresAtNs: expiryToWAL(expiresAt), Ts: time.Now().UnixNano()}
+		if err := s.wal.Write(ev); err != nil {
+			slog.Error("WAL write failed", "op", "user_expiry_changed", "task_id", id, "err", err)
+		}
+	}
+	s.mu.Unlock()
+	s.deadlineSet(true)
+	return nil
 }
 
 // actorHasOwner reports a caller that is a user or a user's task. One that may
@@ -142,10 +187,11 @@ type userRow struct {
 func (s *TaskStore) Users() []userRow {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	now := time.Now()
 	var out []userRow
 	for id, t := range s.tasks {
 		if t.IsUser {
-			out = append(out, userRow{ID: id, Name: t.Name, Live: t.Status == protocol.TaskStatus_Active, HasKey: t.CredentialPubKey != [32]byte{}})
+			out = append(out, userRow{ID: id, Name: t.Name, Live: t.userLive(now), HasKey: t.CredentialPubKey != [32]byte{}})
 		}
 	}
 	slices.SortFunc(out, func(a, b userRow) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
@@ -402,7 +448,7 @@ func (r *Registry) serves(key ed25519.PublicKey) servedOwners {
 	return r.ServesOf(key)
 }
 
-// userEnded closes what a disabled user's credentials still hold open (U11):
+// userEnded closes what a disabled or expired user's credentials still hold open (U11):
 // their connections, which already hold nothing (CredentialLive reads the
 // user), and the data-plane grants they minted.
 func (s *Server) userEnded(idHex string) {

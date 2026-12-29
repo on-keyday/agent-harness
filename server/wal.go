@@ -249,8 +249,8 @@ type WALEvent struct {
 	// without one, and its kind says so).
 	NoPTY bool `json:"no_pty,omitempty"`
 	// task_created of a credential task, and task_rekeyed: the Ed25519 public
-	// key (hex) and the expiry (unix nanos); a record of any other kind has
-	// neither. Name is the task's display name, on task_created only.
+	// key (hex) and the expiry (unix nanos; absent = a user without one). A
+	// user_expiry_changed has the expiry alone; any other record neither. Name is the task's display name, on task_created only.
 	CredentialPubKey string `json:"credential_pubkey,omitempty"`
 	ExpiresAtNs      int64  `json:"expires_at_ns,omitempty"`
 	Name             string `json:"name,omitempty"`

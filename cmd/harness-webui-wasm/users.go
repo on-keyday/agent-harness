@@ -89,6 +89,9 @@ func harnessUserList(this js.Value, args []js.Value) any {
 				"caps":     cli.CapsLabel(u.Task.Capabilities),
 				"scope":    cli.ScopeLabel(u.Task.Scope),
 			}
+			if ns := u.Task.CredentialExpiresAt; ns != 0 {
+				row["expires"] = time.Unix(0, int64(ns)).Local().Format("2006-01-02 15:04")
+			}
 			if u.Access != nil {
 				row["access"] = userAccessJS(u.Access)
 			}
