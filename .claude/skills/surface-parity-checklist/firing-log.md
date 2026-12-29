@@ -30,13 +30,15 @@ so: skipping the walk is itself a datum about when the trigger fails to fire.
 
 ## Entries
 
-### 2026-12-29 — the WebUI connects to the host name it was opened at
+### 2026-12-29 — the WebUI, then the CLI and the TUI, reach a server by host name (`wss://host/path`)
 
-done:    24 (a page opened by name, by IP and through a TLS front: one path, the URL), 30 (the new page's
-         banner says why the first connect failed), 32 (`connauth.ResolveURLCandidate`, shared with the
-         server's dial records), 33 (a host it cannot dial is an error on both pages), 35 (webui.md), 37,
-         39 (no row of the spec's Surfaces table changes).
-omitted: a URL in `--server-cid` (CLI, TUI, runner): a runner hands that address on to its agents (spec, Scope).
+done:    1 (help of `--server-cid`, global and on the agent verbs), 24 (flag, env, workspace: one reader,
+         `cliopts.ResolveServerCID`; `--ws-path` does not apply to a URL; a page opened by name, by IP and
+         through a TLS front takes the same path), 30 (the new page's banner says why the first connect
+         failed), 32 (`cliopts.ResolveURL`, shared with the server's dial records), 33 (a host it cannot dial
+         is an error on both pages; a URL for `agent-runner` is refused by name), 35 (architecture, webui,
+         operations, workspace-config), 37, 39 (no row of the spec's Surfaces table changes).
+omitted: a URL in `agent-runner --server-cid`: it hands that address on to its agents (spec, Scope).
 n/a:     the rest (no field, flag, verb, capability, wire format or launch change).
 missed:  none known.
 

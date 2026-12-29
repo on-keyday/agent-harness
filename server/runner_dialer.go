@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/on-keyday/agent-harness/cli/cliopts"
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -704,6 +705,6 @@ func resolveDialCandidate(targets *transport.WebSocketTargets) func(string) (obj
 		if targets == nil {
 			return objproto.ConnectionID{}, fmt.Errorf("candidate %q: no WebSocket leg for a URL candidate", spec)
 		}
-		return connauth.ResolveURLCandidate(spec, targets)
+		return cliopts.ResolveURL(spec, targets)
 	}
 }

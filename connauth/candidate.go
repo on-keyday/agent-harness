@@ -39,6 +39,9 @@ func SplitCandidates(spec string) ([]string, error) {
 // The error names the candidate: with a list, objproto's own "invalid
 // connection ID format" does not say which entry was mistyped.
 func ResolveCandidate(spec string) (objproto.ConnectionID, error) {
+	if IsURLCandidate(spec) {
+		return objproto.ConnectionID{}, fmt.Errorf("candidate %q: a URL is not taken here; write transport:host:port-id", spec)
+	}
 	cid, err := objproto.ParseConnectionID(spec,
 		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
 	if err != nil {
@@ -143,22 +146,11 @@ func CandidateTransport(spec string) string {
 const maxStoredCandidateBytes = 255
 
 // IsURLCandidate reports whether a candidate is a ws:// or wss:// URL rather
-// than a transport:host:port-id. A dial record takes one, and the WebUI dials
-// its server by one: the address is a named one, which means something only to
-// the process that registered it (objproto.NamedAddrPort), so it is never
-// handed to anyone else to dial.
-func IsURLCandidate(text string) bool { return strings.Contains(text, "://") }
-
-// ResolveURLCandidate registers a URL candidate in targets, the table of the
-// endpoint that will dial it, and returns the named ConnectionID that stands
-// for it. Nothing is looked up: the dial sends the host name as written.
-func ResolveURLCandidate(spec string, targets *transport.WebSocketTargets) (objproto.ConnectionID, error) {
-	t, err := transport.ParseWebSocketTarget(spec)
-	if err != nil {
-		return objproto.ConnectionID{}, fmt.Errorf("candidate %q: %w", spec, err)
-	}
-	return objproto.NewRandomConnectionID(t.Transport(), targets.Register(t))
-}
+// than a transport:host:port-id. A dial record takes one, and so does a
+// client's --server-cid: the address is a named one, which means something
+// only to the process that registered it (objproto.NamedAddrPort), so it is
+// never handed to anyone else to dial.
+func IsURLCandidate(text string) bool { return cliopts.IsServerURL(text) }
 
 // IsLiteralCandidate reports whether a candidate is a transport:ip:port-id with a literal
 // address. A record that reaches its runner through a relay takes only these: the relay

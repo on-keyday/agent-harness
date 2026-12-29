@@ -35,7 +35,7 @@ var workspaceRepo string
 
 func main() {
 	serverCID := flag.String("server-cid", "",
-		"server ConnectionID (env: HARNESS_SERVER_CID; workspace: server-cid; default ws:127.0.0.1:8539-*)")
+		"server address: transport:host:port-id, or a URL ws(s)://host[:port]/path, dialed by name (env: HARNESS_SERVER_CID; workspace: server-cid; default ws:127.0.0.1:8539-*)")
 	wsPath := flag.String("ws-path", "", "WebSocket URL path (env: HARNESS_WS_PATH; workspace: ws-path; default /ws)")
 	configPath := flag.String("config", "", "workspace config file (env: HARNESS_CONFIG; default ./.harness/config)")
 	wsName := flag.String("workspace", "", "workspace whose server-cid / ws-path / repo to use (see `workspace ls`)")
@@ -335,7 +335,8 @@ func usageTo(w io.Writer) {
 	// this text the table does not hold.
 	fmt.Fprintln(w, "Global flags fall back to env, then to a --workspace (flag > env > workspace > default):")
 	fmt.Fprintln(w, "  --server-cid  HARNESS_SERVER_CID  (workspace: server-cid; default ws:127.0.0.1:8539-*)")
-	fmt.Fprintln(w, "  --ws-path     HARNESS_WS_PATH     (workspace: ws-path; default /ws)")
+	fmt.Fprintln(w, "                    a URL, ws(s)://host[:port]/path, is dialed by name: for a server behind a reverse proxy or tunnel")
+	fmt.Fprintln(w, "  --ws-path     HARNESS_WS_PATH     (workspace: ws-path; default /ws; a server-cid URL carries its own path)")
 	fmt.Fprintln(w, "  --config      HARNESS_CONFIG      (default ./.harness/config; never read inside a task)")
 	fmt.Fprintln(w, "  --workspace   NAME                which workspace in that file supplies server-cid / ws-path / repo")
 	fmt.Fprintln(w, "  --credential-file  HARNESS_CREDENTIAL_FILE, then HARNESS_CREDENTIAL (<task-id>:<seed>)")

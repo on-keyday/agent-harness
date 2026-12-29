@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/netip"
 
+	"github.com/on-keyday/agent-harness/cli/cliopts"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/transport"
 )
@@ -21,8 +22,8 @@ import (
 //   - "vsock"      → a dial-only transport.VsockLeg (Linux only)
 //   - other        → error
 //
-// targets resolves a named peerCID (ResolveURLCandidate); nil for any other.
-func BuildClientEndpoint(peerCID objproto.ConnectionID, targets *transport.WebSocketTargets) (objproto.Endpoint, error) {
+// A server URL (cliopts.ResolveServerCID) is dialed through cliopts.ServerURLs.
+func BuildClientEndpoint(peerCID objproto.ConnectionID) (objproto.Endpoint, error) {
 	switch peerCID.Transport {
 	case "ws", "wss":
 		ep, err := transport.WebSocketEndpoint(nil, transport.WebSocketConfig{
@@ -30,7 +31,7 @@ func BuildClientEndpoint(peerCID objproto.ConnectionID, targets *transport.WebSo
 			Path:    WebSocketPath,
 			TLS:     ClientTLSConfig(),
 			Mode:    objproto.EndpointModeClient,
-			Targets: targets,
+			Targets: cliopts.ServerURLs,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("ws endpoint: %w", err)

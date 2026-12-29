@@ -32,9 +32,10 @@ WebSocket upgrades on `/ws` to the server. Before putting one on the internet:
   readable by every task, and an agent runs as its runner's user unless
   sandboxed. Someone who needs to run their own agents is better served by
   their own server.
-- `harness-cli`, `harness-tui` and `agent-runner` resolve a host name in
-  `--server-cid` to an IP address, so they do not get through a front that
-  routes by name.
+- `harness-cli` and `harness-tui` go through the same front with a URL as the
+  address: `--server-cid wss://harness.example/ws`. `agent-runner` takes no URL
+  ([Architecture](architecture.md)), and a login page on the front stops the
+  CLI and the TUI, which cannot answer it.
 
 The page is organised into tabs (概要 / 端末 / タスク / ファイル / 通知). A
 reload returns to the tab last shown in this browser (kept in `localStorage`;

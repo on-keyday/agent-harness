@@ -390,15 +390,20 @@ read in the TUI (dummy PTY) and the WebUI.
   0499073) now dials the URL registered for a named address, and refuses one
   with no entry or registered under the other scheme, as D8 does.
 - **A8 — both pages hand `harness.connect` a URL**, `ws(s)://<location.host>/ws`,
-  for every host, IP literals included, so there is one path. The bridge
-  registers it in a table made for that endpoint
-  (`connauth.ResolveURLCandidate`, which the server's `Resolve` uses too). The
-  name stays inside the page, as D2 requires. A CID string is still accepted.
+  for every host, IP literals included, so there is one path. A CID string is
+  still accepted.
 - **A9 — the new page shows why the first connect failed.** The reason was
   stored and not shown, so the page read "connecting" for good.
-- Unchanged: `--server-cid` of the CLI, the TUI and `agent-runner` takes no URL
-  (Scope). A host name there is resolved to an IP, which works for a name that
-  is the server's own and not behind a name-routed front.
+- **A10 — `--server-cid` of the CLI and the TUI takes a URL too (operator,
+  2026-12-29)**, and so do `HARNESS_SERVER_CID` and a workspace's `server-cid`,
+  which they read the same way (`cliopts.ResolveServerCID`, the WebUI's reader
+  as well). The table is one per process, `cliopts.ServerURLs`, and every
+  client endpoint resolves through it, so a `ConnectionID` stays the only thing
+  the dialing functions pass on. The name stays inside the process, as D2
+  requires. The server's records keep their own table.
+- Unchanged: `agent-runner --server-cid` takes no URL (Scope), and now says so
+  instead of failing the parse.
 - Verified with a TLS front on loopback that routes by SNI and `Host` and
-  refuses anything else: both pages connect, and the new page reconnects after
-  the front drops its socket. Not run against a public CDN or tunnel.
+  refuses anything else: both pages, the CLI and the TUI connect through it,
+  and the new page reconnects after the front drops its socket. Not run against
+  a public CDN or tunnel.

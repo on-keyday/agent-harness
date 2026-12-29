@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/on-keyday/agent-harness/cli/cliopts"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/transport"
 )
@@ -14,15 +15,15 @@ import (
 // transport selected by peerCID.Transport. The wasm build supports
 // WebSocket only — UDP is not reachable from the browser.
 //
-// targets resolves a named peerCID (ResolveURLCandidate); nil for any other.
-func BuildClientEndpoint(peerCID objproto.ConnectionID, targets *transport.WebSocketTargets) (objproto.Endpoint, error) {
+// A server URL (cliopts.ResolveServerCID) is dialed through cliopts.ServerURLs.
+func BuildClientEndpoint(peerCID objproto.ConnectionID) (objproto.Endpoint, error) {
 	switch peerCID.Transport {
 	case "ws", "wss":
 		ep, err := transport.WebSocketEndpoint(nil, transport.WebSocketConfig{
 			Logger:  slog.Default(),
 			Path:    WebSocketPath,
 			Mode:    objproto.EndpointModeClient,
-			Targets: targets,
+			Targets: cliopts.ServerURLs,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("ws endpoint: %w", err)

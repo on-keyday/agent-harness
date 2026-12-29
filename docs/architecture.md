@@ -194,6 +194,12 @@ ConnectionID (`ws:host:port-id`, `wss:host:port-id` or `udp:host:port-id`)
 that the runner / clients dial; the transport prefix selects the underlay.
 A `ws:` dial at a server started with `--tls-cert` does not connect, nor
 does a `wss:` dial at one without it: nothing falls back between the two.
+A host name in a ConnectionID is resolved to an IP address before the dial.
+For a server behind a front that routes by host name or path (a reverse proxy,
+a tunnel), `harness-cli` and `harness-tui` also take a URL,
+`wss://harness.example/ws`: the name goes out as SNI and `Host`, and the URL's
+path is used instead of `--ws-path`. `agent-runner --server-cid` takes no URL,
+because it hands the address it connected on to its agents.
 
 **`agent-runner --server-cid` additionally takes a comma-separated list**,
 tried in order until one answers and re-tried from the top on every

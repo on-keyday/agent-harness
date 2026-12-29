@@ -41,7 +41,7 @@ func DialViaProxy(ctx context.Context, proxyCID objproto.ConnectionID, taskID pr
 	// per-attempt endpoint was three sockets and twelve goroutines for one
 	// collision, and identical in every other respect. peer.StartEndpointMaintenance
 	// has the general statement.
-	ep, err := NewProcessEndpoint(proxyCID, nil)
+	ep, err := NewProcessEndpoint(proxyCID)
 	if err != nil {
 		return nil, fmt.Errorf("build client endpoint: %w", err)
 	}

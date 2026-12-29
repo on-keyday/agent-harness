@@ -5,13 +5,40 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
+	"github.com/on-keyday/objtrsf/transport"
 )
 
+// ServerURLs is where this process registers the server URLs it was given, and
+// what every client endpoint it builds dials a named address through
+// (connauth.BuildClientEndpoint). One table for the process, so a ConnectionID
+// stays the only thing the dialing functions pass around. A server's own dial
+// records have a table of their own.
+var ServerURLs = transport.NewWebSocketTargets()
+
+// IsServerURL reports whether a server address is a ws:// or wss:// URL rather
+// than a transport:host:port-id.
+func IsServerURL(raw string) bool { return strings.Contains(raw, "://") }
+
+// ResolveURL registers a ws(s):// URL in targets, the table of the endpoint
+// that will dial it, and returns the named ConnectionID that stands for it.
+// Nothing is looked up: the dial sends the host name as written.
+func ResolveURL(raw string, targets *transport.WebSocketTargets) (objproto.ConnectionID, error) {
+	t, err := transport.ParseWebSocketTarget(raw)
+	if err != nil {
+		return objproto.ConnectionID{}, err
+	}
+	return objproto.NewRandomConnectionID(t.Transport(), targets.Register(t))
+}
+
 // ResolveServerCID returns the ConnectionID from the flag value or HARNESS_SERVER_CID env.
-// Flag wins over env. Returns error if both are empty.
+// Flag wins over env. Returns error if both are empty. The text is a
+// transport:host:port-id, whose host is resolved to an IP here, or a URL
+// (ws(s)://host[:port]/path), whose host and path the dial sends as written:
+// the form for a server behind a front that routes by name.
 func ResolveServerCID(flagVal string) (objproto.ConnectionID, error) {
 	raw := flagVal
 	if raw == "" {
@@ -19,6 +46,9 @@ func ResolveServerCID(flagVal string) (objproto.ConnectionID, error) {
 	}
 	if raw == "" {
 		return objproto.ConnectionID{}, errors.New("--server-cid required (or set HARNESS_SERVER_CID)")
+	}
+	if IsServerURL(raw) {
+		return ResolveURL(raw, ServerURLs)
 	}
 	cid, err := objproto.ParseConnectionID(raw, objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
 	if err != nil {

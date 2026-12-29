@@ -5162,7 +5162,7 @@ func uintFlag(b Bound, name string) uint {
 func agentSendFlags(withTimeout bool) []Flag {
 	out := []Flag{
 		{Name: "server-cid", Type: FlagString, Default: "", Field: "ServerCID",
-			Help: "server ConnectionID (env: HARNESS_SERVER_CID)"},
+			Help: "server address, transport:host:port-id or a ws(s):// URL (env: HARNESS_SERVER_CID)"},
 		{Name: "topic", Type: FlagString, Default: "", Field: "Topic", Help: "agentboard topic"},
 		// The payload's SOURCE, not its bytes: "-" is a VALUE of --data, never
 		// a positional, and reading stdin belongs to the caller that owns it.
@@ -5207,7 +5207,7 @@ const agentAsTask = "it acts as the calling task on the board, and a TUI or WebU
 func agentCommonFlags() []Flag {
 	return []Flag{{
 		Name: "server-cid", Type: FlagString, Default: "", Field: "ServerCID",
-		Help:    "server ConnectionID (env: HARNESS_SERVER_CID)",
+		Help:    "server address, transport:host:port-id or a ws(s):// URL (env: HARNESS_SERVER_CID)",
 		Resolve: []Tier{{Env: "HARNESS_SERVER_CID"}},
 	}}
 }

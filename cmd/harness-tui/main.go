@@ -16,7 +16,6 @@ import (
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/tui"
-	"github.com/on-keyday/objtrsf/objproto"
 )
 
 // The connection flags default to EMPTY rather than to their built-in values.
@@ -30,7 +29,7 @@ const (
 )
 
 var (
-	serverCID  = flag.String("server-cid", "", "harness-server ConnectionID (e.g. ws:host:port-id, * for random; env HARNESS_SERVER_CID; default "+defaultServerCID+")")
+	serverCID  = flag.String("server-cid", "", "harness-server address: ws:host:port-id (* for a random id) or a URL ws(s)://host[:port]/path, dialed by name; env HARNESS_SERVER_CID; default "+defaultServerCID+")")
 	repoFlag   = flag.String("repo", "", "default repo path for spawns (the one-shot popup and command-line verbs); must match a runner-registered RepoPath verbatim (no client-side normalization, since runner may be on a different OS)")
 	wsPath     = flag.String("ws-path", "", "WebSocket URL path (env HARNESS_WS_PATH; default "+defaultWSPath+")")
 	configPath = flag.String("config", "", "workspace config file (env HARNESS_CONFIG; default ./.harness/config)")
@@ -81,8 +80,7 @@ func main() {
 	}
 	resolvedRepo := cliopts.ResolveStringWith(*repoFlag, "HARNESS_REPO_PATH", wsRepo)
 
-	peerCID, err := objproto.ParseConnectionID(resolvedCID,
-		objproto.ParseOption_AllowRandomID|objproto.ParseOption_ResolveAddr)
+	peerCID, err := cliopts.ResolveServerCID(resolvedCID)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "server-cid:", err)
 		os.Exit(1)
@@ -117,7 +115,7 @@ func main() {
 	// reconnect (Dial binds the handshake and the handlers to one conn), so a
 	// new Client per attempt is correct — the endpoint under it is the thing
 	// that must NOT be rebuilt. See peer.StartEndpointMaintenance.
-	endpoint, err := cli.NewProcessEndpoint(peerCID, nil)
+	endpoint, err := cli.NewProcessEndpoint(peerCID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "harness-tui: %v\n", err)
 		os.Exit(1)

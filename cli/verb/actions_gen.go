@@ -53,7 +53,7 @@ type ActionRemoveAction struct {
 // AgentAction is built by: agent archives, agent contacts, agent inbox, agent purge, agent read, agent retained, agent retract, agent subscribe, agent subscriptions, agent thread, agent topics, agent unsubscribe, agent wait.
 type AgentAction struct {
 	ActionMarker
-	// server ConnectionID (env: HARNESS_SERVER_CID)
+	// server address, transport:host:port-id or a ws(s):// URL (env: HARNESS_SERVER_CID)
 	ServerCID string
 	// start from this seq (0 = whole ring)
 	Since uint64
@@ -91,7 +91,7 @@ type AgentAction struct {
 // AgentSendAction is built by: agent dispatch, agent send.
 type AgentSendAction struct {
 	ActionMarker
-	// server ConnectionID (env: HARNESS_SERVER_CID)
+	// server address, transport:host:port-id or a ws(s):// URL (env: HARNESS_SERVER_CID)
 	ServerCID string
 	// agentboard topic
 	Topic string

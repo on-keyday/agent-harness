@@ -17,7 +17,6 @@ import (
 	"github.com/on-keyday/agent-harness/pubsub"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
-	"github.com/on-keyday/objtrsf/transport"
 	"github.com/on-keyday/objtrsf/trsf"
 )
 
@@ -257,11 +256,8 @@ func dialOn(ctx context.Context, pc *peer.Conn, surface protocol.ClientSurface, 
 // NewProcessEndpoint builds the endpoint a long-lived client keeps for its
 // whole life and starts its sweepers. Call it ONCE, outside any reconnect
 // loop, and pass the result to DialWith on every attempt.
-//
-// targets is the table a named peerCID was registered in
-// (connauth.ResolveURLCandidate); nil for any other.
-func NewProcessEndpoint(peerCID objproto.ConnectionID, targets *transport.WebSocketTargets) (objproto.Endpoint, error) {
-	ep, err := connauth.BuildClientEndpoint(peerCID, targets)
+func NewProcessEndpoint(peerCID objproto.ConnectionID) (objproto.Endpoint, error) {
+	ep, err := connauth.BuildClientEndpoint(peerCID)
 	if err != nil {
 		return nil, err
 	}
@@ -524,7 +520,7 @@ func (c *Client) Close() {
 // wrong for one that dials again: DialPeerConnWith is that caller's entry.
 func DialPeerConn(ctx context.Context, peerCID objproto.ConnectionID) (*peer.Conn, error) {
 	if strings.TrimSpace(os.Getenv("HARNESS_PROXY_VIA_RUNNER")) == "" {
-		ep, err := NewProcessEndpoint(peerCID, nil)
+		ep, err := NewProcessEndpoint(peerCID)
 		if err != nil {
 			return nil, err
 		}

@@ -36,12 +36,12 @@ import (
 	"github.com/on-keyday/agent-harness/buildinfo"
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
+	"github.com/on-keyday/agent-harness/cli/cliopts"
 	"github.com/on-keyday/agent-harness/connauth"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/runner/streamagent"
 	"github.com/on-keyday/agent-harness/runner/transcriptproto"
 	"github.com/on-keyday/objtrsf/objproto"
-	"github.com/on-keyday/objtrsf/transport"
 )
 
 var (
@@ -528,14 +528,7 @@ func harnessConnect(this js.Value, args []js.Value) any {
 				rejectErr(reject, errors.New("connect: missing CID arg"))
 				return
 			}
-			targets := transport.NewWebSocketTargets()
-			resolveServer := connauth.ResolveCandidate
-			if spec := args[0].String(); connauth.IsURLCandidate(spec) {
-				resolveServer = func(s string) (objproto.ConnectionID, error) {
-					return connauth.ResolveURLCandidate(s, targets)
-				}
-			}
-			cid, err := resolveServer(args[0].String())
+			cid, err := cliopts.ResolveServerCID(args[0].String())
 			if err != nil {
 				rejectErr(reject, fmt.Errorf("server address: %w", err))
 				return
@@ -563,7 +556,7 @@ func harnessConnect(this js.Value, args []js.Value) any {
 			// ONE endpoint for this page's life. Each reconnect builds a fresh
 			// *cli.Client (Dial binds the handshake and handlers to one conn)
 			// on the SAME endpoint — see peer.StartEndpointMaintenance.
-			endpoint, epErr := cli.NewProcessEndpoint(peerCIDLocal, targets)
+			endpoint, epErr := cli.NewProcessEndpoint(peerCIDLocal)
 			if epErr != nil {
 				rejectErr(reject, fmt.Errorf("endpoint: %w", epErr))
 				return

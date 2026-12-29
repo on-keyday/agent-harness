@@ -14,7 +14,7 @@ A **workspace** is a named set of those values in `.harness/config`. Both
 # .harness/config   (gitignored — it holds a LAN server-cid and local paths)
 
 [workspace default]
-server-cid = ws:HOSTNAME:8539-*
+server-cid = ws:HOSTNAME:8539-*         # or a URL, wss://harness.example/ws (the path is then its own)
 repo       = /abs/path/to/repo
 grid       = --under 3f2a9c…            # the `grid` command's arguments, verbatim
 ssh-gateway = 127.0.0.1:2222            # empty value = its default bind; no key = don't touch it

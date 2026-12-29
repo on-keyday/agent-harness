@@ -275,7 +275,7 @@ func ceremonyCaseRun(t *testing.T, ctx context.Context, deliverResp *protocol.Ch
 	if err != nil {
 		t.Fatalf("ceremonyCaseRun: parse CID: %v", err)
 	}
-	agentEP, err := connauth.BuildClientEndpoint(runnerCID, nil)
+	agentEP, err := connauth.BuildClientEndpoint(runnerCID)
 	if err != nil {
 		t.Fatalf("ceremonyCaseRun: BuildClientEndpoint: %v", err)
 	}
@@ -455,7 +455,7 @@ func TestCeremonyChainedRelayTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse CID: %v", err)
 	}
-	agentEP, err := connauth.BuildClientEndpoint(runnerCID, nil)
+	agentEP, err := connauth.BuildClientEndpoint(runnerCID)
 	if err != nil {
 		t.Fatalf("BuildClientEndpoint: %v", err)
 	}

@@ -575,8 +575,8 @@ bin/harness-cli runner dial add 'ws:GUEST:7541-*' --key <8+ hex> --label guest -
   several runners can share one IP:port. The path is required; a query is
   refused (`query is not supported`). The URL is printed by `runner dial ls`
   and as `target=` on the runner's row, so it must not carry a credential.
-  URLs are taken by dial records only, not by `--server-cid` or `server
-  dial-runner`: a URL runner's `cid=` reads `wss:@<16 hex>-<id>`, a key that
+  A runner's URL is taken by dial records only, not by `server dial-runner`
+  (and `agent-runner --server-cid` takes no URL for the server): a URL runner's `cid=` reads `wss:@<16 hex>-<id>`, a key that
   means something only to this server. Design:
   `docs/superpowers/specs/2026-11-21-named-websocket-dial-targets-design.md`.
 - **A record is bound to an enrolled key** (`--key`): a runner on another key
