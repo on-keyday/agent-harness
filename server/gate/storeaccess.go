@@ -146,7 +146,7 @@ var RawStoreAccess = map[string][]string{
 	"Registry.ReadRunner":                {"read_access.go:runnerForHostLog"},
 	"Registry.List":                      {"hold.go:RunHoldSequence", "maintenance_server.go:serverLiveTasks", "read_access.go:maintRunners", "read_access.go:reachableRunners", "read_access.go:runnersAndOrdersFor", "runner_dialer.go:adoptOrYield", "runner_keys_handler.go:runnersOnKey", "server.go:RegisteredRunners"},
 	"Registry.Selected":                  {"background_open.go:runnersLackingRoot"},
-	"Registry.TaskBound":                 {"read_access.go:runnerBound"},
+	"Registry.TaskBound":                 {"read_access.go:runnerBound", "schedule_fire.go:fireScheduleChecked"},
 	"Registry.displaced":                 {"background_open.go:waitReasonFor", "gate_facts.go:RunnerConnCurrent", "scheduler.go:Tick"},
 	"Registry.isCurrentRunner":           {"gate_facts.go:RunnerCurrentFor"},
 	"Registry.lastRunner":                {"issue_deliver.go:taskDirtyPaths", "read_access.go:readRunnersOf", "read_access.go:runnerOf"},

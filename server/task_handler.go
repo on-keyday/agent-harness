@@ -1792,7 +1792,13 @@ func (h *TaskHandler) previousRunStopping(target gate.Permit[gate.ResumeTarget])
 	if !runnerBound(h, target) {
 		return "", false
 	}
-	return "task " + target.Target()[:8] + "'s previous run is still stopping on its runner; retry in a few seconds", true
+	return runStoppingReason(target.Target()) + "; retry in a few seconds", true
+}
+
+// runStoppingReason words Registry.TaskBound's answer for an ended task: what
+// a refused resume and a skipped schedule firing both say.
+func runStoppingReason(taskHex string) string {
+	return "task " + short(taskHex) + "'s previous run is still stopping on its runner"
 }
 
 // filterByProfile narrows cands to those whose HasProfile(profile) is true.

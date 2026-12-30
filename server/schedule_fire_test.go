@@ -203,6 +203,64 @@ func TestFireOutcomes(t *testing.T) {
 	}
 }
 
+// A cancel makes the row terminal at once; the runner reports the run finished
+// only when the agent has stopped. A firing in between starts nothing: the
+// report names no run, so it would end the run the firing started.
+func TestFireWhileCancelledRunIsStopping(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		t.Run(map[bool]string{false: "timer", true: "schedule run"}[manual], func(t *testing.T) {
+			s, _ := newFireServer(t, t.TempDir())
+			id := s.tasks.Create("/repo", "p", protocol.TaskKind_Interactive, protocol.CallerOf(protocol.CallerKind_Unspecified),
+				protocol.TaskID{}, "", protocol.RunnerSelector{}, nil, authority.Grant{Scope: authority.DefaultScope()}, "claude")
+			conn := &fakeConn{id: tcid("stopping")}
+			identity := testRunnerID("stopping")
+			if _, err := s.registry.Add(&RunnerEntry{ID: conn.id, Identity: identity, MaxTasks: 1, Conn: conn}); err != nil {
+				t.Fatal(err)
+			}
+			if !s.registry.BindTask(conn.id, id) {
+				t.Fatal("BindTask refused")
+			}
+			s.tasks.Assign(id, identity, RunnerHost{}, "", nil, false)
+			sc := fireTestSchedule(1, protocol.ScheduleTaskState_Bound, id)
+			putSchedule(t, s, sc)
+			s.tasks.Cancel(id, protocol.EndReason_Cancelled, protocol.TaskID{})
+
+			if got := fireAs(s, sc.ID, sc.NextAt, manual); got != protocol.ScheduleOutcome_SkippedBusy {
+				t.Fatalf("firing while the cancelled run stops: %v, want skipped_busy", got)
+			}
+			if task, _ := s.tasks.Get(id); task.Run != 1 || task.Status != protocol.TaskStatus_Cancelled {
+				t.Fatalf("the skipped firing touched the task: run %d status %v", task.Run, task.Status)
+			}
+			after := getSched(t, s, sc.ID)
+			if len(after.History) != 1 || after.History[0].ExpectRun != 0 || after.History[0].Message != runStoppingReason(id) {
+				t.Fatalf("history %+v, want one skip that expects no run and says why", after.History)
+			}
+			wantNext := wantNextAfterFireNow
+			if manual {
+				wantNext = sc.NextAt
+			}
+			if !after.NextAt.Equal(wantNext) {
+				t.Errorf("next_at %v, want %v", after.NextAt, wantNext)
+			}
+
+			// The runner's report ends the wait; the next firing runs.
+			msg := &protocol.RunnerMessage{Kind: protocol.RunnerMessageType_TaskFinished}
+			msg.SetTaskFinished(protocol.TaskFinished{TaskId: taskIDFromHex(id)})
+			s.runnerHandler.Handle(conn, encodeRunnerMessage(t, msg))
+			want := protocol.ScheduleOutcome_Fired
+			if manual {
+				want = protocol.ScheduleOutcome_RunNow
+			}
+			if got := fireAs(s, sc.ID, sc.NextAt, manual); got != want {
+				t.Fatalf("firing after the report: %v, want %v", got, want)
+			}
+			if task, _ := s.tasks.Get(id); task.Run != 2 || task.Status != protocol.TaskStatus_Queued {
+				t.Fatalf("after the report: run %d status %v, want run 2 queued", task.Run, task.Status)
+			}
+		})
+	}
+}
+
 func TestFireConcurrentOnce(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		s, _ := newFireServer(t, t.TempDir())

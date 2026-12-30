@@ -977,8 +977,8 @@ harness-cli schedule rm <schedule-id>            # the task stays; a run is not 
   `schedule_edit` and `resume` over its parent can edit the parent's
   schedule — so an injected instruction could outlive the run.
 - **Every due firing leaves a history entry** (`schedule show`, last 50):
-  `fired`, `run_now`, `skipped_busy` (the previous run is still queued or
-  running), `skipped_no_task`, `skipped_task_gone`, `skipped_refused` (with the
+  `fired`, `run_now`, `skipped_busy` (the previous run is still queued,
+  running, or stopping after a cancel), `skipped_no_task`, `skipped_task_gone`, `skipped_refused` (with the
   reason), `resumed_by`, `unbound`, and `pending` / `lost` for a firing a
   server crash interrupted. A firing runs at most once, and one missed while
   the server was down runs once when it comes back. `schedule run` answers

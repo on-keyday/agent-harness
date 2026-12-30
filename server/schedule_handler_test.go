@@ -937,6 +937,25 @@ func TestRunFiresNowAndPokesNothing(t *testing.T) {
 	}
 }
 
+// The answer's message is the reason of the entry this firing wrote: an older
+// entry of the same outcome must not lend it one.
+func TestRunAnswersWithItsOwnEntrysReason(t *testing.T) {
+	e := newSchedEnv(t)
+	sc := e.seed(t, 1, protocol.ScheduleTaskState_Unbound, "", "")
+	e.outcome = protocol.ScheduleOutcome_SkippedBusy
+	for _, reason := range []string{"still stopping", ""} {
+		if err := e.h.Sched.Store.Update(sc.ID, func(s *Schedule) error {
+			s.appendHistory(HistoryEntry{Outcome: e.outcome, Message: reason})
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if r := e.call(t, schedOpConn(e.h), protocol.TaskControlKind_ScheduleRun, sc.ID); string(r.Message) != reason {
+			t.Errorf("message %q, want %q", r.Message, reason)
+		}
+	}
+}
+
 // --- prompt stream ---
 
 func TestCreatePromptTooLarge(t *testing.T) {

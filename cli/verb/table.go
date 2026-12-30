@@ -4287,7 +4287,7 @@ var Verbs = []VerbSpec{
 		},
 		Notes: []string{
 			"fire a schedule now, outside its times (recorded run_now); its next firing is unchanged. Needs the schedule_run capability and reach to the schedule's task, plus spawn before its task is created or resume or resume_exact over its bound task",
-			"a firing that starts nothing is recorded as such (skipped_busy while its task is queued or running, skipped_no_task, skipped_task_gone, skipped_refused with the reason) and answered as an error naming that outcome, so the exit code is non-zero; --allow-skip prints it as the result and exits 0",
+			"a firing that starts nothing is recorded as such (skipped_busy while its task is queued, running or still stopping, skipped_no_task, skipped_task_gone, skipped_refused with the reason) and answered as an error naming that outcome, so the exit code is non-zero; --allow-skip prints it as the result and exits 0",
 		},
 		Action: "ScheduleIDAction",
 		Const:  map[string]string{"Sub": "run"},

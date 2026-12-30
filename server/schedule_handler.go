@@ -1074,11 +1074,12 @@ func (h *TaskHandler) scheduleRun(who caller, id protocol.ScheduleID) (protocol.
 	}
 	// The answer carries the outcome itself (run_now or a skipped_*), so a
 	// client cannot report a skip as a run; message is that history entry's
-	// reason, when it has one (skipped_refused's refusal).
+	// reason, when it has one (skipped_refused's refusal). Only the newest entry
+	// of that outcome is read: an older one's reason is not this firing's.
 	msg := ""
 	if after, ok := scheduleOf(h, runReach); ok {
 		for i := len(after.History) - 1; i >= 0; i-- {
-			if e := after.History[i]; e.Outcome == outcome && e.Message != "" {
+			if e := after.History[i]; e.Outcome == outcome {
 				msg = e.Message
 				break
 			}

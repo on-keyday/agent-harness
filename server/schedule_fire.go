@@ -24,6 +24,7 @@ import (
 //	per-schedule firing mutex  (scheduleRuntime.firingMutex)
 //	  -> ScheduleStore.mu      (inside Update / UpdateForTask / Settle)
 //	     -> TaskStore.mu       (only the read-only Get, inside an Update callback)
+//	     -> Registry.mu        (only the read-only TaskBound, inside an Update callback)
 //
 // TaskStore never calls the ScheduleStore while holding its own lock: its
 // hooks (OnCreate, OnAssign, OnFinish, ...) run after it unlocks, and
@@ -263,6 +264,13 @@ func (s *Server) fireScheduleChecked(id string, due time.Time, manual bool, chec
 				return nil
 			case !scheduleTerminal(t.Status):
 				record(protocol.ScheduleOutcome_SkippedBusy, "")
+				advance()
+				return nil
+			case s.registry.TaskBound(sc.TaskID):
+				// Ended (a cancel writes that at once), but its runner has not
+				// reported the run finished: that report would be applied to
+				// the run started here (previousRunStopping).
+				record(protocol.ScheduleOutcome_SkippedBusy, runStoppingReason(sc.TaskID))
 				advance()
 				return nil
 			}

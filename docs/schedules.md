@@ -42,8 +42,8 @@ harness-cli schedule show [--json] <schedule-id>
 harness-cli schedule edit --cron '*/30 * * * *' <schedule-id>
 # run fires it now, outside its times (recorded run_now); the next firing is
 # unchanged. It exists so a schedule set for 09:00 can be tried at once. A
-# firing that starts nothing (skipped_busy while the task is queued or running,
-# skipped_no_task, skipped_task_gone, skipped_refused,
+# firing that starts nothing (skipped_busy while the task is queued, running or
+# still stopping, skipped_no_task, skipped_task_gone, skipped_refused,
 # skipped_owner_disabled) is recorded as such and
 # answered as an error naming the outcome, so the exit code is non-zero (the
 # TUI and the WebUI show it as an error line); --allow-skip prints it as the
@@ -85,7 +85,7 @@ the last 50:
 | --- | --- |
 | `fired` | a run was started (the first firing created the task) |
 | `run_now` | `schedule run` started one (any other outcome of a `schedule run` is its error) |
-| `skipped_busy` | the task was still queued or running |
+| `skipped_busy` | the task was still queued or running, or it reads ended (usually just cancelled) while its runner has not reported the run finished; the message says so in the second case |
 | `skipped_no_task` | the schedule has no task (it was unbound); `schedule edit --task` binds one |
 | `skipped_task_gone` | the task was pruned; `restore` brings it back and the next firing runs |
 | `skipped_refused` | the resume or the creation was refused (spawn limit, …); the message is kept, and a refused first creation is tried again at the next firing |
