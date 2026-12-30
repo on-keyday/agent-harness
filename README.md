@@ -21,7 +21,8 @@ the launch modes with the `--agent-*-argv` templates (see
 > toy-scope: it exists to learn and to dogfood, not to be a vetted
 > security boundary. The server is a **trusted hub** that handles file
 > contents, PTY streams and records, agent transcripts and port-forward
-> bytes in plaintext;
+> bytes in plaintext (`--route forwarded|direct` keeps file contents and
+> port-forward bytes from it, nothing else);
 > features such as port forwarding dial arbitrary `host:port` from the
 > runner with no sandboxing. Run it only on networks and hosts you
 > control. No stability, security, or support guarantees.
@@ -203,8 +204,8 @@ bin/harness-cli --server-cid 'ws:HOSTNAME:8539-*' \
 
 See [docs/cli-workflows.md](docs/cli-workflows.md) for the complete CLI
 walkthrough: interactive/background/stream sessions, progress reporting,
-records and transcripts, file transfer, port forwarding (`-L`/`-R`/`/udp`/`--ip`)
-and `forward tap`, and notifications.
+records and transcripts, file transfer, port forwarding (`-L`/`-R`/`/udp`/`--ip`),
+the route either takes (`--route`), `forward tap`, and notifications.
 
 ## Documentation
 

@@ -440,7 +440,7 @@ type ExecTapAction struct {
 // FileDeleteAction is built by: file delete.
 type FileDeleteAction struct {
 	ActionMarker
-	// which path carries the bytes: splice (the server terminates both legs and reads them; fastest), forw…
+	// which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (th…
 	Route string
 	// target a directory tree instead of a single file (uses dir_delete)
 	Recursive bool
@@ -453,7 +453,7 @@ type FileDeleteAction struct {
 // FileEditAction is built by: file edit.
 type FileEditAction struct {
 	ActionMarker
-	// which path carries the bytes: splice (the server terminates both legs and reads them; fastest), forw…
+	// which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (th…
 	Route   string
 	TaskID  string
 	RelPath string
@@ -462,7 +462,7 @@ type FileEditAction struct {
 // FileLsAction is built by: file ls.
 type FileLsAction struct {
 	ActionMarker
-	// which path carries the bytes: splice (the server terminates both legs and reads them; fastest), forw…
+	// which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (th…
 	Route   string
 	TaskID  string
 	RelPath string
@@ -471,7 +471,7 @@ type FileLsAction struct {
 // FileMkdirAction is built by: file mkdir.
 type FileMkdirAction struct {
 	ActionMarker
-	// which path carries the bytes: splice (the server terminates both legs and reads them; fastest), forw…
+	// which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (th…
 	Route string
 	// create missing parent directories (mkdir -p); also makes an existing directory a success
 	Parents bool
@@ -482,7 +482,7 @@ type FileMkdirAction struct {
 // FileNewAction is built by: file new.
 type FileNewAction struct {
 	ActionMarker
-	// which path carries the bytes: splice (the server terminates both legs and reads them; fastest), forw…
+	// which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (th…
 	Route   string
 	TaskID  string
 	RelPath string
@@ -491,7 +491,7 @@ type FileNewAction struct {
 // FilePullAction is built by: file pull.
 type FilePullAction struct {
 	ActionMarker
-	// which path carries the bytes: splice (the server terminates both legs and reads them; fastest), forw…
+	// which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (th…
 	Route string
 	// transfer a directory tree
 	Recursive bool
@@ -509,7 +509,7 @@ type FilePullAction struct {
 // FilePushAction is built by: file push.
 type FilePushAction struct {
 	ActionMarker
-	// which path carries the bytes: splice (the server terminates both legs and reads them; fastest), forw…
+	// which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (th…
 	Route string
 	// transfer a directory tree
 	Recursive bool

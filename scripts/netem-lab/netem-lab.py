@@ -16,6 +16,8 @@ Usage:
   netem-lab.py [--name N] up    [--profile P] [knobs...] [-- <runner flags>]
   netem-lab.py [--name N] env
   netem-lab.py [--name N] exec  {srv|rtr|cli|usr} -- <cmd...>
+  netem-lab.py [--name N] bench [--runs N] [--size-mb N] [--routes A,B]
+  netem-lab.py [--name N] bench-forward [--runs N] [--size-mb N] [--pings N] [--routes A,B]
   netem-lab.py [--name N] shape [--profile P] [knobs...]
   netem-lab.py [--name N] path  {1|2} {up|down}
   netem-lab.py [--name N] failover [--leg N] [--timeout S]
@@ -39,6 +41,7 @@ import re
 import statistics
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -810,6 +813,22 @@ def _bench_payload(st: dict, size_mb: int) -> Path:
     return path
 
 
+def _sink_task(st: dict, cns: str, cli_bin: str) -> str:
+    """Start the task whose runner end a benchmark uses; its id."""
+    task = ns_run(st, cns, [cli_bin, "--server-cid", st["CID"], "session",
+                              "new", "-d", "--oneshot", "--agent", "bash",
+                              "--repo", st["REPO"],
+                              "--prompt", "sleep 3600"]).stdout
+    task_id = next((ln.strip() for ln in task.splitlines()
+                    if len(ln.strip()) == 32 and all(c in "0123456789abcdef"
+                                                     for c in ln.strip())), "")
+    if not task_id:
+        die("could not start the sink task; does this lab have a `bash` agent "
+            f"profile?\n{task}")
+    time.sleep(4)  # let it reach Running, or it is refused
+    return task_id
+
+
 def cmd_bench(args) -> int:
     """Push the same file N times and report the spread as well as the middle.
 
@@ -834,17 +853,7 @@ def cmd_bench(args) -> int:
     routes = args.routes.split(",")
     cns = client_ns(st)
 
-    task = ns_run(st, cns, [cli_bin, "--server-cid", st["CID"], "session",
-                              "new", "-d", "--oneshot", "--agent", "bash",
-                              "--repo", st["REPO"],
-                              "--prompt", "sleep 3600"]).stdout
-    task_id = next((ln.strip() for ln in task.splitlines()
-                    if len(ln.strip()) == 32 and all(c in "0123456789abcdef"
-                                                     for c in ln.strip())), "")
-    if not task_id:
-        die("could not start the sink task; does this lab have a `bash` agent "
-            f"profile?\n{task}")
-    time.sleep(4)  # let it reach Running, or file push refuses
+    task_id = _sink_task(st, cns, cli_bin)
 
     prefix: list[str] = []
     if args.pin and len(cpus) >= 3:
@@ -898,6 +907,123 @@ def cmd_bench(args) -> int:
         print(f"  === {route}  failed={failed[route]}")
         print(_bench_summary(rates[route]))
     return 1 if any(failed.values()) else 0
+
+
+_PROBE = _HERE / "forward_probe.py"
+_FORWARD_SERVICE_PORT = 18080
+_FORWARD_LOCAL_PORT = 18081
+
+
+def cmd_bench_forward(args) -> int:
+    """Drive a tcp service beside the runner through `forward -L`, per route.
+
+    Two figures, because they answer different questions: the time of a small
+    round trip on an open connection, and the rate of one bulk transfer each
+    way. The route word `none` connects to the service itself, with no harness
+    in between: what the path alone costs.
+    """
+    st = read_state(args.name)
+    if st is None:
+        die(f"no instance named {args.name!r}; run 'up' first")
+    if not st.get("CID"):
+        die("this lab has no harness running; `bench-forward` needs one")
+    cpus = sorted(os.sched_getaffinity(0))
+    pin_note = _pin(st, cpus) if args.pin else "pinning disabled (--no-pin)"
+    cli_bin = str(dh.daemon.bin_path("harness-cli"))
+    routes = args.routes.split(",")
+    cns = client_ns(st)
+    tmp = Path(st["TMP"])
+    runner_ip = st["CLI_IP"]
+    task_id = _sink_task(st, cns, cli_bin)
+    prefix = ["taskset", "-c", str(cpus[2])] if args.pin and len(cpus) >= 3 else []
+    print(f"netem-lab: bench-forward  name={args.name}  client={cns}  size={args.size_mb}MB  "
+          f"pings={args.pings}  runs={args.runs}(+1 warm-up)")
+    print(f"netem-lab: {pin_note}")
+
+    got: dict[str, list[dict]] = {r: [] for r in routes}
+    failed = {r: 0 for r in routes}
+    service = _ns_spawn(st, "cli", [sys.executable, _PROBE, "serve", "0.0.0.0",
+                                    _FORWARD_SERVICE_PORT], tmp / "forward-service.log")
+    try:
+        for i in range(args.runs + 1):
+            for route in routes:
+                r = _forward_run(st, args, cns, cli_bin, prefix, task_id, route, runner_ip)
+                if isinstance(r, str):
+                    failed[route] += 1
+                    print(f"  run {i:<4} {route:<10} FAILED: {r}")
+                    continue
+                what = "warm-up " if i == 0 else f"run {i:<4}"
+                print(f"  {what} {route:<10} p50 {statistics.median(r['rtt_ms']):8.2f} ms   "
+                      f"up {r['up_mbps']:7.2f}   down {r['down_mbps']:7.2f} MB/s"
+                      f"{'  (discarded)' if i == 0 else ''}")
+                if i:
+                    got[route].append(r)
+    finally:
+        _stop(service)
+        ns_run(st, cns, [cli_bin, "--server-cid", st["CID"], "cancel", task_id], check=False)
+    for route in routes:
+        print(_forward_summary(route, got[route], failed[route]))
+    return 1 if any(failed.values()) else 0
+
+
+def _forward_run(st, args, cns, cli_bin, prefix, task_id, route, runner_ip) -> dict | str:
+    """One forward and one drive of it: the figures, or why there are none."""
+    fwd = None
+    host, port = runner_ip, _FORWARD_SERVICE_PORT
+    log = Path(st["TMP"]) / "forward.log"
+    if route != "none":
+        host, port = "127.0.0.1", _FORWARD_LOCAL_PORT
+        argv = nsutil.nsenter_argv(int(st["USERNS_PID"]), int(st[_PID_KEY[cns]]))
+        with log.open("wb") as fh:
+            fwd = subprocess.Popen(
+                [*argv, *prefix, cli_bin, "--server-cid", st["CID"], "forward", "--route", route,
+                 task_id, "-L", f"{port}:127.0.0.1:{_FORWARD_SERVICE_PORT}"],
+                stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                start_new_session=True, env=ns_env(st))
+    try:
+        proc = ns_run(st, cns, ["timeout", str(args.run_timeout), *prefix, sys.executable, _PROBE,
+                                "drive", host, port, "--size-mb", args.size_mb,
+                                "--pings", args.pings], check=False)
+        if proc.returncode != 0:
+            why = "not done in time" if proc.returncode == 124 else proc.stderr.strip()[-200:]
+            return f"{why}; the forward said: {_tail(log, 200) if fwd else '-'}"
+        return json.loads(proc.stdout)
+    finally:
+        if fwd:
+            _stop(fwd)
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    """End a process started in a session of its own, and wait for it."""
+    try:
+        os.killpg(proc.pid, signal.SIGINT)
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+    except ProcessLookupError:
+        proc.wait()
+
+
+def _percentile(xs: list[float], q: float) -> float:
+    """The smallest value that at least q of xs do not exceed."""
+    xs = sorted(xs)
+    return xs[max(math.ceil(q * len(xs)) - 1, 0)]
+
+
+def _forward_summary(route: str, runs: list[dict], failed: int) -> str:
+    if not runs:
+        return f"  === {route}  failed={failed}  (no successful runs)"
+    rtt = [x for r in runs for x in r["rtt_ms"]]
+    out = (f"  === {route}  failed={failed}  runs={len(runs)}\n"
+           f"  round trip  n={len(rtt)}  p50={_percentile(rtt, .5):.2f}  p95={_percentile(rtt, .95):.2f}  "
+           f"max={max(rtt):.2f} ms")
+    for key, word in (("up_mbps", "up  "), ("down_mbps", "down")):
+        v = [r[key] for r in runs]
+        sd = statistics.stdev(v) if len(v) > 1 else 0.0
+        med = statistics.median(v)
+        out += f"\n  {word}        median={med:.2f} MB/s  stdev={sd / med * 100:.0f}%  min={min(v):.2f}  max={max(v):.2f}"
+    return out
 
 
 def _own_frames(dump: str) -> str:
@@ -1127,6 +1253,15 @@ def main(argv: list[str]) -> int:
                        help="seconds after which one push counts as hung "
                             "(reported apart, never part of a rate)")
     bench.add_argument("--no-pin", dest="pin", action="store_false", default=True)
+    bf = sub.add_parser("bench-forward")
+    bf.add_argument("--runs", type=int, default=6)
+    bf.add_argument("--size-mb", dest="size_mb", type=int, default=16)
+    bf.add_argument("--pings", type=int, default=50)
+    bf.add_argument("--routes", default="none,splice",
+                    help="comma-separated `forward --route` words, run in turn within "
+                         "each round; `none` is the service without the harness")
+    bf.add_argument("--run-timeout", dest="run_timeout", type=int, default=300)
+    bf.add_argument("--no-pin", dest="pin", action="store_false", default=True)
     pa = sub.add_parser("path")
     pa.add_argument("leg", type=int, choices=(1, 2))
     pa.add_argument("action", choices=("up", "down"))
@@ -1152,6 +1287,8 @@ def main(argv: list[str]) -> int:
         return cmd_shape(args)
     if args.sub == "bench":
         return cmd_bench(args)
+    if args.sub == "bench-forward":
+        return cmd_bench_forward(args)
     if args.sub == "path":
         return cmd_path(args.name, args.leg, args.action)
     if args.sub == "failover":

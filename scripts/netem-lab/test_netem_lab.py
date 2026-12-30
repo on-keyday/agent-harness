@@ -478,5 +478,35 @@ class HungPush(unittest.TestCase):
         self.assertEqual(netem_lab._own_frames("no dump"), "    (no goroutine dump)")
 
 
+class ForwardProbe(unittest.TestCase):
+    """bench-forward's figures: the probe over loopback, and the percentile."""
+
+    def test_probe_counts_every_byte_and_ping(self):
+        import socket
+        import threading
+        import forward_probe
+        with socket.create_server(("127.0.0.1", 0)) as ln:
+            def accept():
+                for _ in range(3):
+                    s, _a = ln.accept()
+                    threading.Thread(target=forward_probe.serve_one, args=(s,), daemon=True).start()
+            threading.Thread(target=accept, daemon=True).start()
+            r = forward_probe.drive("127.0.0.1", ln.getsockname()[1], 300_001, 7)
+        self.assertEqual(len(r["rtt_ms"]), 7)
+        self.assertGreater(min(r["up_mbps"], r["down_mbps"]), 0)
+
+    def test_percentile(self):
+        xs = [float(x) for x in range(1, 101)]
+        self.assertEqual([netem_lab._percentile(xs, q) for q in (.5, .95, 1)], [50, 95, 100])
+        self.assertEqual(netem_lab._percentile([3.0], .95), 3)
+
+    def test_summary_pools_the_pings_of_every_run(self):
+        runs = [{"rtt_ms": [1, 2], "up_mbps": 5, "down_mbps": 6}, {"rtt_ms": [9], "up_mbps": 7, "down_mbps": 6}]
+        out = netem_lab._forward_summary("direct", runs, 1)
+        self.assertIn("n=3  p50=2.00  p95=9.00", out)
+        self.assertIn("failed=1", out)
+        self.assertIn("no successful", netem_lab._forward_summary("direct", [], 2))
+
+
 if __name__ == "__main__":
     unittest.main()

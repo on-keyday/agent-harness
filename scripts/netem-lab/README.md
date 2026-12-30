@@ -71,6 +71,7 @@ one-way delay, doubled round trip.
 netem-lab.py [--name N] up    [--profile P] [knobs...] [-- <extra runner flags>]
 netem-lab.py [--name N] env
 netem-lab.py [--name N] bench [--runs N] [--size-mb N] [--routes A,B] [--push-timeout S]
+netem-lab.py [--name N] bench-forward [--runs N] [--size-mb N] [--pings N] [--routes A,B]
 netem-lab.py [--name N] exec  {srv|rtr|cli|usr} -- <cmd...>
 netem-lab.py [--name N] shape [--profile P] [knobs...]
 netem-lab.py [--name N] path  {1|2} {up|down}
@@ -271,7 +272,21 @@ scripts/netem-lab/netem-lab.py --name r bench --routes splice,forwarded,direct -
   our functions it was in. It is reported as failed and is in no rate. With
   `--loss` this happens: a control message is one datagram, sent once.
 
-Results: `docs/superpowers/specs/2026-12-31-runner-data-routes-design.md` §4.
+### Comparing `forward --route`
+
+```bash
+scripts/netem-lab/netem-lab.py --name r bench-forward \
+  --routes none,splice,forwarded,direct --size-mb 16 --pings 50 --runs 7
+```
+
+A file push does not say how a forward feels, so this drives a small tcp service
+beside the runner through `forward -L` (`forward_probe.py`): 64-byte round trips
+on one open connection (p50 / p95 over every run's pings), then one bulk transfer
+each way. The first ping of a run is dropped: it also pays for the connection the
+runner opens. `none` goes to the service with no harness between: what the path
+alone costs.
+
+Results of both: `docs/superpowers/specs/2026-12-31-runner-data-routes-design.md` §4.
 
 ## Two paths, and `failover`
 

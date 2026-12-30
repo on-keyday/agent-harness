@@ -26,6 +26,7 @@ resume-prompt = Check git status, then continue   # optional: one line, sent as 
 forward = -L 3000:127.0.0.1:3000
 forward = -R 8080:127.0.0.1:8080
 forward = -L 5432:127.0.0.1:5432 --host   # the runner's end on its HOST (forward --host)
+forward = -L 8000:127.0.0.1:8000 --route direct   # not through the server (forward --route)
 ```
 
 The file is resolved as `--config <path>` → `HARNESS_CONFIG` →
@@ -71,9 +72,9 @@ long form a save writes. Keeping marks the running forward as the workspace's
 does that — and releases it. A forward held by
 another process (a `harness-cli forward` in another terminal) is written
 anyway, and the line says the next apply here will try to bind it too.
-`workspace forward add|rm <name> <task-id> -L <spec> [-R <spec>]… [--host]` is the same
-edit on the command line, on both the CLI and the TUI; `--host` covers every
-spec of the line. It edits the file and
+`workspace forward add|rm <name> <task-id> -L <spec> [-R <spec>]… [--host] [--route R]`
+is the same edit on the command line, on both the CLI and the TUI; `--host` and
+`--route` cover every spec of the line. It edits the file and
 nothing else. A missing task block is created as `resume = continue`; a
 workspace not in the file is refused — `workspace save` creates one. Comments
 written inside a workspace's own lines are not kept by any write; lines outside
