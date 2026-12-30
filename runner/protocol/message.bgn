@@ -962,7 +962,20 @@ format RunnerConfig:
     # spec, E2). Taken from the reserved bits: a server from before it decodes
     # the message as it did and does not look at the bit.
     remote_edit :u1
-    reserved :u4
+    # The runner's file_and_forward_routes setting (2026-12-31 data-route
+    # spec): which DataPlaneRoutes it takes for file transfers and port
+    # forwards, and for nothing else. The runner itself refuses; the server
+    # keeps a copy only to say so earlier and to show it.
+    #   0 0  any        every route
+    #   1 0  no-direct  no client is given this runner's address to dial
+    #   0 1  no-splice  no route on which the server reads the bytes
+    # Taken from the reserved bits, as remote_edit was.
+    refuse_direct :u1
+    refuse_splice :u1
+    # 1 = this runner has the setting, and takes a grant for a port forward.
+    # 0 = one from before them: the two bits above say nothing.
+    data_routes_known :u1
+    reserved :u1
     allowed_roots_len :u8
     allowed_roots :[allowed_roots_len]AllowedRoot
     root_modes :[allowed_roots_len]TaskWorkMode
@@ -1145,6 +1158,9 @@ enum RootsEditOp:
     set_root      = "set_root"       # change the switches of a listed path
     remove_root   = "remove_root"    # drop a listed path; not the last one
     set_max_tasks = "set_max_tasks"  # write max_tasks
+    # Write file_and_forward_routes. Appended; sent only to a runner whose
+    # RunnerConfig says data_routes_known.
+    set_data_routes = "set_data_routes"
 
 # One change to a roots file: an operation, not a new file, so two clients do
 # not overwrite each other. A switch that is not present keeps its value
@@ -1158,7 +1174,9 @@ format RootsEdit:
     worktree :u1
     inject_present :u1
     inject :u1
-    reserved :u4
+    refuse_direct :u1        # set_data_routes: as RunnerConfig's two bits;
+    refuse_splice :u1        # 0 otherwise
+    reserved :u2
     max_tasks :u16           # set_max_tasks; 0 otherwise
     path_len :u16
     path :[path_len]u8       # the three root operations; empty otherwise
@@ -1979,7 +1997,11 @@ format RunnerInfo:
     # 1 = machine_kind follows serves. 0 = the runner sent none: one from before
     # host_machine.
     machine_kind_present :u1
-    reserved :u3
+    # RunnerConfig's three bits of the same names, as this runner last sent
+    # them. The last bits of this byte.
+    refuse_direct :u1
+    refuse_splice :u1
+    data_routes_known :u1
     if root_modes_present == 1:
         root_modes :[allowed_roots_len]TaskWorkMode
     if roots_file_error_present == 1:
@@ -5923,6 +5945,10 @@ enum FileTransferStatus:
                                        # directory (FIFO, socket, device). Refused before
                                        # open(2): opening a FIFO blocks until the other end
                                        # opens, which on a pull or push nobody ever does.
+    route_refused = "route_refused"    # this runner's file_and_forward_routes setting
+                                       # refuses the server-read (splice) route. The
+                                       # server normally answers route_unavailable first;
+                                       # this is the runner's own refusal.
 
 format FileTransferAck:
     status      :FileTransferStatus
@@ -6063,6 +6089,19 @@ enum DataPlaneRoute:
     forwarded = "forwarded"
     direct    = "direct"
 
+# DataRoutes goes with a route_unavailable: which routes the server knows this
+# client and this runner could take instead, so the error can name them. All
+# zero on any other answer.
+format DataRoutes:
+    splice_ok    :u1
+    forwarded_ok :u1
+    direct_ok    :u1
+    # 1 = the runner's file_and_forward_routes setting refuses the route that
+    # was asked for. 0 = something else does (the transports, the runner's
+    # build).
+    by_setting   :u1
+    reserved     :u4
+
 # ForwardProtocol is what a port forward CARRIES, which decides what the
 # registration's numbers mean: a udp row's conns_* count FLOWS, and a flow is
 # created by the arrival of its first datagram rather than by an accept.
@@ -6184,6 +6223,8 @@ format OpenFileTransferResponse:
     runner_cid :ConnID
     # Appended: which runner answered (ReadRunnerAnswer).
     answered_by :ReadRunnerAnswer
+    # Appended: with route_unavailable.
+    routes :DataRoutes
 
 format ListFilesRequest:
     task_id      :TaskID
@@ -6232,6 +6273,8 @@ format ListFilesResponse:
     runner_cid :ConnID
     # Appended: which runner answered (ReadRunnerAnswer).
     answered_by :ReadRunnerAnswer
+    # Appended: with route_unavailable.
+    routes :DataRoutes
 
 # A grant is one request on one task, for a bounded time. It is NOT the task's
 # auth_ticket: that names the task's agent, this names a request.
@@ -6250,6 +6293,23 @@ format DataPlaneGrant:
     kind :TaskControlKind
     if kind == TaskControlKind.open_file_transfer:
         direction :FileTransferDirection
+    # A port forward's grant is the whole registration, stream_id 0: the
+    # runner takes the target (or the address to listen on) from here and never
+    # from the connection that redeems the grant, so a client cannot reach a
+    # host or port the server's check did not see. Unlike a file grant's
+    # connection, the redeeming one lives as long as the forward does and
+    # carries every connection and datagram of it; ClosePortForward ends it.
+    # expires_unix_ms bounds the redeeming, not the forward.
+    if kind == TaskControlKind.register_port_forward:
+        forward :RunnerOpenPortForwardRequest
+
+# ForwardStreamHead is the first bytes of every stream on a port forward's own
+# data-plane connection: one accepted tcp connection, opened by the end that
+# accepted it (the client for -L, the runner for -R). It is also what makes
+# the other end see the stream at all, before either side has data to send.
+format ForwardStreamHead:
+    forward_id :u64
+ForwardStreamHeadSize ::= sizeof(ForwardStreamHead)
 
 # server -> runner, on the existing registered conn. The runner stores the
 # grant and expects one connection to present grant_id.
@@ -6285,6 +6345,8 @@ enum AuthorizeDataPlaneStatus:
                      # inbound dial there would resolve to that conn instead
     duplicate_grant  # refused rather than overwritten: overwriting would
                      # invalidate a credential a live connection may hold
+    route_refused    # the runner's file_and_forward_routes setting refuses
+                     # direct, which punch_target asks for. Appended.
 
 format AuthorizeDataPlaneResponse:
     status  :AuthorizeDataPlaneStatus
@@ -7341,6 +7403,15 @@ format RegisterPortForwardResponse:
     # "It failed" is not enough for an operator who cannot read the runner's log.
     detail_len :u16
     detail     :[detail_len]u8
+    # Appended: with ok on a forwarded or direct registration, how to open the
+    # connection that carries it -- OpenFileTransferResponse's four fields of
+    # the same names. Zero on splice.
+    grant_id   :[16]u8
+    slot_id    :u16
+    mtu        :u16
+    runner_cid :ConnID
+    # Appended: with route_unavailable.
+    routes :DataRoutes
 
 format PortForwardListQuery:
     task_id :TaskID   # all-zero = every forward visible to the caller
@@ -7528,6 +7599,10 @@ enum OpenForwardTapStatus:
                       # the same deliberate conflation kill_port_forward makes,
                       # so the id space is not an existence oracle
     internal_error
+    # The forward's route is forwarded or direct: the server does not read its
+    # bytes, so there is nothing to tap. Told only to a caller that could tap
+    # it otherwise. Appended.
+    not_read_here
     # There is no `denied` member: required_cap is checked BEFORE dispatch and
     # answers with a different response KIND (permission_denied), so this
     # handler is never entered on a capability failure and a status here would
@@ -7674,6 +7749,9 @@ format OpenPortForwardResponse:
     stream_id :u64
     # forward_id removed: it was the -R registration handle, now returned by
     # RegisterPortForwardResponse.
+    # Appended: with route_unavailable, which a splice registration's open gets
+    # once its runner's setting refuses splice.
+    routes :DataRoutes
 
 format RunnerOpenPortForwardRequest:
     task_id           :TaskID
