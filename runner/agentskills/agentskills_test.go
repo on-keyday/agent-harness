@@ -423,3 +423,19 @@ func TestSkillFilesAreEmbedded(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryClaudeSkillIsInAgents is the direction the mirror tests leave out: a
+// repo-local skill added under .claude/skills alone is one no agent but claude
+// lists.
+func TestEveryClaudeSkillIsInAgents(t *testing.T) {
+	entries, err := os.ReadDir(filepath.Join(repoRoot, ".claude/skills"))
+	if err != nil {
+		t.Fatalf("read .claude/skills: %v", err)
+	}
+	for _, e := range entries {
+		if _, err := os.Stat(filepath.Join(repoRoot, ".agents/skills", e.Name(), "SKILL.md")); err != nil {
+			t.Errorf(".claude/skills/%s is not in .agents/skills (%v): "+
+				"ln -s ../../.claude/skills/%s .agents/skills/", e.Name(), err, e.Name())
+		}
+	}
+}
