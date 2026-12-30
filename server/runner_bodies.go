@@ -70,6 +70,10 @@ func (h *RunnerHandler) handleNow(conn ConnHandle, payload []byte) bool {
 	var msg protocol.RunnerMessage
 	if err := msg.DecodeExact(payload); err != nil {
 		slog.Error("RunnerHandler: failed to decode RunnerMessage", "error", err)
+		if len(payload) > 0 && protocol.RunnerMessageType(payload[0]) == protocol.RunnerMessageType_AuthorizeDataPlaneResponse &&
+			h.OnAuthorizeDataPlaneUndecodable != nil {
+			h.OnAuthorizeDataPlaneUndecodable(conn, err)
+		}
 		return false
 	}
 	if id, timeout, ok := h.bodyOf(&msg); ok {

@@ -6287,7 +6287,11 @@ enum AuthorizeDataPlaneStatus:
                      # invalidate a credential a live connection may hold
 
 format AuthorizeDataPlaneResponse:
-    status :AuthorizeDataPlaneStatus
+    status  :AuthorizeDataPlaneStatus
+    # The request's slot_id, echoed: the server matches an answer to its request
+    # by (runner connection, slot_id), because requests from several clients can
+    # be in flight to one runner at once (EstablishRelayResponse.slot_id).
+    slot_id :u16
 
 # server -> runner. Idempotent: revoking an unknown grant is ok.
 format RevokeDataPlaneRequest:

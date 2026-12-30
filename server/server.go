@@ -226,7 +226,7 @@ type Server struct {
 	// separate map rather than a shared one because the two requests can be in
 	// flight to the same runner at once and their answers are different types.
 	dpRespChMu sync.Mutex
-	dpRespCh   map[objproto.ConnectionID]chan protocol.AuthorizeDataPlaneResponse
+	dpRespCh   map[dpWaitKey]chan dpAnswer
 
 	// issuedGrants remembers the data-plane grants handed out, keyed by
 	// target task and carrying their requester, so a narrowing caps change or
@@ -327,13 +327,14 @@ func New(cfg Config) *Server {
 		return s.taskHandler.StartQueuedSession(runnerID, taskID)
 	})
 	s.runnerHandler = &RunnerHandler{
-		Registry:                     s.registry,
-		Tasks:                        s.tasks,
-		Now:                          time.Now,
-		OnChange:                     s.scheduler.Tick,
-		OnEstablishRelayResponse:     s.deliverEstablishRelayResponse,
-		OnAuthorizeDataPlaneResponse: s.deliverAuthorizeDataPlaneResponse,
-		OnDataPlaneFinished:          s.finishDataPlane,
+		Registry:                        s.registry,
+		Tasks:                           s.tasks,
+		Now:                             time.Now,
+		OnChange:                        s.scheduler.Tick,
+		OnEstablishRelayResponse:        s.deliverEstablishRelayResponse,
+		OnAuthorizeDataPlaneResponse:    s.deliverAuthorizeDataPlaneResponse,
+		OnAuthorizeDataPlaneUndecodable: s.failAuthorizeDataPlane,
+		OnDataPlaneFinished:             s.finishDataPlane,
 	}
 	s.chainedRelay = NewChainedRelayHandler(cfg.Logger, s.registry, s.sendEstablishRelayRequest)
 	s.runnerHandler.ChainedRelay = s.chainedRelay

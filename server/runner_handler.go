@@ -59,6 +59,12 @@ type RunnerHandler struct {
 	// grant push. Server.New points it at Server.deliverAuthorizeDataPlaneResponse.
 	OnAuthorizeDataPlaneResponse func(conn ConnHandle, resp protocol.AuthorizeDataPlaneResponse)
 
+	// OnAuthorizeDataPlaneUndecodable is called when an answer of that kind does
+	// not decode, which is what a runner of another build sends. It names no
+	// request that can be read. Server.New points it at
+	// Server.failAuthorizeDataPlane.
+	OnAuthorizeDataPlaneUndecodable func(conn ConnHandle, err error)
+
 	// OnDataPlaneFinished is the runner reporting that one data-plane
 	// connection has ended, so the forwarding entry and the record of the
 	// grant go now rather than on a timer.
@@ -226,10 +232,12 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 			return gate.AnswersRequest(gate.AnswerEstablishRelay, uint32(r.SlotId))
 		}),
 		protocol.RunnerMessageType_AuthorizeDataPlaneResponse: route(func(m *protocol.RunnerMessage) gate.Owned {
-			if m.AuthorizeDataPlaneResponse() == nil {
+			r := m.AuthorizeDataPlaneResponse()
+			if r == nil {
 				return gate.Owned{}
 			}
-			return gate.AnswersRequest(gate.AnswerAuthorizeDataPlane, 0)
+			// The answer to the slot it names (dpWaitKey).
+			return gate.AnswersRequest(gate.AnswerAuthorizeDataPlane, uint32(r.SlotId))
 		}),
 		// The server keeps no waiter for a revoke answer: its one effect is a
 		// log line naming the sender (P-8).

@@ -338,28 +338,49 @@ func (s *Server) finishDataPlane(by gate.RunnerDataPlaneReport, grantID [16]byte
 	}
 }
 
+// dpWaitKey names one AuthorizeDataPlane waiter: the runner's connection and
+// the slot the request drew, which the response echoes (as relayWaitKey).
+type dpWaitKey struct {
+	conn objproto.ConnectionID
+	slot uint16
+}
+
+// dpAnswer is what a waiter gets: the runner's response, or why there will be
+// none it can read.
+type dpAnswer struct {
+	resp protocol.AuthorizeDataPlaneResponse
+	err  error
+}
+
 // sendAuthorizeDataPlaneRequest pushes a grant to a runner and waits for its
-// answer, correlating on the runner's conn id exactly as
-// sendEstablishRelayRequest does.
+// answer, matched by (runner connection, slot_id), so requests for different
+// slots run side by side.
+//
+// A request for a slot already in flight to that runner is refused, where
+// sendEstablishRelayRequest replaces the earlier waiter: slots are drawn at
+// random here for unrelated clients, and the replacement would take the
+// earlier request's answer as its own.
 func (s *Server) sendAuthorizeDataPlaneRequest(
 	ctx context.Context, entry *RunnerEntry, req protocol.AuthorizeDataPlaneRequest,
 ) (protocol.AuthorizeDataPlaneResponse, error) {
 	if entry == nil || entry.Conn == nil {
 		return protocol.AuthorizeDataPlaneResponse{}, fmt.Errorf("nil entry / Conn")
 	}
-	connCID := entry.Conn.ConnectionID()
-	respCh := make(chan protocol.AuthorizeDataPlaneResponse, 1)
+	key := dpWaitKey{conn: entry.Conn.ConnectionID(), slot: req.SlotId}
+	respCh := make(chan dpAnswer, 1)
 	s.dpRespChMu.Lock()
-	if s.dpRespCh == nil {
-		s.dpRespCh = make(map[objproto.ConnectionID]chan protocol.AuthorizeDataPlaneResponse)
+	if _, taken := s.dpRespCh[key]; taken {
+		s.dpRespChMu.Unlock()
+		return protocol.AuthorizeDataPlaneResponse{}, fmt.Errorf("slot %d is already being authorized on this runner", req.SlotId)
 	}
-	s.dpRespCh[connCID] = respCh
+	if s.dpRespCh == nil {
+		s.dpRespCh = make(map[dpWaitKey]chan dpAnswer)
+	}
+	s.dpRespCh[key] = respCh
 	s.dpRespChMu.Unlock()
 	defer func() {
 		s.dpRespChMu.Lock()
-		if cur, ok := s.dpRespCh[connCID]; ok && cur == respCh {
-			delete(s.dpRespCh, connCID)
-		}
+		delete(s.dpRespCh, key)
 		s.dpRespChMu.Unlock()
 	}()
 
@@ -372,8 +393,8 @@ func (s *Server) sendAuthorizeDataPlaneRequest(
 	select {
 	case <-ctx.Done():
 		return protocol.AuthorizeDataPlaneResponse{}, ctx.Err()
-	case resp := <-respCh:
-		return resp, nil
+	case a := <-respCh:
+		return a.resp, a.err
 	}
 }
 
@@ -410,15 +431,36 @@ func (s *Server) dataPlaneGrantRunner(grant [16]byte) (objproto.ConnectionID, bo
 func (s *Server) deliverAuthorizeDataPlaneResponse(conn ConnHandle, resp protocol.AuthorizeDataPlaneResponse) {
 	cid := conn.ConnectionID()
 	s.dpRespChMu.Lock()
-	ch, ok := s.dpRespCh[cid]
+	ch, ok := s.dpRespCh[dpWaitKey{conn: cid, slot: resp.SlotId}]
 	s.dpRespChMu.Unlock()
 	if !ok {
 		s.cfg.Logger.Warn("server: AuthorizeDataPlaneResponse without waiter",
-			"runner", cid.String(), "status", resp.Status)
+			"runner", cid.String(), "slot_id", resp.SlotId, "status", resp.Status)
 		return
 	}
 	select {
-	case ch <- resp:
+	case ch <- dpAnswer{resp: resp}:
 	default:
+	}
+}
+
+// failAuthorizeDataPlane ends every AuthorizeDataPlane wait on conn, because an
+// answer from it did not decode. A runner from before the response carried
+// slot_id answers so: which request it meant cannot be read, and none of its
+// answers will decode, so the requests fail now rather than at their timeout.
+// The client is told route_unavailable; the reason is in the server's log.
+func (s *Server) failAuthorizeDataPlane(conn ConnHandle, err error) {
+	cid := conn.ConnectionID()
+	a := dpAnswer{err: fmt.Errorf("the runner's answer does not decode; it runs another build than this server, update and restart it: %w", err)}
+	s.dpRespChMu.Lock()
+	defer s.dpRespChMu.Unlock()
+	for key, ch := range s.dpRespCh {
+		if key.conn != cid {
+			continue
+		}
+		select {
+		case ch <- a:
+		default:
+		}
 	}
 }

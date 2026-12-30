@@ -33,7 +33,7 @@ func TestHandleAuthorizeDataPlaneInsertsAndAnswersOk(t *testing.T) {
 	handleAuthorizeDataPlane(context.Background(), slog.Default(), sess, nil, req,
 		func(r protocol.AuthorizeDataPlaneResponse) error { sent = append(sent, r); return nil })
 
-	if len(sent) != 1 || sent[0].Status != protocol.AuthorizeDataPlaneStatus_Ok {
+	if len(sent) != 1 || sent[0].Status != protocol.AuthorizeDataPlaneStatus_Ok || sent[0].SlotId != 0x20 {
 		t.Fatalf("want one ok response, got %+v", sent)
 	}
 	if got := sess.Grants.Validate([16]byte{5}, protocol.TaskID{Id: [16]uint8{7}},
@@ -52,7 +52,7 @@ func TestHandleAuthorizeDataPlaneRejectsSlotCollision(t *testing.T) {
 	handleAuthorizeDataPlane(context.Background(), slog.Default(), sess, nil, req,
 		func(r protocol.AuthorizeDataPlaneResponse) error { sent = append(sent, r); return nil })
 
-	if len(sent) != 1 || sent[0].Status != protocol.AuthorizeDataPlaneStatus_SlotCollision {
+	if len(sent) != 1 || sent[0].Status != protocol.AuthorizeDataPlaneStatus_SlotCollision || sent[0].SlotId != 0x30 {
 		t.Fatalf("want slot_collision, got %+v", sent)
 	}
 	if got := sess.Grants.Validate([16]byte{6}, protocol.TaskID{Id: [16]uint8{7}},
@@ -70,7 +70,7 @@ func TestHandleAuthorizeDataPlaneRejectsDuplicate(t *testing.T) {
 	handleAuthorizeDataPlane(context.Background(), slog.Default(), sess, nil, req, send)
 	handleAuthorizeDataPlane(context.Background(), slog.Default(), sess, nil, req, send)
 
-	if len(sent) != 2 || sent[1].Status != protocol.AuthorizeDataPlaneStatus_DuplicateGrant {
+	if len(sent) != 2 || sent[1].Status != protocol.AuthorizeDataPlaneStatus_DuplicateGrant || sent[1].SlotId != 0x20 {
 		t.Fatalf("want duplicate_grant on the second, got %+v", sent)
 	}
 }

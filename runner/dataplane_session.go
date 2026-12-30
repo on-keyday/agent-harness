@@ -72,8 +72,10 @@ func handleAuthorizeDataPlane(
 	req protocol.AuthorizeDataPlaneRequest,
 	sendResponse func(protocol.AuthorizeDataPlaneResponse) error,
 ) {
+	// Every answer names its request: the server matches it by slot, as several
+	// may be in flight to this runner at once.
 	respond := func(st protocol.AuthorizeDataPlaneStatus) {
-		if err := sendResponse(protocol.AuthorizeDataPlaneResponse{Status: st}); err != nil && logger != nil {
+		if err := sendResponse(protocol.AuthorizeDataPlaneResponse{Status: st, SlotId: req.SlotId}); err != nil && logger != nil {
 			logger.Warn("data plane: send authorize response failed", "err", err, "status", st)
 		}
 	}
