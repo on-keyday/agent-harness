@@ -76,11 +76,18 @@ bin/harness-cli ls                   # as a separate command, after `up` has ret
 - "already in use": something else holds the port, quite possibly another
   checkout's harness. Find out what it is before passing `--port`.
 
-**3. List the user's repositories in the roots file.** The first `up` writes
-`.harness-local/local/roots.json` with this checkout as the only root. Edit it:
+**3. Choose the repository.** The first `up` writes
+`.harness-local/local/roots.json` with this checkout as the only root.
+
+- **The user named no repository**: change nothing and open the first session on
+  this checkout. It works as it is, and the agent there has the harness's own
+  docs and code to answer questions from. Tell the user their repositories go in
+  the roots file when they want them.
+- **The user named one**, or you were asked from inside one: add it, and keep this
+  checkout listed:
 
 ```json
-{"max_tasks": 4, "roots": [{"path": "/abs/path/to/repo"}, {"path": "/abs/other"}]}
+{"max_tasks": 4, "roots": [{"path": "/abs/path/to/this/checkout"}, {"path": "/abs/path/to/repo"}]}
 ```
 
 The running runner rereads it within seconds; no restart. Each path must be the

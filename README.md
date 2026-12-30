@@ -109,12 +109,14 @@ bin/harness-cli ls                        # the server, the runner and its roots
 ```
 
 The first `up` writes the runner's **roots file**,
-`.harness-local/local/roots.json`, with this checkout as the only root. List
-your own repositories there; the running runner rereads it within seconds, with
-no restart ([Runner roots](docs/operations.md#runner-roots)):
+`.harness-local/local/roots.json`, with this checkout as the only root. You can
+open your first session on it as it is, and ask the agent there about the harness.
+Add your own repositories beside it when you want them; the running runner rereads
+the file within seconds, with no restart
+([Runner roots](docs/operations.md#runner-roots)):
 
 ```json
-{"max_tasks": 4, "roots": [{"path": "/abs/path/to/repo"}]}
+{"max_tasks": 4, "roots": [{"path": "/abs/path/to/agent-harness"}, {"path": "/abs/path/to/repo"}]}
 ```
 
 Then open an agent session inside the harness and work from there:
