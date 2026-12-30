@@ -26,10 +26,18 @@ green result there says nothing about your code.
 ## The script
 
 ```
-scripts/dummy-harness.sh up [--agent claude|fake] [--model NAME] [--detach] [--name N] [--tls] [--known-psk] [--worktree]
+scripts/dummy-harness.sh up [--agent claude|fake] [--model NAME] [--detach] [--name N] [--tls] [--known-psk] [--worktree] [--bin-dir DIR]
 scripts/dummy-harness.sh env  [--name N]     # eval this
 scripts/dummy-harness.sh down [--name N]
 ```
+
+**`up` runs `make build` first**, into this checkout's `bin/`: minutes in a
+fresh worktree. To check what is already built rather than this tree's changes,
+pass **`--bin-dir DIR`** (the main checkout's `bin/`, say): nothing is built, the
+binaries are only read, and `up` prints their commit and warns when it is not
+this tree's. **Never link `bin/` to another checkout instead.** The build writes
+through the link and replaces the binaries that checkout's daemons run and ship
+to other machines; `make` refuses it.
 
 **`--worktree`** gives every task its own `harness/<id>` branch, as the live
 fleet's roots do; without it the root is worktree-less, so a task has no branch

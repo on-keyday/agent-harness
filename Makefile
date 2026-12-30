@@ -15,7 +15,7 @@ HELPER_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(HELPER_CMDS)))
 CLIENT_CMDS := harness-cli harness-tui
 CLIENT_TARGETS := $(addsuffix $(GOEXE),$(addprefix bin/,$(CLIENT_CMDS)))
 
-.PHONY: all build helpers clients release check webui-build wasm-check test test-remote scripts-test authz-test sandbox-upstream js-test webui-layout-check webui-smoke vet vet-windows clean protoregen help $(BIN_TARGETS)
+.PHONY: all build helpers clients release check webui-build wasm-check test test-remote scripts-test authz-test sandbox-upstream js-test webui-layout-check webui-smoke vet vet-windows clean protoregen help own-bin $(BIN_TARGETS)
 
 # Per-target flags appended to `go build` in the BIN_TARGETS recipe. Empty by
 # default so `make build` matches dev expectations (debug info preserved);
@@ -84,6 +84,18 @@ WASM_EXEC := $(GOROOT)/lib/wasm/wasm_exec.js
 
 all: build
 
+# Refuses when bin/ is a link into another checkout: a build here would replace
+# that checkout's binaries, which its daemons run and its updates ship to other
+# machines, with this tree's (happened 2026-12-30: a worktree linked bin/ to use
+# the main checkout's binaries, and the dummy harness it then started built
+# through the link). A link to anywhere else, or within this checkout, is fine.
+own-bin:
+	@if test -L bin && test -e bin/../Makefile && ! test bin/../Makefile -ef Makefile; then \
+		echo "make: bin/ is a link into another checkout ($$(cd bin && pwd -P)): building here would replace its binaries." >&2; \
+		echo "make: remove the link (rm bin) to build into this one. To run a dummy harness on binaries that exist: scripts/dummy-harness.sh up --bin-dir DIR" >&2; \
+		exit 1; \
+	fi
+
 # Build the wasm module and refresh wasm_exec.js from the current Go SDK. It
 # carries the same stamp as the binaries: the WebUI shows which build it is.
 webui-build:
@@ -101,7 +113,7 @@ ifeq ($(shell go env GOOS),linux)
 LINUX_STATIC_CMDS := sandbox-vm sandbox-vm-init harness-agent
 LINUX_STATIC_TARGETS := $(addprefix bin/,$(LINUX_STATIC_CMDS))
 endif
-build: webui-build $(BIN_TARGETS) $(LINUX_STATIC_TARGETS)
+build: own-bin webui-build $(BIN_TARGETS) $(LINUX_STATIC_TARGETS)
 
 # No webui-build and no daemon: only HELPER_CMDS (see above).
 helpers: $(HELPER_TARGETS) $(filter bin/harness-agent,$(LINUX_STATIC_TARGETS))
@@ -117,7 +129,7 @@ bin/sandbox-connect-proxy$(GOEXE): export CGO_ENABLED=0
 bin/sandbox-connect-proxy$(GOEXE): STAMP_LDFLAGS :=
 bin/sandbox-connect-proxy$(GOEXE): BUILD_FLAGS += -buildvcs=false -trimpath
 
-$(BIN_TARGETS): bin/%$(GOEXE):
+$(BIN_TARGETS): bin/%$(GOEXE): own-bin
 	@mkdir -p bin
 	go build $(BUILD_FLAGS) -ldflags="$(strip $(LDFLAGS) $(STAMP_LDFLAGS))" -o $@ ./cmd/$*
 
@@ -126,7 +138,7 @@ $(BIN_TARGETS): bin/%$(GOEXE):
 bin/sandbox-vm-init: STAMP_LDFLAGS :=
 bin/sandbox-vm-init: BUILD_FLAGS += -buildvcs=false -trimpath
 .PHONY: $(LINUX_STATIC_TARGETS)
-$(LINUX_STATIC_TARGETS): bin/%:
+$(LINUX_STATIC_TARGETS): bin/%: own-bin
 	@mkdir -p bin
 	CGO_ENABLED=0 go build $(BUILD_FLAGS) -ldflags="$(strip $(LDFLAGS) $(STAMP_LDFLAGS))" -o $@ ./cmd/$*
 
@@ -300,7 +312,7 @@ vet-windows:
 	GOOS=windows go vet ./...
 	GOOS=windows go vet -tags integration ./...
 
-clean:
+clean: own-bin
 	# Remove only the binaries; leave bin/.run/ alone so scripts/runner.sh
 	# state (pid / log / shutdown sentinels) survives. `rm -rf bin` was the
 	# old form; it nuked the runtime dir, leaving live processes pointing

@@ -2,6 +2,7 @@ package agentskills
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -381,6 +382,44 @@ func TestFrontmatterFieldsArePlainScalars(t *testing.T) {
 			if why := plainScalarProblem(strings.TrimSpace(value)); why != "" {
 				t.Errorf("%s: frontmatter %q is not a plain scalar — %s:\n    %s", n, key, why, line)
 			}
+		}
+	}
+}
+
+// The embed directive leaves out names starting with "_" or ".": a cache a
+// script left behind stays out, and a skill's own file named so would go
+// missing silently, so it fails here.
+func TestSkillFilesAreEmbedded(t *testing.T) {
+	names, err := List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		err := fs.WalkDir(FS, name, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.Name() == "__pycache__" {
+				t.Errorf("%s is embedded", p)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = fs.WalkDir(os.DirFS("."), name, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.Name() == "__pycache__" {
+				return fs.SkipDir
+			}
+			if !d.IsDir() {
+				if _, err := fs.Stat(FS, p); err != nil {
+					t.Errorf("%s is not embedded: rename it, its name (or a directory's) starts with _ or .", p)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }

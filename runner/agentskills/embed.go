@@ -14,7 +14,12 @@ import (
 	"strings"
 )
 
-//go:embed all:codebase-tour all:harness-cli all:harness-cli-from-a-tool all:independent-review all:issue-driven-development all:landing-to-main all:memory-maintenance all:running-parallel-workers all:scheduled-issue-rounds all:session-debugging all:supervising-workers
+// No "all:": without it Go leaves out names starting with "_" or ".", such as
+// the __pycache__ a run of a skill's script leaves in the checkout, which would
+// make two builds of one commit differ. A skill's own files must not start so
+// (TestSkillFilesAreEmbedded).
+//
+//go:embed codebase-tour harness-cli harness-cli-from-a-tool independent-review issue-driven-development landing-to-main memory-maintenance running-parallel-workers scheduled-issue-rounds session-debugging supervising-workers
 var FS embed.FS
 
 // Skill returns the SKILL.md bytes for a named skill (e.g. "harness-cli").

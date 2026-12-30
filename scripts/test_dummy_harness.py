@@ -13,9 +13,14 @@ Run directly::
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import importlib.util
+import io
 import os
 import shlex
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -220,6 +225,78 @@ class NamesAgentsFileTest(unittest.TestCase):
         for extra, want in ((["--agents-file", "/a"], True), (["--x", "1", "--agents-file=/a"], True),
                             ([], False), (["--agent-bin", "agents-file"], False)):
             self.assertIs(dummy_harness.names_agents_file(extra), want, extra)
+
+
+class BinDirTest(unittest.TestCase):
+    """--bin-dir says when the binaries it runs are not this tree's code."""
+
+    def test_not_this_tree(self) -> None:
+        f = dummy_harness.not_this_tree
+        self.assertEqual(f("a" * 40, False, "a" * 40, False), "")
+        self.assertIn("at bbbbbbbbbbbb", f("a" * 40, False, "b" * 40, False))
+        self.assertIn("built from a tree", f("a" * 40, True, "a" * 40, False))
+        self.assertIn("this tree has", f("a" * 40, False, "a" * 40, True))
+        self.assertIn("do not say", f("", False, "a" * 40, False))
+
+    @unittest.skipIf(os.name == "nt", "a shell script stands in for the binaries")
+    def test_every_binary_comes_from_the_directory(self) -> None:
+        dh = dummy_harness
+        saved = dh.binpaths.BIN_DIR
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            for name in ("harness-server", "agent-runner", "harness-cli"):
+                (Path(d) / name).write_text("#!/bin/sh\necho '{\"revision\":\"\"}'\n")
+                (Path(d) / name).chmod(0o755)
+            out, err = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    dh.use_binaries(d)
+                self.assertEqual(str(dh.daemon.bin_path("agent-runner")), f"{d}/agent-runner")
+                args = " ".join(dh.agent_presets.expand_agents_preset("claude", []))
+                self.assertIn(f"{d}/harness-stream-adapter", args)
+                self.assertNotIn(str(saved), args)
+                self.assertIn("built nothing", out.getvalue())
+                self.assertIn("WARNING", err.getvalue())
+                (Path(d) / "agent-runner").unlink()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                    dh.use_binaries(d)
+            finally:
+                dh.daemon.BIN_DIR = dh.binpaths.BIN_DIR = saved
+                importlib.reload(dh.agent_presets)
+
+
+@unittest.skipIf(os.name == "nt" or not shutil.which("make"), "needs make and symlinks")
+class LinkedBinTest(unittest.TestCase):
+    """make neither builds nor cleans through a bin/ linked into another
+    checkout; every other bin/ is let through."""
+
+    def own_bin(self, link: "str | None", target: str = "own-bin") -> "subprocess.CompletedProcess[str]":
+        with tempfile.TemporaryDirectory() as d:
+            here, other = Path(d) / "here", Path(d) / "other"
+            for c in (here, other):
+                (c / "out").mkdir(parents=True)
+                shutil.copy(_HERE.parent / "Makefile", c / "Makefile")
+            (other / "bin").mkdir()
+            (Path(d) / "plain").mkdir()
+            kept = other / "bin" / "harness-cli"
+            kept.write_text("theirs")
+            if link:
+                (here / "bin").symlink_to(link)
+            r = subprocess.run(["make", "-C", str(here), target], capture_output=True, text=True)
+            self.assertEqual(kept.read_text(), "theirs")
+            return r
+
+    def test_link_into_another_checkout_is_refused(self) -> None:
+        for target in ("own-bin", "build", "bin/harness-cli", "helpers", "clients", "clean"):
+            r = self.own_bin("../other/bin", target)
+            self.assertNotEqual(r.returncode, 0, target)
+            self.assertIn("link into another checkout", r.stderr, target)
+            self.assertNotIn("go build", r.stdout, target)
+
+    def test_any_other_bin_is_fine(self) -> None:
+        for link in (None, "../plain", "out"):
+            r = self.own_bin(link)
+            self.assertEqual(r.returncode, 0, f"{link}: {r.stderr}")
 
 
 if __name__ == "__main__":

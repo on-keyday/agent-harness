@@ -25,9 +25,16 @@ embedded copy: an embedded one is frozen at compile time, so a JS/wasm edit
 would need `make build` plus a new instance before the browser saw it, and until
 then the page looks like the change did not work.
 
+`up` runs `make build` into this checkout's bin/ first. `--bin-dir DIR` builds
+nothing and runs the binaries in DIR instead, only reading them: for a check of
+what is already built (the main checkout's bin/), not of this tree's changes.
+`up` then prints the commit they were built from, warns when that is not this
+tree, and serves the WebUI embedded in them. Do not link bin/ to another
+checkout for this: a build would write through the link, and make refuses it.
+
 Usage:
   scripts/dummy-harness.py up [--agent claude|kiro|fake] [--model NAME] [--detach] [--name N] [--udp]
-                              [--tls] [--known-psk] [--worktree] [--server-arg=--flag ...]
+                              [--tls] [--known-psk] [--worktree] [--bin-dir DIR] [--server-arg=--flag ...]
                               [-- <extra agent-runner flags>]
   scripts/dummy-harness.py env  [--name N]   # print `export` lines for an instance
   scripts/dummy-harness.py down [--name N]
@@ -88,6 +95,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import importlib
 import json
 import os
 import secrets
@@ -101,16 +109,16 @@ import time
 from pathlib import Path, PurePath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# bash_bin comes from the preset table on purpose: a dummy instance
+# The agents come from the preset table on purpose: a dummy instance
 # that resolved its shell differently from a real runner would pass checks the
 # thing it stands in for fails.
-from agent_presets import agent_profiles_json, bash_bin, expand_agents_preset  # noqa: E402  (path set above)
+import agent_presets  # noqa: E402  (path set above)
+import binpaths  # noqa: E402  (path set above)
 import task_env  # noqa: E402  (path set above)
 import daemon  # noqa: E402  (path set above)
 import procutil  # noqa: E402  (path set above)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-BIN = REPO_ROOT / "bin"
 
 # Every text read/write below names its encoding, and that is load-bearing
 # rather than defensive style. Python's default for read_text/write_text and for
@@ -252,10 +260,54 @@ def build() -> None:
         sys.stderr.write(proc.stdout[-2000:])
         sys.stderr.write(proc.stderr[-2000:])
         setup_err("make build failed")
+    require_binaries("after make build")
+
+
+def require_binaries(when: str) -> None:
     for name in ("harness-server", "agent-runner", "harness-cli"):
         path = daemon.bin_path(name)
         if not daemon._binary_is_executable(path):
-            setup_err(f"{path} missing after make build")
+            setup_err(f"{path} missing {when}")
+
+
+def use_binaries(bin_dir: str) -> None:
+    """Run the binaries in bin_dir, building nothing (--bin-dir)."""
+    daemon.BIN_DIR = binpaths.BIN_DIR = Path(bin_dir).expanduser().resolve()
+    # The preset table takes its helpers' paths (the stream adapter, the
+    # transcript helper) from binpaths once, when it is imported.
+    importlib.reload(agent_presets)
+    require_binaries("in --bin-dir")
+    out = subprocess.run(
+        [str(daemon.bin_path("harness-cli")), "version", "--json"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    try:
+        built = json.loads(out.stdout)
+    except ValueError:
+        built = {}
+    git = ["git", "-C", str(REPO_ROOT)]
+    head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    changed = subprocess.run([*git, "status", "--porcelain", "--untracked-files=no"],
+                             capture_output=True, text=True).stdout.strip()
+    rev = str(built.get("revision") or "")
+    print(f"dummy-harness: built nothing; running {daemon.BIN_DIR}, commit {rev[:12] or 'unknown'}"
+          f"{'+dirty' if built.get('modified') else ''}")
+    if why := not_this_tree(rev, bool(built.get("modified")), head, bool(changed)):
+        print(f"dummy-harness: WARNING: these binaries may not be this tree's code: {why}", file=sys.stderr)
+
+
+def not_this_tree(rev: str, dirty: bool, head: str, changed: bool) -> str:
+    """Why binaries built from rev may differ from this tree at head; "" when
+    both are the one commit, unmodified."""
+    if not rev:
+        return "they do not say which commit they were built from"
+    if rev != head:
+        return f"this tree is at {head[:12]}"
+    if dirty:
+        return "they were built from a tree with uncommitted changes"
+    if changed:
+        return "this tree has uncommitted changes"
+    return ""
 
 
 FAKE_AGENT = '''\
@@ -473,11 +525,14 @@ def fake_agent_runner_args(fake: Path, python: str) -> list[str]:
 
 def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool,
            extra: list[str], server_args: list[str], known_psk: bool = False,
-           worktree: bool = False) -> int:
+           worktree: bool = False, bin_dir: str = "") -> int:
     if agent not in ("claude", "kiro", "fake"):
         die(f"unknown --agent: {agent} (want claude, kiro or fake)")
 
-    build()
+    if bin_dir:
+        use_binaries(bin_dir)
+    else:
+        build()
 
     path = state_path(name)
     if path.is_file():
@@ -522,11 +577,13 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
     #
     # It is placed BEFORE server_args so an explicit
     # --server-arg=--webui-dir=... still wins: Go's flag package keeps the last
-    # occurrence.
+    # occurrence. With --bin-dir the embedded copy is the right one: webui/ here
+    # is another tree's page, and a fresh worktree has no main.wasm at all.
+    webui = [] if bin_dir else ["--webui-dir", str(REPO_ROOT / "webui")]
     server = spawn(
         [daemon.bin_path("harness-server"), "--listen", f"127.0.0.1:{port}",
          "--udp-listen", f"127.0.0.1:{udp_port}",
-         "--webui-dir", str(REPO_ROOT / "webui"),
+         *webui,
          "--operator-psk", psk, "--data-dir", str(data)] + server_args,
         tmp / "server.log",
     )
@@ -554,14 +611,14 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
     # absent `bash` agent is rejected at session open with a name you can act on,
     # where a WSL launcher answers with a namespace error about a path nobody
     # asked for. Said at `up` time because that is when it can still be fixed.
-    bash = bash_bin()
+    bash = agent_presets.bash_bin()
     own_agents = not names_agents_file(extra)
     if not own_agents:
         pass
     elif bash:
         # The preset table's own profile, not a copy: the dummy must launch the
         # agents the way a real runner does, or it passes checks they fail.
-        runner_args += ["--agent-profiles", agent_profiles_json(["bash"])]
+        runner_args += ["--agent-profiles", agent_presets.agent_profiles_json(["bash"])]
     else:
         sys.stderr.write(
             "dummy-harness: no POSIX bash found (Git for Windows not installed?). "
@@ -575,13 +632,13 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
         # claude` does. The hand-copied argv this replaced had drifted: it
         # lacked the event-stream adapter, so every stream task on a claude
         # dummy failed with "no stream adapter configured".
-        runner_args += expand_agents_preset("claude", [])
+        runner_args += agent_presets.expand_agents_preset("claude", [])
         runner_args += ["--agent-args", f"--model {model}"]
     elif agent == "kiro":
         # The kiro preset as `runner.sh up --agents kiro` expands it: the
         # host's kiro-cli and its own login, so it costs that account's
         # credits. --model is claude's and is not passed.
-        runner_args += expand_agents_preset("kiro", [])
+        runner_args += agent_presets.expand_agents_preset("kiro", [])
     else:
         fake = tmp / "fake-claude.py"
         fake.write_text(FAKE_AGENT, encoding="utf-8")
@@ -619,7 +676,7 @@ def cmd_up(name: str, agent: str, model: str, detach: bool, udp: bool, tls: bool
         "HARNESS_OPERATOR_PSK": psk,
         "CID": cid,
         "TMP": str(tmp),
-        "BIN": str(BIN),
+        "BIN": str(daemon.BIN_DIR),
         "REPO": registered_repo(repo),
         "SERVER_PID": server.pid,
         "RUNNER_PID": runner.pid,
@@ -669,6 +726,8 @@ def main(argv: list[str]) -> int:
                    help=f"use the published operator PSK {KNOWN_PSK!r} and print the WebUI URL")
     p.add_argument("--worktree", action="store_true",
                    help="give every task its own harness/<id> worktree (the default root is worktree-less)")
+    p.add_argument("--bin-dir", default="",
+                   help="build nothing and run the binaries in this directory, only reading them")
     # Everything after a literal `--` goes to agent-runner verbatim, appended
     # last so it overrides the defaults built above. Needed for runner flags this
     # script has no opinion about — e.g. --agentskills-dir, or
@@ -685,7 +744,7 @@ def main(argv: list[str]) -> int:
 
     if args.sub == "up":
         return cmd_up(args.name, args.agent, args.model, args.detach, args.udp, args.tls, extra,
-                      args.server_arg, known_psk=args.known_psk, worktree=args.worktree)
+                      args.server_arg, known_psk=args.known_psk, worktree=args.worktree, bin_dir=args.bin_dir)
     if args.sub == "env":
         return cmd_env(args.name)
     if args.sub == "down":

@@ -12,6 +12,11 @@
 # Which mattered more than usual: this script exists to make a live check
 # repeatable, and the check that most needed it was the Windows one.
 #
+# `up` always runs `make build` into this checkout's bin/ first, which takes
+# minutes in a fresh worktree. `up --bin-dir DIR` builds nothing and runs the
+# binaries in DIR (the main checkout's bin/, say). Do not link bin/ to another
+# checkout for that: the build would write through the link.
+#
 # Subcommands and flags are forwarded verbatim — see dummy-harness.py for the
 # authoritative usage.
 
