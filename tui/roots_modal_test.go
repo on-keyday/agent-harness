@@ -28,6 +28,9 @@ func recordRoots(t *testing.T) *[]string {
 		}
 		got = append(got, fmt.Sprintf("%s %s %s wt=%s inj=%s max=%d", target[:min(len(target), 8)], cli.RootsEditVerb(e.Op), e.Path,
 			sw(e.WorktreePresent(), e.Worktree()), sw(e.InjectPresent(), e.Inject()), e.MaxTasks))
+		if e.Op == protocol.RootsEditOp_SetDataRoutes {
+			got[len(got)-1] += " routes=" + e.DataRoutes().String()
+		}
 		return func() tea.Msg { return nil }
 	}
 	return &got
@@ -38,6 +41,7 @@ func rootsRunnerInfo(edits, agrees bool) protocol.RunnerInfo {
 	r.SetHostname([]byte("gate"))
 	r.SetEditRoots(edits)
 	r.SetRemoteEdit(agrees)
+	r.SetDataRoutesKnown(true)
 	var roots []protocol.AllowedRoot
 	for _, p := range []string{"/srv/repo", "/srv/data"} {
 		var ar protocol.AllowedRoot
@@ -93,6 +97,8 @@ func TestRootsModalSends(t *testing.T) {
 		{"change the other root", "aa000000 runner roots set /srv/data wt=- inj=on max=0", []string{"j", "enter", "tab", "space", "enter"}},
 		{"remove", "aa000000 runner roots rm /srv/data wt=- inj=- max=0", []string{"jj", "x", "y"}},
 		{"max tasks", "aa000000 runner max-tasks  wt=- inj=- max=12", []string{"m", "ctrl+u", "12", "enter"}},
+		{"routes", "aa000000 runner file-and-forward-routes  wt=- inj=- max=0 routes=no-splice", []string{"f", "jj", "enter"}},
+		{"routes, back one", "aa000000 runner file-and-forward-routes  wt=- inj=- max=0 routes=no-direct", []string{"f", "jjj", "k", "enter"}},
 	} {
 		got := recordRoots(t)
 		a := rootsApp(rootsRunnerInfo(true, true))
@@ -120,6 +126,27 @@ func TestRootsModalSendsNothing(t *testing.T) {
 		if v := a.rootsView(); len(*got) != 0 || !strings.Contains(v, tc.says) {
 			t.Errorf("%s: sent %q; want none and %q in\n%s", tc.name, *got, tc.says, v)
 		}
+	}
+}
+
+// The form starts at the setting in use, says what the setting leaves out, and
+// is not offered for a runner that has none.
+func TestRootsModalRoutesForm(t *testing.T) {
+	got := recordRoots(t)
+	r := rootsRunnerInfo(true, true)
+	r.SetRefuseSplice(true)
+	a := rootsApp(r)
+	a.typeRoots("f")
+	if v := a.rootsView(); !strings.Contains(v, "▸ no-splice") || !strings.Contains(v, "terminals, exec") {
+		t.Fatalf("the form:\n%s", v)
+	}
+	a.typeRoots("esc")
+	old := rootsRunnerInfo(true, true)
+	old.SetDataRoutesKnown(false)
+	b := rootsApp(old)
+	b.typeRoots("f")
+	if v := b.rootsView(); len(*got) != 0 || !strings.Contains(v, "from before") {
+		t.Fatalf("sent %q; an old build:\n%s", *got, v)
 	}
 }
 

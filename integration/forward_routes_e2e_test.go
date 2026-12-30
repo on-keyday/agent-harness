@@ -54,7 +54,7 @@ func newRouteRig(t *testing.T) *routeRig {
 	rctx, endRunner := context.WithCancel(ctx)
 	r.endRunner = endRunner
 	goRunner(t, rctx, runner.Config{RunnerKey: testRunnerKey, RunnerID: runner.NewRunnerID(),
-		ServerCandidates: runner.CandidatesOf(udp), RootsState: r.state, MaxTasks: 4, Profiles: singleAgentProfile(agent)})
+		ServerCandidates: runner.CandidatesOf(udp), RootsState: r.state, MaxTasks: 4, Tasks: runner.NewTaskRegistry(), Profiles: singleAgentProfile(agent)})
 	if r.c, err = cli.Dial(ctx, udp, protocol.ClientSurface_Cli); err != nil {
 		t.Fatalf("dial: %v", err)
 	}

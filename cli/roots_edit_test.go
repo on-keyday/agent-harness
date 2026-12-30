@@ -21,6 +21,8 @@ func TestRootsEditRequests(t *testing.T) {
 		{"set", func() (protocol.RootsEdit, error) { return RootsSet("/srv/x", "", "off") }, ""},
 		{"set, nothing named", func() (protocol.RootsEdit, error) { return RootsSet("/srv/x", "", "") }, "nothing to change"},
 		{"max 8192", func() (protocol.RootsEdit, error) { return MaxTasksEdit(8192) }, ""},
+		{"routes", func() (protocol.RootsEdit, error) { return DataRoutesEdit("no-splice") }, ""},
+		{"routes, no such word", func() (protocol.RootsEdit, error) { return DataRoutesEdit("nosplice") }, "no-direct or no-splice"},
 		{"max 0", func() (protocol.RootsEdit, error) { return MaxTasksEdit(0) }, "1..8192"},
 		{"max 65537", func() (protocol.RootsEdit, error) { return MaxTasksEdit(65537) }, "1..8192"},
 	} {
@@ -41,6 +43,7 @@ func TestFormatRootsEdit(t *testing.T) {
 	rm, _ := RootsRemove("/srv/repo")
 	set, _ := RootsSet("/srv/repo", "off", "")
 	max, _ := MaxTasksEdit(8)
+	routes, _ := DataRoutesEdit("no-splice")
 	res := RootsEditResult{Label: "gate-1", LiveTasks: 2, Result: protocol.RootsEditResult{MaxTasks: 8}}
 	res.Result.SetPath([]byte("/srv/repo"))
 	res.Result.Mode.SetInject(true)
@@ -58,6 +61,9 @@ func TestFormatRootsEdit(t *testing.T) {
 		{set, done, res, "gate-1: /srv/repo is now (worktree=on inject=on)", true},
 		{rm, done, res, "gate-1: removed /srv/repo; 2 live task(s) there go on", true},
 		{max, done, res, "gate-1: max_tasks=8", true},
+		{routes, done, res, "gate-1: file_and_forward_routes=no-splice: splice is refused", true},
+		{routes, done, res, "terminals, exec and git still pass through the server", true},
+		{routes, protocol.RootsEditStatus_Unsupported, refused, "runner file-and-forward-routes gate-1: refused: its build is from before this setting", false},
 		{add, protocol.RootsEditStatus_Refused, refused, "runner roots add gate-1: refused: because", false},
 		{max, protocol.RootsEditStatus_NotEditable, refused, "runner max-tasks gate-1: refused: because", false},
 		{add, protocol.RootsEditStatus_NotSent, refused, "not sent: because", false},

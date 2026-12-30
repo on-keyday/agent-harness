@@ -696,6 +696,44 @@ func TestPortForwardModal_HostToggle(t *testing.T) {
 	}
 }
 
+// Ctrl+R steps the route; the spec carries it as a workspace line does, and so
+// does the running forward's identity.
+func TestPortForwardModal_Route(t *testing.T) {
+	a := New(Config{})
+	a.openForwardModal("t", ForwardLocal)
+	a.inPortForwardModal(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3000")})
+	for _, want := range []string{"3000 --route forwarded", "3000 --route direct", "3000"} {
+		a.inPortForwardModal(tea.KeyMsg{Type: tea.KeyCtrlR})
+		if got := a.portForwardModal.Spec(); got != want {
+			t.Fatalf("spec %q, want %q\n%s", got, want, a.portForwardModal.View())
+		}
+	}
+	a.openForwardModal("t", ForwardLink)
+	a.inPortForwardModal(tea.KeyMsg{Type: tea.KeyCtrlR})
+	if got := a.portForwardModal.Spec(); strings.Contains(got, "--route") {
+		t.Fatalf("an ip link took a route: %q", got)
+	}
+}
+
+// A forward the server does not carry shows no zeros, and the line under the
+// table names the selected one's route at the narrowest usual width.
+func TestForwardsModalSaysTheRoute(t *testing.T) {
+	m := NewForwardsModal()
+	m.SetSize(120, 40)
+	m.Open()
+	for _, route := range []protocol.DataPlaneRoute{protocol.DataPlaneRoute_Splice, protocol.DataPlaneRoute_Direct} {
+		fi := protocol.PortForwardInfo{ForwardId: 1, Route: route}
+		m.ApplySnapshot([]protocol.PortForwardInfo{fi})
+		if v := m.View(); !strings.Contains(v, "route="+route.String()) {
+			t.Fatalf("%v is not named:\n%s", route, v)
+		}
+		row := portForwardInfoRow(&fi, "")
+		if got := row[forwardColIndex(t, "conns")]; (got == "0/0") != (route == protocol.DataPlaneRoute_Splice) {
+			t.Fatalf("%v: conns cell %q", route, got)
+		}
+	}
+}
+
 func TestPortForwardInfoRowShowsThePlace(t *testing.T) {
 	m := NewForwardsModal()
 	col := -1

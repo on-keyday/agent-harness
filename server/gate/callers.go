@@ -72,6 +72,7 @@ var InternalPermitCallers = map[string][]string{
 	// did not register.
 	"RegisteredBy": {
 		"port_forward.go:finishLocalForward",
+		"port_forward.go:finishPlaneForward",
 		"port_forward.go:finishRemoteForward",
 		"port_forward.go:prepareForwardPlace",
 	},

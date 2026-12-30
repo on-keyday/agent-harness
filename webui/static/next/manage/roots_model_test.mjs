@@ -2,7 +2,8 @@
 import "../kernel/testing/classic_env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rootRows, removeQuestion, addSwitches, changedSwitches, maxTasksError } from "./roots_model.js";
+import { readFileSync } from "node:fs";
+import { rootRows, removeQuestion, addSwitches, changedSwitches, maxTasksError, DATA_ROUTES } from "./roots_model.js";
 
 const r = {
   id: "aa000000000000000000000000000000", hostname: "gate",
@@ -51,4 +52,12 @@ test("a change sends only the switch that was changed", () => {
 test("max tasks takes 1-8192 only", () => {
   for (const ok of ["1", " 8 ", "8192"]) assert.equal(maxTasksError(ok), "");
   for (const bad of ["", "0", "8193", "-1", "1.5", "1e2", "x"]) assert.notEqual(maxTasksError(bad), "", bad);
+});
+
+test("the routes offered are the words a roots file takes, and say what each refuses", () => {
+  const go = readFileSync(new URL("../../../../runner/protocol/data_routes.go", import.meta.url), "utf8");
+  const words = [...go.matchAll(/case DataRoutes\w+:\s*return "([\w-]+)"/g)].map((m) => m[1]);
+  assert.equal(words.length, 3);
+  assert.deepEqual(DATA_ROUTES.map((o) => o.value), words);
+  for (const o of DATA_ROUTES) assert.ok(o.label.startsWith(`${o.value}: `), o.label);
 });

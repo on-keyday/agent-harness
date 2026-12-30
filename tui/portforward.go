@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/runner/protocol"
@@ -592,7 +593,6 @@ func portForwardInfoRow(fi *protocol.PortForwardInfo, mark string) table.Row {
 		pfShortID(FormatTaskID(fi.TaskId)),
 		cli.PortForwardSpecString(fi),
 		cli.PortForwardPlace(fi),
-		fi.Route.String(),
 		// Traffic, always rendered: a forward that has carried nothing shows
 		// 0/0 and 0, because a blank cell would say this row does not report
 		// traffic rather than that there is none.
@@ -624,6 +624,7 @@ type ForwardsModal struct {
 	table    table.Model
 	baseCols []table.Column // natural column sizing; see fitColumns
 	forwards []protocol.PortForwardInfo
+	width    int               // the table's, for selectedLine
 	marks    map[uint64]string // `ws` cell by forward id; see App.forwardMarks
 
 	// Pending kill confirmation (armed by BeginKillConfirm, resolved by
@@ -649,8 +650,6 @@ func NewForwardsModal() ForwardsModal {
 		// Where the runner's end is: "task" (where the task's agent runs) or
 		// "host". On every row, so the column is unconditional too.
 		{Title: "place", Width: 5},
-		// How the bytes travel (forward --route); on every row.
-		{Title: "route", Width: 9},
 		// The traffic columns sit BEFORE origin, which is the flex column, so
 		// the row and the column set always have the same length — there is no
 		// width-conditional column here, and adding one would need the rows
@@ -691,7 +690,19 @@ func (m *ForwardsModal) Close()       { m.open = false }
 func (m *ForwardsModal) SetSize(w, h int) {
 	m.table.SetWidth(w - 4)
 	m.table.SetColumns(fitColumns(m.baseCols, w-4, flexColumn(m.baseCols, "origin")))
-	m.table.SetHeight(h - 4)
+	m.table.SetHeight(h - 5) // and one for selectedLine
+	m.width = w - 4
+}
+
+// selectedLine is the traffic line `forward ls` prints, for the row under the
+// cursor. It is where the pane says a forward's route: a column for it would
+// take the room that shows the bind port and the client at 120 columns.
+func (m ForwardsModal) selectedLine() string {
+	fi, ok := m.Selected()
+	if !ok {
+		return ""
+	}
+	return runewidth.Truncate(cli.PortForwardTrafficLine(fi), max(m.width, 0), "…")
 }
 
 // ApplySnapshot replaces the rows with the given server snapshot.
@@ -845,7 +856,7 @@ func (m ForwardsModal) View() string {
 	if m.confirmID != 0 {
 		prompt := fmt.Sprintf("kill forward %d (%s  %s) ? (y/n)", m.confirmID, pfShortID(m.confirmTaskID), m.confirmSpec)
 		footer := FooterStyle.Render(prompt)
-		return box.Render(header + "\n" + m.table.View() + "\n" + footer)
+		return box.Render(header + "\n" + m.table.View() + "\n" + m.selectedLine() + "\n" + footer)
 	}
 	// Every key the pane accepts is named. `t` existed and was invisible: the
 	// only way to find it was to read the source or the global `?` list.
@@ -853,5 +864,5 @@ func (m ForwardsModal) View() string {
 	if len(m.forwards) == 0 {
 		return box.Render(header + "\n" + "no active forwards" + "\n" + footer)
 	}
-	return box.Render(header + "\n" + m.table.View() + "\n" + footer)
+	return box.Render(header + "\n" + m.table.View() + "\n" + m.selectedLine() + "\n" + footer)
 }

@@ -206,6 +206,9 @@ func (r *TaskRegistry) SendRunnerConfig(c protocol.RunnerConfig) error {
 // answeredSender is the current connection's sender, and whether the server
 // answered its hello: before that the runner may volunteer nothing on it.
 func (r *TaskRegistry) answeredSender() (TaskSender, bool) {
+	if r == nil {
+		return nil, false
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.sender, r.sender != nil && r.sender == r.answered

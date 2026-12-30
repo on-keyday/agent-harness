@@ -1091,6 +1091,29 @@
       "destructiveHint": true,
       "readOnlyHint": false
     },
+    "description": "set which routes the runner takes for file transfers and port forwards (their --route), and for nothing else:",
+    "inputSchema": {
+      "properties": {
+        "any|no-direct|no-splice": {
+          "type": "string"
+        },
+        "runner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runner",
+        "any|no-direct|no-splice"
+      ],
+      "type": "object"
+    },
+    "name": "runner_file-and-forward-routes"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
     "description": "run one of the server's own maintenance operations: a command written in the",
     "inputSchema": {
       "properties": {
@@ -1345,6 +1368,15 @@
         "name": {
           "type": "string"
         },
+        "route": {
+          "default": "splice",
+          "enum": [
+            "splice",
+            "forwarded",
+            "direct"
+          ],
+          "type": "string"
+        },
         "task-id": {
           "pattern": "^[0-9a-f]{32}$",
           "type": "string"
@@ -1383,6 +1415,15 @@
           "type": "boolean"
         },
         "name": {
+          "type": "string"
+        },
+        "route": {
+          "default": "splice",
+          "enum": [
+            "splice",
+            "forwarded",
+            "direct"
+          ],
           "type": "string"
         },
         "task-id": {
