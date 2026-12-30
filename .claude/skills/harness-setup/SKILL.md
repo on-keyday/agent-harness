@@ -150,16 +150,11 @@ repository the agent has never been used in, it may be sitting at its "do you
 trust this folder" question with the prompt not started; that answer is the
 user's to give, in the TUI or the WebUI.
 
-The harness has a skill for each of these, printed by the binary. Read the one
-that fits before you improvise; they are written for an agent inside a task, but
-the commands are the same from here:
-
-| Before you | Read |
-|---|---|
-| open, resume, wait for or end sessions, read a diff or a transcript | `bin/harness-cli skill supervising-workers` |
-| read a session's screen, type into it, or find out why it looks stuck | `bin/harness-cli skill session-debugging` |
-| run several sessions in parallel, or work from issues | `bin/harness-cli skill running-parallel-workers`, `issue-driven-development` |
-| do anything else with it | `bin/harness-cli skill ls` |
+For your own part, read the skill before you improvise; the binary prints it, and
+the commands are the same from here as from inside a task:
+`bin/harness-cli skill supervising-workers` to open, resume, wait for or end
+sessions and read their diffs, `bin/harness-cli skill session-debugging` to read a
+screen, type into it, or find out why a session looks stuck.
 
 **5. Show the user the way in.** Always give both, with the values filled in, and
 the task id to look for:
@@ -178,7 +173,30 @@ When you report on the work, read `bin/harness-cli ls` first. A session does not
 end by itself when the work is done, and `waiting blocked:permission` means it
 needs an answer from the user, in the TUI or the WebUI.
 
-**6. Leave it running, and tell the user so**: that the server and runner are
+**6. Tell the user which skills they can call.** In a claude session, joined from
+the TUI or the WebUI, they type the name after a slash, with what they want after
+it, and press Enter. A user who does not know these exist never calls them, so
+give them the rows that fit their work, in their language:
+
+| Type | What it does | `--caps` it needs beyond step 4's |
+|---|---|---|
+| `/running-parallel-workers` | runs several sessions at once, one item each, and brings the decisions to the user | none |
+| `/issue-driven-development` | files problems as issues; the user's answer to one starts the work | `issue_edit,issue_decide`, and `--delegate-caps issue_edit` |
+| `/scheduled-issue-rounds` | sets up a schedule that looks for problems and files them | `schedule_edit,issue_edit,issue_decide`, and `--delegate-caps issue_edit,issue_decide` |
+| `/independent-review` | has an agent that has not seen the reasoning attack a diff or a design | none |
+| `/codebase-tour` | walks the user through the code agents have written | none |
+| `/landing-to-main` | puts the session's branch onto the trunk; asks once how this repository does it | none |
+
+- **If the work you were given already is one of these**, name the skill in
+  `--prompt` ("Follow the running-parallel-workers skill: ...") and pass its caps
+  when you open the session.
+- For a session already open, `bin/harness-cli caps set <task-id> --caps ...`
+  changes them live. Write the whole list: it replaces the old one.
+- For an agent other than claude, tell the user to ask for the skill by name. One
+  that does not load skills can print it: `harness-cli skill <name>`;
+  `harness-cli skill ls` lists them all.
+
+**7. Leave it running, and tell the user so**: that the server and runner are
 still up, that the roots file is where repositories are added, and that
 `scripts/local-harness.py down` stops both. Run `down` yourself only when the
 user asks.

@@ -140,6 +140,26 @@ echo "http://127.0.0.1:8539/#psk=$(cat .harness-local/local/operator-psk)"   # o
 Leave both running between tasks. To start them at boot or login, see
 [Daemon lifecycle helpers](docs/operations.md#daemon-lifecycle-helpers).
 
+#### Skills to call from a session
+
+The runner gives each session skills for working with the harness. In a claude
+session, type the name after a slash, what you want after it, and Enter:
+
+| Type | What it does |
+|---|---|
+| [`/running-parallel-workers`](runner/agentskills/running-parallel-workers/SKILL.md) | runs several sessions at once, one item each, and brings the decisions to you |
+| [`/issue-driven-development`](runner/agentskills/issue-driven-development/SKILL.md) | files problems as issues; your answer to one starts the work |
+| [`/scheduled-issue-rounds`](runner/agentskills/scheduled-issue-rounds/SKILL.md) | sets up a schedule that looks for problems and files them |
+| [`/independent-review`](runner/agentskills/independent-review/SKILL.md) | has an agent that has not seen the reasoning attack a diff or a design |
+| [`/codebase-tour`](runner/agentskills/codebase-tour/SKILL.md) | walks you through the code agents have written |
+| [`/landing-to-main`](runner/agentskills/landing-to-main/SKILL.md) | puts the session's branch onto the trunk; asks once how this repository does it |
+
+With another agent, ask for the skill by name. The issue and schedule rows need
+more than the `--caps` above: add `issue_edit,issue_decide` with
+`--delegate-caps issue_edit` for issues, or `schedule_edit,issue_edit,issue_decide`
+with `--delegate-caps issue_edit,issue_decide` for the schedule.
+`bin/harness-cli skill ls` lists every skill.
+
 ### Just trying it out
 
 The same setup, with one test task instead of a session. When you have seen
