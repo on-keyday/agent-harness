@@ -15,7 +15,7 @@ Check where you are first: `echo "$HARNESS_TASK_ID"; pwd`.
 - **`HARNESS_TASK_ID` is set**: you are inside a harness task and there is nothing
   to set up. "Use the harness" then means using it from here: read `harness-cli
   skill harness-cli`, and `harness-cli skill supervising-workers` to hand work to
-  other sessions. Of the rest of this file only the table in step 6 is for you:
+  other sessions. Of the rest of this file only the table in step 5 is for you:
   the skills the user can call.
 - **It is unset, but the path is under `.harness-worktrees/<task id>/`**: someone
   opened you by hand in the checkout of a task. A harness already exists, and this
@@ -125,8 +125,11 @@ bin/harness-cli session new -d --repo /abs/path/to/repo \
   --prompt "..."
 ```
 
-It prints the task id. Without `--caps` the session could not start workers of
-its own. The two `--agent-arg` are claude's auto mode; without it the agent stops
+It prints the task id. Keep `--caps` even when this piece of work does not need
+it: the session is the user's from now on, and without the flag it holds no
+capability at all, so the first `/running-parallel-workers` or
+`/independent-review` they type in it is refused. The two `--agent-arg` are
+claude's auto mode; without it the agent stops
 at its first file write to ask. The flag belongs to the agent CLI, so for
 another `--agent` pass that one's:
 
@@ -190,8 +193,12 @@ the commands are the same from here as from inside a task:
 sessions and read their diffs, `bin/harness-cli skill session-debugging` to read a
 screen, type into it, or find out why a session looks stuck.
 
-**5. Show the user the way in.** Always give both, with the values filled in, and
-the task id to look for:
+**5. Hand the session over.** Your first reply after opening it always has these
+two parts, also when the work is unfinished or stopped at a question: the way in,
+and what they can call there.
+
+The way in is both of these, with the values filled in, and the task id to look
+for:
 
 ```bash
 # TUI: r on the task joins its session, Ctrl+] leaves it running
@@ -203,14 +210,10 @@ echo "http://127.0.0.1:8539/#psk=$(cat /path/to/this/checkout/.harness-local/loc
 The second line prints the operator secret, so let the user run it; do not run it
 yourself or paste its output.
 
-When you report on the work, read `bin/harness-cli ls` first. A session does not
-end by itself when the work is done, and `waiting blocked:permission` means it
-needs an answer from the user, in the TUI or the WebUI.
-
-**6. Tell the user which skills they can call.** In a claude session, joined from
-the TUI or the WebUI, they type the name after a slash, with what they want after
-it, and press Enter. A user who does not know these exist never calls them, so
-give them the rows that fit their work, in their language:
+What they can call: in a claude session, joined from the TUI or the WebUI, they
+type the name after a slash, with what they want after it, and press Enter. A user
+who does not know these exist never calls them, so give them the two or three rows
+that fit their work best, in their language:
 
 | Type | What it does | `--caps` it needs beyond step 4's |
 |---|---|---|
@@ -230,7 +233,11 @@ give them the rows that fit their work, in their language:
   that does not load skills can print it: `harness-cli skill <name>`;
   `harness-cli skill ls` lists them all.
 
-**7. Leave it running, and tell the user so**: that the server and runner are
+When you report on the work, read `bin/harness-cli ls` first. A session does not
+end by itself when the work is done, and `waiting blocked:permission` means it
+needs an answer from the user, in the TUI or the WebUI.
+
+**6. Leave it running, and tell the user so**: that the server and runner are
 still up, that the roots file is where repositories are added, and that
 `scripts/local-harness.py down` stops both. Run `down` yourself only when the
 user asks.
