@@ -59,6 +59,10 @@ type portForward struct {
 	// flows — and route says whether this process is reading the bytes.
 	protocolKind protocol.ForwardProtocol
 	route        protocol.DataPlaneRoute
+	// plane is the data plane that carries a forwarded or direct forward, nil
+	// until its setup answered and on splice for good. Set after the row is
+	// published, so a pointer swapped whole.
+	plane atomic.Pointer[forwardPlane]
 	// link is the ip link's configuration, set exactly when protocolKind is
 	// ip. Stated at registration and never changed, like the two above.
 	link *protocol.IpLinkConfig
@@ -107,6 +111,15 @@ type portForward struct {
 	statsMu       sync.Mutex
 	lastPublished publishedCounters
 }
+
+// forwardPlane is what the server set up for one forward's own connection.
+type forwardPlane struct {
+	slot uint16
+}
+
+// readHere reports whether this process carries, and so reads and counts, the
+// forward's bytes.
+func (pf *portForward) readHere() bool { return pf.route == protocol.DataPlaneRoute_Splice }
 
 // holder is the runner connection holding this forward's runner-side state, ""
 // for none.

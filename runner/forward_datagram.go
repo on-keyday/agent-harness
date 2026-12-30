@@ -463,15 +463,19 @@ func (u *udpForwards) sweepIdleFlows(now time.Time) {
 	}
 	u.mu.Unlock()
 	for _, f := range forwards {
-		f.mu.Lock()
-		for id, fl := range f.flows {
-			if now.Sub(fl.lastSeen) < udpFlowIdleTimeout {
-				continue
-			}
-			delete(f.flows, id)
-			fl.endLocked()
+		f.reapIdle(now)
+	}
+}
+
+func (f *udpForward) reapIdle(now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, fl := range f.flows {
+		if now.Sub(fl.lastSeen) < udpFlowIdleTimeout {
+			continue
 		}
-		f.mu.Unlock()
+		delete(f.flows, id)
+		fl.endLocked()
 	}
 }
 

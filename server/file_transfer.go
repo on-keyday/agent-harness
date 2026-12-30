@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -47,7 +48,9 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPe
 		protocol.TaskControlKind_OpenFileTransfer, req.Direction, req.TaskId, req.Route)
 	if err != nil {
 		slog.Warn("file_transfer: requested route unavailable", "task_id", taskIDHex, "err", err)
-		return errResp(protocol.OpenFileTransferStatus_RouteUnavailable)
+		resp := errResp(protocol.OpenFileTransferStatus_RouteUnavailable)
+		resp.Routes = h.otherRoutes(conn, &runner, req.Route, false)
+		return resp
 	}
 	if out != nil {
 		return protocol.OpenFileTransferResponse{
@@ -159,7 +162,9 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, r
 		protocol.TaskControlKind_ListFiles, 0, req.TaskId, req.Route)
 	if err != nil {
 		slog.Warn("list_files: requested route unavailable", "task_id", taskIDHex, "err", err)
-		return errResp(protocol.ListFilesStatus_RouteUnavailable)
+		resp := errResp(protocol.ListFilesStatus_RouteUnavailable)
+		resp.Routes = h.otherRoutes(conn, &runner, req.Route, false)
+		return resp
 	}
 	if out != nil {
 		return protocol.ListFilesResponse{
@@ -219,7 +224,8 @@ type dataPlaneOutcome struct {
 //
 //	(nil, nil)  splice: the caller does what it always did
 //	(out, nil)  the named route is up
-//	(nil, err)  the named route cannot be taken here
+//	(nil, err)  the named route cannot be taken here, splice included when the
+//	            runner's setting refuses it
 //
 // The third case is answered with route_unavailable, never by quietly splicing.
 // A caller that named forwarded or direct asked for the server not to read
@@ -239,9 +245,40 @@ func (h *TaskHandler) openDataPlane(
 	taskID protocol.TaskID,
 	route protocol.DataPlaneRoute,
 ) (*dataPlaneOutcome, error) {
+	if runner != nil && runner.DataRoutes.Refuses(route) {
+		return nil, fmt.Errorf("route %v: %w", route, errRouteSetting)
+	}
 	if route == protocol.DataPlaneRoute_Splice {
 		return nil, nil
 	}
+	return h.setupRoute(conn, runner, mintGrant(kind, dir, taskID, dataPlaneGrantTTL), route)
+}
+
+// errRouteSetting: the runner's file_and_forward_routes refuses the route.
+var errRouteSetting = errors.New("the runner's file_and_forward_routes setting refuses it")
+
+// otherRoutes says which routes this client and runner could take instead of
+// the refused one, for a route_unavailable (protocol.DataRoutes). forward is a
+// port forward, which a runner from before the setting carries only spliced.
+func (h *TaskHandler) otherRoutes(conn ConnHandle, runner *RunnerEntry, refused protocol.DataPlaneRoute, forward bool) protocol.DataRoutes {
+	var d protocol.DataRoutes
+	if runner == nil {
+		return d
+	}
+	d.SetBySetting(runner.DataRoutes.Refuses(refused))
+	d.SetSpliceOk(refused != protocol.DataPlaneRoute_Splice && !runner.DataRoutes.RefuseSplice)
+	if conn == nil || runner.Conn == nil || h.SetupDataPlane == nil || (forward && !runner.DataRoutesKnown) {
+		return d
+	}
+	client, rc := conn.ConnectionID(), runner.Conn.ConnectionID()
+	d.SetForwardedOk(refused != protocol.DataPlaneRoute_Forwarded && dataPlaneRoute(client, rc))
+	d.SetDirectOk(refused != protocol.DataPlaneRoute_Direct && dataPlaneDirectOK(client, rc) && !runner.DataRoutes.RefuseDirect)
+	return d
+}
+
+// setupRoute pushes grant to the runner and opens the path route names,
+// forwarded or direct.
+func (h *TaskHandler) setupRoute(conn ConnHandle, runner *RunnerEntry, grant protocol.DataPlaneGrant, route protocol.DataPlaneRoute) (*dataPlaneOutcome, error) {
 	if h.SetupDataPlane == nil {
 		return nil, fmt.Errorf("route %v: this server has no data-plane endpoint", route)
 	}
@@ -262,7 +299,6 @@ func (h *TaskHandler) openDataPlane(
 		return nil, fmt.Errorf("route direct: needs both ends on udp (client=%q runner=%q)",
 			clientCID.Transport, rc.Transport)
 	}
-	grant := mintGrant(kind, dir, taskID, dataPlaneGrantTTL)
 	ctx, cancel := context.WithTimeout(context.Background(), dataPlaneSetupTimeout)
 	defer cancel()
 	// The grant outlives this request by up to its TTL, so it is remembered

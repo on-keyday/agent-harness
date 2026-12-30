@@ -190,6 +190,7 @@ func (h *TaskHandler) teardownPortForward(by gate.ForwardEnd, pf *portForward, r
 	// disappears whether it was killed, reaped for a gone task, or dropped with
 	// its client's connection.
 	h.emitForwardEvent(protocol.StatusEventKind_ForwardClosed, pf)
+	h.endForwardPlane(pf)
 	if !pf.runnerHoldsState() {
 		return true
 	}
@@ -201,6 +202,15 @@ func (h *TaskHandler) teardownPortForward(by gate.ForwardEnd, pf *portForward, r
 	}
 	sendClosePortForward(runner.Conn, pf.forwardID)
 	return true
+}
+
+// endForwardPlane removes the forwarding entry of pf's data plane, so no
+// further packet of it crosses this process. The runner's half is ended by
+// ClosePortForward.
+func (h *TaskHandler) endForwardPlane(pf *portForward) {
+	if p := pf.plane.Swap(nil); p != nil && h.EndForwardPlane != nil {
+		h.EndForwardPlane(pf.clientCID, p.slot)
+	}
 }
 
 // DropPortForwardsForConn deregisters every forward registered over connID, and
@@ -237,11 +247,13 @@ func (h *TaskHandler) DropPortForwardsForConn(connID objproto.ConnectionID, gen 
 
 // runnerHoldsState reports whether the runner keeps state for this forward that
 // only ClosePortForward (or the runner's connection ending) releases: an -R
-// listener, a udp registration, a link's tun. A tcp -L holds none -- each
-// connection is opened afresh -- which is why it alone survives a runner
-// reconnect.
+// listener, a udp registration, a link's tun, and whatever its direction a
+// forward on a data plane, whose grant and connection live there. A tcp -L
+// through the server holds none -- each connection is opened afresh -- which is
+// why it alone survives a runner reconnect.
 func (pf *portForward) runnerHoldsState() bool {
-	return pf.direction == protocol.PortForwardDirection_Remote ||
+	return !pf.readHere() ||
+		pf.direction == protocol.PortForwardDirection_Remote ||
 		pf.direction == protocol.PortForwardDirection_Link ||
 		pf.protocolKind == protocol.ForwardProtocol_Udp
 }

@@ -187,6 +187,12 @@ func (s *Server) setupDataPlane(
 		s.sendRevokeDataPlaneRequest(entry, grant.GrantId)
 		return 0, fmt.Errorf("data plane: SetProxy(%v, %v): %w", owned, allocate, err)
 	}
+	if grant.Kind == protocol.TaskControlKind_RegisterPortForward {
+		// The forward's row holds it (portForward.plane) and its teardown ends
+		// it. This record is pruned after dataPlaneRecordMaxAge, which a
+		// forward outlives, and one that lost its record could not be ended.
+		return slot, nil
+	}
 	s.rememberGrant(hex.EncodeToString(grant.TaskId.Id[:]), issuedGrant{
 		grantID:      grant.GrantId,
 		entry:        entry,
@@ -196,6 +202,13 @@ func (s *Server) setupDataPlane(
 		requester:    requester,
 	})
 	return slot, nil
+}
+
+// endForwardPlane removes the forwarding entry of a port forward's data plane.
+func (s *Server) endForwardPlane(clientCID objproto.ConnectionID, slot uint16) {
+	if ep := s.dataPlaneEndpoint.Load(); ep != nil {
+		(*ep).DeleteProxy(objproto.NewConnectionID(clientCID.Transport, clientCID.Addr, slot)) //nolint:errcheck
+	}
 }
 
 // issuedGrant is what the server must remember to withdraw a grant later: who

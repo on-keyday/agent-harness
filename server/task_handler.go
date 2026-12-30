@@ -117,6 +117,7 @@ type TaskHandler struct {
 	// requester is the requesting connection's principal (hex; "" for the
 	// operator): the grant is remembered under it as well as under its
 	// target, so the requester's end withdraws it (RevokeDataPlaneForTask).
+	// A port forward's grant is not remembered with those: its row holds it.
 	SetupDataPlane func(ctx context.Context, clientCID objproto.ConnectionID, entry *RunnerEntry, grant protocol.DataPlaneGrant, direct bool, requester string) (uint16, error)
 
 	// NotifyHook is the configured external command for the egress leg of
@@ -336,6 +337,9 @@ type TaskHandler struct {
 	// many it closed.
 	DropStaleCredentialConns func(taskIDHex string) int
 
+	// EndForwardPlane, when non-nil, removes the forwarding entry of a port
+	// forward's data plane, at the slot SetupDataPlane drew.
+	EndForwardPlane func(clientCID objproto.ConnectionID, slot uint16)
 	// RevokeDataPlaneForTask, when non-nil, withdraws every data-plane grant
 	// issued for a task — into its worktree, or requested by it as a
 	// principal — and stops forwarding their packets. Closing the task's
@@ -2992,6 +2996,9 @@ func toRunnerInfoAt(r RunnerEntry, now time.Time) protocol.RunnerInfo {
 	info.SetSkillsInjected(r.SkillsInjected)
 	info.SetEditRoots(r.EditRoots)
 	info.SetRemoteEdit(r.RemoteEdit)
+	info.SetRefuseDirect(r.DataRoutes.RefuseDirect)
+	info.SetRefuseSplice(r.DataRoutes.RefuseSplice)
+	info.SetDataRoutesKnown(r.DataRoutesKnown)
 	copy(info.Key[:], r.Key)
 	info.Id = r.Identity
 	info.Link = r.Link

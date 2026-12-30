@@ -22,12 +22,16 @@ import (
 type grantStore struct {
 	mu      sync.Mutex
 	entries map[[16]byte]*grantEntry
+	// forwardsEnded: the server connection these grants came on has ended, so
+	// no forward's grant may be redeemed any more (endForwards).
+	forwardsEnded bool
 }
 
 type grantEntry struct {
 	grant  protocol.DataPlaneGrant
 	slotID uint16
 	mtu    uint16
+	direct bool // the client was given this runner's address to dial
 	closer func()
 }
 
@@ -42,12 +46,18 @@ func newGrantStore() *grantStore {
 // the credential a live connection is already holding, so the caller that
 // needs the existing one must look it up instead of minting over it.
 func (s *grantStore) Insert(g protocol.DataPlaneGrant, slotID, mtu uint16) protocol.AuthorizeDataPlaneStatus {
+	return s.insert(g, slotID, mtu, false)
+}
+
+// insert is Insert, saying too whether the grant's connection comes straight
+// from the client (direct).
+func (s *grantStore) insert(g protocol.DataPlaneGrant, slotID, mtu uint16, direct bool) protocol.AuthorizeDataPlaneStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.entries[g.GrantId]; exists {
 		return protocol.AuthorizeDataPlaneStatus_DuplicateGrant
 	}
-	s.entries[g.GrantId] = &grantEntry{grant: g, slotID: slotID, mtu: mtu}
+	s.entries[g.GrantId] = &grantEntry{grant: g, slotID: slotID, mtu: mtu, direct: direct}
 	return protocol.AuthorizeDataPlaneStatus_Ok
 }
 
@@ -157,6 +167,49 @@ func (s *grantStore) OnClose(grantID [16]byte, closer func()) {
 	if e, ok := s.entries[grantID]; ok {
 		e.closer = closer
 	}
+}
+
+// ClaimForward makes closer the end of the one connection that redeems a port
+// forward's grant. False when the grant is gone, when another connection
+// already holds it, or when the server connection it came on has ended: the
+// caller must then carry nothing, because nothing could end it.
+func (s *grantStore) ClaimForward(grantID [16]byte, closer func()) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.entries[grantID]
+	if !ok || e.closer != nil || s.forwardsEnded {
+		return false
+	}
+	e.closer = closer
+	return true
+}
+
+// endForwards drops every port-forward grant pick selects, closes whatever
+// redeemed it, and returns the forward ids. A nil pick takes them all, for
+// good: the server can no longer withdraw one.
+func (s *grantStore) endForwards(pick func(forwardID uint64, direct bool) bool) []uint64 {
+	s.mu.Lock()
+	var closers []func()
+	var ids []uint64
+	if pick == nil {
+		s.forwardsEnded = true
+	}
+	for id, e := range s.entries {
+		f := e.grant.Forward()
+		if f == nil || (pick != nil && !pick(f.ForwardId, e.direct)) {
+			continue
+		}
+		delete(s.entries, id)
+		ids = append(ids, f.ForwardId)
+		if e.closer != nil {
+			closers = append(closers, e.closer)
+		}
+	}
+	s.mu.Unlock()
+	for _, c := range closers {
+		c()
+	}
+	return ids
 }
 
 // Forget drops a grant without closing anything, for the connection that

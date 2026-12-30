@@ -148,7 +148,12 @@ func handleDataPlaneConn(
 	// exactly that way -- `file ls` timed out while push, whose payload flows
 	// the other way, still passed.
 	var finishReport func()
+	served := false // a forward's connection has ended by the time it returns
 	defer func() {
+		if served {
+			pc.Close()
+			return
+		}
 		closeWhenDrained(ctx, pc)
 		if finishReport != nil {
 			finishReport()
@@ -187,6 +192,14 @@ func handleDataPlaneConn(
 		return
 	}
 	log.Debug("data plane: grant redeemed", "kind", kind)
+
+	if kind == protocol.TaskControlKind_RegisterPortForward {
+		// Lives as long as the forward and is served by itself; nothing below
+		// (one request, a drain, a data_plane_finished) applies to it.
+		sess.serveForwardPlane(ctx, pc, grant)
+		served = true
+		return
+	}
 
 	// Arm the request handler BEFORE answering the hello. The client sends its
 	// request the moment it sees the Ok, and the handler installed by the

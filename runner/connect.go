@@ -575,6 +575,11 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 	session.registerTrsfConn(pc.Connection().ConnectionID().String(),
 		protocol.ConnRole_Server, pc.Transport(), protocol.TaskID{})
 
+	if cfg.RootsState != nil {
+		enforce := session.endRefusedForwards
+		cfg.RootsState.onDataRoutes.Store(&enforce)
+	}
+
 	h := &RunHandle{
 		pc:        pc,
 		session:   session,
@@ -1129,7 +1134,7 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 		if pf == nil {
 			return
 		}
-		go session.handleOpenPortForward(ctx, pf)
+		go session.handleSplicedPortForward(ctx, pf)
 	case protocol.RunnerRequestType_PrepareForward:
 		pf := req.PrepareForward()
 		if pf == nil {
@@ -1141,6 +1146,8 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 		if cpf == nil {
 			return
 		}
+		// A forward on a data plane: its grant, redeemed or not.
+		session.ensureGrants().endForwards(func(id uint64, _ bool) bool { return id == cpf.ForwardId })
 		session.rforwardListeners().close(cpf.ForwardId)
 		// Both, unconditionally: the id names one registration and only one of
 		// the two registries holds it. Asking which first would mean carrying

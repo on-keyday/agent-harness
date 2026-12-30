@@ -9,6 +9,10 @@ import "sync/atomic"
 type RootsState struct {
 	cur     atomic.Pointer[RootsConfig]
 	flagMax int // --max-tasks: max_tasks when the file has none (R5)
+	// onDataRoutes, when set, is told after a Store that changed DataRoutes:
+	// the newest connection's Session ends the forwards the new setting
+	// refuses.
+	onDataRoutes atomic.Pointer[func()]
 }
 
 // NewRootsState holds c; maxTasksFlag is --max-tasks.
@@ -32,5 +36,8 @@ func (s *RootsState) Load() RootsConfig {
 // Store replaces the configuration (MaxTasks 0 = the file has none).
 func (s *RootsState) Store(c RootsConfig) {
 	c.Roots = append([]Root(nil), c.Roots...)
-	s.cur.Store(&c)
+	old := s.cur.Swap(&c)
+	if f := s.onDataRoutes.Load(); f != nil && old != nil && old.DataRoutes != c.DataRoutes {
+		(*f)()
+	}
 }

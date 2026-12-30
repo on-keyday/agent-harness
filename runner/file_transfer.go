@@ -204,6 +204,14 @@ func closeServedStream(ctx context.Context, st trsf.BidirectionalStream) {
 // owns the stream after this call: it writes the FileTransferAck and
 // closes the stream regardless of outcome.
 func (s *Session) handleOpenFileTransfer(ctx context.Context, req *protocol.RunnerOpenFileTransferRequest) {
+	if s.dataRoutes().RefuseSplice {
+		s.logger().Warn("file_transfer: refused, file_and_forward_routes=no-splice", "task_id", hex.EncodeToString(req.TaskId.Id[:]))
+		if stream := peer.WaitForBidirectionalStream(ctx, s.Streams, trsf.StreamID(req.StreamId)); stream != nil {
+			_ = writeAck(stream, protocol.FileTransferStatus_RouteRefused, 0)
+			closeServedStream(ctx, stream)
+		}
+		return
+	}
 	s.handleOpenFileTransferOn(ctx, s.Streams, req)
 }
 
@@ -576,6 +584,15 @@ func (s *Session) runPush(stream trsf.BidirectionalStream, root *os.Root, rel st
 // handleListFiles is the runner-side dispatcher for ls. It writes a single
 // FileListing payload and closes the stream.
 func (s *Session) handleListFiles(ctx context.Context, req *protocol.RunnerListFilesRequest) {
+	if s.dataRoutes().RefuseSplice {
+		// Cut, not an empty listing, which would read as an empty directory:
+		// a FileListing has no status to refuse with.
+		s.logger().Warn("list_files: refused, file_and_forward_routes=no-splice", "task_id", hex.EncodeToString(req.TaskId.Id[:]))
+		if stream := peer.WaitForBidirectionalStream(ctx, s.Streams, trsf.StreamID(req.StreamId)); stream != nil {
+			_ = stream.CloseBoth()
+		}
+		return
+	}
 	s.handleListFilesOn(ctx, s.Streams, req)
 }
 

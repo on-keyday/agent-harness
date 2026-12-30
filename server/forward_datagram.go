@@ -78,6 +78,12 @@ func (s *Server) relayForwardDatagram(from streamingConn, cid objproto.Connectio
 		return
 	}
 
+	if !pf.readHere() {
+		s.cfg.Logger.Warn("forward datagram: this forward's datagrams do not come here", "cid", cid, "fwd", dg.ForwardId,
+			"route", pf.route.String())
+		return
+	}
+
 	var to ConnHandle
 	var dir protocol.ForwardTapDirection
 	switch {

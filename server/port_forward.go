@@ -48,6 +48,13 @@ func (h *TaskHandler) handleOpenPortForward(p gate.Permit[gate.Condition], conn 
 	if !ok || pf.host != req.Host() {
 		return errResp(protocol.OpenPortForwardStatus_NoSuchForward)
 	}
+	// Bytes this process would read, on a forward registered so that it does
+	// not, or on a runner that has come to refuse them.
+	if !pf.readHere() || runner.DataRoutes.RefuseSplice {
+		resp := errResp(protocol.OpenPortForwardStatus_RouteUnavailable)
+		resp.Routes = h.otherRoutes(conn, &runner, protocol.DataPlaneRoute_Splice, true)
+		return resp
+	}
 	if conn == nil {
 		slog.Error("port_forward: nil client conn (programmer error)")
 		return errResp(protocol.OpenPortForwardStatus_InternalError)
@@ -118,18 +125,13 @@ func (h *TaskHandler) beginRegisterPortForward(p gate.Permit[gate.Condition], co
 		slog.Error("port_forward: nil client conn (programmer error)")
 		return errResp(protocol.OpenPortForwardStatus_InternalError), nil
 	}
-	// A route the schema accepts but no handler implements is REFUSED, never
-	// quietly downgraded to one that works. Naming forwarded or direct is a
-	// request for THIS PROCESS not to read the bytes, so substituting splice
-	// would hand over exactly what was withheld — DataPlaneRoute's own comment
-	// makes that the rule for file transfer and it is no different here. The
-	// same refusal covers a protocol x route cell the schema carries and no
-	// handler has landed yet, so a caller learns instead of getting a forward
-	// that silently took another path.
-	if req.Route != protocol.DataPlaneRoute_Splice {
-		slog.Info("port_forward: route not implemented for port forwarding",
-			"task_id", taskIDHex, "route", req.Route.String(), "protocol", req.Protocol.String())
-		return errResp(protocol.OpenPortForwardStatus_RouteUnavailable), nil
+	// A route that cannot be taken is REFUSED, never quietly replaced by one
+	// that can. Naming forwarded or direct is a request for THIS PROCESS not to
+	// read the bytes, so substituting splice would hand over exactly what was
+	// withheld — DataPlaneRoute's own comment makes that the rule for file
+	// transfer and it is no different here.
+	if resp, refused := h.forwardRouteRefusal(conn, p, task, req); refused {
+		return resp, nil
 	}
 	pf := &portForward{
 		direction:      req.Direction,
@@ -192,6 +194,22 @@ func (h *TaskHandler) beginRegisterPortForward(p gate.Permit[gate.Condition], co
 		slog.Warn("port_forward: remote x in_process registration refused (unimplemented combination)",
 			"task_id", taskIDHex)
 		return errResp(protocol.OpenPortForwardStatus_InternalError), nil
+	}
+	if !pf.readHere() {
+		runner, ok := runnerOf(h, p, task)
+		if !ok || runner.Conn == nil {
+			return errResp(protocol.OpenPortForwardStatus_RunnerOffline), nil
+		}
+		ctrl := conn.CreateBidirectionalStream()
+		if ctrl == nil {
+			return errResp(protocol.OpenPortForwardStatus_InternalError), nil
+		}
+		pf.control = ctrl
+		pf.setHolder(runner.Conn.ConnectionID().String())
+		h.pforwards().add(pf)
+		return protocol.RegisterPortForwardResponse{}, func() protocol.RegisterPortForwardResponse {
+			return h.finishPlaneForward(p, pf, req, runner, task.AgentProfile)
+		}
 	}
 	// remote and link both wait for the runner's setup: an -R for its bind, a
 	// link for its tun. A link that did not wait would leave the client's tun
@@ -277,6 +295,120 @@ func (h *TaskHandler) finishLocalForward(p gate.Permit[gate.Condition], pf *port
 		Status:    protocol.OpenPortForwardStatus_Ok,
 		ForwardId: fid,
 		StreamId:  uint64(ctrl.ID()),
+	}
+}
+
+// forwardRouteRefusal answers a registration whose route this client and the
+// task's runner cannot take, with the routes that are left.
+func (h *TaskHandler) forwardRouteRefusal(conn ConnHandle, p gate.Permit[gate.Condition], task TaskEntry, req *protocol.RegisterPortForwardRequest) (protocol.RegisterPortForwardResponse, bool) {
+	runner, ok := runnerOf(h, p, task)
+	if !ok || runner.Conn == nil {
+		return protocol.RegisterPortForwardResponse{}, false // answered runner_offline where a runner is needed
+	}
+	refuse := func(why string, routes protocol.DataRoutes) (protocol.RegisterPortForwardResponse, bool) {
+		slog.Info("port_forward: route refused", "task_id", hex.EncodeToString(req.TaskId.Id[:]),
+			"route", req.Route.String(), "protocol", req.Protocol.String(), "why", why)
+		resp := protocol.RegisterPortForwardResponse{Status: protocol.OpenPortForwardStatus_RouteUnavailable, Routes: routes}
+		resp.SetDetail([]byte(why))
+		return resp, true
+	}
+	if req.Protocol == protocol.ForwardProtocol_Ip {
+		// A link goes only through the server, so no other route is offered.
+		var routes protocol.DataRoutes
+		routes.SetBySetting(runner.DataRoutes.Refuses(req.Route))
+		switch {
+		case req.Route != protocol.DataPlaneRoute_Splice:
+			routes.SetSpliceOk(!runner.DataRoutes.RefuseSplice)
+			return refuse("an ip link goes only through the server (splice)", routes)
+		case runner.DataRoutes.RefuseSplice:
+			return refuse("an ip link goes only through the server, and "+errRouteSetting.Error(), routes)
+		}
+		return protocol.RegisterPortForwardResponse{}, false
+	}
+	routes := h.otherRoutes(conn, &runner, req.Route, true)
+	client, rc := conn.ConnectionID(), runner.Conn.ConnectionID()
+	switch {
+	case runner.DataRoutes.Refuses(req.Route):
+		return refuse(errRouteSetting.Error(), routes)
+	case req.Route == protocol.DataPlaneRoute_Splice:
+		return protocol.RegisterPortForwardResponse{}, false
+	case !runner.DataRoutesKnown:
+		return refuse("the runner's build carries port forwards only through the server (splice); update it", routes)
+	case !dataPlaneRoute(client, rc):
+		return refuse("one end has no transport", routes)
+	case req.Route == protocol.DataPlaneRoute_Direct && !dataPlaneDirectOK(client, rc):
+		return refuse("direct needs both ends on udp (client="+client.Transport+" runner="+rc.Transport+")", routes)
+	}
+	return protocol.RegisterPortForwardResponse{}, false
+}
+
+// finishPlaneForward is the part of a forwarded or direct registration after
+// its row is published: ask about the runner end's place, push the runner a
+// grant that holds the whole registration, and tell the client where to open
+// the connection that carries it. The runner brings its end up when that
+// connection arrives, and reports a failure as forward_ended.
+func (h *TaskHandler) finishPlaneForward(p gate.Permit[gate.Condition], pf *portForward, req *protocol.RegisterPortForwardRequest, runner RunnerEntry, agentProfile string) protocol.RegisterPortForwardResponse {
+	fid, ctrl := pf.forwardID, pf.control
+	fail := func(s protocol.OpenPortForwardStatus, detail string) protocol.RegisterPortForwardResponse {
+		h.pforwards().remove(gate.RegisteredBy(p, fid), fid)
+		h.endForwardPlane(pf)
+		sendClosePortForward(runner.Conn, fid) // the grant, if it got there
+		_ = ctrl.CloseBoth()
+		resp := protocol.RegisterPortForwardResponse{Status: s}
+		resp.SetDetail([]byte(detail))
+		return resp
+	}
+	if !pf.host {
+		if why := h.prepareForwardPlace(p, pf, req, runner, agentProfile); why != "" {
+			return fail(protocol.OpenPortForwardStatus_PlaceUnavailable, "runner: "+why)
+		}
+	}
+	body := protocol.RunnerOpenPortForwardRequest{
+		TaskId:     req.TaskId,
+		Direction:  req.Direction,
+		Protocol:   req.Protocol,
+		BindPort:   req.BindPort,
+		RemotePort: req.TargetPort,
+		ForwardId:  fid,
+	}
+	body.SetHost(pf.host)
+	body.SetAgentProfile([]byte(agentProfile))
+	// The runner's own half of the address pair, and not the client's: a -L
+	// dials the target, a -R listens on the bind address.
+	if req.Direction == protocol.PortForwardDirection_Remote {
+		body.SetBindAddr(req.BindAddr)
+		body.RemotePort = 0
+	} else {
+		body.SetRemoteHost(req.TargetHost)
+		body.BindPort = 0
+	}
+	grant := mintGrant(protocol.TaskControlKind_RegisterPortForward, 0, req.TaskId, dataPlaneGrantTTL)
+	grant.SetForward(body)
+	out, err := h.setupRoute(pf.clientCxn, &runner, grant, pf.route)
+	if err != nil {
+		slog.Warn("port_forward: route not set up", "task_id", pf.taskIDHex, "fwd", fid, "err", err)
+		resp := fail(protocol.OpenPortForwardStatus_RouteUnavailable, err.Error())
+		resp.Routes = h.otherRoutes(pf.clientCxn, &runner, pf.route, true)
+		return resp
+	}
+	pf.plane.Store(&forwardPlane{slot: out.Slot})
+	// Torn down meanwhile (killed, the runner or the client gone): the close
+	// that sent may have reached the runner before the grant did, and found no
+	// plane here to remove.
+	if !h.forwardRegistered(gate.RegisteredBy(p, fid), fid) {
+		return fail(protocol.OpenPortForwardStatus_RunnerOffline, "")
+	}
+	pf.owner = gate.RegisteredBy(p, fid)
+	h.emitForwardEvent(protocol.StatusEventKind_ForwardRegistered, pf)
+	go h.watchRemoteForwardControl(pf)
+	return protocol.RegisterPortForwardResponse{
+		Status:    protocol.OpenPortForwardStatus_Ok,
+		ForwardId: fid,
+		StreamId:  uint64(ctrl.ID()),
+		GrantId:   out.GrantID,
+		SlotId:    out.Slot,
+		Mtu:       out.MTU,
+		RunnerCid: out.DialAt,
 	}
 }
 
@@ -467,7 +599,7 @@ func (h *TaskHandler) handleRemoteForwardConn(runnerConn ConnHandle, report gate
 		return // registration gone; the runner stream will EOF and clean up
 	}
 	// Only the forward the runner's report was checked against (I9, B2).
-	if !report.CoversForward(forwardFacts(pf)) {
+	if !report.CoversForward(forwardFacts(pf)) || !pf.readHere() {
 		return
 	}
 	runnerStream := peer.WaitForBidirectionalStream(context.Background(), runnerConn, trsf.StreamID(msg.StreamId))

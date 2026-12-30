@@ -180,5 +180,6 @@ func (s *Session) releaseForwardState() {
 		s.udpForwards.closeAll()
 	}
 	s.ipLinkRegistry().closeAll()
+	s.ensureGrants().endForwards(nil)
 	s.forwardHelperRegistry().closeAll()
 }

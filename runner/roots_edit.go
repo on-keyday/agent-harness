@@ -17,7 +17,7 @@ import (
 // (docs/superpowers/specs/2026-12-24-runner-roots-remote-edit-design.md §4).
 
 // applyRootsEdit is c after e, and the root e concerns as it is then (as it
-// was, for a removal; zero for max_tasks). An error is why the edit is
+// was, for a removal; zero for max_tasks and the data routes). An error is why the edit is
 // refused. It reads the machine (is path a directory, a usable git
 // repository) and writes nothing.
 func applyRootsEdit(c RootsConfig, e protocol.RootsEdit) (RootsConfig, Root, error) {
@@ -26,6 +26,10 @@ func applyRootsEdit(c RootsConfig, e protocol.RootsEdit) (RootsConfig, Root, err
 			return c, Root{}, fmt.Errorf("max_tasks %d, want 1..%d", e.MaxTasks, maxMaxTasks)
 		}
 		c.MaxTasks = int(e.MaxTasks)
+		return c, Root{}, nil
+	}
+	if e.Op == protocol.RootsEditOp_SetDataRoutes {
+		c.DataRoutes = e.DataRoutes()
 		return c, Root{}, nil
 	}
 	typed := string(e.Path)
@@ -170,7 +174,8 @@ func (w *RootsWatcher) Edit(e protocol.RootsEdit, by string) protocol.RootsEditR
 	old, _ := LookupRoot(cur.Roots, root.Path)
 	w.Logger.Warn("roots file edited", "path", w.Path, "op", e.Op.String(), "by", by, "root", root.Path,
 		"worktree", root.Worktree, "inject", root.Inject, "worktree_before", old.Worktree, "inject_before", old.Inject,
-		"max_tasks", next.MaxTasks, "max_tasks_before", cur.MaxTasks)
+		"max_tasks", next.MaxTasks, "max_tasks_before", cur.MaxTasks,
+		"file_and_forward_routes", next.DataRoutes.String(), "file_and_forward_routes_before", cur.DataRoutes.String())
 	w.apply(next)
 
 	var res protocol.RootsEditResult

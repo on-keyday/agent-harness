@@ -24,9 +24,11 @@ const grantSweepInterval = time.Minute
 // or by a code path that never authorizes a data plane does not have to know
 // about it.
 func (s *Session) ensureGrants() *grantStore {
-	if s.Grants == nil {
-		s.Grants = newGrantStore()
-	}
+	s.grantsOnce.Do(func() {
+		if s.Grants == nil {
+			s.Grants = newGrantStore()
+		}
+	})
 	return s.Grants
 }
 
@@ -83,8 +85,14 @@ func handleAuthorizeDataPlane(
 		respond(protocol.AuthorizeDataPlaneStatus_SlotCollision)
 		return
 	}
+	// A punch target is what asks for direct: the client is told this runner's
+	// address only once this answers ok.
+	if req.PunchTarget.TransportLen != 0 && sess.dataRoutes().RefuseDirect {
+		respond(protocol.AuthorizeDataPlaneStatus_RouteRefused)
+		return
+	}
 	sess.startGrantSweeper(ctx, logger)
-	if st := sess.ensureGrants().Insert(req.Grant, req.SlotId, req.Mtu); st != protocol.AuthorizeDataPlaneStatus_Ok {
+	if st := sess.ensureGrants().insert(req.Grant, req.SlotId, req.Mtu, req.PunchTarget.TransportLen != 0); st != protocol.AuthorizeDataPlaneStatus_Ok {
 		respond(st)
 		return
 	}

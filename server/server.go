@@ -489,6 +489,7 @@ func New(cfg Config) *Server {
 	s.taskHandler.DropConnsForPrincipal = s.dropConnsForPrincipal
 	s.taskHandler.DropStaleCredentialConns = s.dropStaleCredentialConns
 	s.taskHandler.RevokeDataPlaneForTask = s.revokeDataPlaneForTask
+	s.taskHandler.EndForwardPlane = s.endForwardPlane
 	// Wire ConnListFn so the list_conns RPC handler can call s.ConnList.
 	s.taskHandler.ConnListFn = s.ConnList
 	s.taskHandler.TrsfStateFn = s.trsfConnStates

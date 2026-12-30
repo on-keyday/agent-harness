@@ -728,12 +728,12 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		if e := rc.Error(); rc.ErrorPresent() && e != nil {
 			errText = string(*e)
 		}
-		entry, ok := h.Registry.UpdateConfig(runnerID, roots, rc.RootModes, rc.SkillsInjected(), rc.RemoteEdit(), int(rc.MaxTasks), errText)
+		entry, ok := h.Registry.UpdateConfig(runnerID, roots, rc.RootModes, rc.SkillsInjected(), rc.RemoteEdit(), rc.DataRoutes(), rc.DataRoutesKnown(), int(rc.MaxTasks), errText)
 		if !ok {
 			return
 		}
 		slog.Info("RunnerHandler: runner reread its roots file", "runnerID", runnerID,
-			"roots", len(roots), "max_tasks", entry.MaxTasks, "error", errText)
+			"roots", len(roots), "max_tasks", entry.MaxTasks, "file_and_forward_routes", entry.DataRoutes.String(), "error", errText)
 		if h.OnRunnerUpdated != nil {
 			h.OnRunnerUpdated(entry)
 		}

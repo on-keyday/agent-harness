@@ -36,6 +36,9 @@ func (h *TaskHandler) handleOpenForwardTap(conn ConnHandle, req *protocol.OpenFo
 	if !ok {
 		return errResp(protocol.OpenForwardTapStatus_NoSuchForward)
 	}
+	if !pf.readHere() {
+		return errResp(protocol.OpenForwardTapStatus_NotReadHere)
+	}
 	if conn == nil {
 		slog.Error("forward tap: nil client conn (programmer error)")
 		return errResp(protocol.OpenForwardTapStatus_InternalError)

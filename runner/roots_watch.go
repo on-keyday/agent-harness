@@ -92,7 +92,8 @@ func (w *RootsWatcher) apply(c RootsConfig) {
 		removed = append(removed, p)
 	}
 	w.Logger.Info("roots file read", "path", w.Path, "roots", len(after.Roots),
-		"added", len(added), "removed", removed, "max_tasks", after.MaxTasks, "max_tasks_before", before.MaxTasks)
+		"added", len(added), "removed", removed, "max_tasks", after.MaxTasks, "max_tasks_before", before.MaxTasks,
+		"file_and_forward_routes", after.DataRoutes.String(), "file_and_forward_routes_before", before.DataRoutes.String())
 	for _, problem := range WorktreeRootProblems(added) {
 		w.Logger.Warn("worktree root unusable until fixed", "problem", problem)
 	}
@@ -154,6 +155,7 @@ func RunnerConfigOf(c RootsConfig, errText string) protocol.RunnerConfig {
 	rc.SetRootModes(modes)
 	rc.SetSkillsInjected(skillsInjected(c.Roots))
 	rc.SetRemoteEdit(c.RemoteEdit)
+	rc.SetDataRoutes(c.DataRoutes)
 	if errText != "" {
 		rc.SetErrorPresent(true)
 		rc.SetError([]byte(errText))

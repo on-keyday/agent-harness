@@ -118,6 +118,9 @@ func (t sessionTelemetry) ForwardDrops(forwardID uint64) (protocol.ForwardDropsB
 			return body, true
 		}
 	}
+	if body, ok := t.s.planeForwards.dropsFor(forwardID); ok {
+		return body, true
+	}
 	return t.s.ipLinkRegistry().dropsFor(forwardID)
 }
 

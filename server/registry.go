@@ -119,6 +119,12 @@ type RunnerEntry struct {
 	// to be changed that way (RunnerConfig.remote_edit).
 	EditRoots  bool
 	RemoteEdit bool
+	// DataRoutes: its file_and_forward_routes setting, as it last sent it
+	// (RunnerConfig). DataRoutesKnown: it has one, and takes a port forward's
+	// grant. The runner is what refuses; this copy answers sooner and names
+	// the routes that are left.
+	DataRoutes      protocol.DataRoutePolicy
+	DataRoutesKnown bool
 	// Maintenance: the entries it last sent in maintenance_targets; nil =
 	// none sent (maintTargets then reads UpdateTargets). Replaced whole.
 	Maintenance []MaintTarget
@@ -745,9 +751,9 @@ func (r *Registry) bindTask(id objproto.ConnectionID, taskID string, capped bool
 
 // UpdateConfig puts a runner's reread roots-file configuration in place of
 // what its hello registered (roots-reload spec §5.4): roots, their modes, the
-// runner-wide skills flag, max_tasks (at least 1) and the reread's error.
+// runner-wide skills flag, the data routes, max_tasks (at least 1) and the reread's error.
 // Nothing else changes. Reports the entry after, and whether id is known.
-func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes []protocol.TaskWorkMode, skills, remoteEdit bool, maxTasks int, rootsErr string) (RunnerEntry, bool) {
+func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes []protocol.TaskWorkMode, skills, remoteEdit bool, routes protocol.DataRoutePolicy, routesKnown bool, maxTasks int, rootsErr string) (RunnerEntry, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	e, ok := r.runners[id]
@@ -761,6 +767,7 @@ func (r *Registry) UpdateConfig(id objproto.ConnectionID, roots []string, modes 
 	e.RootModes = append([]protocol.TaskWorkMode{}, modes...)
 	e.SkillsInjected = skills
 	e.RemoteEdit = remoteEdit
+	e.DataRoutes, e.DataRoutesKnown = routes, routesKnown
 	e.MaxTasks = maxTasks
 	e.RootsFileError = rootsErr
 	return e.snapshot(), true
