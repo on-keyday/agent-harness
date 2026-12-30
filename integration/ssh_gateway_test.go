@@ -515,7 +515,7 @@ func openThenDetachSession(t *testing.T, c *cli.Client, repo string) string {
 	t.Helper()
 	sel := protocol.RunnerSelector{Kind: protocol.RunnerSelectorKind_Any}
 	stream, taskID, err := c.OpenInteractive(context.Background(), repo, cli.SessionOpts{
-		Selector: sel, InitialRows: 24, InitialCols: 80,
+		Selector: sel, RunOpts: cli.RunOpts{SizeSet: true, Rows: 24, Cols: 80},
 	})
 	if err != nil {
 		t.Fatalf("OpenInteractive: %v", err)

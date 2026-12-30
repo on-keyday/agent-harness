@@ -93,8 +93,10 @@ func TestScopeRoundTripAndLiveSetCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskID, err := openOneshotWith(ctx, c, repo, "scoped", cli.SessionOpts{
-		Caps:  protocol.Capability_Spawn | protocol.Capability_FileRead,
-		Scope: scope,
+		GrantOpts: cli.GrantOpts{
+			Caps:  new(protocol.Capability_Spawn | protocol.Capability_FileRead),
+			Scope: &scope,
+		},
 	})
 	if err != nil {
 		t.Fatalf("session new --oneshot: %v", err)
@@ -115,8 +117,10 @@ func TestScopeRoundTripAndLiveSetCaps(t *testing.T) {
 	}
 	res, err := cli.SetCapsWith(ctx, c, cli.SetCapsOpts{
 		TaskID: taskID,
-		Caps:   cli.CapsPtr(protocol.Capability_FileRead),
-		Scope:  &global,
+		GrantOpts: cli.GrantOpts{
+			Caps:  cli.CapsPtr(protocol.Capability_FileRead),
+			Scope: &global,
+		},
 	})
 	if err != nil {
 		t.Fatalf("caps set: %v", err)
@@ -170,7 +174,7 @@ func TestScopeGrammarErrorsReachTheClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := openOneshotWith(ctx, c, repo, "second", cli.SessionOpts{Scope: sc})
+	second, err := openOneshotWith(ctx, c, repo, "second", cli.SessionOpts{GrantOpts: cli.GrantOpts{Scope: &sc}})
 	if err != nil {
 		t.Fatalf("session new --oneshot with ids scope: %v", err)
 	}

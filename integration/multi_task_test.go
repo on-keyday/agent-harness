@@ -259,9 +259,9 @@ func TestIntegrationCapacityQueueing(t *testing.T) {
 		AgentProfile: "default",
 		RunModeSet:   true,
 		Background:   true,
-		Conditions: &protocol.BackgroundConditions{
-			DeadlineMs: 120_000,
-			TurnEnd:    protocol.TurnEndSignal_Lifecycle,
+		RunOpts: cli.RunOpts{
+			Deadline: new(120 * time.Second),
+			TurnEnd:  new(protocol.TurnEndSignal_Lifecycle),
 		},
 	}
 	open := func(prompt string) string {
