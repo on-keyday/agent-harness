@@ -15,7 +15,7 @@ sessions included.
 Usage:
   netem-lab.py [--name N] up    [--profile P] [knobs...] [-- <runner flags>]
   netem-lab.py [--name N] env
-  netem-lab.py [--name N] exec  {srv|rtr|cli} -- <cmd...>
+  netem-lab.py [--name N] exec  {srv|rtr|cli|usr} -- <cmd...>
   netem-lab.py [--name N] shape [--profile P] [knobs...]
   netem-lab.py [--name N] path  {1|2} {up|down}
   netem-lab.py [--name N] failover [--leg N] [--timeout S]
@@ -28,6 +28,7 @@ Design: docs/superpowers/specs/2026-08-31-netem-lab-design.md
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import getpass
 import importlib.util
 import ipaddress
@@ -113,7 +114,8 @@ def read_state(name: str) -> dict | None:
 # then the holders. Killing the user-namespace holder does NOT cascade — the
 # other holders are separate processes, and a namespace lives as long as any
 # process remains in it — so every one is named here explicitly.
-_KILL_ORDER = ("RUNNER_PID", "SERVER_PID", "CLI_PID", "SRV_PID", "USERNS_PID")
+_KILL_ORDER = ("RUNNER_PID", "SERVER_PID", "USR_PID", "CLI_PID", "SRV_PID",
+               "USERNS_PID")
 
 
 def cmd_down(name: str) -> int:
@@ -156,6 +158,13 @@ def _add_knob_flags(p: argparse.ArgumentParser) -> None:
                    const=False, default=None)
 
 
+def _add_server_delay(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--server-delay", dest="server_delay", type=float,
+                   default=None, metavar="MS",
+                   help="one-way delay toward the server, in place of --delay "
+                        "on that leg only (see leg_knobs)")
+
+
 _KNOB_KEYS = ("delay_ms", "jitter_ms", "loss_pct", "reorder_pct", "rate",
               "limit", "mtu", "pmtu_blackhole", "conntrack_udp_timeout", "nat")
 
@@ -180,7 +189,25 @@ def knobs_from_args(args) -> shaping.Knobs:
 _DEV = {
     "srv": ("v-srv", "v-rtr-s"),
     "cli": ("v-cli", "v-rtr-c"),
+    # Only with `up --client-host`; endpoints() says whether this lab has it.
+    "usr": ("v-usr", "v-rtr-u"),
 }
+
+
+def endpoints(st: dict) -> tuple[str, ...]:
+    """The namespaces of this lab that hang off the router, one leg each.
+
+    `usr` is a host for harness-cli alone. Without it the client runs in `cli`,
+    beside the runner, or in `srv`, and then `--route direct` and
+    `--route forwarded` cannot be compared: from `cli` a direct dial never
+    leaves the host, and from `srv` both routes cross the same one leg.
+    """
+    return ("srv", "cli", "usr") if st.get("USR_PID") else ("srv", "cli")
+
+
+def client_ns(st: dict) -> str:
+    """Where a measurement runs harness-cli."""
+    return "usr" if st.get("USR_PID") else "cli"
 
 # The optional SECOND server leg (`up --paths 2`), for testing a runner whose
 # --server-cid lists more than one address. Kept out of _DEV because that map is
@@ -204,7 +231,8 @@ def leg_devs(leg: int) -> tuple[str, str]:
         die(f"leg must be 1 or 2, got {leg}")
     return _DEV["srv"] if leg == 1 else _SRV_LEG2
 
-_PID_KEY = {"rtr": "USERNS_PID", "srv": "SRV_PID", "cli": "CLI_PID"}
+_PID_KEY = {"rtr": "USERNS_PID", "srv": "SRV_PID", "cli": "CLI_PID",
+            "usr": "USR_PID"}
 
 
 def _addrs(cidr: str) -> tuple[str, str, int]:
@@ -254,8 +282,11 @@ def ns_run(st: dict, ns: str, argv: list[str], check: bool = True, **kw):
 
 
 def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
-                  tmp: Path, subnet_c: str | None = None) -> dict:
-    """Create the three namespaces, wire them, address them, and route them.
+                  tmp: Path, subnet_c: str | None = None,
+                  subnet_u: str | None = None) -> dict:
+    """Create the namespaces, wire them, address them, and route them.
+
+    subnet_u adds `usr`, a host of its own for harness-cli (see endpoints).
 
     Returns the pid and address fields for the state dict. Every namespace is
     held by a detached process; the holder for `rtr` also owns the user
@@ -270,7 +301,10 @@ def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
     st: dict = {"USERNS_PID": rtr.pid}
     rtr_ns = os.readlink(f"/proc/{rtr.pid}/ns/net")
 
-    for ns in ("srv", "cli"):
+    legs = [("srv", subnet_a), ("cli", subnet_b)]
+    if subnet_u:
+        legs.append(("usr", subnet_u))
+    for ns, _ in legs:
         # `unshare --net` run INSIDE the user namespace, so the new network
         # namespace is OWNED by it. One created outside would belong to the
         # host's user namespace and be unreachable without real root.
@@ -281,7 +315,7 @@ def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
         nsutil.wait_for_namespace(holder.pid, rtr_ns)
         st[_PID_KEY[ns]] = holder.pid
 
-    for ns, cidr in (("srv", subnet_a), ("cli", subnet_b)):
+    for ns, cidr in legs:
         end_dev, rtr_dev = _DEV[ns]
         rtr_ip, end_ip, plen = _addrs(cidr)
 
@@ -375,7 +409,22 @@ def apply_middlebox(st: dict, knobs: shaping.Knobs) -> None:
                                f"{knobs.conntrack_udp_timeout}"])
 
 
-def apply_shaping(st: dict, knobs: shaping.Knobs) -> None:
+def leg_knobs(ns: str, knobs: shaping.Knobs,
+              server_delay: float | None) -> shaping.Knobs:
+    """One leg's shaping: the lab's, with --server-delay on the srv leg.
+
+    A packet is shaped where it leaves the router, so srv's delay is paid by
+    what goes TO the server and by nothing between the other two hosts: that is
+    a distant server with a client and a runner near each other. The round trip
+    to the server is then --delay plus --server-delay.
+    """
+    if ns != "srv" or server_delay is None:
+        return knobs
+    return dataclasses.replace(knobs, delay_ms=server_delay)
+
+
+def apply_shaping(st: dict, knobs: shaping.Knobs,
+                  server_delay: float | None = None) -> None:
     """(Re-)apply the middlebox behaviour, the qdiscs and the NAT.
 
     Shaping goes on the ROUTER side of each veth, in the egress direction. A
@@ -387,9 +436,9 @@ def apply_shaping(st: dict, knobs: shaping.Knobs) -> None:
     for `shape` on a live lab.
     """
     apply_middlebox(st, knobs)
-    for ns in ("srv", "cli"):
+    for ns in endpoints(st):
         _, rtr_dev = _DEV[ns]
-        for cmd in shaping.qdisc_commands(rtr_dev, knobs):
+        for cmd in shaping.qdisc_commands(rtr_dev, leg_knobs(ns, knobs, server_delay)):
             ns_run(st, "rtr", cmd)
 
     # NAT is rebuilt from scratch each time rather than appended to, so
@@ -530,9 +579,9 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
     ]
     # No profile at all beats one that registers and then fails per task; an
     # absent `bash` agent is rejected at session open with a name you can act on.
-    bash = dh.bash_bin()
+    bash = dh.agent_presets.bash_bin()
     if bash:
-        runner_args += ["--agent-profiles", dh.agent_profiles_json(["bash"])]
+        runner_args += ["--agent-profiles", dh.agent_presets.agent_profiles_json(["bash"])]
     if args.agent == "claude":
         runner_args += [
             "--agent-bin", "claude",
@@ -618,25 +667,31 @@ def cmd_env(name: str) -> int:
     return 0
 
 
-def calibrate(st: dict, knobs: shaping.Knobs) -> None:
-    """Ping the server address from the client namespace and print measured
-    against configured RTT.
+def calibrate(st: dict, knobs: shaping.Knobs,
+              server_delay: float | None = None) -> None:
+    """Ping across every pair of hosts and print measured against configured
+    RTT: the runner to the server and, with `--client-host`, the client to both.
 
     A lab whose measured RTT does not match its profile is not a lab, and the
     cheapest moment to find that out is before any measurement is taken.
     """
-    proc = ns_run(st, "cli",
-                  ["ping", "-c", "3", "-q", "-W", "5", st["SRV_IP"]],
-                  check=False)
-    line = next((l for l in proc.stdout.splitlines()
-                 if "rtt" in l or "round-trip" in l), "")
-    if proc.returncode != 0 or not line:
-        die("calibration ping failed; the lab is wired but not carrying "
-            f"traffic:\n{proc.stdout}{proc.stderr}")
-    want = knobs.delay_ms * 2
-    print(f"netem-lab: configured RTT {want:g}ms "
-          f"(2 x {knobs.delay_ms:g}ms one-way)")
-    print(f"netem-lab: measured   {line.strip()}")
+    pairs = [("cli", "srv")]
+    if "usr" in endpoints(st):
+        pairs += [("usr", "srv"), ("usr", "cli")]
+    for frm, to in pairs:
+        proc = ns_run(st, frm,
+                      ["ping", "-c", "3", "-q", "-W", "5", st[f"{to.upper()}_IP"]],
+                      check=False)
+        line = next((l for l in proc.stdout.splitlines()
+                     if "rtt" in l or "round-trip" in l), "")
+        if proc.returncode != 0 or not line:
+            die(f"calibration ping {frm} -> {to} failed; the lab is wired but "
+                f"not carrying traffic:\n{proc.stdout}{proc.stderr}")
+        there = leg_knobs(to, knobs, server_delay).delay_ms
+        back = leg_knobs(frm, knobs, server_delay).delay_ms
+        print(f"netem-lab: {frm} -> {to}  configured RTT {there + back:g}ms "
+              f"({there:g}ms out, {back:g}ms back)")
+        print(f"netem-lab: {frm} -> {to}  measured   {line.strip()}")
 
 
 def cmd_up(args, extra: list[str]) -> int:
@@ -650,16 +705,21 @@ def cmd_up(args, extra: list[str]) -> int:
     knobs = knobs_from_args(args)
     tmp = Path(tempfile.mkdtemp(prefix="harness-netem.", dir=str(dh.tmp_root())))
     st = build_network(knobs, args.subnet_a, args.subnet_b, tmp,
-                       args.subnet_c if args.paths == 2 else None)
+                       args.subnet_c if args.paths == 2 else None,
+                       args.subnet_u if args.client_host else None)
     st["TMP"] = str(tmp)
     st["PROFILE"] = args.profile or ""
-    apply_shaping(st, knobs)
+    if args.client_host and knobs.nat:
+        print("netem-lab: WARNING: with the NAT on, the server sees the runner at "
+              "the router's address, which is where `--route direct` then dials: "
+              "it cannot connect. Add --no-nat to measure it.", file=sys.stderr)
+    apply_shaping(st, knobs, args.server_delay)
     # Written BEFORE anything that can fail from here on: the state file is the
     # only record of what to kill, and losing it strands three namespace
     # holders with nothing naming them.
     write_state(args.name, st)
 
-    calibrate(st, knobs)
+    calibrate(st, knobs, args.server_delay)
     start_harness(st, args, extra)
     write_state(args.name, st)
     print(f"netem-lab: up  name={args.name}  "
@@ -689,7 +749,7 @@ def cmd_show(name: str) -> int:
     st = read_state(name)
     if st is None:
         die(f"no instance named {name!r}; run 'up' first")
-    for ns in ("srv", "cli"):
+    for ns in endpoints(st):
         _, rtr_dev = _DEV[ns]
         print(f"--- rtr:{rtr_dev} (egress toward {ns}) ---")
         # -s carries sent / dropped / overlimits / backlog, which is what
@@ -703,7 +763,7 @@ def cmd_show(name: str) -> int:
     print(ns_run(st, "rtr",
                  ["iptables", "-t", "nat", "-S", "POSTROUTING"]).stdout.strip())
     print("--- addresses ---")
-    for ns in ("srv", "cli"):
+    for ns in endpoints(st):
         print(f"{ns}: {st[f'{ns.upper()}_IP']} via {st[f'{ns.upper()}_RTR_IP']}")
     if st.get("SRV_IP2"):
         print(f"srv leg 2: {st['SRV_IP2']} via {st['SRV_RTR_IP2']} (unshaped)")
@@ -771,7 +831,10 @@ def cmd_bench(args) -> int:
     size = payload.stat().st_size
     cli_bin = str(dh.daemon.bin_path("harness-cli"))
 
-    task = ns_run(st, "cli", [cli_bin, "--server-cid", st["CID"], "session",
+    routes = args.routes.split(",")
+    cns = client_ns(st)
+
+    task = ns_run(st, cns, [cli_bin, "--server-cid", st["CID"], "session",
                               "new", "-d", "--oneshot", "--agent", "bash",
                               "--repo", st["REPO"],
                               "--prompt", "sleep 3600"]).stdout
@@ -788,33 +851,44 @@ def cmd_bench(args) -> int:
         prefix = ["taskset", "-c", str(cpus[2])]
 
     print(f"netem-lab: bench  name={args.name}  profile={st.get('PROFILE') or '(knobs)'}  "
-          f"size={args.size_mb}MB  runs={args.runs}(+1 warm-up)")
+          f"client={cns}  size={args.size_mb}MB  runs={args.runs}(+1 warm-up)")
     print(f"netem-lab: {pin_note}")
 
-    rates: list[float] = []
+    # Interleaved: every round runs each route once, so a load that comes and
+    # goes on this host falls on all of them alike.
+    rates: dict[str, list[float]] = {r: [] for r in routes}
+    failed = {r: 0 for r in routes}
     for i in range(args.runs + 1):
-        start = time.monotonic()
-        proc = ns_run(st, "cli", [*prefix, cli_bin, "--server-cid", st["CID"],
-                                  "file", "push", "-f", task_id,
-                                  str(payload), f"bench{i}"], check=False)
-        elapsed = time.monotonic() - start
-        if proc.returncode != 0:
-            ns_run(st, "cli", [cli_bin, "--server-cid", st["CID"],
-                               "cancel", task_id], check=False)
-            die(f"run {i} failed: {(proc.stderr or proc.stdout).strip()[:400]}")
-        rate = size / elapsed / 1e6
-        if i == 0:
-            # Discarded: the first push pays page-cache misses on the payload
-            # and whatever the connection does on its first bulk transfer.
-            print(f"  warm-up  {rate:6.2f} MB/s  (discarded)")
-        else:
-            rates.append(rate)
-            print(f"  run {i:<4} {rate:6.2f} MB/s")
+        for route in routes:
+            start = time.monotonic()
+            proc = ns_run(st, cns, [*prefix, cli_bin, "--server-cid", st["CID"],
+                                    "file", "push", "-f", "--route", route,
+                                    task_id, str(payload), f"bench{i}"],
+                          check=False)
+            elapsed = time.monotonic() - start
+            if proc.returncode != 0:
+                # Counted, not fatal: a route that is sometimes not there is
+                # part of what comparing routes has to report.
+                failed[route] += 1
+                print(f"  run {i:<4} {route:<10} FAILED after {elapsed:.1f}s: "
+                      f"{(proc.stderr or proc.stdout).strip()[:300]}")
+                continue
+            rate = size / elapsed / 1e6
+            if i == 0:
+                # Discarded: the first push pays page-cache misses on the
+                # payload and whatever the connection does on its first bulk
+                # transfer.
+                print(f"  warm-up  {route:<10} {rate:6.2f} MB/s  (discarded)")
+            else:
+                rates[route].append(rate)
+                print(f"  run {i:<4} {route:<10} {rate:6.2f} MB/s")
 
-    ns_run(st, "cli", [cli_bin, "--server-cid", st["CID"], "cancel", task_id],
+    ns_run(st, cns, [cli_bin, "--server-cid", st["CID"], "cancel", task_id],
            check=False)
-    print(_bench_summary(rates))
-    return 0
+    for route in routes:
+        print(f"  === {route}  failed={failed[route]}")
+        print(_bench_summary(rates[route]))
+    return 1 if any(failed.values()) else 0
 
 
 def _bench_summary(rates: list[float]) -> str:
@@ -861,7 +935,7 @@ def cmd_shape(args) -> int:
     if st is None:
         die(f"no instance named {args.name!r}; run 'up' first")
     knobs = knobs_from_args(args)
-    apply_shaping(st, knobs)
+    apply_shaping(st, knobs, args.server_delay)
     st["PROFILE"] = args.profile or ""
     write_state(args.name, st)
     print(f"netem-lab: reshaped  delay={knobs.delay_ms:g}ms one-way  "
@@ -994,6 +1068,11 @@ def main(argv: list[str]) -> int:
 
     up = sub.add_parser("up")
     _add_knob_flags(up)
+    _add_server_delay(up)
+    up.add_argument("--client-host", dest="client_host", action="store_true",
+                    help="a third host, `usr`, for harness-cli alone: what "
+                         "comparing --route direct with the others needs")
+    up.add_argument("--subnet-u", dest="subnet_u", default="10.93.0.0/24")
     up.add_argument("--agent", default="fake", choices=("claude", "fake"))
     up.add_argument("--model", default="claude-haiku-4-5-20251001")
     up.add_argument("--transport", default="udp", choices=("udp", "ws"))
@@ -1018,12 +1097,16 @@ def main(argv: list[str]) -> int:
 
     sub.add_parser("env")
     ex = sub.add_parser("exec")
-    ex.add_argument("ns", choices=("srv", "rtr", "cli"))
+    ex.add_argument("ns", choices=("srv", "rtr", "cli", "usr"))
     sh = sub.add_parser("shape")
     _add_knob_flags(sh)
+    _add_server_delay(sh)
     bench = sub.add_parser("bench")
     bench.add_argument("--runs", type=int, default=6)
     bench.add_argument("--size-mb", dest="size_mb", type=int, default=100)
+    bench.add_argument("--routes", default="splice",
+                       help="comma-separated `file push --route` words, run in "
+                            "turn within each round")
     bench.add_argument("--no-pin", dest="pin", action="store_false", default=True)
     pa = sub.add_parser("path")
     pa.add_argument("leg", type=int, choices=(1, 2))

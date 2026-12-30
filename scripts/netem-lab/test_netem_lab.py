@@ -296,7 +296,7 @@ class TestStartHarnessLeavesAKillableRecord(unittest.TestCase):
             unittest.mock.patch.object(netem_lab.dh, "build"),
             unittest.mock.patch.object(netem_lab.dh, "pick_port", return_value=9000),
             unittest.mock.patch.object(netem_lab.dh, "seed_runner_key"),
-            unittest.mock.patch.object(netem_lab.dh, "bash_bin", return_value=None),
+            unittest.mock.patch.object(netem_lab.dh.agent_presets, "bash_bin", return_value=None),
             unittest.mock.patch.object(netem_lab.dh, "kill_pid"),
             unittest.mock.patch.object(netem_lab.dh.daemon, "bin_path", return_value="bin"),
             unittest.mock.patch.object(netem_lab.subprocess, "run"),
@@ -387,6 +387,35 @@ class TwoPathLeg(unittest.TestCase):
         c = netem_lab._addrs("10.92.0.0/24")
         self.assertNotEqual(a[0], c[0])
         self.assertNotEqual(a[1], c[1])
+
+
+class ClientHost(unittest.TestCase):
+    """`up --client-host` and `--server-delay`: which legs exist, where the
+    client runs, and which leg carries the server's delay. Each wrong answer
+    still measures something -- another path than the one reported."""
+
+    def test_endpoints_and_the_client_follow_the_state(self):
+        plain = {"SRV_PID": 2, "CLI_PID": 3}
+        self.assertEqual(netem_lab.endpoints(plain), ("srv", "cli"))
+        self.assertEqual(netem_lab.client_ns(plain), "cli")
+        three = {**plain, "USR_PID": 4}
+        self.assertEqual(netem_lab.endpoints(three), ("srv", "cli", "usr"))
+        self.assertEqual(netem_lab.client_ns(three), "usr")
+
+    def test_every_endpoint_has_devices_a_pid_and_a_place_in_the_kill_order(self):
+        for ns in ("srv", "cli", "usr"):
+            for dev in netem_lab._DEV[ns]:
+                self.assertLessEqual(len(dev.encode()), 15, dev)
+            self.assertIn(netem_lab._PID_KEY[ns], netem_lab._KILL_ORDER)
+
+    def test_server_delay_is_on_the_server_leg_only(self):
+        k = shaping.resolve_knobs(None, delay_ms=1, loss_pct=2)
+        self.assertEqual(netem_lab.leg_knobs("srv", k, 24).delay_ms, 24)
+        self.assertEqual(netem_lab.leg_knobs("srv", k, 24).loss_pct, 2)
+        self.assertEqual(netem_lab.leg_knobs("srv", k, 0).delay_ms, 0)
+        self.assertEqual(netem_lab.leg_knobs("srv", k, None), k)
+        for ns in ("cli", "usr"):
+            self.assertEqual(netem_lab.leg_knobs(ns, k, 24), k)
 
 
 class RunnerRowParse(unittest.TestCase):
