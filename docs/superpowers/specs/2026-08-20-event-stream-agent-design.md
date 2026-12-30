@@ -245,6 +245,26 @@ directory", and each task owns its worktree, so per-task cwd makes it
 unambiguous without bookkeeping. `--resume <id>` is the exact form if a
 worktree ever holds more than one conversation.
 
+**Correction, 2026-12-30: that does not hold when a one-shot is resumed as an
+interactive session.** Measured with claude 2.1.358 on a throwaway harness, one
+task per row, each asked which word it had been told to remember:
+
+| previous runs of the task | resumed as | result |
+|---|---|---|
+| one-shot | one-shot, `--continue` | works, same session id |
+| interactive | one-shot, `--continue` | works, same session id |
+| one-shot | interactive, `--continue` | **fails**: `No conversation found to continue`, the task ends `Failed` |
+| one-shot | interactive, `--resume <id>` | works, same session id |
+| the row above, then stopped | interactive, `--continue` | **still fails** |
+| interactive, then a fresh one-shot | interactive, `--continue` | **opens the older interactive conversation**, with nothing said about the one-shot's |
+
+So an interactive `--continue` passes over a conversation that a one-shot
+started, even after an interactive run has added to it. The TUI's `r` on a
+finished one-shot is the third row. The id `--resume` needs is in the
+one-shot's own output (`session_id` on its `init` line). Not measured: an
+event-stream conversation resumed as an interactive session, and agents other
+than claude.
+
 The channel is undocumented and version-coupled. `system/init.capabilities`
 advertises `interrupt_receipt_v1`, `interrupt_cancel_queued_v1` and
 `msg_lifecycle_v1` — **not** `can_use_tool` — so feature detection must be
