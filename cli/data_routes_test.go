@@ -82,6 +82,24 @@ func TestRouteRefusedText(t *testing.T) {
 	}
 }
 
+// What direct needs is said only where it may be the reason, not when the
+// runner's owner refused it or it can be taken.
+func TestFileRefusalSaysWhatDirectNeeds(t *testing.T) {
+	for _, c := range []struct{ setting, direct, want bool }{{false, false, true}, {true, false, false}, {false, true, false}} {
+		var d protocol.DataRoutes
+		d.SetBySetting(c.setting)
+		d.SetSpliceOk(true)
+		d.SetDirectOk(c.direct)
+		for _, err := range []error{
+			openFileTransferStatusError(protocol.OpenFileTransferStatus_RouteUnavailable, d),
+			listFilesStatusError(protocol.ListFilesStatus_RouteUnavailable, d)} {
+			if got := strings.Contains(err.Error(), "both ends on udp"); got != c.want {
+				t.Errorf("%+v: %v", c, err)
+			}
+		}
+	}
+}
+
 func TestRunnerDataRoutesShown(t *testing.T) {
 	var old protocol.RunnerInfo
 	if RunnerDataRoutesStr(old) != "unsupported" || !strings.Contains(RunnerDataRoutesHelp(old), "from before the setting") {

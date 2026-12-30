@@ -35,8 +35,10 @@ runner"; a forward that nobody may hold any longer goes on carrying.
 | `no-direct` | `direct` | no client is given this runner's address to dial |
 | `no-splice` | `splice` | the server cannot read these bytes; `forwarded` and `direct` go |
 
-The name says its scope, and every surface that shows the value adds
-`DataRoutesOutOfScope`: terminals, exec and git still pass through the server.
+The name says its scope. Wherever the value is chosen or shown in detail (the
+verb's answer, the TUI's dialog and runner detail, the WebUI's dialog and card),
+`DataRoutesOutOfScope` stands beside it: terminals, exec and git still pass
+through the server. `ls` has the name and the value alone.
 
 It is a roots-file key because that file is already the runner owner's statement
 of what a remote server may make the host do, is reread while the runner runs,

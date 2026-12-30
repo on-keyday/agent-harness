@@ -244,10 +244,20 @@ func openFileTransferStatusError(s protocol.OpenFileTransferStatus, routes proto
 		// Naming the route is the point of refusing instead of substituting:
 		// the caller has to know WHICH path was declined to decide what to
 		// retry on. The server says which routes are left.
-		return errors.New("file: " + routeRefusedText(routes) + " (direct needs both ends on udp)")
+		return errors.New("file: " + fileRouteRefusedText(routes))
 	default:
 		return fmt.Errorf("file: server error (status=%d)", s)
 	}
+}
+
+// fileRouteRefusedText adds what direct needs, where that can be why it is not
+// among the routes that are left.
+func fileRouteRefusedText(d protocol.DataRoutes) string {
+	s := routeRefusedText(d)
+	if !d.BySetting() && !d.DirectOk() {
+		s += " (direct needs both ends on udp)"
+	}
+	return s
 }
 
 func listFilesStatusError(s protocol.ListFilesStatus, routes protocol.DataRoutes) error {
@@ -267,7 +277,7 @@ func listFilesStatusError(s protocol.ListFilesStatus, routes protocol.DataRoutes
 	case protocol.ListFilesStatus_NotADirectory:
 		return errors.New("file ls: not a directory")
 	case protocol.ListFilesStatus_RouteUnavailable:
-		return errors.New("file ls: " + routeRefusedText(routes) + " (direct needs both ends on udp)")
+		return errors.New("file ls: " + fileRouteRefusedText(routes))
 	default:
 		return fmt.Errorf("file ls: server error (status=%d)", s)
 	}
