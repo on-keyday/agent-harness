@@ -100,8 +100,13 @@ no restart ([Runner roots](docs/operations.md#runner-roots)):
 {"max_tasks": 4, "roots": [{"path": "/abs/path/to/repo"}]}
 ```
 
+Then open an agent session inside the harness and work from there. `--caps` lets
+it start and drive workers of its own; without the flag it gets no capabilities
+([Capabilities](docs/capabilities.md)). The WebUI, at the address `up` printed,
+and `bin/harness-tui` open sessions too:
+
 ```bash
-bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "..."
+bin/harness-cli session new --repo /abs/path/to/repo --caps spawn,resume,exec_cowrite,notify
 ```
 
 Leave both running between tasks. To start them at boot or login, see
@@ -109,10 +114,12 @@ Leave both running between tasks. To start them at boot or login, see
 
 ### Just trying it out
 
-The same steps with a test prompt. When you have seen enough, stop both (the
-data is kept, so a later `up` carries on from there):
+The same setup, with one test task instead of a session. When you have seen
+enough, stop both (the data is kept, so a later `up` carries on from there):
 
 ```bash
+bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "test task"
+bin/harness-cli ls                        # until the task has finished
 scripts/local-harness.py down
 ```
 
