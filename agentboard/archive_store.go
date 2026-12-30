@@ -92,10 +92,8 @@ func recordLine(rec storeRecord) []byte {
 func (s *FileStore) ArchiveLog(topic string, by protocol.TaskID, at time.Time) (ArchiveInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if l, ok := s.logs[topic]; ok {
-		if err := l.w.Flush(); err != nil {
-			return ArchiveInfo{}, err
-		}
+	if err := s.flushLocked(topic); err != nil {
+		return ArchiveInfo{}, err
 	}
 	src := s.logFile(topic)
 	meta, err := scanMeta(src, topic)

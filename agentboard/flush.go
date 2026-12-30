@@ -2,6 +2,7 @@ package agentboard
 
 import (
 	"errors"
+	"slices"
 	"sort"
 )
 
@@ -42,7 +43,11 @@ func (b *Board) Flush(topic string) (through uint64, dropped int, err error) {
 		// on the next restart.
 		return floor, 0, nil
 	}
-	// The log first: the ring is emptied only once what it held is on disk.
+	// The log first: the ring is emptied only once what it held is on disk. A
+	// write that failed earlier may have left the ring the only copy.
+	if err := store.WriteMissing(topic, t.snapshotAll()); err != nil {
+		return 0, 0, err
+	}
 	if err := store.FlushRing(topic, through); err != nil {
 		return 0, 0, err
 	}
@@ -77,6 +82,10 @@ func (b *Board) refillFromLog(name string, t *topic, store Store) error {
 		return err
 	}
 	t.mu.Lock()
+	// The log calls a message live when the write of its withdrawal failed.
+	live = slices.DeleteFunc(live, func(m RetainedMessage) bool {
+		return slices.ContainsFunc(t.retracted, func(w RetainedMessage) bool { return w.Seq == m.Seq })
+	})
 	t.ring = mergeNewest(t.ring, live, t.cap)
 	t.retracted = mergeNewest(t.retracted, withdrawn, t.cap)
 	t.mu.Unlock()

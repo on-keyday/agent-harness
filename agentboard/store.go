@@ -52,6 +52,9 @@ type Store interface {
 	Drop(topic string) error
 	// Truncate empties topic's log and keeps its retention.
 	Truncate(topic string) error
+	// Append may only buffer m. A write that fails loses the records it was
+	// writing, here or in a later call, and no other; the store logs how many.
+	// When the log cannot be opened, m alone is lost and the error says why.
 	Append(topic string, m RetainedMessage) error
 	// Retract records that m — carrying RetractedAt / RetractedBy /
 	// RetractedByTask — was withdrawn. The bytes stay.
@@ -72,6 +75,10 @@ type Store interface {
 	// FlushRing writes and syncs what is buffered for topic, then records
 	// that its ring was emptied through seq, so Load leaves those on disk.
 	FlushRing(topic string, through uint64) error
+	// WriteMissing writes again what of held — the topic's messages in memory,
+	// withdrawn ones included — a failed write kept out of its log. For a
+	// caller about to rely on the log alone.
+	WriteMissing(topic string, held []RetainedMessage) error
 	// Tail is the newest ringN live and withdrawn messages of topic's log,
 	// ascending, ignoring the ring floor.
 	Tail(topic string, ringN int) (live, withdrawn []RetainedMessage, err error)

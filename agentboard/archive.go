@@ -15,6 +15,10 @@ func (b *Board) Archive(topic string, by protocol.TaskID) (ArchiveInfo, error) {
 	if !Retainable(topic) {
 		return ArchiveInfo{}, ErrNotRetainable
 	}
+	// Held to the end: a purge in between would leave t the old topic, and its
+	// ring would be written into the log the purge had emptied.
+	b.retainMu.Lock()
+	defer b.retainMu.Unlock()
 	b.mu.Lock()
 	store := b.store
 	t, ok := b.topics[topic]
@@ -28,9 +32,14 @@ func (b *Board) Archive(topic string, by protocol.TaskID) (ArchiveInfo, error) {
 	case retained:
 		// Publishes append to the ring and the log under t.mu in seq order
 		// (Board.Send); holding it across the copy means every seq up to the
-		// newest in the log is in the log.
+		// newest in the log is in the log. Except what a failed write lost:
+		// that is written again if the ring still holds it, and is missing
+		// from the archive too if not.
 		t.mu.Lock()
 		defer t.mu.Unlock()
+		if err := store.WriteMissing(topic, t.snapshotAllLocked()); err != nil {
+			return ArchiveInfo{}, err
+		}
 		return store.ArchiveLog(topic, by, time.Now())
 	}
 	// One hold of t.mu for both lists: a retract between two snapshots would

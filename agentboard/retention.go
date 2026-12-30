@@ -246,7 +246,17 @@ func (b *Board) Page(topic string, beforeSeq uint64, limit int) ([]RetainedMessa
 		return nil, nil
 	}
 	if retained {
-		return store.Page(topic, beforeSeq, limit)
+		page, err := store.Page(topic, beforeSeq, limit)
+		for i, m := range page {
+			// The log calls a message live when the write of its withdrawal
+			// failed; PageLive must not hand it out.
+			if m.RetractedAt.IsZero() {
+				if w, ok := t.withdrawnEntry(m.Seq); ok {
+					page[i] = w
+				}
+			}
+		}
+		return page, err
 	}
 	all := append(t.snapshot(), t.snapshotRetracted()...)
 	sort.Slice(all, func(i, j int) bool { return all[i].Seq > all[j].Seq })

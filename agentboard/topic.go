@@ -261,6 +261,10 @@ func (t *topic) snapshotRetracted() []RetainedMessage {
 func (t *topic) snapshotAll() []RetainedMessage {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.snapshotAllLocked()
+}
+
+func (t *topic) snapshotAllLocked() []RetainedMessage {
 	out := make([]RetainedMessage, 0, len(t.ring)+len(t.retracted))
 	out = append(append(out, t.ring...), t.retracted...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
