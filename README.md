@@ -74,37 +74,72 @@ and design notes (no auto-commit, task hold across restart, argv templates).
 
 ## Quick start
 
-`make build` produces all binaries under `bin/`.
+The server and the runner are **long-lived daemons**: start them once, leave them
+up, and send every task to the same pair. Do not start and stop them per task;
+stopping the runner ends every agent on it. (Coding agents asked to set this up:
+follow [`.claude/skills/harness-setup/SKILL.md`](.claude/skills/harness-setup/SKILL.md).)
 
-For a single machine, `scripts/local-harness.py up` builds, starts a loopback
-server and runner as `--as local` slots, enrolls this host's runner key, and
-stores state under `.harness-local/`. The runner's roots and concurrency are
-in `.harness-local/local/roots.json`; edit it and the running runner rereads it
-within seconds ([Runner roots](docs/operations.md#runner-roots)):
+### Everyday use on one machine
+
+`scripts/local-harness.py up` builds, starts a loopback server and runner in the
+background, enrolls this host's runner key, and stores state under
+`.harness-local/`:
 
 ```bash
 scripts/local-harness.py up
-eval "$(scripts/local-harness.py env)"
-bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "test task"
-# Stop both when done:
+eval "$(scripts/local-harness.py env)"    # in each shell that uses harness-cli
+bin/harness-cli ls                        # the server, the runner and its roots
+```
+
+The first `up` writes the runner's **roots file**,
+`.harness-local/local/roots.json`, with this checkout as the only root. List
+your own repositories there; the running runner rereads it within seconds, with
+no restart ([Runner roots](docs/operations.md#runner-roots)):
+
+```json
+{"max_tasks": 4, "roots": [{"path": "/abs/path/to/repo"}]}
+```
+
+```bash
+bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "..."
+```
+
+Leave both running between tasks. To start them at boot or login, see
+[Daemon lifecycle helpers](docs/operations.md#daemon-lifecycle-helpers).
+
+### Just trying it out
+
+The same steps with a test prompt. When you have seen enough, stop both (the
+data is kept, so a later `up` carries on from there):
+
+```bash
 scripts/local-harness.py down
 ```
 
-Or run the components manually in separate terminals:
+### Starting the components by hand
+
+For a server and runners on different machines. `make build` produces all
+binaries under `bin/`. These run in the foreground, each in its own terminal;
+`scripts/server.sh up` and `scripts/runner.sh up` take the same flags and run
+them in the background.
 
 ```bash
-# 1. Start the server (WebUI is served on http://<server-host>:8539/)
+# 1. Start the server (WebUI is served on http://<server-host>:8539/).
+#    :8539 listens on every interface.
 bin/harness-server --listen :8539 --data-dir ./harness-data
 
-# 2. Enroll the runner host's key, then start a runner
-bin/agent-runner --print-pubkey
-bin/harness-cli --server-cid 'ws:HOSTNAME:8539-*' runner enroll <that key> --label HOSTNAME
-bin/agent-runner --server-cid 'ws:HOSTNAME:8539-*' \
-                 --roots /abs/path/to/repo \
-                 --max-tasks 4
-
-# 3. Run a one-shot task (export the operator secret first)
+# 2. Where the operator secret is: enroll the runner host's key
 export HARNESS_OPERATOR_PSK_FILE=./harness-data/operator-psk
+bin/agent-runner --print-pubkey           # on the runner host
+bin/harness-cli --server-cid 'ws:HOSTNAME:8539-*' runner enroll <that key> --label HOSTNAME
+
+# 3. On the runner host: write its roots file once, then start the runner on it
+bin/agent-runner --roots /abs/path/to/repo --max-tasks 4 \
+                 --write-roots-file ~/.config/harness/roots/agent-runner.json
+bin/agent-runner --server-cid 'ws:HOSTNAME:8539-*' \
+                 --roots-file ~/.config/harness/roots/agent-runner.json
+
+# 4. Run a one-shot task (with the operator secret exported as in step 2)
 bin/harness-cli --server-cid 'ws:HOSTNAME:8539-*' \
                 session new -d --oneshot --repo /abs/path/to/repo --prompt "test task"
 ```

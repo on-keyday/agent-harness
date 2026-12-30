@@ -1,4 +1,9 @@
-This task runs inside a harness-managed worktree.
+If `HARNESS_TASK_ID` is unset, you are NOT inside a harness task (a plain clone,
+say), and the rest of this section does not apply. Asked to use or set up the
+harness, follow `.claude/skills/harness-setup/SKILL.md`: the server and runner
+are long-lived daemons, not something to start and stop per task.
+
+If it is set, this task runs inside a harness-managed worktree.
 
 - `harness-cli` is on PATH; `HARNESS_*` env vars are pre-set by the runner.
 - Read the harness-cli skill for agent-to-agent messaging on the agentboard:
