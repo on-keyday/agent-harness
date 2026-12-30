@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,6 +53,7 @@ type recItem struct {
 // disk I/O never runs on the runner pump.
 type sessionRecorder struct {
 	sink     ptyRecordSink
+	taskID   string // for the log
 	ch       chan recItem
 	done     chan struct{}
 	segBytes int64 // bytes enqueued into the current segment (pump side)
@@ -59,28 +61,38 @@ type sessionRecorder struct {
 	close    bool // set before ch closes: Close rather than Detach
 }
 
-func newSessionRecorder(sink ptyRecordSink) *sessionRecorder {
-	r := &sessionRecorder{sink: sink, ch: make(chan recItem, recorderQueue), done: make(chan struct{}), limit: sink.SegmentLimit()}
+func newSessionRecorder(sink ptyRecordSink, taskID string) *sessionRecorder {
+	r := &sessionRecorder{sink: sink, taskID: taskID, ch: make(chan recItem, recorderQueue), done: make(chan struct{}), limit: sink.SegmentLimit()}
 	go r.run()
 	return r
 }
 
 func (r *sessionRecorder) run() {
 	defer close(r.done)
+	// Only the first error is logged: on a failing disk every later entry
+	// fails too, usually with the same error.
+	logged := false
+	check := func(op string, err error) {
+		if err == nil || logged {
+			return
+		}
+		logged = true
+		slog.Warn("record: writing the session's record failed; later errors of this recording are not logged", "task", r.taskID, "op", op, "err", err)
+	}
 	for it := range r.ch {
 		if it.rotate {
-			_ = r.sink.Rotate(it.head)
+			check("rotate", r.sink.Rotate(it.head))
 		} else {
-			_ = r.sink.Append(it.entry)
+			check("append", r.sink.Append(it.entry))
 		}
 		if len(r.ch) == 0 {
-			_ = r.sink.Flush()
+			check("flush", r.sink.Flush())
 		}
 	}
 	if r.close {
-		_ = r.sink.Close(time.Now())
+		check("close", r.sink.Close(time.Now()))
 	} else {
-		_ = r.sink.Detach()
+		check("detach", r.sink.Detach())
 	}
 }
 
@@ -160,7 +172,7 @@ func (m *SessionMux) StartRecording(sink ptyRecordSink, how recordStart) error {
 	if m.recorder != nil {
 		return nil
 	}
-	r := newSessionRecorder(sink)
+	r := newSessionRecorder(sink, m.taskID)
 	now := time.Now().UnixNano()
 	switch how {
 	case recordFromRing:

@@ -346,7 +346,8 @@ func (s *RecordStore) OpenRun(task string, run uint32, now time.Time) (*RunWrite
 	if rr != nil && rr.writer != nil {
 		return nil, fmt.Errorf("record %s#%d is already being written", task, run)
 	}
-	if rr == nil {
+	fresh := rr == nil
+	if fresh {
 		if err := s.runDir(task, run).MkdirAll(); err != nil {
 			return nil, err
 		}
@@ -358,7 +359,6 @@ func (s *RecordStore) OpenRun(task string, run uint32, now time.Time) (*RunWrite
 		}
 		runs[run] = rr
 	}
-	rr.meta.EndedNs = 0
 	w := &RunWriter{s: s, task: task, run: run}
 	if n := len(rr.segs); n > 0 && !rr.segs[n-1].closed {
 		seg := rr.segs[n-1]
@@ -377,10 +377,21 @@ func (s *RecordStore) OpenRun(task string, run uint32, now time.Time) (*RunWrite
 		seg.entryBytes, seg.diskBytes = sc.valid, sc.valid
 		w.f, w.bw, w.seg = f, bufio.NewWriterSize(f, 64<<10), seg
 	}
-	rr.writer = w
+	ended := rr.meta.EndedNs
+	rr.meta.EndedNs = 0
 	if err := s.saveMetaLocked(rr); err != nil {
+		if w.f != nil {
+			w.f.Close()
+		}
+		rr.meta.EndedNs = ended
+		if fresh {
+			// Nothing was recorded: a retry is still this run's first record.
+			delete(runs, run)
+		}
 		return nil, err
 	}
+	// Registered last: a caller that got an error has no writer to release.
+	rr.writer = w
 	return w, nil
 }
 
@@ -515,8 +526,13 @@ func (s *RecordStore) closeSegmentFileLocked(rr *recordRun, seg *recordSegment) 
 		return err
 	}
 	if sc.valid == 0 {
+		// The file first: were it left behind unlisted, the next segment would
+		// take its number and could not be created.
+		if err := path.Remove(); err != nil {
+			return err
+		}
 		rr.segs = removeSeg(rr.segs, seg)
-		return path.Remove()
+		return nil
 	}
 	src, err := path.Open()
 	if err != nil {
@@ -677,7 +693,9 @@ func (w *RunWriter) Detach() error {
 }
 
 // Close is a switch-off: the segment is closed and the recording's end is
-// stamped; the record stays.
+// stamped; the record stays. It releases the writer even when it fails, and
+// returns the first error. A segment still open then is the run's last one: the
+// next OpenRun continues it, or FinishRun or the startup pass closes it.
 func (w *RunWriter) Close(now time.Time) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -691,26 +709,33 @@ func (w *RunWriter) Close(now time.Time) error {
 		}
 		return nil
 	}
-	if err := w.closeSegmentLocked(); err != nil {
-		return err
+	err := w.closeSegmentLocked()
+	if w.f != nil { // it failed before letting go of the file
+		w.f.Close()
+		w.f, w.bw, w.seg = nil, nil, nil
 	}
 	s := w.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rr := s.runs[w.task][w.run]
 	if rr == nil {
-		return nil
+		return err
 	}
 	if rr.writer == w {
 		rr.writer = nil
 	}
 	rr.meta.EndedNs = now.UnixNano()
-	return s.saveMetaLocked(rr)
+	if merr := s.saveMetaLocked(rr); err == nil {
+		err = merr
+	}
+	return err
 }
 
 // FinishRun stamps a run's end and reason on its record and closes its open
 // segment. Called once the session is over; a run being written is left as it
-// is (the startup pass closes it if a race left it open). No record = no-op.
+// is (the startup pass closes it if a race left it open). A segment that cannot
+// be closed does not keep the end from being stamped: without one the record
+// would never expire. The first error is returned. No record = no-op.
 func (s *RecordStore) FinishRun(task string, run uint32, ended time.Time, reason protocol.EndReason) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -718,14 +743,14 @@ func (s *RecordStore) FinishRun(task string, run uint32, ended time.Time, reason
 	if rr == nil {
 		return nil
 	}
+	var err error
 	if rr.writer == nil {
 		if n := len(rr.segs); n > 0 && !rr.segs[n-1].closed {
-			if err := s.closeSegmentFileLocked(rr, rr.segs[n-1]); err != nil {
-				return err
-			}
-			s.enforceCapsLocked(rr)
-			if s.runs[task][run] == nil {
-				return nil
+			if err = s.closeSegmentFileLocked(rr, rr.segs[n-1]); err == nil {
+				s.enforceCapsLocked(rr)
+				if s.runs[task][run] == nil {
+					return nil
+				}
 			}
 		}
 	}
@@ -734,7 +759,10 @@ func (s *RecordStore) FinishRun(task string, run uint32, ended time.Time, reason
 	}
 	rr.meta.RunEndedNs = ended.UnixNano()
 	rr.meta.EndReason = uint8(reason)
-	return s.saveMetaLocked(rr)
+	if merr := s.saveMetaLocked(rr); err == nil {
+		err = merr
+	}
+	return err
 }
 
 // CompressLeftovers is the startup pass: every open segment whose run is not
