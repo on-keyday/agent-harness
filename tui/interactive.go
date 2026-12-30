@@ -354,16 +354,16 @@ func DoOpenX11Session(c *cli.Client, repo string, selOpts cli.SelectorOpts, retr
 			return InteractiveReadyMsg{Stream: stream, TaskID: taskID, X11Display: displayN, Err: err}
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		ctrl, fid, err := c.OpenRemoteForward(ctx, taskID, sp)
+		reg, err := c.OpenRemoteForward(ctx, taskID, sp)
 		if err != nil {
 			cancel()
 			program.Send(PortForwardStatusMsg{Line: forwardFailLine(taskID, fmt.Errorf("x11: %w", err))})
 		} else {
 			program.Send(PortForwardStartedMsg{ID: forwardID, TaskID: taskID, Direction: ForwardX11,
 				Spec:   fmt.Sprintf(":%d -> %s", displayN, os.Getenv("DISPLAY")),
-				Cancel: cancel, ForwardID: fid, X11Display: displayN})
+				Cancel: cancel, ForwardID: reg.ID(), X11Display: displayN})
 			go func() {
-				c.ServeRemoteForward(ctx, sp, ctrl, fid, forwardStatusLogf(ctx, program))
+				c.ServeRemoteForward(ctx, sp, reg, forwardStatusLogf(ctx, program))
 				program.Send(PortForwardStoppedMsg{ID: forwardID, TaskID: taskID})
 			}()
 		}

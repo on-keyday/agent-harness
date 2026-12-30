@@ -241,7 +241,7 @@ func CapDescription(c protocol.Capability) string {
 			"A runners: condition (--grant-condition runner_maint=runners:RUNNER:OP,…) bounds it to those runners and operations, and reaches a runner it names whatever the scope. " +
 			"The id the verbs take is read in ls, which needs runner_view"
 	case protocol.Capability_RunnerEdit:
-		return "change a runner's roots file: add, change or remove a root (runner roots add / set / rm) and set how many tasks it runs at once (runner max-tasks), " +
+		return "change a runner's roots file: add, change or remove a root (runner roots add / set / rm) and set how many tasks it runs at once (runner max-tasks) and which routes file transfers and port forwards may take there (runner file-and-forward-routes), " +
 			"on a runner whose own file says \"remote_edit\": true; never its update entries. " +
 			"A new root is a directory of that machine that tasks, file transfer and git queries can then reach. NOT implied by any other runner bit. " +
 			"Its scope is the tasks a runner's key is bound to (runner enroll --bind): a runner on an unbound key needs it global"

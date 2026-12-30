@@ -764,6 +764,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
         case "update": r = await ctx.harness.runnerUpdate(b.args[0], !!b.flags.force); break;
         case "maint": r = await ctx.harness.runnerMaint(b.args[0], b.args[1] || "", !!b.flags.force); break;
         case "max-tasks": r = await ctx.harness.runnerMaxTasks(b.args[0], String(b.args[1])); break;
+        case "file-and-forward-routes": r = await ctx.harness.runnerDataRoutes(b.args[0], b.args[1]); break;
         case "roots":
           switch (b.path[2]) {
             case "add": r = await ctx.harness.runnerRootsAdd(b.args[0], b.args[1], b.flags.worktree || "", b.flags.inject || ""); break;

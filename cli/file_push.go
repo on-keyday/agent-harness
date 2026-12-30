@@ -256,6 +256,8 @@ func ackError(op string, ack *protocol.FileTransferAck) error {
 		}
 	case protocol.FileTransferStatus_NotEmpty:
 		msg = fmt.Sprintf("file %s: directory not empty (use --force to remove recursively)", op)
+	case protocol.FileTransferStatus_RouteRefused:
+		msg = fmt.Sprintf("file %s: the runner's file_and_forward_routes setting refuses a transfer the server can read; use --route forwarded or --route direct", op)
 	default:
 		msg = fmt.Sprintf("file %s: unknown status %d", op, ack.Status)
 	}

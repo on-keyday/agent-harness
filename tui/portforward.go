@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/table"
@@ -12,7 +13,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/on-keyday/agent-harness/cli"
-	"github.com/on-keyday/agent-harness/cli/workspace"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
 
@@ -66,6 +66,8 @@ type PortForwardModal struct {
 	// host puts the runner's end on the runner's host (forward --host) instead
 	// of where the task's agent runs.
 	host bool
+	// route is how the bytes travel (forward --route).
+	route protocol.DataPlaneRoute
 }
 
 func (m *PortForwardModal) IsOpen() bool           { return m.open }
@@ -99,7 +101,7 @@ func (m *PortForwardModal) OpenMode(taskID string, dir ForwardDirection) {
 	m.input.Focus()
 	m.open = true
 	m.keep, m.keepTarget = false, ""
-	m.host = false
+	m.host, m.route = false, protocol.DataPlaneRoute_Splice
 }
 
 // ToggleHost flips the place of the runner's end. An ip link has one place, so
@@ -108,6 +110,37 @@ func (m *PortForwardModal) ToggleHost() {
 	if m.mode != ForwardLink {
 		m.host = !m.host
 	}
+}
+
+// CycleRoute steps splice, forwarded, direct. An ip link goes only through the
+// server, so it has nothing to step.
+func (m *PortForwardModal) CycleRoute() {
+	if m.mode != ForwardLink {
+		m.route = nextRoute(m.route)
+	}
+}
+
+func nextRoute(r protocol.DataPlaneRoute) protocol.DataPlaneRoute {
+	switch r {
+	case protocol.DataPlaneRoute_Splice:
+		return protocol.DataPlaneRoute_Forwarded
+	case protocol.DataPlaneRoute_Forwarded:
+		return protocol.DataPlaneRoute_Direct
+	}
+	return protocol.DataPlaneRoute_Splice
+}
+
+// routeLine is the row of a form that chooses the route; both forward forms
+// draw it. It says who reads the bytes, which is what the choice is about.
+func routeLine(r protocol.DataPlaneRoute) string {
+	what := "through the server, which can read it"
+	switch r {
+	case protocol.DataPlaneRoute_Forwarded:
+		what = "through the server, which cannot read it"
+	case protocol.DataPlaneRoute_Direct:
+		what = "straight to the runner; each end sees the other's address"
+	}
+	return "route: " + r.String() + "  (" + what + ")  " + FooterStyle.Render("(Ctrl+R)")
 }
 
 // SetKeepTarget names the workspace a keep would write into ("" for none).
@@ -130,15 +163,23 @@ func (m *PortForwardModal) Close() {
 }
 
 // Spec is the entered spec as a workspace `forward` value holds it after its
-// flag: with a trailing --host when the runner's host was chosen.
+// flag, with the options chosen here. An option typed on the line wins over the
+// row it stands for; a line that does not parse is returned as typed, for the
+// start to report.
 func (m *PortForwardModal) Spec() string {
-	if v := m.input.Value(); !m.host || v == "" {
+	v := m.input.Value()
+	if v == "" || m.mode == ForwardLink {
 		return v
 	}
-	if _, typed := workspace.SplitForwardHost(m.input.Value()); typed {
-		return m.input.Value()
+	rest, opt, err := cli.SplitForwardOptions(v)
+	if err != nil {
+		return v
 	}
-	return m.input.Value() + cli.ForwardHostSuffix
+	opt.Host = opt.Host || m.host
+	if !strings.Contains(v, "--route") {
+		opt.Route = m.route
+	}
+	return rest + opt.Suffix()
 }
 
 // placeLine is the row of a form that chooses where the runner's end is; both
@@ -173,6 +214,9 @@ func (m *PortForwardModal) View() string {
 	case ForwardRemote:
 		hostLine = "\n" + placeLine(m.host, "forward_remote_host")
 	}
+	if m.mode != ForwardLink {
+		hostLine += "\n" + routeLine(m.route)
+	}
 	keepLine := ""
 	switch {
 	case m.mode == ForwardLink:
@@ -202,7 +246,7 @@ type PortForwardSession struct {
 	TaskID    string
 	Direction ForwardDirection
 	// Spec is the forward as a workspace value spells it after the flag, a
-	// trailing --host included.
+	// trailing options (--host, --route) included.
 	Spec      string
 	Cancel    context.CancelFunc
 	ForwardID uint64
@@ -365,12 +409,15 @@ func forwardStatusLogf(ctx context.Context, program *tea.Program) func(string) {
 
 func DoStartPortForward(c *cli.Client, taskID, spec string, id int, program *tea.Program, fromWorkspace bool) tea.Cmd {
 	return func() tea.Msg {
-		rest, host := workspace.SplitForwardHost(spec)
+		rest, opt, err := cli.SplitForwardOptions(spec)
+		if err != nil {
+			return PortForwardStatusMsg{Line: forwardFailLine(taskID, err)}
+		}
 		sp, err := cli.ParseForwardSpec(rest)
 		if err != nil {
 			return PortForwardStatusMsg{Line: forwardFailLine(taskID, err)}
 		}
-		sp.Host = host
+		sp.Host, sp.Route = opt.Host, opt.Route
 		ctx, cancel := context.WithCancel(context.Background())
 		program.Send(PortForwardStartedMsg{ID: id, TaskID: taskID, Direction: ForwardLocal, Spec: spec, Cancel: cancel, FromWorkspace: fromWorkspace})
 		go func() {
@@ -392,24 +439,27 @@ func DoStartPortForward(c *cli.Client, taskID, spec string, id int, program *tea
 // "forward started" followed by an error.
 func DoStartRemoteForward(c *cli.Client, taskID, spec string, id int, program *tea.Program, fromWorkspace bool) tea.Cmd {
 	return func() tea.Msg {
-		rest, host := workspace.SplitForwardHost(spec)
+		rest, opt, err := cli.SplitForwardOptions(spec)
+		if err != nil {
+			return PortForwardStatusMsg{Line: forwardFailLine(taskID, err)}
+		}
 		sp, err := cli.ParseRemoteForwardSpec(rest)
 		if err != nil {
 			return PortForwardStatusMsg{Line: forwardFailLine(taskID, err)}
 		}
-		sp.Host = host
+		sp.Host, sp.Route = opt.Host, opt.Route
 		ctx, cancel := context.WithCancel(context.Background())
-		ctrl, fid, err := c.OpenRemoteForward(ctx, taskID, sp)
+		reg, err := c.OpenRemoteForward(ctx, taskID, sp)
 		if err != nil {
 			cancel()
 			return PortForwardStatusMsg{Line: forwardFailLine(taskID, err)}
 		}
-		program.Send(PortForwardStartedMsg{ID: id, TaskID: taskID, Direction: ForwardRemote, Spec: spec, Cancel: cancel, ForwardID: fid, FromWorkspace: fromWorkspace})
+		program.Send(PortForwardStartedMsg{ID: id, TaskID: taskID, Direction: ForwardRemote, Spec: spec, Cancel: cancel, ForwardID: reg.ID(), FromWorkspace: fromWorkspace})
 		go func() {
 			// ServeRemoteForward, not ServeRemoteForwardControl: the latter is
 			// only the tcp half, and a udp -R started from here would bind on
 			// the runner and then carry nothing.
-			c.ServeRemoteForward(ctx, sp, ctrl, fid, forwardStatusLogf(ctx, program))
+			c.ServeRemoteForward(ctx, sp, reg, forwardStatusLogf(ctx, program))
 			program.Send(PortForwardStoppedMsg{ID: id, TaskID: taskID})
 		}()
 		return nil
@@ -528,6 +578,11 @@ func portForwardInfoRow(fi *protocol.PortForwardInfo, mark string) table.Row {
 	// A link has no connections, so its conns cell is empty -- gated on the
 	// direction, never on the value; an idle tcp row still says 0/0.
 	conns := fmt.Sprintf("%d/%d", fi.ConnsOpen, fi.ConnsTotal)
+	to, from, taps := cli.FormatByteCount(fi.BytesToTarget), cli.FormatByteCount(fi.BytesFromTarget), fmt.Sprintf("%d", fi.Taps)
+	if !cli.PortForwardReadHere(fi) {
+		// Not 0: nobody the server can ask has counted.
+		conns, to, from, taps = "unknown", "unknown", "unknown", "-"
+	}
 	if fi.Direction == protocol.PortForwardDirection_Link {
 		conns = ""
 	}
@@ -537,13 +592,14 @@ func portForwardInfoRow(fi *protocol.PortForwardInfo, mark string) table.Row {
 		pfShortID(FormatTaskID(fi.TaskId)),
 		cli.PortForwardSpecString(fi),
 		cli.PortForwardPlace(fi),
+		fi.Route.String(),
 		// Traffic, always rendered: a forward that has carried nothing shows
 		// 0/0 and 0, because a blank cell would say this row does not report
 		// traffic rather than that there is none.
 		conns,
-		cli.FormatByteCount(fi.BytesToTarget),
-		cli.FormatByteCount(fi.BytesFromTarget),
-		fmt.Sprintf("%d", fi.Taps),
+		to,
+		from,
+		taps,
 		cli.PortForwardDatagramCell(fi),
 		mark,
 		cli.PortForwardOrigin(fi),
@@ -593,6 +649,8 @@ func NewForwardsModal() ForwardsModal {
 		// Where the runner's end is: "task" (where the task's agent runs) or
 		// "host". On every row, so the column is unconditional too.
 		{Title: "place", Width: 5},
+		// How the bytes travel (forward --route); on every row.
+		{Title: "route", Width: 9},
 		// The traffic columns sit BEFORE origin, which is the flex column, so
 		// the row and the column set always have the same length — there is no
 		// width-conditional column here, and adding one would need the rows

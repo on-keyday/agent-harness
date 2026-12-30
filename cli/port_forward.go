@@ -33,6 +33,8 @@ type ForwardSpec struct {
 	// instead of where the task's agent runs (forward_local). The two differ
 	// on a sandboxed task. Not part of the spec's grammar: --host beside it.
 	Host bool
+	// Route is how the bytes travel (--route); the zero value is splice.
+	Route protocol.DataPlaneRoute
 }
 
 // ParseForwardSpec parses "port" or "[bind:]localport:remotehost:remoteport".
@@ -268,9 +270,9 @@ func RunForward(ctx context.Context, c *Client, taskIDHex string, specs []Forwar
 		lns = append(lns, ln)
 		// Register the port the kernel actually gave us (sp.LocalPort may be 0).
 		bound := ln.Addr().(*net.TCPAddr).Port
-		ctrl, fid, rerr := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
+		reg, rerr := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
 			sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, protocol.ClientEndpointKind_OsSocket,
-			sp.Protocol, protocol.DataPlaneRoute_Splice, sp.Host)
+			sp.Protocol, sp.Route, sp.Host)
 		if rerr != nil {
 			// A forward the server does not know about cannot be listed or
 			// killed, which is the whole point of registering — fail loudly.
@@ -278,18 +280,18 @@ func RunForward(ctx context.Context, c *Client, taskIDHex string, specs []Forwar
 			return fmt.Errorf("forward: register %s:%d: %w", sp.BindAddr, bound, rerr)
 		}
 		if onRegistered != nil {
-			onRegistered(sp, fid)
+			onRegistered(sp, reg.id)
 		}
-		fwdCtx, cancel := context.WithCancel(runCtx)
-		logf(fmt.Sprintf("forwarding %s:%d -> %s:%d (task %s, fwd %d, place=%s)",
-			sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, taskIDHex[:min(12, len(taskIDHex))], fid, forwardPlaceWord(sp.Host)))
-		go acceptLoop(fwdCtx, c, taskIDHex, sp, fid, ln, logf)
+		fwdCtx, cancel := reg.hold(runCtx, logf)
+		logf(fmt.Sprintf("forwarding %s:%d -> %s:%d (task %s, fwd %d, place=%s, route=%s)",
+			sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, taskIDHex[:min(12, len(taskIDHex))], reg.id, forwardPlaceWord(sp.Host), sp.Route))
+		go acceptLoop(fwdCtx, c, taskIDHex, sp, reg, ln, logf)
 		wg.Add(1)
 		go func(ctrl trsf.BidirectionalStream) {
 			defer wg.Done()
 			defer cancel()
 			serveForwardControl(fwdCtx, ctrl, logf, nil)
-		}(ctrl)
+		}(reg.ctrl)
 	}
 	wg.Wait()
 	closeAll()
@@ -340,10 +342,10 @@ func serveForwardControl(ctx context.Context, ctrl trsf.BidirectionalStream, log
 	}
 }
 
-// forwardID is the registration every accepted connection's data stream names,
+// reg is the registration every accepted connection's data stream names,
 // so its bytes are counted against the row `forward ls` shows. It is available
 // here because RunForward registers when the listener binds, before any accept.
-func acceptLoop(ctx context.Context, c *Client, taskIDHex string, sp ForwardSpec, forwardID uint64, ln net.Listener, logf func(string)) {
+func acceptLoop(ctx context.Context, c *Client, taskIDHex string, sp ForwardSpec, reg *RegisteredForward, ln net.Listener, logf func(string)) {
 	go func() {
 		<-ctx.Done()
 		_ = ln.Close()
@@ -354,7 +356,7 @@ func acceptLoop(ctx context.Context, c *Client, taskIDHex string, sp ForwardSpec
 			return // listener closed (ctx done) or fatal accept error
 		}
 		go func() {
-			st, err := c.OpenPortForward(ctx, taskIDHex, sp.RemoteHost, sp.RemotePort, sp.Host, forwardID)
+			st, err := reg.openConn(ctx, c, taskIDHex, sp.RemoteHost, sp.RemotePort, sp.Host)
 			if err != nil {
 				logf("forward: " + err.Error())
 				_ = conn.Close()
@@ -403,6 +405,8 @@ type RemoteForwardSpec struct {
 	// Host puts the listener on the runner's host (forward_remote_host)
 	// instead of where the task's agent runs (forward_remote).
 	Host bool
+	// Route is how the bytes travel; the zero value is splice.
+	Route protocol.DataPlaneRoute
 }
 
 // ParseRemoteForwardSpec parses "port" or "[bind:]runnerport:dialhost:dialport".
@@ -474,10 +478,10 @@ func parsePortForwardEvents(buf []byte) (evs []protocol.PortForwardEvent, rest [
 func (c *Client) RegisterPortForward(ctx context.Context, taskIDHex string, dir protocol.PortForwardDirection,
 	bindAddr string, bindPort int, targetHost string, targetPort int,
 	endpoint protocol.ClientEndpointKind, proto protocol.ForwardProtocol,
-	route protocol.DataPlaneRoute, host bool) (trsf.BidirectionalStream, uint64, error) {
+	route protocol.DataPlaneRoute, host bool) (*RegisteredForward, error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
-		return nil, 0, fmt.Errorf("forward: parse task id: %w", err)
+		return nil, fmt.Errorf("forward: parse task id: %w", err)
 	}
 	body := protocol.RegisterPortForwardRequest{TaskId: tid, Direction: dir,
 		BindPort: uint16(bindPort), TargetPort: uint16(targetPort), ClientEndpoint: endpoint,
@@ -507,6 +511,8 @@ func openResponseError(r *protocol.OpenPortForwardResponse) error {
 		return errors.New("forward: registration is gone (killed, or its task ended)")
 	case protocol.OpenPortForwardStatus_OutsideCondition:
 		return errOutsideCondition
+	case protocol.OpenPortForwardStatus_RouteUnavailable:
+		return errors.New("forward: " + routeRefusedText(r.Routes))
 	}
 	return fmt.Errorf("forward: server error (status=%d)", r.Status)
 }
@@ -536,6 +542,8 @@ func registerResponseError(r *protocol.RegisterPortForwardResponse) error {
 		return withDetail("forward: ip link failed")
 	case protocol.OpenPortForwardStatus_OutsideCondition:
 		return errOutsideCondition
+	case protocol.OpenPortForwardStatus_RouteUnavailable:
+		return withDetail("forward: " + routeRefusedText(r.Routes))
 	}
 	if len(r.Detail) > 0 {
 		return errors.New("forward: server refused: " + string(r.Detail))
@@ -546,20 +554,24 @@ func registerResponseError(r *protocol.RegisterPortForwardResponse) error {
 // registerForward sends one registration and picks up its control stream. The
 // one funnel RegisterPortForward and RegisterIPLink share, so the answer is
 // read, and a stranded registration cleaned up, the same way for both.
-func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPortForwardRequest) (trsf.BidirectionalStream, uint64, error) {
+//
+// On the forwarded and direct routes it also opens the connection that carries
+// the bytes. A failure there ends the registration and is returned: the caller
+// named the route so that the server does not read them.
+func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPortForwardRequest) (*RegisteredForward, error) {
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RegisterPortForward}}
 	req.SetRegisterPortForward(body)
 
 	resp, err := c.RoundTripTaskControl(ctx, req)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	r := resp.RegisterPortForward()
 	if resp.Kind != protocol.TaskControlKind_RegisterPortForward || r == nil {
-		return nil, 0, fmt.Errorf("forward: unexpected response kind %v", resp.Kind)
+		return nil, fmt.Errorf("forward: unexpected response kind %v", resp.Kind)
 	}
 	if err := registerResponseError(r); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	ctrl := peer.WaitForBidirectionalStream(ctx, c.Transport(), trsf.StreamID(r.StreamId))
 	if ctrl == nil {
@@ -580,17 +592,35 @@ func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPort
 				"forward_id", r.ForwardId, "err", kerr)
 		}
 		cancel()
-		return nil, 0, fmt.Errorf("forward: control stream %d not visible", r.StreamId)
+		return nil, fmt.Errorf("forward: control stream %d not visible", r.StreamId)
 	}
-	return ctrl, r.ForwardId, nil
+	reg := &RegisteredForward{ctrl: ctrl, id: r.ForwardId}
+	if body.Route == protocol.DataPlaneRoute_Splice {
+		return reg, nil
+	}
+	target := dataPlaneTarget{GrantID: r.GrantId, TaskID: body.TaskId, SlotID: r.SlotId, MTU: r.Mtu, RunnerCID: r.RunnerCid}
+	if !target.use() {
+		_ = ctrl.CloseBoth()
+		return nil, fmt.Errorf("forward: the server set up no %v connection", body.Route)
+	}
+	if reg.plane, err = c.openForwardPlane(ctx, r.ForwardId, target); err != nil {
+		if errors.Is(err, ErrDataPlaneRevoked) || errors.Is(err, ErrDataPlaneRefused) {
+			if why := closedDetail(ctx, ctrl); why != "" {
+				err = errors.New("the runner's end did not come up: " + why)
+			}
+		}
+		_ = ctrl.CloseBoth() // deregisters
+		return nil, fmt.Errorf("forward: %v route: %w", body.Route, err)
+	}
+	return reg, nil
 }
 
-// OpenRemoteForward registers a remote forward. Kept as a thin wrapper so the
-// TUI's existing call site (tui/portforward.go:262) is unchanged.
-func (c *Client) OpenRemoteForward(ctx context.Context, taskIDHex string, sp RemoteForwardSpec) (trsf.BidirectionalStream, uint64, error) {
+// OpenRemoteForward registers a remote forward and returns once the runner is
+// listening. ServeRemoteForward runs it.
+func (c *Client) OpenRemoteForward(ctx context.Context, taskIDHex string, sp RemoteForwardSpec) (*RegisteredForward, error) {
 	return c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Remote,
 		sp.BindAddr, sp.RunnerPort, sp.DialHost, sp.DialPort, protocol.ClientEndpointKind_OsSocket,
-		sp.Protocol, protocol.DataPlaneRoute_Splice, sp.Host)
+		sp.Protocol, sp.Route, sp.Host)
 }
 
 // RunRemoteForward registers each spec and reads its control stream, dialing the
@@ -606,7 +636,7 @@ func RunRemoteForward(ctx context.Context, c *Client, taskIDHex string, specs []
 	}
 	var wg sync.WaitGroup
 	for _, sp := range specs {
-		ctrl, fid, err := c.OpenRemoteForward(ctx, taskIDHex, sp)
+		reg, err := c.OpenRemoteForward(ctx, taskIDHex, sp)
 		if err != nil {
 			return err
 		}
@@ -614,13 +644,13 @@ func RunRemoteForward(ctx context.Context, c *Client, taskIDHex string, specs []
 		if sp.DialNetwork != "unix" {
 			dialTarget = fmt.Sprintf("%s:%d", sp.DialHost, sp.DialPort)
 		}
-		logf(fmt.Sprintf("remote-forwarding runner:%s:%d -> %s (task %s, fwd %d, place=%s)",
-			sp.BindAddr, sp.RunnerPort, dialTarget, taskIDHex[:min(12, len(taskIDHex))], fid, forwardPlaceWord(sp.Host)))
+		logf(fmt.Sprintf("remote-forwarding runner:%s:%d -> %s (task %s, fwd %d, place=%s, route=%s)",
+			sp.BindAddr, sp.RunnerPort, dialTarget, taskIDHex[:min(12, len(taskIDHex))], reg.id, forwardPlaceWord(sp.Host), sp.Route))
 		wg.Add(1)
-		go func(sp RemoteForwardSpec, ctrl trsf.BidirectionalStream, fid uint64) {
+		go func(sp RemoteForwardSpec, reg *RegisteredForward) {
 			defer wg.Done()
-			c.ServeRemoteForward(ctx, sp, ctrl, fid, logf)
-		}(sp, ctrl, fid)
+			c.ServeRemoteForward(ctx, sp, reg, logf)
+		}(sp, reg)
 	}
 	// Return once every spec's forward has stopped — killed remotely, or ctx
 	// cancelled — not solely on ctx.Done(). Blocking on ctx.Done() alone
@@ -722,6 +752,12 @@ func (c *Client) dialAndSplice(ctx context.Context, sp RemoteForwardSpec, stream
 		logf(fmt.Sprintf("remote-forward: data stream %d not visible (lookup timeout)", uint64(streamID)))
 		return
 	}
+	spliceRemoteConn(sp, st, logf)
+}
+
+// spliceRemoteConn dials the client-side target for one connection the runner
+// accepted and splices it with st.
+func spliceRemoteConn(sp RemoteForwardSpec, st trsf.BidirectionalStream, logf func(string)) {
 	conn, err := dialForwardTarget(sp)
 	if err != nil {
 		target := sp.DialHost
@@ -750,28 +786,28 @@ func runOneUDPForward(ctx context.Context, c *Client, taskIDHex string, sp Forwa
 		abort()
 		return fmt.Errorf("forward: listen udp %s:%d: %w", sp.BindAddr, sp.LocalPort, err)
 	}
-	ctrl, fid, rerr := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
+	reg, rerr := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
 		sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, protocol.ClientEndpointKind_OsSocket,
-		protocol.ForwardProtocol_Udp, protocol.DataPlaneRoute_Splice, sp.Host)
+		protocol.ForwardProtocol_Udp, sp.Route, sp.Host)
 	if rerr != nil {
 		_ = ln.Close()
 		abort()
 		return fmt.Errorf("forward: register udp %s:%d: %w", sp.BindAddr, bound, rerr)
 	}
 	if onRegistered != nil {
-		onRegistered(sp, fid)
+		onRegistered(sp, reg.id)
 	}
-	fwdCtx, cancel := context.WithCancel(ctx)
-	logf(fmt.Sprintf("forwarding %s:%d -> %s:%d/udp (task %s, fwd %d, place=%s)",
-		sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, taskIDHex[:min(12, len(taskIDHex))], fid, forwardPlaceWord(sp.Host)))
-	go runUDPForward(fwdCtx, c.conn, sp, fid, ln, logf)
+	fwdCtx, cancel := reg.hold(ctx, logf)
+	logf(fmt.Sprintf("forwarding %s:%d -> %s:%d/udp (task %s, fwd %d, place=%s, route=%s)",
+		sp.BindAddr, bound, sp.RemoteHost, sp.RemotePort, taskIDHex[:min(12, len(taskIDHex))], reg.id, forwardPlaceWord(sp.Host), sp.Route))
+	go runUDPForward(fwdCtx, reg.sender(c), sp, reg.id, ln, logf)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		defer cancel()
 		// Same control stream contract as tcp: its EOF or a Closed record is
 		// what ends the forward, and closing it is what deregisters server-side.
-		serveForwardControl(fwdCtx, ctrl, logf, func() { _ = ln.Close() })
+		serveForwardControl(fwdCtx, reg.ctrl, logf, func() { _ = ln.Close() })
 	}()
 	return nil
 }
@@ -785,12 +821,17 @@ func runOneUDPForward(ctx context.Context, c *Client, taskIDHex string, sp Forwa
 // nothing — which is precisely what the TUI did before this existed. The
 // obligation belongs in a function, not in each call site's memory.
 //
-// forwardID is only read on the udp path, where it keys the dialer registry a
-// received datagram is routed through.
-func (c *Client) ServeRemoteForward(ctx context.Context, sp RemoteForwardSpec,
-	ctrl trsf.BidirectionalStream, forwardID uint64, logf func(string)) {
+// A forward with a connection of its own (reg.plane) has a third part: the
+// runner's streams arrive there, not as conn_notify records.
+func (c *Client) ServeRemoteForward(ctx context.Context, sp RemoteForwardSpec, reg *RegisteredForward, logf func(string)) {
+	if logf == nil {
+		logf = func(s string) { slog.Info(s) }
+	}
+	ctx, cancel := reg.hold(ctx, logf)
+	defer cancel()
 	if sp.Protocol != protocol.ForwardProtocol_Udp {
-		c.ServeRemoteForwardControl(ctx, sp, ctrl, logf)
+		go reg.serveRemoteConns(ctx, sp, logf)
+		c.ServeRemoteForwardControl(ctx, sp, reg.ctrl, logf)
 		return
 	}
 	// The dialer has to be live BEFORE the control stream is read: nothing
@@ -800,6 +841,6 @@ func (c *Client) ServeRemoteForward(ctx context.Context, sp RemoteForwardSpec,
 	// is why the dialer's context is derived and cancelled here.
 	dgCtx, dgCancel := context.WithCancel(ctx)
 	defer dgCancel()
-	go runUDPRemoteForward(dgCtx, c.conn, sp, forwardID, logf)
-	c.ServeRemoteForwardControl(ctx, sp, ctrl, logf)
+	go runUDPRemoteForward(dgCtx, reg.sender(c), sp, reg.id, logf)
+	c.ServeRemoteForwardControl(ctx, sp, reg.ctrl, logf)
 }

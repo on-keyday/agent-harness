@@ -485,6 +485,21 @@ func agentProfilesDescriptor(profiles []protocol.AgentProfileName, bin string) s
 // runnerRootsCell renders the first AllowedRoot path (truncated) for the table.
 // When multiple roots exist, the count is appended so the user knows to check detail.
 func runnerRootsCell(r protocol.RunnerInfo) string {
+	return runnerRefusedRoutes(r) + runnerRootsText(r)
+}
+
+// runnerRefusedRoutes marks a runner whose file_and_forward_routes refuses a
+// route, ahead of its roots: there a file transfer or port forward can fail
+// for that alone. The table has no room for a column of its own; the detail
+// popup (d) and ls carry the value on every runner, "any" included.
+func runnerRefusedRoutes(r protocol.RunnerInfo) string {
+	if p, known := r.DataRoutes(); known && p != protocol.DataRoutesAny {
+		return "[" + p.String() + "] "
+	}
+	return ""
+}
+
+func runnerRootsText(r protocol.RunnerInfo) string {
 	if len(r.AllowedRoots) == 0 {
 		return "(any)"
 	}

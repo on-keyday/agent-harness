@@ -44,9 +44,9 @@ func (t dataPlaneTarget) use() bool {
 // Errors a data-plane refusal turns into, so a caller can tell a withdrawn
 // authority from a stale one and from a plain network failure.
 var (
-	ErrDataPlaneRefused = errors.New("file: the runner refused this transfer's credential")
-	ErrDataPlaneExpired = errors.New("file: this transfer's authorization expired before it was used")
-	ErrDataPlaneRevoked = errors.New("file: this transfer's authorization no longer covers it (capabilities narrowed?)")
+	ErrDataPlaneRefused = errors.New("data plane: the runner refused this connection's credential")
+	ErrDataPlaneExpired = errors.New("data plane: this connection's authorization expired before it was used")
+	ErrDataPlaneRevoked = errors.New("data plane: the runner refused this connection (its authorization ended, or capabilities narrowed?)")
 )
 
 // dataPlaneHandshakeTimeout bounds the WHOLE data-plane setup: the dial's key
@@ -67,7 +67,7 @@ const dataPlaneHandshakeTimeout = 10 * time.Second
 func (c *Client) dialDataPlane(ctx context.Context, t dataPlaneTarget) (*peer.Conn, context.CancelFunc, error) {
 	ep := c.conn.Endpoint()
 	if ep == nil {
-		return nil, nil, errors.New("file: no endpoint to open a data plane on (accepted conn?)")
+		return nil, nil, errors.New("data plane: no endpoint to open a data plane on (accepted conn?)")
 	}
 	// Where to dial, per the server's answer. The endpoint is the same either
 	// way and that is load-bearing for BOTH routes: the relay matches its
@@ -129,15 +129,15 @@ func (c *Client) dialDataPlane(ctx context.Context, t dataPlaneTarget) (*peer.Co
 	case d := <-ch:
 		if d.err != nil {
 			cancelDial()
-			return nil, nil, fmt.Errorf("file: dial data plane: %w", d.err)
+			return nil, nil, fmt.Errorf("data plane: dial: %w", d.err)
 		}
 		pc = d.pc
 	case <-time.After(dataPlaneHandshakeTimeout):
 		cancelDial() // stops the dial in flight; the goroutine's send still fits the buffer
-		return nil, nil, fmt.Errorf("file: dial data plane: no answer within %v", dataPlaneHandshakeTimeout)
+		return nil, nil, fmt.Errorf("data plane: dial: no answer within %v", dataPlaneHandshakeTimeout)
 	case <-ctx.Done():
 		cancelDial()
-		return nil, nil, fmt.Errorf("file: dial data plane: %w", ctx.Err())
+		return nil, nil, fmt.Errorf("data plane: dial: %w", ctx.Err())
 	}
 
 	respCh := make(chan protocol.PskAuthResponse, 1)
@@ -168,7 +168,7 @@ func (c *Client) dialDataPlane(ctx context.Context, t dataPlaneTarget) (*peer.Co
 	case <-waitCtx.Done():
 		pc.Connection().Close() //nolint:errcheck
 		cancelDial()
-		return nil, nil, fmt.Errorf("file: data plane handshake: %w", waitCtx.Err())
+		return nil, nil, fmt.Errorf("data plane: handshake: %w", waitCtx.Err())
 	case resp := <-respCh:
 		if err := dataPlaneStatusError(resp.Status); err != nil {
 			pc.Connection().Close() //nolint:errcheck
@@ -188,13 +188,13 @@ func buildDataPlaneHello(transcript []byte, t dataPlaneTarget) ([]byte, error) {
 	req := protocol.PskAuthRequest{Role: protocol.AuthRole_DataPlane}
 	binder, err := connauth.ComputePSKBinder(t.GrantID[:], transcript)
 	if err != nil {
-		return nil, fmt.Errorf("file: compute binder: %w", err)
+		return nil, fmt.Errorf("data plane: compute binder: %w", err)
 	}
 	req.SetBinder(binder)
 	req.SetDataPlaneInfo(protocol.DataPlaneInfo{TaskId: t.TaskID})
 	payload, err := req.Append([]byte{byte(appwire.AppKind_PskAuth)})
 	if err != nil {
-		return nil, fmt.Errorf("file: encode data plane hello: %w", err)
+		return nil, fmt.Errorf("data plane: encode data plane hello: %w", err)
 	}
 	return payload, nil
 }
@@ -205,7 +205,7 @@ func sendDataPlaneHello(pc *peer.Conn, t dataPlaneTarget) error {
 		return err
 	}
 	if _, _, err := pc.Connection().SendMessage(payload); err != nil {
-		return fmt.Errorf("file: send data plane hello: %w", err)
+		return fmt.Errorf("data plane: send data plane hello: %w", err)
 	}
 	return nil
 }
@@ -253,17 +253,17 @@ func (c *Client) openDataPlaneStream(
 	st := pc.Transport().CreateBidirectionalStream()
 	if st == nil {
 		closer()
-		return nil, nil, errors.New("file: could not open a stream on the data plane")
+		return nil, nil, errors.New("data plane: could not open a stream on the data plane")
 	}
 	req := build(uint64(st.ID()))
 	payload, err := req.Append([]byte{byte(appwire.AppKind_RunnerControl)})
 	if err != nil {
 		closer()
-		return nil, nil, fmt.Errorf("file: encode data plane request: %w", err)
+		return nil, nil, fmt.Errorf("data plane: encode data plane request: %w", err)
 	}
 	if _, _, err := pc.Connection().SendMessage(payload); err != nil {
 		closer()
-		return nil, nil, fmt.Errorf("file: send data plane request: %w", err)
+		return nil, nil, fmt.Errorf("data plane: send data plane request: %w", err)
 	}
 	return st, closer, nil
 }

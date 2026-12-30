@@ -22,6 +22,9 @@ type ForwardKey struct {
 	// Host is the place of the runner's end: the runner's host (`--host`), or
 	// where the task's agent runs. Two places are two forwards.
 	Host bool
+	// Route is how the bytes travel. Two routes are two forwards: a running
+	// splice must not satisfy a declaration the server is not to read.
+	Route protocol.DataPlaneRoute
 }
 
 // ForwardIdentity parses a `forward` value into its key. Every comparison of a
@@ -34,10 +37,10 @@ func ForwardIdentity(value string) (ForwardKey, error) {
 	}
 	if dir == ForwardRemote {
 		return ForwardKey{Dir: dir, BindAddr: r.BindAddr, BindPort: r.RunnerPort,
-			TargetHost: r.DialHost, TargetPort: r.DialPort, Protocol: r.Protocol, Host: r.Host}, nil
+			TargetHost: r.DialHost, TargetPort: r.DialPort, Protocol: r.Protocol, Host: r.Host, Route: r.Route}, nil
 	}
 	return ForwardKey{Dir: dir, BindAddr: l.BindAddr, BindPort: l.LocalPort,
-		TargetHost: l.RemoteHost, TargetPort: l.RemotePort, Protocol: l.Protocol, Host: l.Host}, nil
+		TargetHost: l.RemoteHost, TargetPort: l.RemotePort, Protocol: l.Protocol, Host: l.Host, Route: l.Route}, nil
 }
 
 // Value renders the key through cli.PortForwardConfigSpec — the function a save
@@ -55,7 +58,7 @@ func (k ForwardKey) Value() (string, error) {
 		Direction: dir, ClientEndpoint: protocol.ClientEndpointKind_OsSocket,
 		BindAddr: []byte(k.BindAddr), BindPort: uint16(k.BindPort),
 		TargetHost: []byte(k.TargetHost), TargetPort: uint16(k.TargetPort),
-		Protocol: k.Protocol,
+		Protocol: k.Protocol, Route: k.Route,
 	}
 	fi.SetHost(k.Host)
 	v, ok := cli.PortForwardConfigSpec(&fi)

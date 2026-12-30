@@ -225,9 +225,12 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       html`<${Badge} key="l" tone=${m.full ? "warn" : "neutral"}>${m.load}<//>`,
       html`<${Badge} key="o">${m.os}<//>`,
       ((b) => html`<${Badge} key="b" tone=${b.tone} title=${b.title}>${b.text}<//>`)(buildBadge(r.revShort, r.revVsServer, r.revVsLabel, r.revVsDetail)),
+      // A runner that refuses a route: a file transfer or port forward can fail
+      // for that alone. The value is in the list below on every runner.
+      ...(r.dataRoutes === "no-direct" || r.dataRoutes === "no-splice" ? [html`<${Badge} key="r" tone="info" title=${r.dataRoutesHelp}>file/forward: ${r.dataRoutes}<//>`] : []),
     ]} actions=${[
       html`<${MaintMenu} key="maint" machine=${{ runner: r }} runners=${runners} tasks=${tasks} />`,
-      html`<${Button} key="roots" size="sm" title="this runner's roots and max tasks (runner roots / runner max-tasks)" onClick=${() => setRoots(true)}>📁 Roots…<//>`,
+      html`<${Button} key="roots" size="sm" title="this runner's roots, max tasks and file / forward routes (runner roots / runner max-tasks / runner file-and-forward-routes)" onClick=${() => setRoots(true)}>📁 Roots…<//>`,
       html`<${Button} key="serves" size="sm" needs="RunnerServes" title="whose tasks this runner takes (runner serves)" onClick=${() => setServes(true)}>👥 Serves…<//>`,
       html`<${Button} key="log" size="sm" needs="HostLog" title="read this runner's process log (runner log)" onClick=${() => onLog({ runner: r })}>📜 Log<//>`,
       html`<${Button} key="drain" size="sm" needs="RunnerDrain" title=${m.drainTitle} onClick=${drain}>${m.drainLabel}<//>`,
@@ -249,6 +252,7 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       <dt>key</dt><dd>${m.key}</dd>
       <${MaintRecords} text=${m.maint} records=${m.lastMaint} />
       <dt>remote edit</dt><dd>${r.remoteEdit || "-"}</dd>
+      <dt>file / forward routes</dt><dd>${r.dataRoutes || "-"} <span class="manage-note">${r.dataRoutesHelp || ""}</span></dd>
       <dt>binding</dt><dd>${m.binding}</dd>
       <dt>serves</dt><dd>${r.serves || "-"}</dd>
       <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}</dd>

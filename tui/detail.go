@@ -471,6 +471,9 @@ func formatRunnerDetailVs(r protocol.RunnerInfo, build cli.Build, vs cli.BuildRe
 	fmt.Fprintf(&sb, "tasks:         %d active / %d max\n", r.ActiveTasksLen, r.MaxTasks)
 	// Whether its roots and max tasks can be changed from here (E).
 	fmt.Fprintf(&sb, "remote edit:   %s\n", cli.RunnerRemoteEditStr(r))
+	// Which routes its file transfers and port forwards may take (E changes
+	// it), and that nothing else is covered.
+	fmt.Fprintf(&sb, "file/forward routes: %s\n               %s\n", cli.RunnerDataRoutesStr(r), cli.RunnerDataRoutesHelp(r))
 	writeHostDetail(&sb, cli.RunnerHostReading(r), cli.RunnerDiskWhat)
 	for i, root := range cli.RunnerRootLabels(r) {
 		fmt.Fprintf(&sb, "root[%d]:       %s\n", i, root)

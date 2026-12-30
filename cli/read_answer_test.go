@@ -66,8 +66,8 @@ func TestRunnerAmbiguousIsExplained(t *testing.T) {
 	for _, err := range []error{
 		transcriptStatusError("ls", protocol.TranscriptStatus_RunnerAmbiguous, nil),
 		hostLogStatusError("runner log", protocol.HostLogStatus_RunnerAmbiguous, nil),
-		openFileTransferStatusError(protocol.OpenFileTransferStatus_RunnerAmbiguous),
-		listFilesStatusError(protocol.ListFilesStatus_RunnerAmbiguous),
+		openFileTransferStatusError(protocol.OpenFileTransferStatus_RunnerAmbiguous, protocol.DataRoutes{}),
+		listFilesStatusError(protocol.ListFilesStatus_RunnerAmbiguous, protocol.DataRoutes{}),
 	} {
 		if err == nil || !strings.Contains(err.Error(), runnerAmbiguousText) {
 			t.Errorf("error %v does not explain runner_ambiguous", err)

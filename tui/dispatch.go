@@ -238,6 +238,11 @@ func (h tuiVerbs) RunnerMaxTasks(v verb.RunnerMaxTasksAction) tea.Cmd {
 	return h.editRoots(v.Runner, e, err)
 }
 
+func (h tuiVerbs) RunnerFileAndForwardRoutes(v verb.RunnerDataRoutesAction) tea.Cmd {
+	e, err := cli.DataRoutesEdit(v.Routes)
+	return h.editRoots(v.Runner, e, err)
+}
+
 // editRoots sends one change of a runner's roots file; err is what building e
 // refused.
 func (h tuiVerbs) editRoots(target string, e protocol.RootsEdit, err error) tea.Cmd {

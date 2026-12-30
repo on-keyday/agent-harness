@@ -76,7 +76,7 @@ func (c *Client) OpenFileTransfer(
 	if r == nil {
 		return nil, errors.New("file: response variant missing")
 	}
-	if err := openFileTransferStatusError(r.Status); err != nil {
+	if err := openFileTransferStatusError(r.Status, r.Routes); err != nil {
 		return nil, err
 	}
 
@@ -163,7 +163,7 @@ func (c *Client) listFiles(ctx context.Context, taskIDHex, relPath string, route
 	if r == nil {
 		return nil, errors.New("file ls: response variant missing")
 	}
-	if err := listFilesStatusError(r.Status); err != nil {
+	if err := listFilesStatusError(r.Status, r.Routes); err != nil {
 		return nil, err
 	}
 	if note != nil {
@@ -230,7 +230,7 @@ func ReadFileTransferAck(st trsf.BidirectionalStream) (*protocol.FileTransferAck
 	return ack, nil
 }
 
-func openFileTransferStatusError(s protocol.OpenFileTransferStatus) error {
+func openFileTransferStatusError(s protocol.OpenFileTransferStatus, routes protocol.DataRoutes) error {
 	switch s {
 	case protocol.OpenFileTransferStatus_Ok:
 		return nil
@@ -243,15 +243,14 @@ func openFileTransferStatusError(s protocol.OpenFileTransferStatus) error {
 	case protocol.OpenFileTransferStatus_RouteUnavailable:
 		// Naming the route is the point of refusing instead of substituting:
 		// the caller has to know WHICH path was declined to decide what to
-		// retry on. The server logs why; this end knows only that it was.
-		return errors.New("file: the requested --route cannot be taken for this task " +
-			"(direct needs both ends on udp; the server log says which check failed)")
+		// retry on. The server says which routes are left.
+		return errors.New("file: " + routeRefusedText(routes) + " (direct needs both ends on udp)")
 	default:
 		return fmt.Errorf("file: server error (status=%d)", s)
 	}
 }
 
-func listFilesStatusError(s protocol.ListFilesStatus) error {
+func listFilesStatusError(s protocol.ListFilesStatus, routes protocol.DataRoutes) error {
 	switch s {
 	case protocol.ListFilesStatus_Ok:
 		return nil
@@ -268,8 +267,7 @@ func listFilesStatusError(s protocol.ListFilesStatus) error {
 	case protocol.ListFilesStatus_NotADirectory:
 		return errors.New("file ls: not a directory")
 	case protocol.ListFilesStatus_RouteUnavailable:
-		return errors.New("file ls: the requested --route cannot be taken for this task " +
-			"(direct needs both ends on udp; the server log says which check failed)")
+		return errors.New("file ls: " + routeRefusedText(routes) + " (direct needs both ends on udp)")
 	default:
 		return fmt.Errorf("file ls: server error (status=%d)", s)
 	}

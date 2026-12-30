@@ -134,7 +134,7 @@ func portForwardInfo(pf *portForward) protocol.PortForwardInfo {
 	// row that has dropped nothing must still say so. "0 packets overflowed" is
 	// the answer to "why will QUIC not connect", and an absent key there would
 	// read as "this row does not report it".
-	if pf.protocolKind.CarriesDatagrams() {
+	if pf.protocolKind.CarriesDatagrams() && pf.readHere() {
 		info.SetCounter(protocol.ForwardCounterKey_MaxDatagramSize, uint64(pf.maxDatagramSize.Load()))
 		// What THIS SERVER's relay dropped, and nothing else. An endpoint's own
 		// drops are not here and cannot be: a datagram the client refused never

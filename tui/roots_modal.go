@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,7 +15,7 @@ import (
 )
 
 // RootsModal is E on the runners table: the selected runner's roots with
-// their two switches and its max_tasks, changed from here
+// their two switches, its max_tasks and its file_and_forward_routes, changed from here
 // (docs/superpowers/specs/2026-12-24-runner-roots-remote-edit-design.md §7).
 // A runner that does not take edits gets the list and what to do about it.
 type RootsModal struct {
@@ -29,8 +30,9 @@ type RootsModal struct {
 	// The form's switches. injectSet is whether inject was chosen: until it
 	// is, a new root's follows worktree, as the file's default does.
 	worktree, inject, injectSet bool
-	was                         cli.RootSwitches // rootsChange: the root as the form was opened
-	question                    string           // rootsRemove
+	was                         cli.RootSwitches         // rootsChange: the root as the form was opened
+	question                    string                   // rootsRemove
+	routes                      protocol.DataRoutePolicy // rootsRoutes: the one chosen
 	sending                     bool
 	sent                        int    // the edit it waits for (RootsEditedMsg.From)
 	status                      string // the last answer: the results pane is hidden behind this
@@ -46,6 +48,7 @@ const (
 	rootsChange
 	rootsRemove
 	rootsMax
+	rootsRoutes
 )
 
 func (m *RootsModal) IsOpen() bool { return m.open }
@@ -179,10 +182,11 @@ func (m *RootsModal) View(r *protocol.RunnerInfo) string {
 			sb.WriteString(MutedStyle.Render(fmt.Sprintf("  %d of %d", cursor+1, len(roots))) + "\n")
 		}
 		fmt.Fprintf(&sb, "\nmax tasks: %d (%d running)\n", r.MaxTasks, len(r.ActiveTasks))
+		sb.WriteString(wrap.Render("file/forward routes: "+cli.RunnerDataRoutesStr(*r)+MutedStyle.Render("  "+cli.RunnerDataRoutesHelp(*r))) + "\n")
 		if help := cli.RunnerRemoteEditHelp(*r); help != "" {
 			sb.WriteString("\n" + wrap.Render(WarnStyle.Render(help)) + "\n")
 		} else {
-			foot = "j/k move  a add  Enter change  x remove  m max tasks  Esc close"
+			foot = "j/k move  a add  Enter change  x remove  m max tasks  f file/forward routes  Esc close"
 		}
 	case m.mode == rootsRemove:
 		sb.WriteString(wrap.Render(m.question) + "\n")
@@ -190,6 +194,18 @@ func (m *RootsModal) View(r *protocol.RunnerInfo) string {
 	case m.mode == rootsMax:
 		fmt.Fprintf(&sb, "max tasks (1-%d): %s\n", protocol.MaxRunnerTasks, m.num.View())
 		foot = "Enter send  Esc back"
+	case m.mode == rootsRoutes:
+		sb.WriteString("routes for file transfers and port forwards\n\n")
+		for _, p := range dataRouteChoices {
+			line := fmt.Sprintf("%-10s %s", p, cli.DataRoutesMeaning(p))
+			if p == m.routes {
+				sb.WriteString(wrap.Render(CursorStyle.Render("▸ "+line)) + "\n")
+			} else {
+				sb.WriteString(wrap.Render("  "+line) + "\n")
+			}
+		}
+		sb.WriteString("\n" + wrap.Render(MutedStyle.Render(protocol.DataRoutesOutOfScope)) + "\n")
+		foot = "j/k move  Enter send  Esc back"
 	default:
 		at := func(row int, s string) {
 			if m.row == row {
@@ -227,6 +243,15 @@ func onOffWord(b bool) string {
 		return "on"
 	}
 	return "off"
+}
+
+// dataRouteChoices are the settings the form offers, in its order.
+var dataRouteChoices = []protocol.DataRoutePolicy{protocol.DataRoutesAny, protocol.DataRoutesNoDirect, protocol.DataRoutesNoSplice}
+
+// moveRoutes steps the chosen setting by d, stopping at the ends.
+func (m *RootsModal) moveRoutes(d int) {
+	at := max(slices.Index(dataRouteChoices, m.routes), 0)
+	m.routes = dataRouteChoices[max(min(at+d, len(dataRouteChoices)-1), 0)]
 }
 
 func (m *RootsModal) form(mode rootsMode, sw cli.RootSwitches) {
@@ -309,6 +334,29 @@ func (a *App) inRootsModal(msg tea.KeyMsg) tea.Cmd {
 		var cmd tea.Cmd
 		m.num, cmd = m.num.Update(msg)
 		return cmd
+	}
+
+	if m.mode == rootsRoutes {
+		switch msg.Type {
+		case tea.KeyEsc:
+			m.mode, m.status = rootsList, ""
+		case tea.KeyDown, tea.KeyTab:
+			m.moveRoutes(1)
+		case tea.KeyUp, tea.KeyShiftTab:
+			m.moveRoutes(-1)
+		case tea.KeyEnter:
+			return send(cli.DataRoutesEdit(m.routes.String()))
+		case tea.KeyRunes: // a fast jj is one message
+			for _, c := range msg.Runes {
+				switch c {
+				case 'j':
+					m.moveRoutes(1)
+				case 'k':
+					m.moveRoutes(-1)
+				}
+			}
+		}
+		return nil
 	}
 
 	first := 1
@@ -412,6 +460,14 @@ func (a *App) inRootsList(msg tea.KeyMsg, r *protocol.RunnerInfo, roots []cli.Ro
 				m.num.SetValue(strconv.Itoa(int(r.MaxTasks)))
 				m.num.CursorEnd()
 				m.num.Focus()
+				return nil
+			case c == 'f':
+				p, known := r.DataRoutes()
+				if !known {
+					m.fail(cli.RunnerDataRoutesHelp(*r) + "; update the runner first")
+					return nil
+				}
+				m.mode, m.status, m.routes = rootsRoutes, "", p
 				return nil
 			}
 		}

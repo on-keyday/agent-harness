@@ -170,8 +170,10 @@ type RawConnectModal struct {
 	// newHost is the target prompt's place: the runner connects from its host
 	// (forward -W --host) instead of from where the task's agent runs.
 	newHost bool
-	panes   []rawPane
-	active  int
+	// newRoute is the target prompt's route (forward -W --route).
+	newRoute protocol.DataPlaneRoute
+	panes    []rawPane
+	active   int
 	// width/height are the terminal's, set by App like every other modal's
 	// SetSize. Without them the view sized itself to its longest line and
 	// lipgloss.Place centred that narrow blob, which is why this modal looked
@@ -258,7 +260,7 @@ func (m *RawConnectModal) OpenSelected() {
 func (m *RawConnectModal) BeginNew() {
 	m.mode = rawModeNew
 	m.newErr = ""
-	m.newHost = false
+	m.newHost, m.newRoute = false, protocol.DataPlaneRoute_Splice
 	m.input.SetValue("")
 	m.input.Focus()
 }
@@ -266,6 +268,10 @@ func (m *RawConnectModal) BeginNew() {
 // ToggleHost flips the target prompt's place; OnHost reads it.
 func (m *RawConnectModal) ToggleHost()  { m.newHost = !m.newHost }
 func (m *RawConnectModal) OnHost() bool { return m.newHost }
+
+// CycleRoute steps the target prompt's route; Route reads it.
+func (m *RawConnectModal) CycleRoute()                    { m.newRoute = nextRoute(m.newRoute) }
+func (m *RawConnectModal) Route() protocol.DataPlaneRoute { return m.newRoute }
 
 // TargetOrError parses the entered target, reporting inside the modal. The
 // shared parser's message names the `-W` flag it was written for, which means
@@ -692,6 +698,7 @@ func (m *RawConnectModal) View() string {
 			MutedStyle.Render("connect to a host:port the runner can reach"),
 			m.input.View(),
 			placeLine(m.newHost, "forward_local_host"),
+			routeLine(m.newRoute),
 		}
 		if m.newErr != "" {
 			lines = append(lines, WarnStyle.Render(m.newErr))
@@ -824,14 +831,14 @@ func rawSink(ctx context.Context, program *tea.Program) func(tea.Msg) bool {
 // — never a fresh Dial, matching every other Do* in this package — and pumps
 // received bytes back as messages tagged with gen, so a reply that arrives after
 // the operator moved on is ignored rather than applied to a different session.
-func DoStartRawForward(c *cli.Client, taskID, host string, port int, onHost bool, gen uint64, program *tea.Program) tea.Cmd {
+func DoStartRawForward(c *cli.Client, taskID, host string, port int, onHost bool, route protocol.DataPlaneRoute, gen uint64, program *tea.Program) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithCancel(context.Background())
 		send := rawSink(ctx, program)
 		note := &rawNote{}
 
 		openCtx, openCancel := context.WithTimeout(ctx, rawConnectTimeout)
-		rc, err := cli.OpenRawForward(openCtx, c, taskID, host, port, onHost, protocol.ClientEndpointKind_InProcessPane, note.set)
+		rc, err := cli.OpenRawForward(openCtx, c, taskID, host, port, onHost, route, protocol.ClientEndpointKind_InProcessPane, note.set)
 		openCancel()
 		if err != nil {
 			cancel()

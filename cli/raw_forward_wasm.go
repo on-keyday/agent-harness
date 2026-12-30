@@ -50,7 +50,7 @@ func OpenRawPane(ctx context.Context, c *Client, paneKey, taskIDHex, host string
 		_ = old.conn.Close()
 	}
 
-	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, onHost, protocol.ClientEndpointKind_InProcessPane, func(line string) {
+	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, onHost, protocol.DataPlaneRoute_Splice, protocol.ClientEndpointKind_InProcessPane, func(line string) {
 		rawMu.Lock()
 		if slot := rawSlots[paneKey]; slot != nil && slot.gen == gen {
 			slot.note = line

@@ -502,7 +502,7 @@ var mainKeyBindings = []keyBinding{
 	{Keys: []string{mainKeys.ResumeAnyContinue}, Scope: scopeRunners, Do: (*App).onRunnerMaint,
 		Short: "u maint", Long: "the selected machine's maintenance operations (runner maint; server maint on the server row): a list of what it offers; one that restarts asks once, listing the tasks that end, one that does not runs on Enter"},
 	{Keys: []string{mainKeys.RunMode}, Scope: scopeRunners, Do: (*App).onRunnerRoots,
-		Short: "E roots", Long: "the selected runner's roots and max tasks: add, change or remove a root and set how many tasks run at once (runner roots, runner max-tasks), on a runner whose roots file says \"remote_edit\": true"},
+		Short: "E roots", Long: "the selected runner's roots and max tasks: add, change or remove a root and set how many tasks run at once, and which routes its file transfers and port forwards may take (runner roots, runner max-tasks, runner file-and-forward-routes), on a runner whose roots file says \"remote_edit\": true"},
 	{Keys: []string{mainKeys.ResumeAnyFresh}, Scope: scopeRunners, Do: (*App).onRunnerServes,
 		Short: "U serves", Long: "whose tasks the selected runner's key takes (runner serves): a checklist of the operator and every user, applied to the next task placed"},
 	{Keys: []string{mainKeys.HostLog}, Scope: scopeRunners, Do: (*App).onRunnerLog,

@@ -12,7 +12,8 @@ import (
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
-// runner roots add / set / rm and runner max-tasks — gated on runner_edit by
+// runner roots add / set / rm, runner max-tasks and runner
+// file-and-forward-routes — gated on runner_edit by
 // authority.CentralCap
 // (docs/superpowers/specs/2026-12-24-runner-roots-remote-edit-design.md §5,
 // §6). The server hands the operation to the runner, which changes its own
@@ -154,7 +155,8 @@ func (h *TaskHandler) handleRunnerRootsEdit(conn ConnHandle, requestID uint32, p
 		body.Result = res
 		slog.Warn("runner roots edit", "runner", e.Identity.Hex(), "label", string(body.Label), "op", edit.Op.String(),
 			"by", by, "status", res.Status.String(), "root", string(edit.Path), "before", before, "after", rootsEditAfter(edit.Op, res),
-			"max_tasks_before", e.MaxTasks, "max_tasks", res.MaxTasks, "message", string(res.Message))
+			"max_tasks_before", e.MaxTasks, "max_tasks", res.MaxTasks,
+			"file_and_forward_routes_before", e.DataRoutes.String(), "file_and_forward_routes_asked", edit.DataRoutes().String(), "message", string(res.Message))
 		reply(res.Status, body)
 	}
 	fail := func(status protocol.RootsEditStatus, msg string) {
@@ -164,9 +166,10 @@ func (h *TaskHandler) handleRunnerRootsEdit(conn ConnHandle, requestID uint32, p
 	}
 
 	switch {
-	case !e.EditRoots:
+	case !e.EditRoots, edit.Op == protocol.RootsEditOp_SetDataRoutes && !e.DataRoutesKnown:
 		// A runner from before edit_roots drops its connection on a request
-		// it does not know, so it is sent nothing.
+		// it does not know, so it is sent nothing. One from before the data
+		// routes would answer "unknown operation"; this says what to do.
 		fail(protocol.RootsEditStatus_Unsupported, "")
 		return
 	case len(edit.Path) > protocol.MaxRootsEditPathLen:
@@ -222,7 +225,7 @@ func rootModeText(m protocol.TaskWorkMode) string {
 
 // rootsEditAfter is what the edit left for the root it names.
 func rootsEditAfter(op protocol.RootsEditOp, res protocol.RootsEditResult) string {
-	if res.Status != protocol.RootsEditStatus_Done || op == protocol.RootsEditOp_RemoveRoot || op == protocol.RootsEditOp_SetMaxTasks {
+	if res.Status != protocol.RootsEditStatus_Done || op == protocol.RootsEditOp_RemoveRoot || op == protocol.RootsEditOp_SetMaxTasks || op == protocol.RootsEditOp_SetDataRoutes {
 		return "-"
 	}
 	return rootModeText(res.Mode)

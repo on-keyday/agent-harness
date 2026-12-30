@@ -61,7 +61,7 @@ type RawConn struct {
 //
 // onHost makes the runner connect from its host (forward_local_host) instead
 // of from where the task's agent runs (forward_local).
-func OpenRawForward(ctx context.Context, c *Client, taskIDHex, host string, port int, onHost bool, kind protocol.ClientEndpointKind, logf func(string)) (*RawConn, error) {
+func OpenRawForward(ctx context.Context, c *Client, taskIDHex, host string, port int, onHost bool, route protocol.DataPlaneRoute, kind protocol.ClientEndpointKind, logf func(string)) (*RawConn, error) {
 	if logf == nil {
 		logf = func(string) {}
 	}
@@ -69,18 +69,19 @@ func OpenRawForward(ctx context.Context, c *Client, taskIDHex, host string, port
 	// a raw forward is stream-oriented (an HTTP preview, a stdio filter, a TUI
 	// pane), and a caller that silently inherited a default would be the one
 	// place the protocol axis is not a decision anybody made.
-	ctrl, fid, err := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
-		"", 0, host, port, kind, protocol.ForwardProtocol_Tcp, protocol.DataPlaneRoute_Splice, onHost)
+	reg, err := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
+		"", 0, host, port, kind, protocol.ForwardProtocol_Tcp, route, onHost)
 	if err != nil {
 		return nil, fmt.Errorf("raw forward: register: %w", err)
 	}
-	data, err := c.OpenPortForward(ctx, taskIDHex, host, port, onHost, fid)
+	watchCtx, stopWatch := reg.hold(context.WithoutCancel(ctx), logf)
+	data, err := reg.openConn(ctx, c, taskIDHex, host, port, onHost)
 	if err != nil {
-		_ = ctrl.CloseBoth()
+		stopWatch()
+		_ = reg.ctrl.CloseBoth()
 		return nil, err
 	}
-	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
-	rc := &RawConn{data: data, ctrl: ctrl, forwardID: fid, stopWatch: stopWatch}
+	rc := &RawConn{data: data, ctrl: reg.ctrl, forwardID: reg.id, stopWatch: stopWatch}
 	go rc.watchControl(watchCtx, logf)
 	return rc, nil
 }

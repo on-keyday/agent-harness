@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/on-keyday/agent-harness/cli/verb"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/objtrsf/objproto"
 	"github.com/on-keyday/objtrsf/trsf"
@@ -230,13 +232,20 @@ func PortForwardInfoLines(fs []protocol.PortForwardInfo) []string {
 // is idle, while a blank would say the row does not report traffic. `last` is
 // the one field that reads as a word — it has no measurement to show until the
 // first byte, which is different from a zero duration.
+//
+// A forward whose bytes do not come to the server has none of these values.
+// It says so: the zeros on the wire would read as an idle forward.
 func PortForwardTrafficLine(fi *protocol.PortForwardInfo) string {
+	if !PortForwardReadHere(fi) {
+		return fmt.Sprintf("place=%s  route=%s  traffic=unknown (%s: the server does not see it, and cannot tap it)",
+			PortForwardPlace(fi), fi.Route, fi.Route) + forwardDropsText(fi)
+	}
 	last := "never"
 	if fi.LastActivityUnixMs != 0 {
 		last = time.Since(time.UnixMilli(int64(fi.LastActivityUnixMs))).Truncate(time.Second).String() + " ago"
 	}
-	line := fmt.Sprintf("place=%s  to-target=%s  from-target=%s  last=%s  taps=%d",
-		PortForwardPlace(fi), FormatByteCount(fi.BytesToTarget), FormatByteCount(fi.BytesFromTarget),
+	line := fmt.Sprintf("place=%s  route=%s  to-target=%s  from-target=%s  last=%s  taps=%d",
+		PortForwardPlace(fi), fi.Route, FormatByteCount(fi.BytesToTarget), FormatByteCount(fi.BytesFromTarget),
 		last, fi.Taps)
 	// A link has no connections and no flows, so it has no conns to report --
 	// gated on the direction, which is whether the subject exists, never on
@@ -258,7 +267,18 @@ func PortForwardTrafficLine(fi *protocol.PortForwardInfo) string {
 	// mtu is printed beside the drops because neither says much alone: it is
 	// the size that explains them, and it MOVES with PLPMTUD, so what a listing
 	// shows is the value that applied to the most recent packet.
-	line += fmt.Sprintf("  mtu=%d", mtu)
+	return line + fmt.Sprintf("  mtu=%d", mtu) + forwardDropsText(fi)
+}
+
+// PortForwardReadHere reports whether the server carries the forward's bytes in
+// the clear, and so counts them. Every surface asks it before showing a count.
+func PortForwardReadHere(fi *protocol.PortForwardInfo) bool {
+	return fi.Route == protocol.DataPlaneRoute_Splice
+}
+
+// forwardDropsText is what each hop that reported has dropped.
+func forwardDropsText(fi *protocol.PortForwardInfo) string {
+	line := ""
 	// One group per hop that reported. The relay always does; the endpoints do
 	// only when the listing asked them, so their absence here means "not asked"
 	// rather than "nothing dropped".
@@ -300,12 +320,13 @@ type portForwardJSON struct {
 	Place string `json:"place"`
 	// Traffic. Always emitted, zeros included — the JSON form carries
 	// everything, with no elision.
-	BytesToTarget      uint64 `json:"bytes_to_target"`
-	BytesFromTarget    uint64 `json:"bytes_from_target"`
-	ConnsTotal         uint64 `json:"conns_total"`
-	ConnsOpen          uint32 `json:"conns_open"`
-	Taps               uint16 `json:"taps"`
-	LastActivityUnixMs uint64 `json:"last_activity_unix_ms"`
+	// null, never 0, on a row the server does not carry (route is not splice).
+	BytesToTarget      *uint64 `json:"bytes_to_target"`
+	BytesFromTarget    *uint64 `json:"bytes_from_target"`
+	ConnsTotal         *uint64 `json:"conns_total"`
+	ConnsOpen          *uint32 `json:"conns_open"`
+	Taps               uint16  `json:"taps"`
+	LastActivityUnixMs *uint64 `json:"last_activity_unix_ms"`
 	// Every counter the server sent, by its own name. Nothing here enumerates
 	// them, the way TrsfSampler.ObserveJSON does not: a counter added to a
 	// forward reaches this output with no edit here. Absent on a row that
@@ -409,17 +430,25 @@ func PortForwardInfoJSONLine(fi *protocol.PortForwardInfo) string {
 		Route:    fi.Route.String(),
 		Place:    PortForwardPlace(fi),
 
-		BytesToTarget:      fi.BytesToTarget,
-		BytesFromTarget:    fi.BytesFromTarget,
-		ConnsTotal:         fi.ConnsTotal,
-		ConnsOpen:          fi.ConnsOpen,
+		BytesToTarget:      ifReadHere(fi, &fi.BytesToTarget),
+		BytesFromTarget:    ifReadHere(fi, &fi.BytesFromTarget),
+		ConnsTotal:         ifReadHere(fi, &fi.ConnsTotal),
+		ConnsOpen:          ifReadHere(fi, &fi.ConnsOpen),
 		Taps:               fi.Taps,
-		LastActivityUnixMs: fi.LastActivityUnixMs,
+		LastActivityUnixMs: ifReadHere(fi, &fi.LastActivityUnixMs),
 
 		Counters: forwardCountersMap(fi),
 		Link:     linkJSON(fi),
 	})
 	return string(b)
+}
+
+// ifReadHere is v, or nil when the server does not see what v counts.
+func ifReadHere[T any](fi *protocol.PortForwardInfo, v *T) *T {
+	if !PortForwardReadHere(fi) {
+		return nil
+	}
+	return v
 }
 
 // PortForwardOrigin renders "caller cid" for the ORIGIN column, e.g.
@@ -431,9 +460,56 @@ func PortForwardOrigin(fi *protocol.PortForwardInfo) string {
 	return fi.Origin.Label() + " " + string(fi.OriginCid)
 }
 
-// ForwardHostSuffix ends a workspace `forward` value whose runner end is on the
-// runner's host: `-L 3000 --host`, as the command line spells it.
-const ForwardHostSuffix = " --host"
+// ForwardOptions are what follows the spec in a workspace `forward` value and
+// in the TUI's forward line, spelled as the command line spells them:
+// `-L 3000 --host --route direct`.
+type ForwardOptions struct {
+	Host  bool
+	Route protocol.DataPlaneRoute
+}
+
+// Suffix is what a value ends in: a flag for each option that is not the
+// default, and the leading space.
+func (o ForwardOptions) Suffix() string {
+	s := ""
+	if o.Host {
+		s += " --host"
+	}
+	if o.Route != protocol.DataPlaneRoute_Splice {
+		s += " --route " + o.Route.String()
+	}
+	return s
+}
+
+// SplitForwardOptions takes the options off the end of a value's spec part.
+func SplitForwardOptions(spec string) (string, ForwardOptions, error) {
+	var o ForwardOptions
+	f := strings.Fields(spec)
+	for n := len(f); n > 0; n = len(f) {
+		word, route := "", false
+		switch {
+		case f[n-1] == "--host":
+			o.Host = true
+			f = f[:n-1]
+			continue
+		case strings.HasPrefix(f[n-1], "--route="):
+			word, route = strings.TrimPrefix(f[n-1], "--route="), true
+			f = f[:n-1]
+		case n > 1 && f[n-2] == "--route":
+			word, route = f[n-1], true
+			f = f[:n-2]
+		}
+		if !route {
+			break
+		}
+		r, err := verb.ParseDataPlaneRoute(word)
+		if err != nil {
+			return "", o, fmt.Errorf("--route: %w", err)
+		}
+		o.Route = r
+	}
+	return strings.Join(f, " "), o, nil
+}
 
 // PortForwardConfigSpec renders a registered forward as the `-L …` / `-R …`
 // value a workspace config holds, and reports whether it can be rendered at
@@ -466,12 +542,10 @@ func PortForwardConfigSpec(fi *protocol.PortForwardInfo) (string, bool) {
 	spec := fmt.Sprintf("%s %s:%d:%s:%d%s", PortForwardDirFlag(fi.Direction),
 		fi.BindAddr, fi.BindPort, fi.TargetHost, fi.TargetPort,
 		protocolSuffix(fi.Protocol))
-	// The place survives for the same reason: without it a forward to the
-	// runner's host would be saved as one into the task's environment.
-	if fi.Host() {
-		spec += ForwardHostSuffix
-	}
-	return spec, true
+	// The place and the route survive for the same reason: without them a
+	// forward to the runner's host would be saved as one into the task's
+	// environment, and one the server cannot read as one it can.
+	return spec + ForwardOptions{Host: fi.Host(), Route: fi.Route}.Suffix(), true
 }
 
 // PortForwardDatagramCell renders a datagram row's (udp, ip) accounting

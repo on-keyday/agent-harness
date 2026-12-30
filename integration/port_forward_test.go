@@ -423,7 +423,7 @@ func TestRemotePortForwardE2E(t *testing.T) {
 		}
 		defer occupied.Close()
 		occPort := occupied.Addr().(*net.TCPAddr).Port
-		_, _, err = c.OpenRemoteForward(ctx, taskID, cli.RemoteForwardSpec{
+		_, err = c.OpenRemoteForward(ctx, taskID, cli.RemoteForwardSpec{
 			BindAddr: "127.0.0.1", RunnerPort: occPort, DialHost: "127.0.0.1", DialPort: echoPort,
 		})
 		if err == nil {
@@ -1374,7 +1374,7 @@ func TestRawForwardRoundTripListKill(t *testing.T) {
 	// closed the data stream, so every TUI raw connect died the moment it was
 	// established ("connection closed", no reason given).
 	openCtx, openCancel := context.WithCancel(context.Background())
-	rc, err := cli.OpenRawForward(openCtx, c, taskID, "127.0.0.1", port, false, protocol.ClientEndpointKind_InProcessPane, func(string) {})
+	rc, err := cli.OpenRawForward(openCtx, c, taskID, "127.0.0.1", port, false, protocol.DataPlaneRoute_Splice, protocol.ClientEndpointKind_InProcessPane, func(string) {})
 	openCancel()
 	if err != nil {
 		t.Fatalf("OpenRawForward: %v", err)
@@ -1443,7 +1443,7 @@ func TestRawForwardRoundTripListKill(t *testing.T) {
 	hport, _ := strconv.Atoi(hu.Port())
 
 	var httpOut bytes.Buffer
-	if herr := cli.RunHTTPRequestForward(context.Background(), c, taskID, "127.0.0.1", hport, false,
+	if herr := cli.RunHTTPRequestForward(context.Background(), c, taskID, "127.0.0.1", hport, false, protocol.DataPlaneRoute_Splice,
 		cli.HTTPRequestSpec{
 			Method:  "POST",
 			Path:    "/echo",

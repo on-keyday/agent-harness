@@ -369,10 +369,8 @@ func (a *App) runWorkspaceAction(v verb.WorkspaceAction) tea.Cmd {
 		if !keep {
 			op = "workspace forward rm"
 		}
-		suffix := ""
-		if v.Host {
-			suffix = cli.ForwardHostSuffix
-		}
+		route, _ := verb.ParseDataPlaneRoute(v.Route) // validated at bind
+		suffix := cli.ForwardOptions{Host: v.Host, Route: route}.Suffix()
 		var values []string
 		for _, s := range v.L {
 			values = append(values, "-L "+s+suffix)

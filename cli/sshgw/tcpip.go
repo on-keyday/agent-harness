@@ -77,7 +77,7 @@ func (g *Gateway) serveDirectTCPIP(ctx context.Context, user string, newCh ssh.N
 	// rejection, where the client prints the reason. Accepting first and then
 	// closing would reach the operator as a bare connection reset and read as
 	// the TARGET having refused them — a diagnosis pointing at the wrong host.
-	rc, err := cli.OpenRawForward(ctx, g.client, taskID, host, port, opts.ForwardHost, protocol.ClientEndpointKind_InProcessSshGateway, func(line string) {
+	rc, err := cli.OpenRawForward(ctx, g.client, taskID, host, port, opts.ForwardHost, protocol.DataPlaneRoute_Splice, protocol.ClientEndpointKind_InProcessSshGateway, func(line string) {
 		// The only lines are a forward ending from the far side (killed, or
 		// the server lost): WARN, so harness-cli's default level keeps them.
 		slog.Warn("ssh-gateway: " + line)

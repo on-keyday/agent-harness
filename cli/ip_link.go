@@ -158,7 +158,11 @@ func (c *Client) RegisterIPLink(ctx context.Context, taskIDHex string, cfg proto
 		ClientEndpoint: protocol.ClientEndpointKind_OsSocket,
 		Protocol:       protocol.ForwardProtocol_Ip, Route: protocol.DataPlaneRoute_Splice}
 	body.SetLink(cfg) // Protocol is ip, set above
-	return c.registerForward(ctx, body)
+	reg, err := c.registerForward(ctx, body)
+	if err != nil {
+		return nil, 0, err
+	}
+	return reg.ctrl, reg.id, nil
 }
 
 // ipLinkClient is one link this process holds: the pump, and what to do when

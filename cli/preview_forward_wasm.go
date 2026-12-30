@@ -71,7 +71,7 @@ func OpenPreviewPin(ctx context.Context, c *Client, key, taskIDHex, host string,
 	// pin serves HTTP to a browser, so the protocol is never in question here
 	// and saying so keeps this out of the set of call sites where the axis was
 	// nobody's decision.
-	ctrl, fid, err := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
+	reg, err := c.RegisterPortForward(ctx, taskIDHex, protocol.PortForwardDirection_Local,
 		"", 0, host, port, protocol.ClientEndpointKind_InProcessPreview,
 		protocol.ForwardProtocol_Tcp, protocol.DataPlaneRoute_Splice, onHost)
 	if err != nil {
@@ -87,6 +87,7 @@ func OpenPreviewPin(ctx context.Context, c *Client, key, taskIDHex, host string,
 		return 0, err
 	}
 
+	ctrl, fid := reg.ctrl, reg.id
 	pinMu.Lock()
 	slot := pinSlots[key]
 	if slot == nil || slot.gen != gen {

@@ -22,18 +22,14 @@ const (
 	ForwardRemote
 )
 
-// SplitForwardHost takes the optional trailing `--host` off the spec part of a
-// `forward` value.
-func SplitForwardHost(spec string) (string, bool) {
-	rest, ok := strings.CutSuffix(strings.TrimSpace(spec), cli.ForwardHostSuffix)
-	return strings.TrimSpace(rest), ok
-}
-
 // ParseForwardValue splits a `forward` value into its flag and its spec, and
 // hands the spec to the same parser `harness-cli forward` uses.
 func ParseForwardValue(value string) (ForwardDir, cli.ForwardSpec, cli.RemoteForwardSpec, error) {
 	flag, rest, ok := strings.Cut(strings.TrimSpace(value), " ")
-	rest, host := SplitForwardHost(rest)
+	rest, opt, oerr := cli.SplitForwardOptions(rest)
+	if oerr != nil {
+		return 0, cli.ForwardSpec{}, cli.RemoteForwardSpec{}, fmt.Errorf("forward = %q: %w", value, oerr)
+	}
 	if !ok || rest == "" {
 		// This message restates a grammar this package does not own — see the
 		// header comment: the VALUE grammars belong to cli's parsers. It is here
@@ -45,16 +41,17 @@ func ParseForwardValue(value string) (ForwardDir, cli.ForwardSpec, cli.RemoteFor
 			fmt.Errorf("forward = %q: want `-L port` / `-L [bind:]localport:remotehost:remoteport`, "+
 				"or `-R port` / `-R [bind:]runnerport:dialhost:dialport`, "+
 				"each optionally suffixed `/tcp` (the default) or `/udp`, "+
-				"then optionally `--host` (the runner's host, not where the task's agent runs)", value)
+				"then optionally `--host` (the runner's host, not where the task's agent runs) "+
+				"and `--route splice|forwarded|direct`", value)
 	}
 	switch flag {
 	case "-L":
 		sp, err := cli.ParseForwardSpec(rest)
-		sp.Host = host
+		sp.Host, sp.Route = opt.Host, opt.Route
 		return ForwardLocal, sp, cli.RemoteForwardSpec{}, err
 	case "-R":
 		sp, err := cli.ParseRemoteForwardSpec(rest)
-		sp.Host = host
+		sp.Host, sp.Route = opt.Host, opt.Route
 		return ForwardRemote, cli.ForwardSpec{}, sp, err
 	}
 	return 0, cli.ForwardSpec{}, cli.RemoteForwardSpec{},

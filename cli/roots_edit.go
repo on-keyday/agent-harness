@@ -13,7 +13,7 @@ import (
 // (docs/superpowers/specs/2026-12-24-runner-roots-remote-edit-design.md): the
 // request, its answer, and what a runner row says about it, for every surface.
 
-// RootsAdd, RootsSet, RootsRemove and MaxTasksEdit are the four edits. A
+// RootsAdd, RootsSet, RootsRemove, MaxTasksEdit and DataRoutesEdit are the edits. A
 // switch is "on", "off" or "" (not named: add takes the file's default, set
 // keeps the value).
 func RootsAdd(path, worktree, inject string) (protocol.RootsEdit, error) {
@@ -36,6 +36,50 @@ func MaxTasksEdit(n uint64) (protocol.RootsEdit, error) {
 		return protocol.RootsEdit{Op: protocol.RootsEditOp_SetMaxTasks}, fmt.Errorf("max tasks %d, want 1..%d", n, protocol.MaxRunnerTasks)
 	}
 	return protocol.RootsEdit{Op: protocol.RootsEditOp_SetMaxTasks, MaxTasks: uint16(n)}, nil
+}
+
+// DataRoutesEdit sets file_and_forward_routes: any, no-direct or no-splice.
+func DataRoutesEdit(word string) (protocol.RootsEdit, error) {
+	e := protocol.RootsEdit{Op: protocol.RootsEditOp_SetDataRoutes}
+	p, err := protocol.ParseDataRoutePolicy(word)
+	if err != nil {
+		return e, err
+	}
+	e.SetDataRoutes(p)
+	return e, nil
+}
+
+// DataRoutesMeaning says what a setting does, for every surface that offers it.
+func DataRoutesMeaning(p protocol.DataRoutePolicy) string {
+	switch p {
+	case protocol.DataRoutesAny:
+		return "splice, forwarded and direct are all taken"
+	case protocol.DataRoutesNoDirect:
+		return "direct is refused: no client is given this runner's address"
+	case protocol.DataRoutesNoSplice:
+		return "splice is refused: the server cannot read them; a browser's file view and preview use splice and are refused too"
+	}
+	return "only forwarded is taken"
+}
+
+// RunnerDataRoutesStr is a row's file_and_forward_routes= value; "unsupported"
+// is a build from before the setting.
+func RunnerDataRoutesStr(r protocol.RunnerInfo) string {
+	p, known := r.DataRoutes()
+	if !known {
+		return "unsupported"
+	}
+	return p.String()
+}
+
+// RunnerDataRoutesHelp is the row's setting in words, and what it does not
+// cover.
+func RunnerDataRoutesHelp(r protocol.RunnerInfo) string {
+	p, known := r.DataRoutes()
+	if !known {
+		return "this runner's build is from before the setting: files take any route, port forwards only splice"
+	}
+	return DataRoutesMeaning(p) + ". " + protocol.DataRoutesOutOfScope
 }
 
 func rootEdit(op protocol.RootsEditOp, path, worktree, inject string) (protocol.RootsEdit, error) {
@@ -133,6 +177,8 @@ func RootsEditVerb(op protocol.RootsEditOp) string {
 		return "runner roots set"
 	case protocol.RootsEditOp_RemoveRoot:
 		return "runner roots rm"
+	case protocol.RootsEditOp_SetDataRoutes:
+		return "runner file-and-forward-routes"
 	}
 	return "runner max-tasks"
 }
@@ -160,6 +206,9 @@ func FormatRootsEdit(target string, e protocol.RootsEdit, st protocol.RootsEditS
 			return fmt.Sprintf("%s: %s is now %s", who, path, rootModeSwitches(res.Result.Mode)), true
 		case protocol.RootsEditOp_RemoveRoot:
 			return fmt.Sprintf("%s: removed %s; %d live task(s) there go on", who, path, res.LiveTasks), true
+		case protocol.RootsEditOp_SetDataRoutes:
+			p := e.DataRoutes()
+			return fmt.Sprintf("%s: file_and_forward_routes=%s: %s. %s", who, p, DataRoutesMeaning(p), protocol.DataRoutesOutOfScope), true
 		}
 		return fmt.Sprintf("%s: max_tasks=%d", who, res.Result.MaxTasks), true
 	}
@@ -170,6 +219,9 @@ func FormatRootsEdit(target string, e protocol.RootsEdit, st protocol.RootsEditS
 	case protocol.RootsEditStatus_Ambiguous:
 		return fmt.Sprintf("%s: more than one runner has the id prefix or key label %q; give more of the id", verb, target), false
 	case protocol.RootsEditStatus_Unsupported:
+		if e.Op == protocol.RootsEditOp_SetDataRoutes {
+			return fmt.Sprintf("%s %s: refused: its build is from before this setting; update the runner first", verb, who), false
+		}
 		return fmt.Sprintf("%s %s: refused: %s", verb, who, UpdateRunnerFirst), false
 	case protocol.RootsEditStatus_NoAnswer:
 		return fmt.Sprintf("%s %s: no answer from the runner in time; the change may have been made (ls shows its roots)", verb, who), false

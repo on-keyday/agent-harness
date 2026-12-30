@@ -38,6 +38,14 @@ export function changedSwitches(was, now) {
   };
 }
 
+// DATA_ROUTES are the settings of file_and_forward_routes, as the runner's
+// roots file spells them, with what each refuses.
+export const DATA_ROUTES = [
+  { value: "any", label: "any: splice, forwarded and direct are all taken" },
+  { value: "no-direct", label: "no-direct: no client is given this runner's address" },
+  { value: "no-splice", label: "no-splice: the server cannot read them (this page's file view, preview and pane use splice, and are refused)" },
+];
+
 // maxTasksError is why text is not a number of tasks, "" when it is one.
 export function maxTasksError(text) {
   const t = String(text).trim();

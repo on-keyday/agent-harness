@@ -1,5 +1,6 @@
 // Roots… on a runner's card (runner roots edit spec §7): its roots with their
-// two switches, and max tasks, changed in the runner's own roots file. The
+// two switches, max tasks, and which routes its file transfers and port forwards
+// may take, changed in the runner's own roots file. The
 // dialog shows the snapshot's rows, so a change is seen once the runner has
 // taken it into use. A runner that takes no edits gets the list and what to do.
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -10,7 +11,7 @@ import { Field } from "../kit/field.js";
 import { invoke } from "../kernel/intents.js";
 import { harness } from "./bridge.js";
 import { report, errorText } from "./state.js";
-import { rootRows, removeQuestion, addSwitches, changedSwitches, maxTasksError } from "./roots_model.js";
+import { rootRows, removeQuestion, addSwitches, changedSwitches, maxTasksError, DATA_ROUTES } from "./roots_model.js";
 
 const refresh = () => invoke("refreshSnapshot").catch(() => {});
 
@@ -101,6 +102,13 @@ export function RootsDialog({ r, tasks, onClose }) {
     <div class="manage-root-row">
       <div class="manage-root-text"><span>max tasks: <strong>${r.maxTasks}</strong></span><span class="manage-note">${r.tasks} running</span></div>
       ${editable ? html`<span class="manage-actions"><${Button} size="sm" needs="RunnerRootsEdit" disabled=${busy} onClick=${max}>✎ Change<//></span>` : null}
+    </div>
+    <div class="manage-root-row">
+      <div class="manage-root-text"><span>file / forward routes: <strong>${r.dataRoutes}</strong></span><span class="manage-note">${r.dataRoutesHelp}</span></div>
+      ${editable && r.dataRoutes !== "unsupported" ? html`<select aria-label="routes for file transfers and port forwards" disabled=${busy} value=${r.dataRoutes}
+        onChange=${(e) => { const v = e.currentTarget.value; e.currentTarget.value = r.dataRoutes; if (v !== r.dataRoutes) send(() => harness.runnerDataRoutes(r.id, v)); }}>
+        ${DATA_ROUTES.map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
+      </select>` : null}
     </div>
     ${said ? html`<p class=${said.ok ? "manage-note" : "manage-warn"} role="status">${said.text}</p>` : null}
     ${form ? html`<${RootForm} r=${r} row=${form.row} onClose=${() => setForm(null)} />` : null}

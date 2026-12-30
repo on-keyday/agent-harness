@@ -1253,6 +1253,9 @@ func (a *App) inPortForwardModal(msg tea.KeyMsg) tea.Cmd {
 	case tea.KeyCtrlG:
 		a.portForwardModal.ToggleHost()
 		return nil
+	case tea.KeyCtrlR:
+		a.portForwardModal.CycleRoute()
+		return nil
 	case tea.KeyEnter:
 		spec := a.portForwardModal.Spec()
 		taskID := a.portForwardModal.TaskID()
@@ -1322,6 +1325,9 @@ func (a *App) inRawModal(msg tea.KeyMsg) tea.Cmd {
 		case tea.KeyCtrlG:
 			a.rawModal.ToggleHost()
 			return nil
+		case tea.KeyCtrlR:
+			a.rawModal.CycleRoute()
+			return nil
 		case tea.KeyEnter:
 			// Reported inside the modal: cmdresult is behind it.
 			host, port, ok := a.rawModal.TargetOrError()
@@ -1336,7 +1342,7 @@ func (a *App) inRawModal(msg tea.KeyMsg) tea.Cmd {
 			taskID := a.rawModal.TaskID()
 			onHost := a.rawModal.OnHost()
 			a.rawModal.AddPane(taskID, host, port, onHost, gen)
-			return DoStartRawForward(a.client, taskID, host, port, onHost, gen, a.program)
+			return DoStartRawForward(a.client, taskID, host, port, onHost, a.rawModal.Route(), gen, a.program)
 		}
 		var rmcmd tea.Cmd
 		a.rawModal, rmcmd = a.rawModal.Update(msg)

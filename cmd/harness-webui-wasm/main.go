@@ -244,6 +244,7 @@ func main() {
 		"runnerRootsSet":        js.FuncOf(harnessRunnerRootsSet),
 		"runnerRootsRemove":     js.FuncOf(harnessRunnerRootsRemove),
 		"runnerMaxTasks":        js.FuncOf(harnessRunnerMaxTasks),
+		"runnerDataRoutes":      js.FuncOf(harnessRunnerDataRoutes),
 		"actionFormCheck":       js.FuncOf(harnessActionFormCheck),
 		"scheduleForm":          js.FuncOf(harnessScheduleForm),
 		"scheduleEditArgs":      js.FuncOf(harnessScheduleEditArgs),
@@ -2206,9 +2207,13 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					// The roots with their two switches, and whether the
 					// runner takes edits of them: ls's remote_edit= word,
 					// and how to allow them ("" when it does).
-					"rootModes":        rootSwitchesJS(r),
-					"remoteEdit":       cli.RunnerRemoteEditStr(r),
-					"remoteEditHelp":   cli.RunnerRemoteEditHelp(r),
+					"rootModes":      rootSwitchesJS(r),
+					"remoteEdit":     cli.RunnerRemoteEditStr(r),
+					"remoteEditHelp": cli.RunnerRemoteEditHelp(r),
+					// Which routes its file transfers and port forwards may
+					// take: ls's word, and the word in a sentence.
+					"dataRoutes":       cli.RunnerDataRoutesStr(r),
+					"dataRoutesHelp":   cli.RunnerDataRoutesHelp(r),
 					"connectedAt":      float64(r.ConnectedAt),
 					"lastTaskActivity": float64(r.LastTaskActivity),
 					"agentBin":         string(r.AgentBin),
@@ -4219,6 +4224,12 @@ func harnessRunnerMaxTasks(this js.Value, args []js.Value) any {
 		return rootsEditPromise(jsArgString(args, 0), protocol.RootsEdit{Op: protocol.RootsEditOp_SetMaxTasks}, err)
 	}
 	e, err := cli.MaxTasksEdit(n)
+	return rootsEditPromise(jsArgString(args, 0), e, err)
+}
+
+// harness.runnerDataRoutes(runner, "any" | "no-direct" | "no-splice")
+func harnessRunnerDataRoutes(this js.Value, args []js.Value) any {
+	e, err := cli.DataRoutesEdit(jsArgString(args, 1))
 	return rootsEditPromise(jsArgString(args, 0), e, err)
 }
 

@@ -59,6 +59,12 @@ func ForwardSnapshotRow(fi *protocol.PortForwardInfo) map[string]any {
 
 		"traffic": PortForwardTrafficLine(fi),
 	}
+	// null, never 0, where the server does not see the bytes.
+	if !PortForwardReadHere(fi) {
+		for _, k := range []string{"bytes_to_target", "bytes_from_target", "conns_total", "conns_open", "last_activity_unix_ms"} {
+			row[k] = nil
+		}
+	}
 	// An ip row's link, by the same names the JSON listing uses. Absent on any
 	// other row: whether a row HAS a link is the information.
 	if l := linkJSON(fi); l != nil {

@@ -168,7 +168,7 @@ func HTTPFetch(ctx context.Context, c *Client, taskIDHex, host string, port int,
 	if err != nil {
 		return nil, err
 	}
-	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, onHost, protocol.ClientEndpointKind_InProcessHttp, nil)
+	rc, err := OpenRawForward(ctx, c, taskIDHex, host, port, onHost, protocol.DataPlaneRoute_Splice, protocol.ClientEndpointKind_InProcessHttp, nil)
 	if err != nil {
 		return nil, err
 	}

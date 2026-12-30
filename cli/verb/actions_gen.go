@@ -550,6 +550,8 @@ type ForwardOpenAction struct {
 	W string
 	// put the runner's end of every -L / -R / -W here on the runner's HOST (needs forward_local_host / for…
 	Host bool
+	// how the bytes of every -L / -R / -W here travel: splice (through the server, which can read them), f…
+	Route string
 	// ip link: this client's tun address with the shared prefix, e.g. 10.200.0.1/30 (Linux; needs forward_…
 	IP string
 	// ip link: the runner's tun address, inside --ip's prefix, e.g. 10.200.0.2
@@ -1001,6 +1003,13 @@ type RestoreAction struct {
 	// list what a prune forgot and could still be put back (the default with no ids)
 	List    bool
 	TaskIDs []string
+}
+
+// RunnerDataRoutesAction is built by: runner file-and-forward-routes.
+type RunnerDataRoutesAction struct {
+	ActionMarker
+	Runner string
+	Routes string
 }
 
 // RunnerDialAddAction is built by: runner dial add.
@@ -1775,6 +1784,8 @@ type WorkspaceAction struct {
 	R []string
 	// the forwards named here are on the runner's host (forward --host); without it, where the task's agen…
 	Host bool
+	// the route of the forwards named here (forward --route)
+	Route string
 }
 
 // The builds the declaration implies, one per verb path, registered into
@@ -2571,6 +2582,7 @@ func init() {
 			a.R = stringsOf(b.Custom["R"])
 			a.W = b.Str("W")
 			a.Host = b.Bool("host")
+			a.Route = b.Str("route")
 			a.IP = b.Str("ip")
 			a.IPPeer = b.Str("ip-peer")
 			a.HTTPMethod = b.Str("http-method")
@@ -3337,6 +3349,36 @@ func init() {
 			}
 			return a, nil
 		},
+		"runner file-and-forward-routes\x00cli": func(b Bound) (Action, error) {
+			a := RunnerDataRoutesAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Routes = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner file-and-forward-routes\x00tui": func(b Bound) (Action, error) {
+			a := RunnerDataRoutesAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Routes = b.Args[1]
+			}
+			return a, nil
+		},
+		"runner file-and-forward-routes\x00webui": func(b Bound) (Action, error) {
+			a := RunnerDataRoutesAction{}
+			if len(b.Args) > 0 {
+				a.Runner = b.Args[0]
+			}
+			if len(b.Args) > 1 {
+				a.Routes = b.Args[1]
+			}
+			return a, nil
+		},
 		"server maint\x00cli": func(b Bound) (Action, error) {
 			a := ServerMaintAction{}
 			a.Force = b.Bool("force")
@@ -3571,6 +3613,7 @@ func init() {
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
 			a.Host = b.Bool("host")
+			a.Route = b.Str("route")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -3585,6 +3628,7 @@ func init() {
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
 			a.Host = b.Bool("host")
+			a.Route = b.Str("route")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -3599,6 +3643,7 @@ func init() {
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
 			a.Host = b.Bool("host")
+			a.Route = b.Str("route")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -3613,6 +3658,7 @@ func init() {
 			a.L = stringsOf(b.Custom["L"])
 			a.R = stringsOf(b.Custom["R"])
 			a.Host = b.Bool("host")
+			a.Route = b.Str("route")
 			if len(b.Args) > 0 {
 				a.Name = b.Args[0]
 			}
@@ -8925,214 +8971,215 @@ func init() {
 // these, so a rename in the table reaches every caller as a build error
 // rather than as a case nothing matches.
 const (
-	CmdPrune                  = "prune"
-	CmdFilePush               = "file push"
-	CmdFilePull               = "file pull"
-	CmdFileLs                 = "file ls"
-	CmdFileMkdir              = "file mkdir"
-	CmdFileDelete             = "file delete"
-	CmdFileEdit               = "file edit"
-	CmdFileNew                = "file new"
-	CmdGitLog                 = "git log"
-	CmdGitDiff                = "git diff"
-	CmdGitShow                = "git show"
-	CmdGitStatus              = "git status"
-	CmdGitSubrepos            = "git subrepos"
-	CmdGitFile                = "git file"
-	CmdExec                   = "exec"
-	CmdExecLs                 = "exec ls"
-	CmdExecKill               = "exec kill"
-	CmdExecTap                = "exec tap"
-	CmdForward                = "forward"
-	CmdForwardLs              = "forward ls"
-	CmdForwardKill            = "forward kill"
-	CmdForwardTap             = "forward tap"
-	CmdServerDialRunner       = "server dial-runner"
-	CmdServerLog              = "server log"
-	CmdActionNew              = "action new"
-	CmdActionEdit             = "action edit"
-	CmdActionRm               = "action rm"
-	CmdActionLs               = "action ls"
-	CmdRunnerEnroll           = "runner enroll"
-	CmdRunnerKeys             = "runner keys"
-	CmdRunnerServes           = "runner serves"
-	CmdRunnerUnenroll         = "runner unenroll"
-	CmdRunnerDialAdd          = "runner dial add"
-	CmdRunnerDialLs           = "runner dial ls"
-	CmdRunnerDialRm           = "runner dial rm"
-	CmdRunnerKick             = "runner kick"
-	CmdRunnerDrain            = "runner drain"
-	CmdRunnerUpdate           = "runner update"
-	CmdRunnerMaint            = "runner maint"
-	CmdRunnerRootsAdd         = "runner roots add"
-	CmdRunnerRootsSet         = "runner roots set"
-	CmdRunnerRootsRm          = "runner roots rm"
-	CmdRunnerMaxTasks         = "runner max-tasks"
-	CmdServerMaint            = "server maint"
-	CmdRunnerLog              = "runner log"
-	CmdSshGateway             = "ssh-gateway"
-	CmdSshGatewayStart        = "ssh-gateway start"
-	CmdSshGatewayStatus       = "ssh-gateway status"
-	CmdSshGatewayStop         = "ssh-gateway stop"
-	CmdWorkspaceSave          = "workspace save"
-	CmdWorkspaceRm            = "workspace rm"
-	CmdWorkspaceLs            = "workspace ls"
-	CmdWorkspaceShow          = "workspace show"
-	CmdWorkspaceApply         = "workspace apply"
-	CmdWorkspaceDetach        = "workspace detach"
-	CmdWorkspacePush          = "workspace push"
-	CmdWorkspacePull          = "workspace pull"
-	CmdWorkspaceRename        = "workspace rename"
-	CmdWorkspaceForwardAdd    = "workspace forward add"
-	CmdWorkspaceForwardRm     = "workspace forward rm"
-	CmdBoardTopics            = "board topics"
-	CmdBoardRead              = "board read"
-	CmdBoardThread            = "board thread"
-	CmdBoardSubscribers       = "board subscribers"
-	CmdBoardRetract           = "board retract"
-	CmdBoardClearContacts     = "board clear-contacts"
-	CmdBoardPurge             = "board purge"
-	CmdBoardRetain            = "board retain"
-	CmdBoardFlush             = "board flush"
-	CmdBoardArchive           = "board archive"
-	CmdBoardArchives          = "board archives"
-	CmdBoardSubscribe         = "board subscribe"
-	CmdBoardUnsubscribe       = "board unsubscribe"
-	CmdBoardJoin              = "board join"
-	CmdBoardLeave             = "board leave"
-	CmdBoardRetractThread     = "board retract-thread"
-	CmdBoardPurgeThread       = "board purge-thread"
-	CmdBoardSend              = "board send"
-	CmdBoardWake              = "board wake"
-	CmdSessionNew             = "session new"
-	CmdSessionSend            = "session send"
-	CmdSessionExec            = "session exec"
-	CmdSessionStreamTurn      = "session stream turn"
-	CmdNotify                 = "notify"
-	CmdProgress               = "progress"
-	CmdLifecycle              = "lifecycle"
-	CmdAgentSend              = "agent send"
-	CmdAgentDispatch          = "agent dispatch"
-	CmdPreview                = "preview"
-	CmdGrid                   = "grid"
-	CmdCancel                 = "cancel"
-	CmdLs                     = "ls"
-	CmdConns                  = "conns"
-	CmdOverview               = "overview"
-	CmdTopology               = "topology"
-	CmdCaps                   = "caps"
-	CmdSkillLs                = "skill ls"
-	CmdWhoami                 = "whoami"
-	CmdSkill                  = "skill"
-	CmdWatch                  = "watch"
-	CmdNotifyWatch            = "notify-watch"
-	CmdVersion                = "version"
-	CmdMcp                    = "mcp"
-	CmdPruneLocal             = "prune-local"
-	CmdRestore                = "restore"
-	CmdClear                  = "clear"
-	CmdQuit                   = "quit"
-	CmdExit                   = "exit"
-	CmdHelp                   = "help"
-	CmdRefresh                = "refresh"
-	CmdSync                   = "sync"
-	CmdReconnect              = "reconnect"
-	CmdTrsf                   = "trsf"
-	CmdDiag                   = "diag"
-	CmdRepo                   = "repo"
-	CmdDisplay                = "display"
-	CmdCapsSet                = "caps set"
-	CmdCapsRequest            = "caps request"
-	CmdCapsRequests           = "caps requests"
-	CmdCapsApprove            = "caps approve"
-	CmdCapsReject             = "caps reject"
-	CmdCapsAudit              = "caps audit"
-	CmdCapsReach              = "caps reach"
-	CmdCapsWhatIf             = "caps what-if"
-	CmdCapsSetDefaults        = "caps set-defaults"
-	CmdScope                  = "scope"
-	CmdCapsSetParent          = "caps set-parent"
-	CmdSessionAttach          = "session attach"
-	CmdSessionLs              = "session ls"
-	CmdSessionKill            = "session kill"
-	CmdSessionRename          = "session rename"
-	CmdSessionAwaitIdle       = "session await-idle"
-	CmdSessionAwaitIdleLs     = "session await-idle ls"
-	CmdSessionAwaitIdleKill   = "session await-idle kill"
-	CmdAwaitProgress          = "await-progress"
-	CmdAwaitProgressLs        = "await-progress ls"
-	CmdAwaitProgressKill      = "await-progress kill"
-	CmdSessionResize          = "session resize"
-	CmdSessionMode            = "session mode"
-	CmdRecordLs               = "record ls"
-	CmdRecordGet              = "record get"
-	CmdRecordRm               = "record rm"
-	CmdRecordKeep             = "record keep"
-	CmdRecordOn               = "record on"
-	CmdRecordOff              = "record off"
-	CmdTranscriptLs           = "transcript ls"
-	CmdTranscriptGet          = "transcript get"
-	CmdTranscriptTime         = "transcript time"
-	CmdTranscriptUsage        = "transcript usage"
-	CmdScheduleNew            = "schedule new"
-	CmdScheduleEdit           = "schedule edit"
-	CmdScheduleRun            = "schedule run"
-	CmdScheduleRm             = "schedule rm"
-	CmdScheduleLs             = "schedule ls"
-	CmdScheduleShow           = "schedule show"
-	CmdIssueNew               = "issue new"
-	CmdIssueEdit              = "issue edit"
-	CmdIssuePropose           = "issue propose"
-	CmdIssueDecide            = "issue decide"
-	CmdIssueClose             = "issue close"
-	CmdIssueReopen            = "issue reopen"
-	CmdIssueRm                = "issue rm"
-	CmdIssueArchive           = "issue archive"
-	CmdIssueUnarchive         = "issue unarchive"
-	CmdIssueLs                = "issue ls"
-	CmdIssueShow              = "issue show"
-	CmdIssueStats             = "issue stats"
-	CmdCredentialKeygen       = "credential keygen"
-	CmdCredentialBind         = "credential bind"
-	CmdCredentialNew          = "credential new"
-	CmdCredentialRekey        = "credential rekey"
-	CmdCredentialLs           = "credential ls"
-	CmdCredentialRevoke       = "credential revoke"
-	CmdUserAdd                = "user add"
-	CmdUserLs                 = "user ls"
-	CmdUserRekey              = "user rekey"
-	CmdUserDisable            = "user disable"
-	CmdUserRm                 = "user rm"
-	CmdUserEnable             = "user enable"
-	CmdUserExpiry             = "user expiry"
-	CmdUserInvite             = "user invite"
-	CmdUserUnlink             = "user unlink"
-	CmdUserLogins             = "user logins"
-	CmdLogout                 = "logout"
-	CmdLogin                  = "login"
-	CmdOidcLs                 = "oidc ls"
-	CmdOidcSet                = "oidc set"
-	CmdOidcProviderSet        = "oidc provider set"
-	CmdOidcProviderRm         = "oidc provider rm"
-	CmdSessionSnapshot        = "session snapshot"
-	CmdSessionStreamAttach    = "session stream attach"
-	CmdSessionStreamInterrupt = "session stream interrupt"
-	CmdSessionStreamFinish    = "session stream finish"
-	CmdSessionStreamApprove   = "session stream approve"
-	CmdSessionStreamAnswer    = "session stream answer"
-	CmdAgentInbox             = "agent inbox"
-	CmdAgentWait              = "agent wait"
-	CmdAgentSubscribe         = "agent subscribe"
-	CmdAgentUnsubscribe       = "agent unsubscribe"
-	CmdAgentTopics            = "agent topics"
-	CmdAgentArchives          = "agent archives"
-	CmdAgentSubscriptions     = "agent subscriptions"
-	CmdAgentContacts          = "agent contacts"
-	CmdAgentRetained          = "agent retained"
-	CmdAgentThread            = "agent thread"
-	CmdAgentPurge             = "agent purge"
-	CmdAgentRead              = "agent read"
-	CmdAgentRetract           = "agent retract"
+	CmdPrune                      = "prune"
+	CmdFilePush                   = "file push"
+	CmdFilePull                   = "file pull"
+	CmdFileLs                     = "file ls"
+	CmdFileMkdir                  = "file mkdir"
+	CmdFileDelete                 = "file delete"
+	CmdFileEdit                   = "file edit"
+	CmdFileNew                    = "file new"
+	CmdGitLog                     = "git log"
+	CmdGitDiff                    = "git diff"
+	CmdGitShow                    = "git show"
+	CmdGitStatus                  = "git status"
+	CmdGitSubrepos                = "git subrepos"
+	CmdGitFile                    = "git file"
+	CmdExec                       = "exec"
+	CmdExecLs                     = "exec ls"
+	CmdExecKill                   = "exec kill"
+	CmdExecTap                    = "exec tap"
+	CmdForward                    = "forward"
+	CmdForwardLs                  = "forward ls"
+	CmdForwardKill                = "forward kill"
+	CmdForwardTap                 = "forward tap"
+	CmdServerDialRunner           = "server dial-runner"
+	CmdServerLog                  = "server log"
+	CmdActionNew                  = "action new"
+	CmdActionEdit                 = "action edit"
+	CmdActionRm                   = "action rm"
+	CmdActionLs                   = "action ls"
+	CmdRunnerEnroll               = "runner enroll"
+	CmdRunnerKeys                 = "runner keys"
+	CmdRunnerServes               = "runner serves"
+	CmdRunnerUnenroll             = "runner unenroll"
+	CmdRunnerDialAdd              = "runner dial add"
+	CmdRunnerDialLs               = "runner dial ls"
+	CmdRunnerDialRm               = "runner dial rm"
+	CmdRunnerKick                 = "runner kick"
+	CmdRunnerDrain                = "runner drain"
+	CmdRunnerUpdate               = "runner update"
+	CmdRunnerMaint                = "runner maint"
+	CmdRunnerRootsAdd             = "runner roots add"
+	CmdRunnerRootsSet             = "runner roots set"
+	CmdRunnerRootsRm              = "runner roots rm"
+	CmdRunnerMaxTasks             = "runner max-tasks"
+	CmdRunnerFileAndForwardRoutes = "runner file-and-forward-routes"
+	CmdServerMaint                = "server maint"
+	CmdRunnerLog                  = "runner log"
+	CmdSshGateway                 = "ssh-gateway"
+	CmdSshGatewayStart            = "ssh-gateway start"
+	CmdSshGatewayStatus           = "ssh-gateway status"
+	CmdSshGatewayStop             = "ssh-gateway stop"
+	CmdWorkspaceSave              = "workspace save"
+	CmdWorkspaceRm                = "workspace rm"
+	CmdWorkspaceLs                = "workspace ls"
+	CmdWorkspaceShow              = "workspace show"
+	CmdWorkspaceApply             = "workspace apply"
+	CmdWorkspaceDetach            = "workspace detach"
+	CmdWorkspacePush              = "workspace push"
+	CmdWorkspacePull              = "workspace pull"
+	CmdWorkspaceRename            = "workspace rename"
+	CmdWorkspaceForwardAdd        = "workspace forward add"
+	CmdWorkspaceForwardRm         = "workspace forward rm"
+	CmdBoardTopics                = "board topics"
+	CmdBoardRead                  = "board read"
+	CmdBoardThread                = "board thread"
+	CmdBoardSubscribers           = "board subscribers"
+	CmdBoardRetract               = "board retract"
+	CmdBoardClearContacts         = "board clear-contacts"
+	CmdBoardPurge                 = "board purge"
+	CmdBoardRetain                = "board retain"
+	CmdBoardFlush                 = "board flush"
+	CmdBoardArchive               = "board archive"
+	CmdBoardArchives              = "board archives"
+	CmdBoardSubscribe             = "board subscribe"
+	CmdBoardUnsubscribe           = "board unsubscribe"
+	CmdBoardJoin                  = "board join"
+	CmdBoardLeave                 = "board leave"
+	CmdBoardRetractThread         = "board retract-thread"
+	CmdBoardPurgeThread           = "board purge-thread"
+	CmdBoardSend                  = "board send"
+	CmdBoardWake                  = "board wake"
+	CmdSessionNew                 = "session new"
+	CmdSessionSend                = "session send"
+	CmdSessionExec                = "session exec"
+	CmdSessionStreamTurn          = "session stream turn"
+	CmdNotify                     = "notify"
+	CmdProgress                   = "progress"
+	CmdLifecycle                  = "lifecycle"
+	CmdAgentSend                  = "agent send"
+	CmdAgentDispatch              = "agent dispatch"
+	CmdPreview                    = "preview"
+	CmdGrid                       = "grid"
+	CmdCancel                     = "cancel"
+	CmdLs                         = "ls"
+	CmdConns                      = "conns"
+	CmdOverview                   = "overview"
+	CmdTopology                   = "topology"
+	CmdCaps                       = "caps"
+	CmdSkillLs                    = "skill ls"
+	CmdWhoami                     = "whoami"
+	CmdSkill                      = "skill"
+	CmdWatch                      = "watch"
+	CmdNotifyWatch                = "notify-watch"
+	CmdVersion                    = "version"
+	CmdMcp                        = "mcp"
+	CmdPruneLocal                 = "prune-local"
+	CmdRestore                    = "restore"
+	CmdClear                      = "clear"
+	CmdQuit                       = "quit"
+	CmdExit                       = "exit"
+	CmdHelp                       = "help"
+	CmdRefresh                    = "refresh"
+	CmdSync                       = "sync"
+	CmdReconnect                  = "reconnect"
+	CmdTrsf                       = "trsf"
+	CmdDiag                       = "diag"
+	CmdRepo                       = "repo"
+	CmdDisplay                    = "display"
+	CmdCapsSet                    = "caps set"
+	CmdCapsRequest                = "caps request"
+	CmdCapsRequests               = "caps requests"
+	CmdCapsApprove                = "caps approve"
+	CmdCapsReject                 = "caps reject"
+	CmdCapsAudit                  = "caps audit"
+	CmdCapsReach                  = "caps reach"
+	CmdCapsWhatIf                 = "caps what-if"
+	CmdCapsSetDefaults            = "caps set-defaults"
+	CmdScope                      = "scope"
+	CmdCapsSetParent              = "caps set-parent"
+	CmdSessionAttach              = "session attach"
+	CmdSessionLs                  = "session ls"
+	CmdSessionKill                = "session kill"
+	CmdSessionRename              = "session rename"
+	CmdSessionAwaitIdle           = "session await-idle"
+	CmdSessionAwaitIdleLs         = "session await-idle ls"
+	CmdSessionAwaitIdleKill       = "session await-idle kill"
+	CmdAwaitProgress              = "await-progress"
+	CmdAwaitProgressLs            = "await-progress ls"
+	CmdAwaitProgressKill          = "await-progress kill"
+	CmdSessionResize              = "session resize"
+	CmdSessionMode                = "session mode"
+	CmdRecordLs                   = "record ls"
+	CmdRecordGet                  = "record get"
+	CmdRecordRm                   = "record rm"
+	CmdRecordKeep                 = "record keep"
+	CmdRecordOn                   = "record on"
+	CmdRecordOff                  = "record off"
+	CmdTranscriptLs               = "transcript ls"
+	CmdTranscriptGet              = "transcript get"
+	CmdTranscriptTime             = "transcript time"
+	CmdTranscriptUsage            = "transcript usage"
+	CmdScheduleNew                = "schedule new"
+	CmdScheduleEdit               = "schedule edit"
+	CmdScheduleRun                = "schedule run"
+	CmdScheduleRm                 = "schedule rm"
+	CmdScheduleLs                 = "schedule ls"
+	CmdScheduleShow               = "schedule show"
+	CmdIssueNew                   = "issue new"
+	CmdIssueEdit                  = "issue edit"
+	CmdIssuePropose               = "issue propose"
+	CmdIssueDecide                = "issue decide"
+	CmdIssueClose                 = "issue close"
+	CmdIssueReopen                = "issue reopen"
+	CmdIssueRm                    = "issue rm"
+	CmdIssueArchive               = "issue archive"
+	CmdIssueUnarchive             = "issue unarchive"
+	CmdIssueLs                    = "issue ls"
+	CmdIssueShow                  = "issue show"
+	CmdIssueStats                 = "issue stats"
+	CmdCredentialKeygen           = "credential keygen"
+	CmdCredentialBind             = "credential bind"
+	CmdCredentialNew              = "credential new"
+	CmdCredentialRekey            = "credential rekey"
+	CmdCredentialLs               = "credential ls"
+	CmdCredentialRevoke           = "credential revoke"
+	CmdUserAdd                    = "user add"
+	CmdUserLs                     = "user ls"
+	CmdUserRekey                  = "user rekey"
+	CmdUserDisable                = "user disable"
+	CmdUserRm                     = "user rm"
+	CmdUserEnable                 = "user enable"
+	CmdUserExpiry                 = "user expiry"
+	CmdUserInvite                 = "user invite"
+	CmdUserUnlink                 = "user unlink"
+	CmdUserLogins                 = "user logins"
+	CmdLogout                     = "logout"
+	CmdLogin                      = "login"
+	CmdOidcLs                     = "oidc ls"
+	CmdOidcSet                    = "oidc set"
+	CmdOidcProviderSet            = "oidc provider set"
+	CmdOidcProviderRm             = "oidc provider rm"
+	CmdSessionSnapshot            = "session snapshot"
+	CmdSessionStreamAttach        = "session stream attach"
+	CmdSessionStreamInterrupt     = "session stream interrupt"
+	CmdSessionStreamFinish        = "session stream finish"
+	CmdSessionStreamApprove       = "session stream approve"
+	CmdSessionStreamAnswer        = "session stream answer"
+	CmdAgentInbox                 = "agent inbox"
+	CmdAgentWait                  = "agent wait"
+	CmdAgentSubscribe             = "agent subscribe"
+	CmdAgentUnsubscribe           = "agent unsubscribe"
+	CmdAgentTopics                = "agent topics"
+	CmdAgentArchives              = "agent archives"
+	CmdAgentSubscriptions         = "agent subscriptions"
+	CmdAgentContacts              = "agent contacts"
+	CmdAgentRetained              = "agent retained"
+	CmdAgentThread                = "agent thread"
+	CmdAgentPurge                 = "agent purge"
+	CmdAgentRead                  = "agent read"
+	CmdAgentRetract               = "agent retract"
 )
 
 // Discriminator values, as the table fixes them. A switch over an
@@ -10137,6 +10184,27 @@ func ParseCmdRunnerMaxTasks(sf Surface, args []string, ctx map[string]string) (R
 		return zero, err
 	}
 	a := act.(RunnerMaxTasksAction)
+	return a, nil
+}
+
+func ParseCmdRunnerFileAndForwardRoutes(sf Surface, args []string, ctx map[string]string) (RunnerDataRoutesAction, error) {
+	var zero RunnerDataRoutesAction
+	sp, ok := Lookup("runner", "file-and-forward-routes")
+	if !ok {
+		return zero, fmt.Errorf("runner file-and-forward-routes: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerDataRoutesAction)
 	return a, nil
 }
 
@@ -13748,6 +13816,8 @@ type CLIDispatch[R any] interface {
 	RunnerRootsRm(RunnerRootsRemoveAction) R
 	// runner max-tasks
 	RunnerMaxTasks(RunnerMaxTasksAction) R
+	// runner file-and-forward-routes
+	RunnerFileAndForwardRoutes(RunnerDataRoutesAction) R
 	// server maint
 	ServerMaint(ServerMaintAction) R
 	// runner log
@@ -14307,6 +14377,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerMaxTasks(a), true, nil
+	case CmdRunnerFileAndForwardRoutes:
+		a, perr := ParseCmdRunnerFileAndForwardRoutes(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerFileAndForwardRoutes(a), true, nil
 	case CmdServerMaint:
 		a, perr := ParseCmdServerMaint(CLI, args, ctx)
 		if perr != nil {
@@ -15300,6 +15376,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerRootsRm(a), true
 	case RunnerMaxTasksAction:
 		return h.RunnerMaxTasks(a), true
+	case RunnerDataRoutesAction:
+		return h.RunnerFileAndForwardRoutes(a), true
 	case ServerMaintAction:
 		return h.ServerMaint(a), true
 	case RunnerLogAction:
@@ -15908,6 +15986,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerMaxTasks:
 			a, perr := ParseCmdRunnerMaxTasks(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerFileAndForwardRoutes:
+			a, perr := ParseCmdRunnerFileAndForwardRoutes(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -16880,6 +16964,8 @@ type TUIDispatch[R any] interface {
 	RunnerRootsRm(RunnerRootsRemoveAction) R
 	// runner max-tasks
 	RunnerMaxTasks(RunnerMaxTasksAction) R
+	// runner file-and-forward-routes
+	RunnerFileAndForwardRoutes(RunnerDataRoutesAction) R
 	// server maint
 	ServerMaint(ServerMaintAction) R
 	// runner log
@@ -17357,6 +17443,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerMaxTasks(a), true, nil
+	case CmdRunnerFileAndForwardRoutes:
+		a, perr := ParseCmdRunnerFileAndForwardRoutes(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerFileAndForwardRoutes(a), true, nil
 	case CmdServerMaint:
 		a, perr := ParseCmdServerMaint(TUI, args, ctx)
 		if perr != nil {
@@ -18138,6 +18230,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerRootsRm(a), true
 	case RunnerMaxTasksAction:
 		return h.RunnerMaxTasks(a), true
+	case RunnerDataRoutesAction:
+		return h.RunnerFileAndForwardRoutes(a), true
 	case ServerMaintAction:
 		return h.ServerMaint(a), true
 	case RunnerLogAction:
@@ -18661,6 +18755,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerMaxTasks:
 			a, perr := ParseCmdRunnerMaxTasks(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerFileAndForwardRoutes:
+			a, perr := ParseCmdRunnerFileAndForwardRoutes(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

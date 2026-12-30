@@ -337,10 +337,8 @@ func editWorkspaceForwards(f *workspace.File, path string, a verb.WorkspaceActio
 
 // workspaceForwardValues turns the verb's -L / -R flags into `forward` values.
 func workspaceForwardValues(a verb.WorkspaceAction) []string {
-	suffix := ""
-	if a.Host {
-		suffix = cli.ForwardHostSuffix
-	}
+	route, _ := verb.ParseDataPlaneRoute(a.Route) // validated at bind
+	suffix := cli.ForwardOptions{Host: a.Host, Route: route}.Suffix()
 	var out []string
 	for _, s := range a.L {
 		out = append(out, "-L "+s+suffix)

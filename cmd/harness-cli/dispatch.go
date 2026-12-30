@@ -870,6 +870,11 @@ func (h cliVerbs) RunnerMaxTasks(a verb.RunnerMaxTasksAction) error {
 	return h.editRoots(a.Runner, e, err)
 }
 
+func (h cliVerbs) RunnerFileAndForwardRoutes(a verb.RunnerDataRoutesAction) error {
+	e, err := cli.DataRoutesEdit(a.Routes)
+	return h.editRoots(a.Runner, e, err)
+}
+
 // editRoots sends one change of a runner's roots file; err is what building e
 // refused.
 func (h cliVerbs) editRoots(target string, e protocol.RootsEdit, err error) error {
@@ -1336,6 +1341,10 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 	if a.IP != "" {
 		return h.forwardIPLink(a)
 	}
+	route, err := verb.ParseDataPlaneRoute(a.Route)
+	if err != nil {
+		return err
+	}
 	var wHost string
 	var wPort int
 	if a.W != "" {
@@ -1351,7 +1360,7 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 		if err != nil {
 			return err
 		}
-		p.Host = a.Host
+		p.Host, p.Route = a.Host, route
 		parsed = append(parsed, p)
 	}
 	parsedR := make([]cli.RemoteForwardSpec, 0, len(a.R))
@@ -1360,7 +1369,7 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 		if err != nil {
 			return err
 		}
-		p.Host = a.Host
+		p.Host, p.Route = a.Host, route
 		parsedR = append(parsedR, p)
 	}
 	c, err := h.dial()
@@ -1379,11 +1388,11 @@ func (h cliVerbs) Forward(a verb.ForwardOpenAction) error {
 			if berr != nil {
 				return berr
 			}
-			return cli.RunHTTPRequestForward(fctx, c, a.TaskID, wHost, wPort, a.Host, cli.HTTPRequestSpec{
+			return cli.RunHTTPRequestForward(fctx, c, a.TaskID, wHost, wPort, a.Host, route, cli.HTTPRequestSpec{
 				Method: a.HTTPMethod, Path: a.HTTPPath, Headers: a.HTTPHeaders, Body: body,
 			}, h.stdout(), logf)
 		}
-		return cli.RunStdioForward(fctx, c, a.TaskID, wHost, wPort, a.Host, logf)
+		return cli.RunStdioForward(fctx, c, a.TaskID, wHost, wPort, a.Host, route, logf)
 	}
 	// Both RunForward and RunRemoteForward return as soon as every forward
 	// they started has stopped -- killed remotely, not just on Ctrl-C -- so
