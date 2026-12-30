@@ -3,7 +3,8 @@
 // a packet read from the device goes out as a ForwardDatagram, and a
 // ForwardDatagram's payload is written to the device.
 //
-// The pump never reads a packet. That is what makes stage 1 a transparent link
+// The pump never reads a packet; FollowPath sizes the device to the path beside
+// it, with datagrams of its own. That is what makes stage 1 a transparent link
 // rather than a hop, and what leaves room for a router at either end later.
 package iplink
 
@@ -14,6 +15,7 @@ import (
 	"io"
 	"net/netip"
 	"runtime"
+	"sync"
 	"sync/atomic"
 
 	"github.com/on-keyday/agent-harness/appwire"
@@ -25,6 +27,7 @@ import (
 type Device interface {
 	io.ReadWriteCloser
 	Name() string
+	SetMTU(mtu int) error
 }
 
 // Opener creates and configures a device with addr (this end's address and the
@@ -55,11 +58,29 @@ type Link struct {
 	dev       Device
 	send      Sender
 	closed    atomic.Bool
+	done      chan struct{} // closed with the link
+
+	log        func(string)
+	times      followTimes
+	followOnce sync.Once
+	sent       atomic.Uint64 // packets read from the device
+	largest    atomic.Int64  // the longest payload that arrived since the last report
+	reports    chan protocol.IpLinkControl
 }
 
-// NewLink pairs a device with the connection a forward's datagrams cross.
-func NewLink(forwardID uint64, dev Device, send Sender) *Link {
-	return &Link{forwardID: forwardID, dev: dev, send: send}
+// NewLink pairs a device with the connection a forward's datagrams cross. log
+// is told each change of the device's MTU.
+func NewLink(forwardID uint64, dev Device, send Sender, log func(string)) *Link {
+	return &Link{forwardID: forwardID, dev: dev, send: send, log: log, done: make(chan struct{}),
+		times: defaultFollowTimes, reports: make(chan protocol.IpLinkControl, 4)}
+}
+
+// datagramOverhead is what a packet's datagram adds to it.
+var datagramOverhead = 1 + len((&protocol.ForwardDatagram{}).MustAppend(nil)) // 1: the AppKind byte
+
+func (l *Link) datagram(flow protocol.IpLinkFlow, payload []byte) ([]byte, error) {
+	dg := protocol.ForwardDatagram{ForwardId: l.forwardID, FlowId: uint32(flow), Payload: payload}
+	return dg.Append([]byte{byte(appwire.AppKind_ForwardDatagram)})
 }
 
 // CheckSize reports why a link of this mtu cannot use the connection send: a
@@ -67,8 +88,7 @@ func NewLink(forwardID uint64, dev Device, send Sender) *Link {
 // small packets would cross and full ones vanish. Every end asks before its
 // device is brought up.
 func CheckSize(send Sender, mtu int) error {
-	dg := protocol.ForwardDatagram{Payload: make([]byte, mtu)}
-	need := 1 + len(dg.MustAppend(nil)) // the AppKind byte
+	need := datagramOverhead + mtu
 	if have := send.MaxDatagramSize(); have < need {
 		return fmt.Errorf("ip link: a packet of mtu %d needs a %d-byte datagram, and this connection carries %d", mtu, need, have)
 	}
@@ -100,9 +120,8 @@ func (l *Link) Run(ctx context.Context) error {
 		if n == 0 {
 			continue
 		}
-		// flow_id is always 0: one registration is one pair of devices.
-		dg := protocol.ForwardDatagram{ForwardId: l.forwardID, Payload: buf[:n]}
-		b, err := dg.Append([]byte{byte(appwire.AppKind_ForwardDatagram)})
+		l.sent.Add(1)
+		b, err := l.datagram(protocol.IpLinkFlow_Packet, buf[:n])
 		if err != nil {
 			continue
 		}
@@ -116,9 +135,24 @@ func (l *Link) Run(ctx context.Context) error {
 	}
 }
 
-// Deliver writes one packet that crossed the wire to the device.
-func (l *Link) Deliver(payload []byte) error {
-	if _, err := l.dev.Write(payload); err != nil {
+// Deliver takes one datagram that crossed the wire: a packet goes to the device.
+// A flow this build does not know is dropped.
+func (l *Link) Deliver(dg *protocol.ForwardDatagram) error {
+	for n := int64(len(dg.Payload)); ; {
+		was := l.largest.Load()
+		if n <= was || l.largest.CompareAndSwap(was, n) {
+			break
+		}
+	}
+	switch protocol.IpLinkFlow(dg.FlowId) {
+	case protocol.IpLinkFlow_Control:
+		l.control(dg.Payload)
+		return nil
+	case protocol.IpLinkFlow_Packet:
+	default:
+		return nil
+	}
+	if _, err := l.dev.Write(dg.Payload); err != nil {
 		if l.closed.Load() {
 			return nil
 		}
@@ -134,6 +168,7 @@ func (l *Link) Close() error {
 	if l.closed.Swap(true) {
 		return nil
 	}
+	close(l.done)
 	return l.dev.Close()
 }
 

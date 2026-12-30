@@ -495,6 +495,33 @@ class ForwardProbe(unittest.TestCase):
         self.assertEqual(len(r["rtt_ms"]), 7)
         self.assertGreater(min(r["up_mbps"], r["down_mbps"]), 0)
 
+    def test_watch_times_what_arrived(self):
+        import socket
+        import threading
+        import forward_probe
+        with socket.create_server(("127.0.0.1", 0)) as ln:
+            def serve():
+                s, _a = ln.accept()
+                with s:
+                    while s.recv(1) != b"\n":
+                        pass
+                    s.sendall(b"!")
+                    threading.Event().wait(0.5)  # longer than the sender's own timeout
+                    s.sendall(b"!")
+                    threading.Event().wait(1)
+            threading.Thread(target=serve, daemon=True).start()
+            at = forward_probe.watch("127.0.0.1", ln.getsockname()[1], 0.9)["at"]
+        self.assertEqual(len(at), 2)
+        self.assertGreater(at[1], 0.4)
+
+    def test_narrow_summary_tells_a_stall(self):
+        text, ok = netem_lab._narrow_summary([1, 2, 3, 5.5, 9.5], 4, 10)
+        self.assertTrue(ok)
+        self.assertIn("silence   4.0 s", text)
+        text, ok = netem_lab._narrow_summary([1, 2, 3], 4, 10)
+        self.assertFalse(ok)
+        self.assertIn("STALLED", text)
+
     def test_percentile(self):
         xs = [float(x) for x in range(1, 101)]
         self.assertEqual([netem_lab._percentile(xs, q) for q in (.5, .95, 1)], [50, 95, 100])

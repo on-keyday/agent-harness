@@ -19,11 +19,14 @@ func (p ForwardProtocol) CarriesDatagrams() bool {
 	return p == ForwardProtocol_Udp || p == ForwardProtocol_Ip
 }
 
-// IpLinkMTU is the MTU both tun devices of a link are set to. Fixed in stage 1:
-// the largest IP packet that fits one datagram at the transport's initial MTU
-// is 1157, so 1100 crosses every leg at its initial MTU or above without an
-// oversize drop.
-const IpLinkMTU = 1100
+// IpLinkBaseMTU is the MTU both tun devices of a link start with, and the least
+// they fall back to: the largest IP packet that fits one datagram at the
+// transport's initial MTU is 1157, so 1100 crosses every leg at its initial MTU
+// or above without an oversize drop.
+const IpLinkBaseMTU = 1100
+
+// IpLinkFollowPath is IpLinkConfig.mtu for a link whose ends follow the path.
+const IpLinkFollowPath = 0
 
 // errIPv6Link is the spec's verbatim text; both the client and the server say
 // it.
@@ -41,7 +44,7 @@ func NewIpLinkConfig(client netip.Prefix, runner netip.Addr) (IpLinkConfig, erro
 	c.SetClientAddr(ca[:])
 	c.SetRunnerAddr(ra[:])
 	c.PrefixLen = uint8(client.Bits())
-	c.Mtu = IpLinkMTU
+	c.Mtu = IpLinkFollowPath
 	return c, c.Validate()
 }
 
@@ -57,8 +60,8 @@ func (c *IpLinkConfig) Validate() error {
 	case len(c.ClientAddr) != 4 || len(c.RunnerAddr) != 4:
 		return fmt.Errorf("ip link: addresses are %d and %d bytes, want 4", len(c.ClientAddr), len(c.RunnerAddr))
 	}
-	if c.Mtu != IpLinkMTU {
-		return fmt.Errorf("ip link: mtu %d is not %d (fixed in this version)", c.Mtu, IpLinkMTU)
+	if c.Mtu != IpLinkFollowPath && c.Mtu != IpLinkBaseMTU {
+		return fmt.Errorf("ip link: mtu %d is neither %d nor %d (follow the path)", c.Mtu, IpLinkBaseMTU, IpLinkFollowPath)
 	}
 	// /32 is refused: the two ends would share no subnet, so each kernel would
 	// need an explicit route to the other, and the harness adds no routes.

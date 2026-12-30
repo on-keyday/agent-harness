@@ -98,7 +98,7 @@ func TestRegisterIPLink_SetupOk(t *testing.T) {
 	}
 	got, want := body.Link(), req.Link()
 	if got == nil || !bytes.Equal(got.ClientAddr, want.ClientAddr) || !bytes.Equal(got.RunnerAddr, want.RunnerAddr) ||
-		got.PrefixLen != want.PrefixLen || got.Mtu != want.Mtu {
+		got.PrefixLen != want.PrefixLen || got.Mtu != protocol.IpLinkBaseMTU { // this fixture's runner is an old one
 		t.Fatalf("runner got link %+v, want %+v", got, want)
 	}
 }

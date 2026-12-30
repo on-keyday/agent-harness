@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ type chanTun struct {
 	in   chan []byte
 	out  chan []byte
 	once sync.Once
+	mtu  atomic.Int64
 	done chan struct{}
 }
 
@@ -52,8 +54,9 @@ func (d *chanTun) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 }
-func (d *chanTun) Close() error { d.once.Do(func() { close(d.done) }); return nil }
-func (d *chanTun) Name() string { return d.name }
+func (d *chanTun) Close() error         { d.once.Do(func() { close(d.done) }); return nil }
+func (d *chanTun) Name() string         { return d.name }
+func (d *chanTun) SetMTU(mtu int) error { d.mtu.Store(int64(mtu)); return nil }
 func (d *chanTun) closed() bool {
 	select {
 	case <-d.done:

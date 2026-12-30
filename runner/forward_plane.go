@@ -293,7 +293,7 @@ func (s *Session) startLinkPlane(ctx context.Context, pc *peer.Conn, f *protocol
 	s.logger().Info(up, "fwd", f.ForwardId)
 	broken := make(chan error, 2) // the device failed: one from each direction, and no more is read
 	onPlaneDatagram(pc, f.ForwardId, func(dg *protocol.ForwardDatagram) {
-		if err := l.Deliver(dg.Payload); err != nil {
+		if err := l.Deliver(dg); err != nil {
 			select {
 			case broken <- err:
 			default:

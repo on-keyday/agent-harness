@@ -96,16 +96,16 @@ func RunIPLink(ctx context.Context, c *Client, taskIDHex string, cfg protocol.Ip
 		open = iplink.OpenTun
 	}
 	if opts.Route == protocol.DataPlaneRoute_Splice {
-		if err := iplink.CheckSize(c.conn, int(cfg.Mtu)); err != nil {
+		if err := iplink.CheckSize(c.conn, protocol.IpLinkBaseMTU); err != nil {
 			return err
 		}
 	}
 	addr := cfg.ClientPrefix()
-	dev, err := open(addr, int(cfg.Mtu))
+	dev, err := open(addr, protocol.IpLinkBaseMTU)
 	if err != nil {
 		return fmt.Errorf("ip link: %w", err)
 	}
-	logf(iplink.UpLine(dev.Name(), addr, int(cfg.Mtu)))
+	logf(iplink.UpLine(dev.Name(), addr, protocol.IpLinkBaseMTU))
 
 	reg, err := c.RegisterIPLink(ctx, taskIDHex, cfg, opts.Route)
 	if err != nil {
@@ -114,7 +114,7 @@ func RunIPLink(ctx context.Context, c *Client, taskIDHex string, cfg protocol.Ip
 	}
 	fid := reg.id
 	if reg.plane != nil {
-		if err := iplink.CheckSize(reg.plane.conn, int(cfg.Mtu)); err != nil {
+		if err := iplink.CheckSize(reg.plane.conn, protocol.IpLinkBaseMTU); err != nil {
 			_ = reg.ctrl.CloseBoth() // deregisters
 			reg.plane.close()
 			_ = dev.Close()
@@ -137,7 +137,7 @@ func RunIPLink(ctx context.Context, c *Client, taskIDHex string, cfg protocol.Ip
 			cancel()
 		})
 	}
-	l := iplink.NewLink(fid, dev, reg.sender(c))
+	l := iplink.NewLink(fid, dev, reg.sender(c), logf)
 	registerIPLinkClient(fid, &ipLinkClient{link: l, fail: fail})
 	defer func() {
 		unregisterIPLinkClient(fid)

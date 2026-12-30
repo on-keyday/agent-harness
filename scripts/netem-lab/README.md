@@ -71,7 +71,8 @@ one-way delay, doubled round trip.
 netem-lab.py [--name N] up    [--profile P] [knobs...] [-- <extra runner flags>]
 netem-lab.py [--name N] env
 netem-lab.py [--name N] bench [--runs N] [--size-mb N] [--routes A,B] [--push-timeout S]
-netem-lab.py [--name N] bench-forward [--ip] [--runs N] [--size-mb N] [--pings N] [--routes A,B]
+netem-lab.py [--name N] bench-forward [--ip] [--settle S] [--runs N] [--size-mb N] [--pings N] [--routes A,B]
+netem-lab.py [--name N] narrow-link [--leg usr|cli] [--to MTU] [--at S] [--seconds S] [--settle S] [--routes A,B]
 netem-lab.py [--name N] exec  {srv|rtr|cli|usr} -- <cmd...>
 netem-lab.py [--name N] shape [--profile P] [knobs...]
 netem-lab.py [--name N] path  {1|2} {up|down}
@@ -287,9 +288,23 @@ each way. The first ping of a run is dropped: it also pays for the connection th
 runner opens. `none` goes to the service with no harness between: what the path
 alone costs. `--ip` does the same over an ip link's own addresses, and
 `--size-mb 0` leaves the bulk transfer out, which a link over a long path needs
-minutes for.
+minutes for. A link's MTU rises after it is up: `--settle 3` lets it, so that the
+first transfer is not measured at the starting size.
 
 Results of both: `docs/superpowers/specs/2026-12-31-runner-data-routes-design.md` §4.
+
+### Narrowing the path under an ip link
+
+```bash
+scripts/netem-lab/netem-lab.py --name r narrow-link --leg cli --seconds 13 --settle 2
+```
+
+Sends one tcp stream across an ip link and sets the MTU of one leg (the client's,
+`usr`, or the runner's, `cli`) to `--to` (1300) at `--at` seconds. It prints the rate
+before and after, the longest time with nothing received and the MTU changes the
+client's end logged, and exits 1 when the stream stalled: nothing arrived to the end
+of the run. The leg is restored after each route. Give it 9 seconds or more after
+`--at`: the inner tcp's own timer has grown by the time the link has adapted.
 
 ## Two paths, and `failover`
 

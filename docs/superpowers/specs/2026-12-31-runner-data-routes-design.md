@@ -119,8 +119,9 @@ runner's host whatever `--host` says, `forward_link` and the grant's condition
 are checked as before, and every row of the table above removes both devices.
 Under `no-splice` a link needs `forwarded` or `direct`, like any other forward.
 
-A packet of 1100 bytes needs a datagram of 1113. Each pair of transports has
-room for that: udp starts at 1169, the content connection of a ws and a udp end
+Both devices start at MTU 1100 and follow the path from there, on every route
+(R10; the 2026-10-25 spec, Amendment 2). A packet of 1100 bytes needs a datagram
+of 1113. Each pair of transports has room for that: udp starts at 1170, the content connection of a ws and a udp end
 is set to udp's starting size and stays there, and two ws ends have some 16 KB.
 Each end asks its connection before it opens a device, or before the link is
 announced, and refuses with both numbers when the packet does not fit.
@@ -221,7 +222,15 @@ connection does not: it is 20 to 200 times below a port forward's on every route
 and `direct` is the slowest, though its path is the shortest. A link drops a
 packet when the connection's window is closed or its short queue is full, and the
 tcp inside reads each drop as loss (Amendment 1 of the 2026-10-25 spec). For bulk
-over a link's path, use a port forward.
+over a link's path, use a port forward. The same link with its MTU following the
+path is in Amendment 2 there: about 1.2 to 1.4 times these rates.
+
+Part of the drops is the transport's own. Its run loop takes one datagram off the
+send queue per wake-up, and a queue that filled during a burst stays full. A copy
+of `objtrsf` that wakes itself while the queue is not empty carried 15.3 / 14.9
+MB/s (up / down) on `splice` and 25.5 / 20.9 on `direct`, against 4.6 / 5.9 and
+3.3 / 3.7 without it (2 ms RTT, 8 MB, 3 runs, `bench-forward --ip --settle 3`). That
+is a change to the other module and is not part of this work.
 
 ## 5. Decisions
 
@@ -236,6 +245,7 @@ over a link's path, use a port forward.
 | R7 | `forwarded` comes with `direct`: it is the same connection reached another way, and `no-splice` would otherwise leave a ws client no route for a forward | this spec |
 | R8 | the TUI's picker takes `forwarded` on a `no-splice` runner. Not a silent replacement: nobody named a route, and splice there can only fail | this spec |
 | R9 | ip links take `forwarded` and `direct` too (they were a non-goal at first, for scope, not for a technical reason) | operator, 2026-12-31 |
+| R10 | a link's MTU follows the path, up and down, on all three routes; the how is in the 2026-10-25 spec, Amendment 2 | operator, 2026-12-31 (the how: that spec) |
 
 ## 6. Rollout
 

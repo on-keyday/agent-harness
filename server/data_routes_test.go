@@ -214,6 +214,23 @@ func TestForwardOnADataPlane(t *testing.T) {
 	}
 }
 
+// A runner that does not report the setting is from before links followed the
+// path, and takes mtu 1100 only.
+func TestLinkToAnOldRunnerHasAFixedMTU(t *testing.T) {
+	for known, want := range map[bool]uint16{true: protocol.IpLinkFollowPath, false: protocol.IpLinkBaseMTU} {
+		e := newRoutesEnv(t, "udp", protocol.DataRoutesAny, known)
+		e.setCaps(protocol.Capability_ForwardLink)
+		r := e.register(t, fwdLink, fwdIP, protocol.DataPlaneRoute_Splice)
+		opens := e.toRunner(t, protocol.RunnerRequestType_OpenPortForward)
+		if r.Status != protocol.OpenPortForwardStatus_Ok || len(opens) != 1 || opens[0].OpenPortForward().Link() == nil {
+			t.Fatalf("known=%v: %+v, %d opens", known, r, len(opens))
+		}
+		if got := opens[0].OpenPortForward().Link().Mtu; got != want {
+			t.Errorf("known=%v: the runner is sent mtu %d, want %d", known, got, want)
+		}
+	}
+}
+
 func (e *routesEnv) kill(t *testing.T, id uint64) bool {
 	t.Helper()
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_KillPortForward, RequestId: 3}}

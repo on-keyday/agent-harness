@@ -16,6 +16,7 @@ func ipRow(t *testing.T) *protocol.PortForwardInfo {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.Mtu = protocol.IpLinkBaseMTU
 	fi := &protocol.PortForwardInfo{ForwardId: 4, Direction: protocol.PortForwardDirection_Link,
 		Protocol: protocol.ForwardProtocol_Ip, ClientEndpoint: protocol.ClientEndpointKind_OsSocket,
 		BytesToTarget: 1024, BytesFromTarget: 1024}
@@ -88,6 +89,15 @@ func TestPortForwardJSONLink(t *testing.T) {
 		if link[k] != v {
 			t.Errorf("link.%s = %v, want %v", k, link[k], v)
 		}
+	}
+	// Ends that follow the path: the server knows neither's mtu.
+	follow := ipRow(t)
+	follow.Link().Mtu = protocol.IpLinkFollowPath
+	if row := PortForwardInfoJSONLine(follow); !strings.Contains(row, `"mtu":null`) {
+		t.Errorf("row = %s", row)
+	}
+	if m, ok := ForwardSnapshotRow(follow)["link"].(map[string]any)["mtu"]; !ok || m != nil {
+		t.Errorf("the WebUI row's mtu = %v, %v", m, ok)
 	}
 	tcp := &protocol.PortForwardInfo{Direction: protocol.PortForwardDirection_Local}
 	if strings.Contains(PortForwardInfoJSONLine(tcp), `"link"`) {

@@ -494,7 +494,8 @@ bin/harness-cli forward --host <task-id> -L 5432:127.0.0.1:5432
 # refuse a route: operations.md, "Which routes a runner takes".
 bin/harness-cli forward --route direct <task-id> -L 3000
 # An IP link: a tun device on this host (10.200.0.1/30) and one on the runner
-# (10.200.0.2), MTU 1100, and `ping 10.200.0.2` answers through the harness.
+# (10.200.0.2), and `ping 10.200.0.2` answers through the harness. The MTU starts
+# at 1100 and follows the path, up and down; each end prints its own changes.
 # Point-to-point only — nothing behind either end is routed. Linux at both ends,
 # CAP_NET_ADMIN (a user + network namespace is enough), the forward_link
 # capability. Alone in its invocation; exits non-zero when the link is closed

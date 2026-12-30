@@ -131,7 +131,7 @@ func (s *Session) openIPLink(req *protocol.RunnerOpenPortForwardRequest, send ip
 	if err := cfg.Validate(); err != nil {
 		return nil, "", fmt.Errorf("malformed link request: %w", err)
 	}
-	if err := iplink.CheckSize(send, int(cfg.Mtu)); err != nil {
+	if err := iplink.CheckSize(send, protocol.IpLinkBaseMTU); err != nil {
 		return nil, "", err
 	}
 	open := s.openTun
@@ -139,14 +139,20 @@ func (s *Session) openIPLink(req *protocol.RunnerOpenPortForwardRequest, send ip
 		open = iplink.OpenTun
 	}
 	addr := cfg.RunnerPrefix()
-	dev, err := open(addr, int(cfg.Mtu))
+	dev, err := open(addr, protocol.IpLinkBaseMTU)
 	if errors.Is(err, iplink.ErrNotLinux) {
 		return nil, "", fmt.Errorf("%w (this runner is %s)", err, runtime.GOOS)
 	}
 	if err != nil {
 		return nil, "", err
 	}
-	return iplink.NewLink(req.ForwardId, dev, send), iplink.UpLine(dev.Name(), addr, int(cfg.Mtu)), nil
+	l = iplink.NewLink(req.ForwardId, dev, send, func(line string) { s.logger().Info(line, "fwd", req.ForwardId) })
+	if cfg.Mtu == protocol.IpLinkFollowPath {
+		// This end speaks first: the server puts 1100 here for a runner that
+		// could not, so the client hears nothing from one.
+		l.FollowPath()
+	}
+	return l, iplink.UpLine(dev.Name(), addr, protocol.IpLinkBaseMTU), nil
 }
 
 // endIPLink ends a link whose device failed after setup, and tells the server,

@@ -21,6 +21,29 @@ type tunDevice struct {
 
 func (d *tunDevice) Name() string { return d.name }
 
+// SetMTU changes the MTU of the device while it is up. The kernel applies it to
+// connections already open.
+func (d *tunDevice) SetMTU(mtu int) error {
+	sock, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("socket: %w", err)
+	}
+	defer unix.Close(sock)
+	return setMTU(sock, d.name, mtu)
+}
+
+func setMTU(sock int, name string, mtu int) error {
+	ifr, err := unix.NewIfreq(name)
+	if err != nil {
+		return err
+	}
+	ifr.SetUint32(uint32(mtu))
+	if err := unix.IoctlIfreq(sock, unix.SIOCSIFMTU, ifr); err != nil {
+		return fmt.Errorf("SIOCSIFMTU: %w", err)
+	}
+	return nil
+}
+
 // OpenTun creates a non-persistent tun device, gives it addr and mtu, and brings
 // it up. Non-persistent: the device disappears when its descriptor closes, so a
 // crashed process leaves nothing behind.
@@ -95,7 +118,7 @@ func configure(name string, addr netip.Prefix, mtu int) error {
 	if err := set(unix.SIOCSIFNETMASK, "SIOCSIFNETMASK", func(r *unix.Ifreq) error { return r.SetInet4Addr(mask) }); err != nil {
 		return err
 	}
-	if err := set(unix.SIOCSIFMTU, "SIOCSIFMTU", func(r *unix.Ifreq) error { r.SetUint32(uint32(mtu)); return nil }); err != nil {
+	if err := setMTU(sock, name, mtu); err != nil {
 		return err
 	}
 	flags, err := unix.NewIfreq(name)

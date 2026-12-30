@@ -63,7 +63,8 @@ lists only what stage 1 leaves for it.
 - **A pre-created tun device.** The harness creates both devices itself, which
   needs `CAP_NET_ADMIN` (§8). Attaching to a persistent device created earlier
   by root — the route to running without the capability — is not built.
-- **A changing MTU.** Fixed at 1100 (§7c).
+- ~~**A changing MTU.** Fixed at 1100 (§7c).~~ It follows the path since
+  Amendment 2.
 - **Starting a link from the WebUI** (§10a).
 
 ## 4. Decisions taken
@@ -78,7 +79,7 @@ choice the operator made, and a later reader may overturn them on evidence.
 | 2 | Both transparent and router modes, transparent first | operator |
 | 3 | Stage 1 is done when it works in `scripts/netem-lab` | operator |
 | 4 | Point-to-point only; nothing behind either tun is reachable through the harness | author |
-| 5 | MTU fixed at 1100 | author |
+| 5 | ~~MTU fixed at 1100~~ replaced by Amendment 2 | author |
 | 6 | Addresses are given by the operator when the link is created | author |
 | 7 | The CLI and the TUI create a link; the WebUI cannot (a browser opens no tun); every surface lists and kills one | operator |
 | 8 | `ForwardProtocol.ip` plus a new `PortForwardDirection.link` | author |
@@ -120,6 +121,7 @@ format IpLinkConfig:
     runner_addr :[addr_len]u8
     prefix_len  :u8          # shared: both addresses are on one subnet
     mtu         :u16         # both tun devices are set to this
+                             # (0 = they follow the path: Amendment 2)
 ```
 
 Appended, each behind the same condition:
@@ -472,6 +474,9 @@ rate is bounded by construction" (`trsf/conn.go`, `SendDatagramUncontrolled`),
 and an IP link is the opposite. A packet dropped because the window was closed
 is the outcome the inner TCP is built to recover from.
 
+(The device starts at 1100 and then follows the path: Amendment 2. The budget
+below is the start's.)
+
 MTU 1100 against the budget: `MaxDatagramSize()` is `CurrentMTU −
 fixedOverhead` = 1200 − 30 = 1170 at the initial MTU (objtrsf
 `trsf/conn.go:1150`, at the pinned version), and the kind byte, `forward_id`
@@ -814,3 +819,121 @@ meaning. The plan's Appendix B holds the commands and the output.
   was wrong. The sweep ran on PersistLoop's context, so one goroutine
   accumulated per reconnect; it now also stops when `RunHandle.Close` releases
   the registry.
+
+## Amendment 2 — the MTU follows the path (operator, 2026-12-31)
+
+Replaces every "1100, fixed" above: the oversized row of §2, the non-goal in §3,
+decision 5, the budget in §7c, and the validation rule of Amendment 1. Links on
+`--route forwarded` and `direct` are in
+`2026-12-31-runner-data-routes-design.md` §3.
+
+**What happens.** Both devices open at 1100. Each end then raises its own device
+to the longest packet that arrives at the other end, and lowers it when that
+stops arriving. The two directions are independent and need not agree: only the
+device a packet is *sent* from decides its size. 1100 is the floor, because a
+path that carries less does not carry the transport's own 1200-byte start.
+
+**Lower the device; do not write Packet Too Big.** The two ways to deal with a
+packet that no longer fits, for each kind of packet:
+
+| packet | the sending device's MTU is lowered (chosen) | the harness answers Packet Too Big |
+|---|---|---|
+| IPv4, no DF | the kernel fragments it | the harness must fragment it itself; there is no error to send |
+| IPv4, DF, from this host | `EMSGSIZE`; an open TCP connection cuts smaller segments from then on | an ICMP message made up and written into the tun, then the kernel's per-destination cache |
+| IPv4, DF, forwarded through this host | the kernel sends "fragmentation needed" | the harness sends it |
+| IPv6 | the kernel answers or sends Packet Too Big. Below 1280 it takes IPv6 off the device altogether | needed only for a limit below the device's |
+
+The first reads no packet and keeps the link transparent (§2); the second needs an
+IP parser and an ICMP writer for each family. Sending Packet Too Big stays a
+router-mode matter. IPv6 *addresses* are still refused (§3); whoever adds them has
+to make the floor 1280 or say what happens below it. A side effect today: the
+kernel gives the device an IPv6 link-local address while its MTU is 1280 or more.
+
+**How an end knows.** It asks the other end, over the link's own datagrams:
+
+```
+enum IpLinkFlow:        # ForwardDatagram.flow_id on an ip forward
+    packet = 0
+    control = 1         # an IpLinkControl; never written to the device
+enum IpLinkControlKind: probe, ask, report
+format IpLinkControl:   # kind, round, largest, filler
+```
+
+A `probe` has the size in question, an `ask` follows it, and the `report` gives the
+length of the longest datagram that came since the last one. The server relays
+these like any other, so on `splice` one question covers both of its legs, and
+`splice` follows the path as the others do. On `splice` they also appear in a tap
+and, when they do not fit the second leg, in `relay_dropped_oversize`.
+
+- Rising: the longest the connection takes is tried first, then the middle of what
+  is left, down to 8 bytes; again every minute while packets go out.
+- Falling: while packets go out, the size in use is asked about once a second.
+  Three *answered* questions in a row that say it did not arrive lower the device to
+  1100, and the search starts again. No answer is not a "no": loss does not lower
+  the MTU.
+- A question whose answer is late is repeated every 20 ms, up to 64 times. The
+  transport's run loop sends one queued datagram each time one is queued or a timer
+  fires, so what a burst leaves in its queue of 32 stays there. Without repetition
+  the question waited behind it, and with the runner's leg of a `splice` link
+  narrowed the MTU came down late or not at all within the run.
+
+**Why not the transport's own search.** `objtrsf` finds the MTU of one connection,
+and `splice` has two. It also does not count a lost datagram as a sign of a
+narrower path, so a connection that carries only datagrams notices at its next
+60-second validation.
+
+**On the wire.** `IpLinkConfig.mtu` is 0 for "both ends follow the path" and 1100
+for "fixed"; validation refuses anything else.
+
+| client | server | runner | |
+|---|---|---|---|
+| new | new | new | follows |
+| new | new | old | the server writes 1100 into what it sends the runner; the client hears no question and stays at 1100 |
+| old | new | new | the client asks for 1100; fixed |
+| new | old | any | refused, "invalid ip link": server first, as for every wire change |
+
+`forward ls --json` gives `mtu: null` for a link that follows, since the server
+does not know what the ends arrived at. Each end logs its own changes: `ip link:
+hlink0 mtu 1403 -> 1100: longer packets stopped arriving`.
+
+**Measured**, 2 ms RTT between every two hosts, udp. One tcp connection across the
+link while the MTU of one leg goes from 1500 to 1300; MB/s before and after, and
+the longest time with nothing received:
+
+| leg narrowed, 2 runs each | route | before | after | longest silence |
+|---|---|---|---|---|
+| runner's | splice | 5.06, 5.24 | 2.56, 2.74 | 3.3 s |
+| | forwarded | 3.78, 4.00 | 1.98, 2.03 | 3.4 s |
+| | direct | 3.51, 3.69 | 1.87, 2.04 | 3.4 s |
+| client's | splice | 4.85, 5.06 | 2.51, 2.64 | 3.3 s |
+| | forwarded | 3.80, 4.10 | 1.78, 2.14 | 3.4 s |
+| | direct | 3.36, 3.57 | 2.00, 2.01 | 3.5 s |
+
+The device went 1403 → 1100 → 1229 (from 1409 in one run), and 1229 is exactly what
+fits: 1300 less 28 of IP and UDP, 30 of the transport and 13 of the datagram's head.
+With the fall taken out of the code, the connection stood still for the rest of the
+run, on all three routes and with either leg. "After" counts the silence in. The
+silence is what the three questions take plus the wait for the inner tcp's own
+retransmission timer.
+
+At 1500, against the same link fixed at 1100 (8 MB, 5 runs, median MB/s, stdev in
+brackets):
+
+| route | up, 1100 | up, follows | down, 1100 | down, follows |
+|---|---|---|---|---|
+| splice | 3.79 (6%) | 4.97 (7%) | 4.82 (12%) | 6.38 (3%) |
+| forwarded | 3.39 (9%) | 4.51 (6%) | 3.93 (3%) | 5.38 (5%) |
+| direct | 3.05 (9%) | 3.72 (8%) | 3.27 (13%) | 3.95 (17%) |
+
+Round trips do not change. The gain is about what the longer packet accounts for
+(1403 / 1100 = 1.28); the rate is held down by drops, not by packet size.
+
+```
+scripts/netem-lab/netem-lab.py --name l up --client-host --no-nat --delay 1
+scripts/netem-lab/netem-lab.py --name l narrow-link --leg cli --seconds 13 --settle 2
+scripts/netem-lab/netem-lab.py --name l bench-forward --ip --settle 3 \
+  --routes splice,forwarded,direct --size-mb 8 --runs 5 --pings 50
+```
+
+The 1100 columns are the same `bench-forward` without `--settle`, on the build
+before this change.

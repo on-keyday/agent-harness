@@ -45,6 +45,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -913,6 +914,7 @@ _PROBE = _HERE / "forward_probe.py"
 _FORWARD_SERVICE_PORT = 18080
 _FORWARD_LOCAL_PORT = 18081
 _LINK_IPS = ("10.200.0.1", "10.200.0.2")
+_LINK_SPEC = ["--ip", _LINK_IPS[0] + "/30", "--ip-peer", _LINK_IPS[1]]
 
 
 def _link_up(log: str) -> bool:
@@ -984,22 +986,15 @@ def _forward_run(st, args, cns, cli_bin, prefix, task_id, route, runner_ip) -> d
         spec = ["-L", f"{port}:127.0.0.1:{_FORWARD_SERVICE_PORT}"]
         if args.ip:
             host, port = _LINK_IPS[1], _FORWARD_SERVICE_PORT
-            spec = ["--ip", _LINK_IPS[0] + "/30", "--ip-peer", _LINK_IPS[1]]
-        argv = nsutil.nsenter_argv(int(st["USERNS_PID"]), int(st[_PID_KEY[cns]]))
-        with log.open("wb") as fh:
-            fwd = subprocess.Popen(
-                [*argv, *prefix, cli_bin, "--server-cid", st["CID"], "forward", "--route", route,
-                 task_id, *spec],
-                stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                start_new_session=True, env=ns_env(st))
+            spec = _LINK_SPEC
+        fwd = _start_forward(st, cns, [*prefix, cli_bin], route, task_id, spec, log)
     try:
         # A connect waits for a -L's listener by itself. Before a link's device
         # is up the same connect would go out by the lab's own route.
-        end = time.monotonic() + 30
-        while args.ip and fwd and not _link_up(_tail(log, 4000)):
-            if fwd.poll() is not None or time.monotonic() > end:
-                return f"the link did not come up: {_tail(log, 200)}"
-            time.sleep(0.05)
+        if args.ip and fwd and (why := _wait_link(fwd, log)):
+            return why
+        if args.ip and args.settle and fwd:
+            time.sleep(args.settle)
         proc = ns_run(st, cns, ["timeout", str(args.run_timeout), *prefix, sys.executable, _PROBE,
                                 "drive", host, port, "--size-mb", args.size_mb,
                                 "--pings", args.pings], check=False)
@@ -1010,6 +1005,88 @@ def _forward_run(st, args, cns, cli_bin, prefix, task_id, route, runner_ip) -> d
     finally:
         if fwd:
             _stop(fwd)
+
+
+def _start_forward(st, cns, cli_argv, route, task_id, spec, log: Path) -> subprocess.Popen:
+    argv = nsutil.nsenter_argv(int(st["USERNS_PID"]), int(st[_PID_KEY[cns]]))
+    with log.open("wb") as fh:
+        return subprocess.Popen(
+            [*argv, *cli_argv, "--server-cid", st["CID"], "forward", "--route", route, task_id, *spec],
+            stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            start_new_session=True, env=ns_env(st))
+
+
+def _wait_link(fwd: subprocess.Popen, log: Path) -> str | None:
+    """Wait for both devices of a `forward --ip`; the reason when they do not come."""
+    end = time.monotonic() + 30
+    while not _link_up(_tail(log, 4000)):
+        if fwd.poll() is not None or time.monotonic() > end:
+            return f"the link did not come up: {_tail(log, 200)}"
+        time.sleep(0.05)
+    return None
+
+
+def cmd_narrow_link(args) -> int:
+    """One tcp transfer through an ip link while one end's leg gets narrower.
+
+    The leg is narrowed at the router's end alone, which drops what is too long in
+    both directions, and the transport ignores the router's ICMP: nobody is told.
+    Exits 1 when a transfer did not go on after it.
+    """
+    st = read_state(args.name)
+    if st is None:
+        die(f"no instance named {args.name!r}; run 'up' first")
+    if not st.get("CID") or not st.get("USR_PID"):
+        die("`narrow-link` needs `up --client-host`, with the harness")
+    cli_bin = str(dh.daemon.bin_path("harness-cli"))
+    cns, dev = client_ns(st), _DEV[args.leg][1]
+    leg = lambda mtu: ns_run(st, "rtr", ["ip", "link", "set", dev, "mtu", str(mtu)])
+    task_id = _sink_task(st, cns, cli_bin)
+    service = _ns_spawn(st, "cli", [sys.executable, _PROBE, "serve", "0.0.0.0", _FORWARD_SERVICE_PORT],
+                        Path(st["TMP"]) / "forward-service.log")
+    stalled = False
+    try:
+        for route in args.routes.split(","):
+            leg(1500)
+            log = Path(st["TMP"]) / "forward.log"
+            fwd = _start_forward(st, cns, [cli_bin], route, task_id, _LINK_SPEC, log)
+            try:
+                if why := _wait_link(fwd, log):
+                    die(why)
+                time.sleep(args.settle)
+                watch = threading.Timer(args.at, leg, (args.to,))
+                watch.start()
+                proc = ns_run(st, cns, [sys.executable, _PROBE, "watch", _LINK_IPS[1], _FORWARD_SERVICE_PORT,
+                                        "--seconds", args.seconds], check=False)
+                watch.join()
+                if proc.returncode != 0:
+                    die(proc.stderr.strip()[-300:])
+                text, ok = _narrow_summary(json.loads(proc.stdout)["at"], args.at, args.seconds)
+                stalled = stalled or not ok
+                print(f"  {route:<10} {text}", flush=True)
+                for line in log.read_text(errors="replace").splitlines():
+                    if " mtu " in line and "->" in line:
+                        print(f"             {line[line.index('ip link:'):]}")
+            finally:
+                _stop(fwd)
+    finally:
+        leg(1500)
+        _stop(service)
+        ns_run(st, cns, [cli_bin, "--server-cid", st["CID"], "cancel", task_id], check=False)
+    return 1 if stalled else 0
+
+
+def _narrow_summary(at: list[float], cut: float, end: float) -> tuple[str, bool]:
+    """What crossed before and after `cut`, the longest silence after it, and
+    whether the last fifth of the time still carried anything."""
+    kb = 64 * 1024 / 1e6
+    before = [t for t in at if t < cut]
+    after = [t for t in at if t >= cut]
+    edges = [cut, *after, end]
+    gap = max(b - a for a, b in zip(edges, edges[1:]))
+    ok = any(t > end - (end - cut) / 5 for t in after)
+    return (f"before {len(before) * kb / cut:6.2f} MB/s   after {len(after) * kb / (end - cut):6.2f} MB/s   "
+            f"longest silence {gap:5.1f} s   {'goes on' if ok else 'STALLED'}"), ok
 
 
 def _stop(proc: subprocess.Popen) -> None:
@@ -1284,7 +1361,16 @@ def main(argv: list[str]) -> int:
                     help="comma-separated `forward --route` words, run in turn within "
                          "each round; `none` is the service without the harness")
     bf.add_argument("--run-timeout", dest="run_timeout", type=int, default=300)
+    bf.add_argument("--settle", type=float, default=0,
+                    help="seconds an ip link gets, before it is driven, to find its mtu")
     bf.add_argument("--no-pin", dest="pin", action="store_false", default=True)
+    nl = sub.add_parser("narrow-link")
+    nl.add_argument("--routes", default="splice,forwarded,direct")
+    nl.add_argument("--to", type=int, default=1300, help="the leg's new mtu, from 1500")
+    nl.add_argument("--leg", choices=("usr", "cli"), default="usr", help="the client's, or the runner's")
+    nl.add_argument("--at", type=float, default=4, help="seconds into the transfer")
+    nl.add_argument("--seconds", type=float, default=20)
+    nl.add_argument("--settle", type=float, default=4)
     pa = sub.add_parser("path")
     pa.add_argument("leg", type=int, choices=(1, 2))
     pa.add_argument("action", choices=("up", "down"))
@@ -1312,6 +1398,8 @@ def main(argv: list[str]) -> int:
         return cmd_bench(args)
     if args.sub == "bench-forward":
         return cmd_bench_forward(args)
+    if args.sub == "narrow-link":
+        return cmd_narrow_link(args)
     if args.sub == "path":
         return cmd_path(args.name, args.leg, args.action)
     if args.sub == "failover":

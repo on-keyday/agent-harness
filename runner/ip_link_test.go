@@ -52,8 +52,9 @@ func (d *fakeTun) Write(p []byte) (int, error) {
 	d.out <- append([]byte(nil), p...)
 	return len(p), nil
 }
-func (d *fakeTun) Close() error { d.once.Do(func() { close(d.done) }); return nil }
-func (d *fakeTun) Name() string { return "hlink9" }
+func (d *fakeTun) Close() error     { d.once.Do(func() { close(d.done) }); return nil }
+func (d *fakeTun) Name() string     { return "hlink9" }
+func (d *fakeTun) SetMTU(int) error { return nil }
 func (d *fakeTun) isClosed() bool {
 	select {
 	case <-d.done:
@@ -207,19 +208,31 @@ func TestIPLinkCarriesBothWays(t *testing.T) {
 	}
 
 	dev.in <- []byte("from the runner")
+	// Beside the packet go the end's questions about the path, which it starts
+	// by itself.
 	eventually(t, func() bool {
 		ms.mu.Lock()
 		defer ms.mu.Unlock()
-		return len(ms.datagrams) == 1
+		packets, controls := 0, 0
+		for _, b := range ms.datagrams {
+			var back protocol.ForwardDatagram
+			if appwire.AppKind(b[0]) != appwire.AppKind_ForwardDatagram || back.DecodeExact(b[1:]) != nil || back.ForwardId != 5 {
+				t.Fatalf("sent datagram = %x", b)
+			}
+			switch protocol.IpLinkFlow(back.FlowId) {
+			case protocol.IpLinkFlow_Packet:
+				packets++
+				if string(back.Payload) != "from the runner" {
+					t.Fatalf("sent packet = %q", back.Payload)
+				}
+			case protocol.IpLinkFlow_Control:
+				controls++
+			default:
+				t.Fatalf("flow %d", back.FlowId)
+			}
+		}
+		return packets == 1 && controls > 0
 	})
-	ms.mu.Lock()
-	b := ms.datagrams[0]
-	ms.mu.Unlock()
-	var back protocol.ForwardDatagram
-	if appwire.AppKind(b[0]) != appwire.AppKind_ForwardDatagram || back.DecodeExact(b[1:]) != nil ||
-		back.ForwardId != 5 || back.FlowId != 0 || string(back.Payload) != "from the runner" {
-		t.Fatalf("sent datagram = %+v", back)
-	}
 }
 
 // Review Focus 1: the server closing a link is not the link failing.

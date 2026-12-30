@@ -219,6 +219,11 @@ func (h *TaskHandler) beginRegisterPortForward(p gate.Permit[gate.Condition], co
 		if !ok || runner.Conn == nil {
 			return errResp(protocol.OpenPortForwardStatus_RunnerOffline), nil
 		}
+		if pf.link != nil && !runner.DataRoutesKnown {
+			// Built before links could follow the path, which came with that
+			// report: it takes 1100 only. The other routes refuse such a runner.
+			pf.link.Mtu = protocol.IpLinkBaseMTU
+		}
 		return h.beginRemoteForward(p, pf, req, runner, task.AgentProfile)
 	}
 	ctrl := conn.CreateBidirectionalStream()

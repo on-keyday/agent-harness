@@ -68,8 +68,12 @@ func ForwardSnapshotRow(fi *protocol.PortForwardInfo) map[string]any {
 	// An ip row's link, by the same names the JSON listing uses. Absent on any
 	// other row: whether a row HAS a link is the information.
 	if l := linkJSON(fi); l != nil {
-		row["link"] = map[string]any{"client_addr": l.ClientAddr, "runner_addr": l.RunnerAddr,
-			"prefix_len": float64(l.PrefixLen), "mtu": float64(l.Mtu)}
+		link := map[string]any{"client_addr": l.ClientAddr, "runner_addr": l.RunnerAddr,
+			"prefix_len": float64(l.PrefixLen), "mtu": nil}
+		if l.Mtu != nil {
+			link["mtu"] = float64(*l.Mtu)
+		}
+		row["link"] = link
 	}
 	return row
 }

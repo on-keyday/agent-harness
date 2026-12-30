@@ -206,7 +206,7 @@ func TestToTaskInfoMapsEveryField(t *testing.T) {
 		// by the list handler like authority_actor_hidden) and its reserved
 		// bits: nothing on the entry to copy. The name is the generated one;
 		// a regeneration that renames it fails this test, which is the cue.
-		"tmp13203": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
+		"tmp13205": "parent_changed_by_hidden is set by the list handler; the rest is reserved",
 		// Computed when a listing is built, from Registry.Candidates (A-D14);
 		// there is nothing on the entry to copy.
 		"WaitReason":   "computed by the list handler from the registry, not from TaskEntry",
@@ -412,11 +412,12 @@ func TestPortForwardInfoMapsLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.Mtu = protocol.IpLinkBaseMTU // told from a field left out
 	pf := &portForward{forwardID: 7, direction: protocol.PortForwardDirection_Link,
 		protocolKind: protocol.ForwardProtocol_Ip, link: &cfg}
 	info := portForwardInfo(pf)
 	got := info.Link()
-	if got == nil || got.PrefixLen != 30 || got.Mtu != 1100 || string(got.RunnerAddr) != string(cfg.RunnerAddr) {
+	if got == nil || got.PrefixLen != 30 || got.Mtu != cfg.Mtu || string(got.RunnerAddr) != string(cfg.RunnerAddr) {
 		t.Fatalf("Link() = %+v, want %+v", got, cfg)
 	}
 	if _, err := info.EncodeCopy(nil); err != nil {

@@ -48,11 +48,14 @@ func (r *routeRig) link(t *testing.T, c *cli.Client, tuns *tunFactory, route pro
 		t.Fatalf("link on %v: not registered", route)
 	}
 	l.client, l.runner = mine.last(), tuns.last()
-	full := bytes.Repeat([]byte{0x45}, protocol.IpLinkMTU)
+	full := bytes.Repeat([]byte{0x45}, protocol.IpLinkBaseMTU)
 	// OnRegistered comes before the client's pump takes packets in.
 	waitUntil(t, "a full packet each way on "+route.String(), func() bool {
 		return crosses(l.client, l.runner, full) && crosses(l.runner, l.client, full)
 	})
+	for _, d := range []*chanTun{l.client, l.runner} {
+		waitUntil(t, "both devices to follow the path on "+route.String(), func() bool { return d.mtu.Load() > protocol.IpLinkBaseMTU })
+	}
 	return l
 }
 

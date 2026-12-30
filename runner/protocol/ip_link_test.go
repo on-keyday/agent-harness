@@ -52,7 +52,7 @@ func TestIpLinkConfigValidate(t *testing.T) {
 		t.Errorf("ipv6 error = %v, want exactly the spec's text", err)
 	}
 
-	odd := IpLinkConfig{AddrLen: 5, ClientAddr: make([]byte, 5), RunnerAddr: make([]byte, 5), PrefixLen: 30, Mtu: IpLinkMTU}
+	odd := IpLinkConfig{AddrLen: 5, ClientAddr: make([]byte, 5), RunnerAddr: make([]byte, 5), PrefixLen: 30, Mtu: IpLinkBaseMTU}
 	if err := odd.Validate(); err == nil || !strings.Contains(err.Error(), "address length 5") {
 		t.Errorf("addr_len 5: error = %v", err)
 	}
@@ -60,8 +60,12 @@ func TestIpLinkConfigValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.Mtu = 1100 // an end that does not follow the path
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("mtu 1100: %v", err)
+	}
 	cfg.Mtu = 1500
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "mtu 1500 is not 1100") {
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "mtu 1500 is neither 1100 nor 0") {
 		t.Errorf("mtu 1500: error = %v", err)
 	}
 }
@@ -77,8 +81,8 @@ func TestIpLinkConfigPrefixes(t *testing.T) {
 	if got := cfg.RunnerPrefix().String(); got != "10.200.0.2/30" {
 		t.Errorf("RunnerPrefix = %s", got)
 	}
-	if cfg.Mtu != 1100 {
-		t.Errorf("Mtu = %d, want 1100", cfg.Mtu)
+	if cfg.Mtu != IpLinkFollowPath {
+		t.Errorf("Mtu = %d, want 0", cfg.Mtu)
 	}
 	var zero IpLinkConfig
 	if zero.ClientPrefix().IsValid() || zero.RunnerPrefix().IsValid() {
@@ -91,6 +95,7 @@ func TestIpLinkConfigRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.Mtu = IpLinkBaseMTU // told from a field left out
 	same := func(t *testing.T, got *IpLinkConfig) {
 		t.Helper()
 		if got == nil {

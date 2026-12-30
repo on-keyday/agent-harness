@@ -232,10 +232,8 @@ func (s *Session) udpForwardRegistry() *udpForwards {
 // and a request has to cross the wire before any byte does.
 func (s *Session) handleForwardDatagram(dg *protocol.ForwardDatagram) {
 	log := s.logger()
-	// An ip link's datagram is one IP packet for its tun. flow_id is ignored
-	// rather than checked, so a later stage can give it a meaning.
 	if l, ok := s.ipLinkRegistry().get(dg.ForwardId); ok {
-		if err := l.Deliver(dg.Payload); err != nil {
+		if err := l.Deliver(dg); err != nil {
 			s.endIPLink(dg.ForwardId, err)
 		}
 		return

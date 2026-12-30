@@ -17,7 +17,7 @@ func TestParseIPLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ClientPrefix().String() != "10.200.0.1/30" || cfg.RunnerPrefix().String() != "10.200.0.2/30" || cfg.Mtu != 1100 {
+	if cfg.ClientPrefix().String() != "10.200.0.1/30" || cfg.RunnerPrefix().String() != "10.200.0.2/30" || cfg.Mtu != protocol.IpLinkFollowPath {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 	for _, c := range []struct{ local, peer, want string }{
@@ -140,8 +140,9 @@ func (d *memTun) Write(p []byte) (int, error) {
 	d.writes = append(d.writes, append([]byte(nil), p...))
 	return len(p), nil
 }
-func (d *memTun) Close() error { d.once.Do(func() { close(d.done) }); return nil }
-func (d *memTun) Name() string { return "mem0" }
+func (d *memTun) Close() error     { d.once.Do(func() { close(d.done) }); return nil }
+func (d *memTun) Name() string     { return "mem0" }
+func (d *memTun) SetMTU(int) error { return nil }
 func (d *memTun) Writes() [][]byte {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -162,8 +163,8 @@ func datagramFor(id uint64, payload string) []byte {
 func TestDispatchDatagramRoutesToItsLink(t *testing.T) {
 	d7, d8 := newMemTun(), newMemTun()
 	var failed []error
-	registerIPLinkClient(7, &ipLinkClient{link: iplink.NewLink(7, d7, nullSender{}), fail: func(error) {}})
-	registerIPLinkClient(8, &ipLinkClient{link: iplink.NewLink(8, d8, nullSender{}), fail: func(err error) { failed = append(failed, err) }})
+	registerIPLinkClient(7, &ipLinkClient{link: iplink.NewLink(7, d7, nullSender{}, func(string) {}), fail: func(error) {}})
+	registerIPLinkClient(8, &ipLinkClient{link: iplink.NewLink(8, d8, nullSender{}, func(string) {}), fail: func(err error) { failed = append(failed, err) }})
 	defer unregisterIPLinkClient(7)
 
 	c := &Client{}
@@ -191,7 +192,7 @@ func TestDispatchDatagramRoutesToItsLink(t *testing.T) {
 }
 
 func TestForwardDropsFindsIPLink(t *testing.T) {
-	registerIPLinkClient(9, &ipLinkClient{link: iplink.NewLink(9, newMemTun(), nullSender{}), fail: func(error) {}})
+	registerIPLinkClient(9, &ipLinkClient{link: iplink.NewLink(9, newMemTun(), nullSender{}, func(string) {}), fail: func(error) {}})
 	defer unregisterIPLinkClient(9)
 	if _, ok := forwardDrops(9); !ok {
 		t.Fatal("forwardDrops does not find the link")

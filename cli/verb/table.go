@@ -714,7 +714,7 @@ var Verbs = []VerbSpec{
 			"-W: raw stdio forward (ssh -W): no local listener, this process's stdin/stdout is the client endpoint",
 			"with -W and --http-path: send one built HTTP request and stream the response (stdin is not spliced)",
 			"-W is mutually exclusive with -L / -R; not repeatable; exits with its peer",
-			"--ip/--ip-peer: a tun device at each end carrying whole IP packets (Linux only, MTU 1100, needs forward_link); " +
+			"--ip/--ip-peer: a tun device at each end carrying whole IP packets (Linux only, needs forward_link; the MTU starts at 1100 and follows the path); " +
 				"one link per invocation, alone; exits non-zero when the link is closed",
 		},
 		CmdlineSurfaces: CLI,

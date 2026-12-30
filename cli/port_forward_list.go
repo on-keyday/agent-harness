@@ -343,7 +343,8 @@ type ipLinkJSON struct {
 	ClientAddr string `json:"client_addr"`
 	RunnerAddr string `json:"runner_addr"`
 	PrefixLen  uint8  `json:"prefix_len"`
-	Mtu        uint16 `json:"mtu"`
+	// null when the ends follow the path: each knows only its own.
+	Mtu *uint16 `json:"mtu"`
 }
 
 func linkJSON(fi *protocol.PortForwardInfo) *ipLinkJSON {
@@ -351,8 +352,12 @@ func linkJSON(fi *protocol.PortForwardInfo) *ipLinkJSON {
 	if l == nil {
 		return nil
 	}
-	return &ipLinkJSON{ClientAddr: l.ClientPrefix().Addr().String(), RunnerAddr: l.RunnerPrefix().Addr().String(),
-		PrefixLen: l.PrefixLen, Mtu: l.Mtu}
+	j := &ipLinkJSON{ClientAddr: l.ClientPrefix().Addr().String(), RunnerAddr: l.RunnerPrefix().Addr().String(),
+		PrefixLen: l.PrefixLen}
+	if l.Mtu != protocol.IpLinkFollowPath {
+		j.Mtu = &l.Mtu
+	}
+	return j
 }
 
 // clientEndpointJSON renders the JSON contract's own spelling for the enum:

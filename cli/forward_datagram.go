@@ -260,10 +260,8 @@ func (c *Client) dispatchDatagram(kind appwire.AppKind, payload []byte) {
 	if err := dg.DecodeExact(payload); err != nil {
 		return
 	}
-	// An ip link's datagram is one IP packet for its tun. flow_id is ignored,
-	// not checked, so a later stage can give it a meaning.
 	if l, ok := lookupIPLinkClient(dg.ForwardId); ok {
-		if err := l.link.Deliver(dg.Payload); err != nil {
+		if err := l.link.Deliver(&dg); err != nil {
 			l.fail(err)
 		}
 		return

@@ -6141,6 +6141,31 @@ format ForwardDatagram:
     flow_id    :u32
     payload    :[..]u8
 
+# IpLinkFlow is what ForwardDatagram.flow_id says on an ip link.
+enum IpLinkFlow:
+    :u32
+    packet  = 0    # payload is one whole IP packet
+    control = 1    # payload is an IpLinkControl
+
+enum IpLinkControlKind:
+    :u8
+    probe    # ignored but for its size. filler makes the whole payload as long as
+             # the packet it stands for.
+    ask      # answered with a report. Small, so it crosses where a probe does not.
+    report   # the answer.
+
+# IpLinkControl is how one end of an ip link learns the largest packet that
+# reaches the other. The server relays it like any datagram, so on splice one
+# question covers both connections. An end sends the first one only when its
+# IpLinkConfig.mtu is 0; the other joins in when it hears one. An end from
+# before this format has mtu 1100 there and is never sent any.
+format IpLinkControl:
+    kind    :IpLinkControlKind
+    round   :u32    # of the ask, repeated in its report
+    largest :u16    # report: the longest payload of either flow that arrived
+                    # since this end's previous report. 0 in the other kinds.
+    filler  :[..]u8
+
 format OpenFileTransferRequest:
     task_id       :TaskID
     direction     :FileTransferDirection
@@ -6540,7 +6565,8 @@ format IpLinkConfig:
     client_addr :[addr_len]u8
     runner_addr :[addr_len]u8
     prefix_len  :u8          # shared: both addresses are on one subnet
-    mtu         :u16         # both tun devices are set to this
+    mtu         :u16         # 1100: both tun devices keep that. 0: each starts at
+                             # 1100 and its end follows the path (IpLinkControl).
 
 enum ClientEndpointKind:
     :u8

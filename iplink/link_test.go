@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,8 @@ type fakeDevice struct {
 	in      chan []byte
 	out     chan []byte
 	readErr error
+	mtuErr  error
+	mtu     atomic.Int64
 	once    sync.Once
 	done    chan struct{}
 }
@@ -55,6 +58,13 @@ func (d *fakeDevice) Write(p []byte) (int, error) {
 
 func (d *fakeDevice) Close() error { d.once.Do(func() { close(d.done) }); return nil }
 func (d *fakeDevice) Name() string { return "fake0" }
+func (d *fakeDevice) SetMTU(mtu int) error {
+	if d.mtuErr != nil {
+		return d.mtuErr
+	}
+	d.mtu.Store(int64(mtu))
+	return nil
+}
 
 var _ Device = (*fakeDevice)(nil)
 var _ io.ReadWriteCloser = (*fakeDevice)(nil)
@@ -95,7 +105,7 @@ func waitFor(t *testing.T, cond func() bool) {
 
 func startLink(t *testing.T, dev *fakeDevice, send *fakeSender) (*Link, chan error) {
 	t.Helper()
-	l := NewLink(7, dev, send)
+	l := NewLink(7, dev, send, func(string) {})
 	done := make(chan error, 1)
 	go func() { done <- l.Run(context.Background()) }()
 	t.Cleanup(func() { _ = l.Close() })
@@ -121,7 +131,7 @@ func TestLinkCarriesPacketsBothWays(t *testing.T) {
 		t.Fatalf("datagram = %+v", dg)
 	}
 
-	if err := l.Deliver([]byte("reply")); err != nil {
+	if err := l.Deliver(&protocol.ForwardDatagram{ForwardId: 7, Payload: []byte("reply")}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -201,16 +211,16 @@ func (s sizedSender) MaxDatagramSize() int      { return int(s) }
 // A connection a full packet does not fit is refused before the link is up,
 // and one it just fits is not: the pump's own size test agrees at the edge.
 func TestCheckSizeAgreesWithThePump(t *testing.T) {
-	full := make([]byte, protocol.IpLinkMTU)
+	full := make([]byte, protocol.IpLinkBaseMTU)
 	need := 0
-	for n := protocol.IpLinkMTU; need == 0; n++ {
-		if CheckSize(sizedSender(n), protocol.IpLinkMTU) == nil {
+	for n := protocol.IpLinkBaseMTU; need == 0; n++ {
+		if CheckSize(sizedSender(n), protocol.IpLinkBaseMTU) == nil {
 			need = n
 		}
 	}
 	for n, dropped := range map[int]uint64{need: 0, need - 1: 1} {
 		dev := newFakeDevice()
-		l := NewLink(1, dev, sizedSender(n))
+		l := NewLink(1, dev, sizedSender(n), func(string) {})
 		done := make(chan error, 1)
 		go func() { done <- l.Run(context.Background()) }()
 		dev.in <- full
@@ -224,7 +234,7 @@ func TestCheckSizeAgreesWithThePump(t *testing.T) {
 			t.Errorf("a %d-byte limit: %d full packets dropped, want %d", n, got, dropped)
 		}
 	}
-	if err := CheckSize(sizedSender(need-1), protocol.IpLinkMTU); err == nil || !strings.Contains(err.Error(), "1100") {
+	if err := CheckSize(sizedSender(need-1), protocol.IpLinkBaseMTU); err == nil || !strings.Contains(err.Error(), "1100") {
 		t.Errorf("refusal = %v", err)
 	}
 }
