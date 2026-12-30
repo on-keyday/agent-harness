@@ -10,10 +10,29 @@ every task, from every session, until its owner stops it. **Never start and stop
 them around a task**: stopping the runner ends every agent on it, including ones
 other sessions started.
 
-If `HARNESS_TASK_ID` is set, you are already inside a harness task and there is
-nothing to set up: run `harness-cli skill harness-cli` instead.
+Check where you are first: `echo "$HARNESS_TASK_ID"; pwd`.
 
-Otherwise you are outside, and your job is to **get it running, open a session
+- **`HARNESS_TASK_ID` is set**: you are inside a harness task and there is nothing
+  to set up. "Use the harness" then means using it from here: read `harness-cli
+  skill harness-cli`, and `harness-cli skill supervising-workers` to hand work to
+  other sessions. Of the rest of this file only the table in step 6 is for you:
+  the skills the user can call.
+- **It is unset, but the path is under `.harness-worktrees/<task id>/`**: someone
+  opened you by hand in the checkout of a task. A harness already exists, and this
+  directory belongs to that task; its agent may be working in it now.
+  - Do not run `scripts/local-harness.py` or edit files here. The script works
+    from the checkout it sits in, so `up` would start a second harness with its
+    data in this directory, which can be removed when the task ends.
+  - The main checkout is the first line of `git worktree list`. If that is this
+    repository, `cd` there and carry on below. If it is another one, use that path
+    as the user's repository, never the worktree's.
+  - The directory name is the task id. For more work on the same thing, look for it
+    in `ls` and continue that session instead of opening a new one. If it has
+    ended, open it as in step 4 with `--resume <task id> --resume-conversation`
+    added and `--caps` left out, which keeps the ones it had.
+- **Neither**: you are outside. Carry on.
+
+Outside, your job is to **get it running, open a session
 inside it, and show the user how to join that session** from the TUI or the
 WebUI. The agent inside does the work: it has its own worktree, other agents can
 reach it, and the user can watch and answer it. You, outside, act with the
@@ -143,6 +162,12 @@ and both end as input to its terminal:
   EOF
   bin/harness-cli board read chat.operator      # its answer, if it sent one
   ```
+
+  Look at `ls` first. If the session shows `blocked:permission`, the wake line and
+  its Enter land on that question and choose the highlighted answer; on the "do
+  you trust this folder" question that is "No, exit", and the session ends. Wait
+  until the user has answered, or add `--no-wake`: the text is then handed over at
+  the next turn.
 
 - **Control of the terminal itself** (a menu, a permission question, Esc,
   `/clear`, a shell or another TUI): `session snapshot` to see the screen,
