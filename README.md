@@ -79,6 +79,23 @@ up, and send every task to the same pair. Do not start and stop them per task;
 stopping the runner ends every agent on it. (Coding agents asked to set this up:
 follow [`.claude/skills/harness-setup/SKILL.md`](.claude/skills/harness-setup/SKILL.md).)
 
+The layout it is built around is a fleet: one server that is always on, and one
+runner on each machine that has repositories to work in — Linux and Windows,
+desktops, VMs and cloud hosts. One runner serves many repositories, many tasks at
+once and several agent CLIs, so a machine does not need a second. A runner that
+cannot reach the server is dialed by it, or reached through another runner
+([how](docs/operations.md#dial-records-runner-kick-and-runner-drain)).
+Clients (CLI, TUI, WebUI) connect from wherever you happen to be. Work is mostly
+interactive sessions that stay open: you start one at a desk, close the terminal,
+and pick it up from another machine or a phone's browser, while agents message
+each other, and [issues](docs/issues.md) and [schedules](docs/schedules.md) start
+sessions with no client connected. All of that assumes the server and runners
+stay up.
+
+If you work on one machine only, you need none of the multi-machine setup:
+`scripts/local-harness.py` puts both on it, and the next section is all there is
+to do.
+
 ### Everyday use on one machine
 
 `scripts/local-harness.py up` builds, starts a loopback server and runner in the
@@ -100,13 +117,24 @@ no restart ([Runner roots](docs/operations.md#runner-roots)):
 {"max_tasks": 4, "roots": [{"path": "/abs/path/to/repo"}]}
 ```
 
-Then open an agent session inside the harness and work from there. `--caps` lets
-it start and drive workers of its own; without the flag it gets no capabilities
-([Capabilities](docs/capabilities.md)). The WebUI, at the address `up` printed,
-and `bin/harness-tui` open sessions too:
+Then open an agent session inside the harness and work from there:
 
 ```bash
-bin/harness-cli session new --repo /abs/path/to/repo --caps spawn,resume,exec_cowrite,notify
+bin/harness-cli session new --repo /abs/path/to/repo --caps spawn,resume,exec_cowrite,notify \
+  --agent-arg --permission-mode --agent-arg auto
+```
+
+`--caps` lets it start and drive workers of its own; without the flag it gets no
+capabilities ([Capabilities](docs/capabilities.md)). `--permission-mode auto` is
+claude's auto mode; for another agent pass its own flag the same way. `Ctrl+]`
+leaves the session running and gives you your terminal back.
+
+See every session, open new ones and join a running one from the
+[TUI](docs/tui.md) or the [WebUI](docs/webui.md):
+
+```bash
+bin/harness-tui --repo /abs/path/to/repo
+echo "http://127.0.0.1:8539/#psk=$(cat .harness-local/local/operator-psk)"   # open this in a browser; it holds the operator secret
 ```
 
 Leave both running between tasks. To start them at boot or login, see
@@ -118,7 +146,7 @@ The same setup, with one test task instead of a session. When you have seen
 enough, stop both (the data is kept, so a later `up` carries on from there):
 
 ```bash
-bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "test task"
+bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "Reply with the word ok."
 bin/harness-cli ls                        # until the task has finished
 scripts/local-harness.py down
 ```

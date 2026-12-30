@@ -13,12 +13,26 @@ other sessions started.
 If `HARNESS_TASK_ID` is set, you are already inside a harness task and there is
 nothing to set up: run `harness-cli skill harness-cli` instead.
 
-Otherwise you are outside, and your job is normally to **get it running and hand
-over**: the user then starts an agent inside the harness and gives the work to
-that one. An inside agent has its own worktree, can be reached by other agents,
-and carries only the capabilities it was given; you, outside, act with the
+Otherwise you are outside, and your job is to **get it running, open a session
+inside it, and show the user how to join that session** from the TUI or the
+WebUI. The agent inside does the work: it has its own worktree, other agents can
+reach it, and the user can watch and answer it. You, outside, act with the
 operator secret, which allows everything, and nobody can message you through the
 harness.
+
+## How it is laid out
+
+It is built for a fleet: one always-on server, one runner on each machine that has
+repositories (Linux, Windows, VMs, cloud hosts, some reached through another
+runner; one runner serves many repositories and tasks), and clients (CLI, TUI,
+WebUI) anywhere. Work is mostly interactive sessions that outlive the client that
+opened them, and issues and schedules start sessions with no client connected.
+That is why the daemons stay up.
+
+On a single machine `scripts/local-harness.py` sets up both and is enough; this
+skill covers that case. If the user wants several machines, or already has a
+server elsewhere, follow the README's "Starting the components by hand" instead
+of `up`.
 
 ## Everyday use or a trial?
 
@@ -74,31 +88,100 @@ top of a git work tree with at least one commit. `ls` shows the result in
 `roots=`, or `roots_file_error=` when the file did not read. Edit this file for
 every later change too, rather than passing `--roots`.
 
-**4. Hand over.** Give the user this to run in their own terminal, with the
-path filled in (`--repo` must match a root exactly):
+**4. Open a session, in the agent's auto mode.** `--repo` must match a root
+exactly. Put the work you were given in `--prompt`; leave `--prompt` out if there
+is none yet.
 
 ```bash
-eval "$(scripts/local-harness.py env)"
-bin/harness-cli session new --repo /abs/path/to/repo --caps spawn,resume,exec_cowrite,notify
+bin/harness-cli session new -d --repo /abs/path/to/repo \
+  --caps spawn,resume,exec_cowrite,notify \
+  --agent-arg --permission-mode --agent-arg auto \
+  --prompt "..."
 ```
 
-It opens an agent session inside the harness and attaches their terminal; the
-WebUI and `bin/harness-tui` can open one too. Without `--caps` the session gets
-no capabilities, so it could not start workers of its own. Your conversation does
-not move with them: if work was already described to you, write it out as a
-prompt they can paste.
+It prints the task id. Without `--caps` the session could not start workers of
+its own. The two `--agent-arg` are claude's auto mode; without it the agent stops
+at its first file write to ask. The flag belongs to the agent CLI, so for
+another `--agent` pass that one's:
 
-If the user wants you to stay outside and drive the tasks yourself, as the
-operator, that is fine too:
+| Agent | Flag |
+|---|---|
+| claude | `--permission-mode auto` |
+| codex | `--approve-for-me` |
+| agy | `--mode auto` |
+| opencode | `--auto` |
+| kiro | `--trust-all-tools` |
+| pi | none for tool calls; `--approve` trusts the project folder |
+
+Each word is one `--agent-arg`. If the CLI refuses the flag, look in its `--help`.
+Do not fall back to a `--dangerously-*` flag unless the user asks for it.
+
+Use this kind of session by default, not `--oneshot`. A one-shot answers once and
+exits, so nobody can watch it, answer it or correct it. It fits only when the
+user has decided not to look until it is over; then give it the auto-mode flag
+too, and check what it produced rather than its status: one that was refused a
+file write still ends `Succeeded` with nothing done.
+
+For more work on the same thing, continue the same session. There are two ways in,
+and both end as input to its terminal:
+
+- **Something to tell the agent** (a task, a correction, an answer in words):
+  `board send`. The runner types only a short wake line, and the agent's inbox
+  hook hands it your text, so length and line breaks do not matter. An agent
+  whose hooks do not run is woken but has to fetch the text itself.
+
+  ```bash
+  bin/harness-cli board send --topic chat.<first 8 hex of the task id> --reply-to chat.operator --data - <<'EOF'
+  ...
+  EOF
+  bin/harness-cli board read chat.operator      # its answer, if it sent one
+  ```
+
+- **Control of the terminal itself** (a menu, a permission question, Esc,
+  `/clear`, a shell or another TUI): `session snapshot` to see the screen,
+  `session send` to type, `session snapshot` again to see what it did. Send an
+  agent's text and its Enter in two calls (`session send <task-id> "..."`, then
+  `session send -e <task-id> '\r'`); in one call the text can stay unsent.
+
+To wait for a turn to end, bound it: `timeout 300 bin/harness-cli session
+await-idle --signal any <task-id>`. Idle is not done: it also fires on a question.
+Then look at `ls` and `bin/harness-cli session snapshot <task-id>`. In a
+repository the agent has never been used in, it may be sitting at its "do you
+trust this folder" question with the prompt not started; that answer is the
+user's to give, in the TUI or the WebUI.
+
+The harness has a skill for each of these, printed by the binary. Read the one
+that fits before you improvise; they are written for an agent inside a task, but
+the commands are the same from here:
+
+| Before you | Read |
+|---|---|
+| open, resume, wait for or end sessions, read a diff or a transcript | `bin/harness-cli skill supervising-workers` |
+| read a session's screen, type into it, or find out why it looks stuck | `bin/harness-cli skill session-debugging` |
+| run several sessions in parallel, or work from issues | `bin/harness-cli skill running-parallel-workers`, `issue-driven-development` |
+| do anything else with it | `bin/harness-cli skill ls` |
+
+**5. Show the user the way in.** Always give both, with the values filled in, and
+the task id to look for:
 
 ```bash
-bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "..."
+# TUI: r on the task joins its session, Ctrl+] leaves it running
+cd /path/to/this/checkout && eval "$(scripts/local-harness.py env)" && bin/harness-tui --repo /abs/path/to/repo
+# WebUI: prints the address with the login in it; open it in a browser
+echo "http://127.0.0.1:8539/#psk=$(cat /path/to/this/checkout/.harness-local/local/operator-psk)"
 ```
 
-**5. Leave it running, and tell the user so**: that the server and runner are
-still up, the WebUI address `up` printed, that the roots file is where
-repositories are added, and that `scripts/local-harness.py down` stops both.
-Run `down` yourself only when the user asks.
+The second line prints the operator secret, so let the user run it; do not run it
+yourself or paste its output.
+
+When you report on the work, read `bin/harness-cli ls` first. A session does not
+end by itself when the work is done, and `waiting blocked:permission` means it
+needs an answer from the user, in the TUI or the WebUI.
+
+**6. Leave it running, and tell the user so**: that the server and runner are
+still up, that the roots file is where repositories are added, and that
+`scripts/local-harness.py down` stops both. Run `down` yourself only when the
+user asks.
 
 To have them come back after a reboot, ask first, since it installs OS services:
 `docs/operations.md`, "Daemon lifecycle helpers", `server.py register` and
@@ -106,6 +189,11 @@ To have them come back after a reboot, ask first, since it installs OS services:
 
 ## A trial
 
-Steps 1 to 3, then the one-shot command of step 4 with a harmless prompt. Then `scripts/local-harness.py down`, but
-only if you started the daemons in step 2. The data directory survives, so a
-later `up` turns the trial into everyday use.
+Steps 1 to 3, then one task that writes nothing, which a one-shot is enough for:
+
+```bash
+bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "Reply with the word ok."
+```
+
+Then `scripts/local-harness.py down`, but only if you started the daemons in step
+2. The data directory survives, so a later `up` turns the trial into everyday use.
