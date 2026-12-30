@@ -19,6 +19,9 @@ const (
 	viaSplice    = protocol.DataPlaneRoute_Splice
 	viaForwarded = protocol.DataPlaneRoute_Forwarded
 	viaDirect    = protocol.DataPlaneRoute_Direct
+
+	fwdLink = protocol.PortForwardDirection_Link
+	fwdIP   = protocol.ForwardProtocol_Ip
 )
 
 type routesEnv struct {
@@ -52,6 +55,15 @@ func newRoutesEnv(t *testing.T, transport string, p protocol.DataRoutePolicy, kn
 
 func (e *routesEnv) register(t *testing.T, dir protocol.PortForwardDirection, proto protocol.ForwardProtocol, route protocol.DataPlaneRoute) protocol.RegisterPortForwardResponse {
 	t.Helper()
+	resp := e.ask(t, dir, proto, route)
+	if resp.RegisterPortForward() == nil {
+		t.Fatalf("answered %v", resp.Kind)
+	}
+	return *resp.RegisterPortForward()
+}
+
+func (e *routesEnv) ask(t *testing.T, dir protocol.PortForwardDirection, proto protocol.ForwardProtocol, route protocol.DataPlaneRoute) protocol.TaskControlResponse {
+	t.Helper()
 	ctrl := newRecordingBidiStream(777)
 	t.Cleanup(func() { ctrl.CloseBoth() }) //nolint:errcheck
 	e.conn.nextBidi = ctrl
@@ -79,8 +91,7 @@ func (e *routesEnv) register(t *testing.T, dir protocol.PortForwardDirection, pr
 		}
 	}()
 	e.handleAnswered(t, req)
-	resp := lastTaskControlResponse(t, e.conn)
-	return *resp.RegisterPortForward()
+	return lastTaskControlResponse(t, e.conn)
 }
 
 func routesText(d protocol.DataRoutes) string {
@@ -115,8 +126,9 @@ func TestForwardRouteRefusals(t *testing.T) {
 		{"no-direct refuses direct", "udp", noDirect, true, fwdUD, viaDirect, "setting: splice forwarded", "file_and_forward_routes"},
 		{"direct over ws", "ws", anyR, true, fwdTC, viaDirect, "splice forwarded", "both ends on udp"},
 		{"a runner from before it", "udp", anyR, false, fwdTC, viaForwarded, "splice", "update it"},
-		{"a link not spliced", "udp", anyR, true, ip, viaDirect, "splice", "only through the server"},
-		{"a link on no-splice", "udp", noSplice, true, ip, viaSplice, "setting:", "only through the server"},
+		{"a link on no-splice", "udp", noSplice, true, ip, viaSplice, "setting: forwarded direct", "file_and_forward_routes"},
+		{"a link, direct over ws", "ws", anyR, true, ip, viaDirect, "splice forwarded", "both ends on udp"},
+		{"a link, a runner from before it", "udp", anyR, false, ip, viaDirect, "splice", "update it"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newRoutesEnv(t, tc.transport, tc.p, tc.known)
@@ -143,9 +155,16 @@ func TestForwardOnADataPlane(t *testing.T) {
 		dir   protocol.PortForwardDirection
 		proto protocol.ForwardProtocol
 		route protocol.DataPlaneRoute
-	}{{fwdL, fwdTC, viaForwarded}, {fwdL, fwdUD, viaDirect}, {fwdR, fwdTC, viaDirect}, {fwdR, fwdUD, viaForwarded}} {
+	}{{fwdL, fwdTC, viaForwarded}, {fwdL, fwdUD, viaDirect}, {fwdR, fwdTC, viaDirect}, {fwdR, fwdUD, viaForwarded},
+		{fwdLink, fwdIP, viaForwarded}, {fwdLink, fwdIP, viaDirect}} {
 		t.Run(tc.dir.String()+" "+tc.proto.String()+" "+tc.route.String(), func(t *testing.T) {
 			e := newRoutesEnv(t, "udp", protocol.DataRoutesAny, true)
+			if tc.dir == fwdLink {
+				if resp := e.ask(t, tc.dir, tc.proto, tc.route); resp.PermissionDenied() == nil || len(e.grants) != 0 {
+					t.Fatalf("a link without forward_link: %v, %d grants", resp.Kind, len(e.grants))
+				}
+				e.setCaps(protocol.Capability_ForwardLink | protocol.Capability_ForwardTap)
+			}
 			r := e.register(t, tc.dir, tc.proto, tc.route)
 			if r.Status != protocol.OpenPortForwardStatus_Ok || r.SlotId != 77 || r.GrantId == ([16]byte{}) || len(e.grants) != 1 {
 				t.Fatalf("%+v, %d grants", r, len(e.grants))
@@ -161,12 +180,20 @@ func TestForwardOnADataPlane(t *testing.T) {
 				tc.dir == fwdR && (string(f.BindAddr) != "127.0.0.2" || f.BindPort != 9050 || len(f.RemoteHost) != 0 || f.RemotePort != 0) {
 				t.Fatalf("the grant's addresses: %+v", f)
 			}
+			if want := testLinkConfig(t, "10.200.0.1/30", "10.200.0.2"); tc.dir == fwdLink {
+				if l := f.Link(); l == nil || l.RunnerPrefix() != want.RunnerPrefix() || l.Mtu != want.Mtu {
+					t.Fatalf("the grant's link: %+v", l)
+				}
+				if n := len(e.toRunner(t, protocol.RunnerRequestType_PrepareForward)); n != 0 {
+					t.Fatal("the runner was asked where the task's agent runs, and a link is on the host")
+				}
+			}
 			tap := e.h.handleOpenForwardTap(e.conn, &protocol.OpenForwardTapRequest{ForwardId: r.ForwardId}, pOf(e.h, e.cid))
 			if tap.Status != protocol.OpenForwardTapStatus_NotReadHere || tap.StreamId != 0 {
 				t.Fatalf("tap: %+v", tap)
 			}
 			// Bytes for it are not taken here either.
-			if op := e.openPlace(t, r.ForwardId, false).OpenPortForward(); op.Status != protocol.OpenPortForwardStatus_RouteUnavailable {
+			if op := e.openPlace(t, r.ForwardId, false).OpenPortForward(); tc.dir == fwdL && op.Status != protocol.OpenPortForwardStatus_RouteUnavailable {
 				t.Fatalf("a spliced connection on it: %v", op.Status)
 			}
 			if len(e.ended) != 0 {
@@ -202,13 +229,14 @@ func (e *routesEnv) kill(t *testing.T, id uint64) bool {
 func TestClientConnectionEndEndsAForwardOnADataPlane(t *testing.T) {
 	for _, route := range []protocol.DataPlaneRoute{viaForwarded, viaDirect} {
 		e := newRoutesEnv(t, "udp", protocol.DataRoutesAny, true)
-		r := e.register(t, fwdL, fwdTC, route)
+		e.setCaps(fwdBoth | protocol.Capability_ForwardLink)
+		r, l := e.register(t, fwdL, fwdTC, route), e.register(t, fwdLink, fwdIP, route)
 		pf, ok := e.h.pforwards().get(r.ForwardId)
-		if !ok {
-			t.Fatalf("%v: %+v", route, r)
+		if _, lok := e.h.pforwards().get(l.ForwardId); !ok || !lok {
+			t.Fatalf("%v: %+v, link %+v", route, r, l)
 		}
 		e.h.ConnectionEnded(e.cid, pf.clientGen)
-		if _, ok := e.h.pforwards().get(r.ForwardId); ok || len(e.ended) != 1 || len(e.toRunner(t, protocol.RunnerRequestType_ClosePortForward)) != 1 {
+		if ok = len(e.h.pforwards().list()) != 0; ok || len(e.ended) != 2 || len(e.toRunner(t, protocol.RunnerRequestType_ClosePortForward)) != 2 {
 			t.Fatalf("%v: still listed=%v, entries removed %v, closes %d", route, ok, e.ended, len(e.toRunner(t, protocol.RunnerRequestType_ClosePortForward)))
 		}
 	}

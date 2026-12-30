@@ -345,9 +345,11 @@ in another directory, where its conversation is not — the open is refused
 | `direct` | the client and the runner; the server is not in the path | udp at both ends, able to reach each other. Each learns the other's IP address |
 
 `direct` is worth choosing for speed when the server is far away and the two
-ends are near each other; on paths of equal length it is about as fast as
-`splice`. `forwarded` is the slowest and is chosen for what the server cannot
-read.
+ends are near each other: a port forward's round trip is then the distance
+between the two, not twice the distance to the server. On paths of equal length
+its transfers are about as fast as `splice`. `forwarded` is the slowest and is
+chosen for what the server cannot read. An IP link (`forward --ip`) takes the
+same routes.
 
 `file_and_forward_routes` in the roots file is the runner owner's say:
 

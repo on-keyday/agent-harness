@@ -733,7 +733,6 @@ var Verbs = []VerbSpec{
 			{Flags: []string{"ip", "R"}, Reason: "a refused link must not leave other forwards running"},
 			{Flags: []string{"ip", "W"}, Reason: "a refused link must not leave other forwards running"},
 			{Flags: []string{"ip", "host"}, Reason: "a link is always on the runner's host, under forward_link"},
-			{Flags: []string{"ip", "route"}, Reason: "a link goes only through the server (splice)"},
 		},
 		AtLeastOne: []Rule{{Flags: []string{"L", "R", "W", "ip"}, Reason: "a forward with no direction opens nothing"}},
 		Requires: []Requirement{
@@ -753,7 +752,7 @@ var Verbs = []VerbSpec{
 				Help: "put the runner's end of every -L / -R / -W here on the runner's HOST (needs forward_local_host / forward_remote_host), not where the task's agent runs (forward_local / forward_remote): the two differ on a sandboxed task"},
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
 				OneOf: []string{"splice", "forwarded", "direct"},
-				Help:  "how the bytes of every -L / -R / -W here travel: splice (through the server, which can read them), forwarded (through the server, encrypted end to end) or direct (straight to the runner; needs both ends on udp, and each sees the other's address). A route that cannot be taken is an error, never replaced; on forwarded and direct the server knows no traffic and cannot tap"},
+				Help:  "how the bytes of every -L / -R / -W, or of the --ip link, travel: splice (through the server, which can read them), forwarded (through the server, encrypted end to end) or direct (straight to the runner; needs both ends on udp, and each sees the other's address). A route that cannot be taken is an error, never replaced; on forwarded and direct the server knows no traffic and cannot tap"},
 			{Name: "ip", Type: FlagString, Default: "", Field: "IP",
 				Help: "ip link: this client's tun address with the shared prefix, e.g. 10.200.0.1/30 (Linux; needs forward_link)"},
 			{Name: "ip-peer", Type: FlagString, Default: "", Field: "IPPeer",

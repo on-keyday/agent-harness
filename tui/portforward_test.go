@@ -710,8 +710,12 @@ func TestPortForwardModal_Route(t *testing.T) {
 	}
 	a.openForwardModal("t", ForwardLink)
 	a.inPortForwardModal(tea.KeyMsg{Type: tea.KeyCtrlR})
-	if got := a.portForwardModal.Spec(); strings.Contains(got, "--route") {
-		t.Fatalf("an ip link took a route: %q", got)
+	if got := a.portForwardModal.Spec(); got != "" {
+		t.Fatalf("an empty line became %q", got)
+	}
+	a.inPortForwardModal(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("10.200.0.1/30 10.200.0.2")})
+	if got := a.portForwardModal.Spec(); got != "10.200.0.1/30 10.200.0.2 --route forwarded" || !strings.Contains(a.portForwardModal.View(), "route: forwarded") {
+		t.Fatalf("an ip link's line: %q\n%s", got, a.portForwardModal.View())
 	}
 }
 

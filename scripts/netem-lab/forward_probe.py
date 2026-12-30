@@ -9,7 +9,7 @@ arrives, `take N` reads N bytes and answers one, `give N` sends N bytes. `drive`
 prints one JSON object: `rtt_ms`, one figure per ping on one connection, and
 `up_mbps` / `down_mbps` (MB/s), each on a connection of its own and timed from
 its first byte to the far end's last word, so bytes sitting in a buffer on the
-way do not count as delivered.
+way do not count as delivered. `--size-mb 0` does the pings alone.
 """
 
 from __future__ import annotations
@@ -92,6 +92,8 @@ def drive(host: str, port: int, size: int, pings: int) -> dict:
             recv_exact(s, len(PING))
             if i:  # the first also pays for the connection behind the forward
                 rtt.append((time.perf_counter() - start) * 1e3)
+    if not size:
+        return {"rtt_ms": rtt}
     with connect(host, port, 0, f"take {size}") as s:
         start = time.perf_counter()
         send_n(s, size)

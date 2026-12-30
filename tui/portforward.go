@@ -113,13 +113,8 @@ func (m *PortForwardModal) ToggleHost() {
 	}
 }
 
-// CycleRoute steps splice, forwarded, direct. An ip link goes only through the
-// server, so it has nothing to step.
-func (m *PortForwardModal) CycleRoute() {
-	if m.mode != ForwardLink {
-		m.route = nextRoute(m.route)
-	}
-}
+// CycleRoute steps splice, forwarded, direct.
+func (m *PortForwardModal) CycleRoute() { m.route = nextRoute(m.route) }
 
 func nextRoute(r protocol.DataPlaneRoute) protocol.DataPlaneRoute {
 	switch r {
@@ -169,7 +164,7 @@ func (m *PortForwardModal) Close() {
 // start to report.
 func (m *PortForwardModal) Spec() string {
 	v := m.input.Value()
-	if v == "" || m.mode == ForwardLink {
+	if v == "" {
 		return v
 	}
 	rest, opt, err := cli.SplitForwardOptions(v)
@@ -215,9 +210,7 @@ func (m *PortForwardModal) View() string {
 	case ForwardRemote:
 		hostLine = "\n" + placeLine(m.host, "forward_remote_host")
 	}
-	if m.mode != ForwardLink {
-		hostLine += "\n" + routeLine(m.route)
-	}
+	hostLine += "\n" + routeLine(m.route)
 	keepLine := ""
 	switch {
 	case m.mode == ForwardLink:
@@ -468,7 +461,7 @@ func DoStartRemoteForward(c *cli.Client, taskID, spec string, id int, program *t
 }
 
 // DoStartIPLink starts an ip link for taskID from the modal's one line,
-// "<client-addr>/<prefix> <runner-addr>", on the long-lived client. The tun is
+// "<client-addr>/<prefix> <runner-addr> [--route R]", on the long-lived client. The tun is
 // this process's, so the link lives as long as the TUI does; it is stopped
 // from the forwards modal like any registration.
 //
@@ -476,14 +469,14 @@ func DoStartRemoteForward(c *cli.Client, taskID, spec string, id int, program *t
 // gives: a fast failure must not enqueue Stopped first.
 func DoStartIPLink(c *cli.Client, taskID, line string, id int, program *tea.Program) tea.Cmd {
 	return func() tea.Msg {
-		cfg, err := cli.ParseIPLinkLine(line)
+		cfg, route, err := cli.ParseIPLinkLine(line)
 		if err != nil {
 			return PortForwardStatusMsg{Line: forwardFailLine(taskID, err)}
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		program.Send(PortForwardStartedMsg{ID: id, TaskID: taskID, Direction: ForwardLink, Spec: line, Cancel: cancel})
 		go func() {
-			opts := cli.IPLinkOptions{OnRegistered: func(fid uint64) {
+			opts := cli.IPLinkOptions{Route: route, OnRegistered: func(fid uint64) {
 				program.Send(PortForwardRegisteredMsg{ID: id, ForwardID: fid})
 			}}
 			if err := cli.RunIPLink(ctx, c, taskID, cfg, forwardStatusLogf(ctx, program), opts); err != nil {

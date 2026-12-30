@@ -17,7 +17,7 @@ Usage:
   netem-lab.py [--name N] env
   netem-lab.py [--name N] exec  {srv|rtr|cli|usr} -- <cmd...>
   netem-lab.py [--name N] bench [--runs N] [--size-mb N] [--routes A,B]
-  netem-lab.py [--name N] bench-forward [--runs N] [--size-mb N] [--pings N] [--routes A,B]
+  netem-lab.py [--name N] bench-forward [--ip] [--runs N] [--size-mb N] [--pings N] [--routes A,B]
   netem-lab.py [--name N] shape [--profile P] [knobs...]
   netem-lab.py [--name N] path  {1|2} {up|down}
   netem-lab.py [--name N] failover [--leg N] [--timeout S]
@@ -912,10 +912,18 @@ def cmd_bench(args) -> int:
 _PROBE = _HERE / "forward_probe.py"
 _FORWARD_SERVICE_PORT = 18080
 _FORWARD_LOCAL_PORT = 18081
+_LINK_IPS = ("10.200.0.1", "10.200.0.2")
+
+
+def _link_up(log: str) -> bool:
+    """Whether `forward --ip` has said its forward is registered, which it says
+    once the devices at both ends are up."""
+    return re.search(r"\(task \w+, fwd \d+\)", log) is not None
 
 
 def cmd_bench_forward(args) -> int:
-    """Drive a tcp service beside the runner through `forward -L`, per route.
+    """Drive a tcp service beside the runner through `forward -L`, or with --ip
+    through an ip link, per route.
 
     Two figures, because they answer different questions: the time of a small
     round trip on an open connection, and the rate of one bulk transfer each
@@ -936,7 +944,7 @@ def cmd_bench_forward(args) -> int:
     runner_ip = st["CLI_IP"]
     task_id = _sink_task(st, cns, cli_bin)
     prefix = ["taskset", "-c", str(cpus[2])] if args.pin and len(cpus) >= 3 else []
-    print(f"netem-lab: bench-forward  name={args.name}  client={cns}  size={args.size_mb}MB  "
+    print(f"netem-lab: bench-forward  {'--ip link' if args.ip else '-L'}  name={args.name}  client={cns}  size={args.size_mb}MB  "
           f"pings={args.pings}  runs={args.runs}(+1 warm-up)")
     print(f"netem-lab: {pin_note}")
 
@@ -953,9 +961,9 @@ def cmd_bench_forward(args) -> int:
                     print(f"  run {i:<4} {route:<10} FAILED: {r}")
                     continue
                 what = "warm-up " if i == 0 else f"run {i:<4}"
-                print(f"  {what} {route:<10} p50 {statistics.median(r['rtt_ms']):8.2f} ms   "
-                      f"up {r['up_mbps']:7.2f}   down {r['down_mbps']:7.2f} MB/s"
-                      f"{'  (discarded)' if i == 0 else ''}")
+                bulk = f"   up {r['up_mbps']:7.2f}   down {r['down_mbps']:7.2f} MB/s" if args.size_mb else ""
+                print(f"  {what} {route:<10} p50 {statistics.median(r['rtt_ms']):8.2f} ms{bulk}"
+                      f"{'  (discarded)' if i == 0 else ''}", flush=True)
                 if i:
                     got[route].append(r)
     finally:
@@ -973,14 +981,25 @@ def _forward_run(st, args, cns, cli_bin, prefix, task_id, route, runner_ip) -> d
     log = Path(st["TMP"]) / "forward.log"
     if route != "none":
         host, port = "127.0.0.1", _FORWARD_LOCAL_PORT
+        spec = ["-L", f"{port}:127.0.0.1:{_FORWARD_SERVICE_PORT}"]
+        if args.ip:
+            host, port = _LINK_IPS[1], _FORWARD_SERVICE_PORT
+            spec = ["--ip", _LINK_IPS[0] + "/30", "--ip-peer", _LINK_IPS[1]]
         argv = nsutil.nsenter_argv(int(st["USERNS_PID"]), int(st[_PID_KEY[cns]]))
         with log.open("wb") as fh:
             fwd = subprocess.Popen(
                 [*argv, *prefix, cli_bin, "--server-cid", st["CID"], "forward", "--route", route,
-                 task_id, "-L", f"{port}:127.0.0.1:{_FORWARD_SERVICE_PORT}"],
+                 task_id, *spec],
                 stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                 start_new_session=True, env=ns_env(st))
     try:
+        # A connect waits for a -L's listener by itself. Before a link's device
+        # is up the same connect would go out by the lab's own route.
+        end = time.monotonic() + 30
+        while args.ip and fwd and not _link_up(_tail(log, 4000)):
+            if fwd.poll() is not None or time.monotonic() > end:
+                return f"the link did not come up: {_tail(log, 200)}"
+            time.sleep(0.05)
         proc = ns_run(st, cns, ["timeout", str(args.run_timeout), *prefix, sys.executable, _PROBE,
                                 "drive", host, port, "--size-mb", args.size_mb,
                                 "--pings", args.pings], check=False)
@@ -1019,7 +1038,9 @@ def _forward_summary(route: str, runs: list[dict], failed: int) -> str:
            f"  round trip  n={len(rtt)}  p50={_percentile(rtt, .5):.2f}  p95={_percentile(rtt, .95):.2f}  "
            f"max={max(rtt):.2f} ms")
     for key, word in (("up_mbps", "up  "), ("down_mbps", "down")):
-        v = [r[key] for r in runs]
+        v = [r[key] for r in runs if key in r]
+        if not v:  # --size-mb 0
+            continue
         sd = statistics.stdev(v) if len(v) > 1 else 0.0
         med = statistics.median(v)
         out += f"\n  {word}        median={med:.2f} MB/s  stdev={sd / med * 100:.0f}%  min={min(v):.2f}  max={max(v):.2f}"
@@ -1255,6 +1276,8 @@ def main(argv: list[str]) -> int:
     bench.add_argument("--no-pin", dest="pin", action="store_false", default=True)
     bf = sub.add_parser("bench-forward")
     bf.add_argument("--runs", type=int, default=6)
+    bf.add_argument("--ip", action="store_true", default=False,
+                    help="over an ip link (forward --ip) instead of a -L")
     bf.add_argument("--size-mb", dest="size_mb", type=int, default=16)
     bf.add_argument("--pings", type=int, default=50)
     bf.add_argument("--routes", default="none,splice",

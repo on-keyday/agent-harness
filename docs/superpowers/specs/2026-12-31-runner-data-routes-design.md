@@ -19,7 +19,7 @@ and `direct`, where the client dials the runner. Two things were missing.
 effect without a restart; `--route` on port forwards.
 
 **Non-goals:** terminals, exec, git and transcripts, which still pass through the
-server; `ip` links; a choice of route in the WebUI (R1).
+server; a choice of route in the WebUI (R1).
 
 **Failure even if it works:** a route is replaced by another without saying so;
 an operator reads "no-splice" as "the server cannot read anything on this
@@ -111,6 +111,20 @@ never 0. `forward tap` is refused with the reason.
 **No fallback.** A route that cannot be taken is an error that names the routes
 that can. `direct` needs udp at both ends, as for files.
 
+**An ip link** (`forward --ip`) uses the datagram arm: one packet is one
+datagram, which may be lost or arrive out of order, as an IP packet may. No wire
+format was added for it, since the grant carries the whole
+`RunnerOpenPortForwardRequest`, its `link` included. Its device is on the
+runner's host whatever `--host` says, `forward_link` and the grant's condition
+are checked as before, and every row of the table above removes both devices.
+Under `no-splice` a link needs `forwarded` or `direct`, like any other forward.
+
+A packet of 1100 bytes needs a datagram of 1113. Each pair of transports has
+room for that: udp starts at 1169, the content connection of a ws and a udp end
+is set to udp's starting size and stays there, and two ws ends have some 16 KB.
+Each end asks its connection before it opens a device, or before the link is
+announced, and refuses with both numbers when the packet does not fit.
+
 ## 4. Is `direct` worth it for a forward? Measured
 
 The table the file spec used had the client in the server's network namespace, so
@@ -186,6 +200,29 @@ in rate on every path. `splice` stays the default: it is the one route every pai
 of transports has with a tap and a traffic count, and `direct` shows each end the
 other's address.
 
+**Through an ip link** at MTU 1100, the same service on the link's own address
+(`bench-forward --ip`), 50 round trips in each run; a discarded run first. The
+bulk transfer is one tcp connection of the two kernels, across the link:
+
+| path | route | round trip p50 / p95 (ms) | up, MB/s | down, MB/s |
+|---|---|---|---|---|
+| no delay, 4 MB, 5 runs | splice | 0.09 / 0.13 | 1.15 (8%) | 1.44 (32%) |
+| | forwarded | 0.07 / 0.12 | 0.87 (11%) | 1.27 (12%) |
+| | direct | 0.05 / 0.11 | 0.74 (10%) | 1.16 (4%) |
+| 2 ms RTT between every two, 4 MB, 5 runs | splice | 4.36 / 4.51 | 3.88 (19%) | 4.85 (3%) |
+| | forwarded | 4.26 / 4.42 | 3.26 (15%) | 3.93 (11%) |
+| | direct | 2.20 / 2.30 | 2.36 (9%) | 3.69 (16%) |
+| **server 50 ms RTT from each end, client and runner 2 ms apart**, 4 runs | splice | 101.75 / 102.03 | not measured | |
+| | forwarded | 101.34 / 101.59 | not measured | |
+| | direct | **2.16 / 2.29** | not measured | |
+
+Read: the round trip gains what a port forward's does. The rate of one tcp
+connection does not: it is 20 to 200 times below a port forward's on every route,
+and `direct` is the slowest, though its path is the shortest. A link drops a
+packet when the connection's window is closed or its short queue is full, and the
+tcp inside reads each drop as loss (Amendment 1 of the 2026-10-25 spec). For bulk
+over a link's path, use a port forward.
+
 ## 5. Decisions
 
 | # | Decision | By |
@@ -198,6 +235,7 @@ other's address.
 | R6 | the runner ends its forward connections with its server connection, so a server restart ends them; a spliced tcp forward ends then too | this spec |
 | R7 | `forwarded` comes with `direct`: it is the same connection reached another way, and `no-splice` would otherwise leave a ws client no route for a forward | this spec |
 | R8 | the TUI's picker takes `forwarded` on a `no-splice` runner. Not a silent replacement: nobody named a route, and splice there can only fail | this spec |
+| R9 | ip links take `forwarded` and `direct` too (they were a non-goal at first, for scope, not for a technical reason) | operator, 2026-12-31 |
 
 ## 6. Rollout
 

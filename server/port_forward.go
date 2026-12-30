@@ -312,19 +312,6 @@ func (h *TaskHandler) forwardRouteRefusal(conn ConnHandle, p gate.Permit[gate.Co
 		resp.SetDetail([]byte(why))
 		return resp, true
 	}
-	if req.Protocol == protocol.ForwardProtocol_Ip {
-		// A link goes only through the server, so no other route is offered.
-		var routes protocol.DataRoutes
-		routes.SetBySetting(runner.DataRoutes.Refuses(req.Route))
-		switch {
-		case req.Route != protocol.DataPlaneRoute_Splice:
-			routes.SetSpliceOk(!runner.DataRoutes.RefuseSplice)
-			return refuse("an ip link goes only through the server (splice)", routes)
-		case runner.DataRoutes.RefuseSplice:
-			return refuse("an ip link goes only through the server, and "+errRouteSetting.Error(), routes)
-		}
-		return protocol.RegisterPortForwardResponse{}, false
-	}
 	routes := h.otherRoutes(conn, &runner, req.Route, true)
 	client, rc := conn.ConnectionID(), runner.Conn.ConnectionID()
 	switch {
@@ -358,7 +345,7 @@ func (h *TaskHandler) finishPlaneForward(p gate.Permit[gate.Condition], pf *port
 		resp.SetDetail([]byte(detail))
 		return resp
 	}
-	if !pf.host {
+	if !pf.host && pf.link == nil { // a link's runner end is always the host
 		if why := h.prepareForwardPlace(p, pf, req, runner, agentProfile); why != "" {
 			return fail(protocol.OpenPortForwardStatus_PlaceUnavailable, "runner: "+why)
 		}
@@ -381,6 +368,9 @@ func (h *TaskHandler) finishPlaneForward(p gate.Permit[gate.Condition], pf *port
 	} else {
 		body.SetRemoteHost(req.TargetHost)
 		body.BindPort = 0
+	}
+	if pf.link != nil {
+		body.SetLink(*pf.link) // Protocol is ip, set above
 	}
 	grant := mintGrant(protocol.TaskControlKind_RegisterPortForward, 0, req.TaskId, dataPlaneGrantTTL)
 	grant.SetForward(body)

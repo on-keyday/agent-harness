@@ -27,7 +27,7 @@ import (
 // tell the server, so a refusal after that is the runner's.
 type routeRig struct {
 	ctx       context.Context
-	ws        objproto.ConnectionID
+	ws, udp   objproto.ConnectionID
 	c         *cli.Client
 	taskID    string
 	state     *runner.RootsState
@@ -35,7 +35,7 @@ type routeRig struct {
 	endRunner context.CancelFunc
 }
 
-func newRouteRig(t *testing.T) *routeRig {
+func newRouteRig(t *testing.T, mods ...func(cfg *runner.Config, ws objproto.ConnectionID)) *routeRig {
 	t.Helper()
 	clearAgentEnv(t)
 	repo := initRepo(t)
@@ -49,12 +49,16 @@ func newRouteRig(t *testing.T) *routeRig {
 	udp := serverCIDAt(t, "udp", cfg.UDPAddr)
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	t.Cleanup(cancel)
-	r := &routeRig{ctx: ctx, ws: serverCIDAt(t, "ws", cfg.Addr), roots: runner.RootsFromFlags([]string{repo}, false, false)}
+	r := &routeRig{ctx: ctx, ws: serverCIDAt(t, "ws", cfg.Addr), udp: udp, roots: runner.RootsFromFlags([]string{repo}, false, false)}
 	r.state = runner.NewRootsState(runner.RootsConfig{Roots: r.roots}, 4)
 	rctx, endRunner := context.WithCancel(ctx)
 	r.endRunner = endRunner
-	goRunner(t, rctx, runner.Config{RunnerKey: testRunnerKey, RunnerID: runner.NewRunnerID(),
-		ServerCandidates: runner.CandidatesOf(udp), RootsState: r.state, MaxTasks: 4, Tasks: runner.NewTaskRegistry(), Profiles: singleAgentProfile(agent)})
+	rcfg := runner.Config{RunnerKey: testRunnerKey, RunnerID: runner.NewRunnerID(),
+		ServerCandidates: runner.CandidatesOf(udp), RootsState: r.state, MaxTasks: 4, Tasks: runner.NewTaskRegistry(), Profiles: singleAgentProfile(agent)}
+	for _, mod := range mods {
+		mod(&rcfg, r.ws)
+	}
+	goRunner(t, rctx, rcfg)
 	if r.c, err = cli.Dial(ctx, udp, protocol.ClientSurface_Cli); err != nil {
 		t.Fatalf("dial: %v", err)
 	}

@@ -498,7 +498,8 @@ bin/harness-cli forward --route direct <task-id> -L 3000
 # Point-to-point only — nothing behind either end is routed. Linux at both ends,
 # CAP_NET_ADMIN (a user + network namespace is enough), the forward_link
 # capability. Alone in its invocation; exits non-zero when the link is closed
-# from the other side. The TUI's `L` opens the same thing.
+# from the other side. --route applies as above. The TUI's `L` opens the same
+# thing (Ctrl+R there chooses the route).
 bin/harness-cli forward <task-id> --ip 10.200.0.1/30 --ip-peer 10.200.0.2
 
 # 7b. See what a forward is doing. `forward ls` reports traffic per row;

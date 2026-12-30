@@ -236,6 +236,9 @@ func (s *Session) serveForwardPlane(ctx context.Context, pc *peer.Conn, grant pr
 // startForwardPlane brings up this runner's end of f on pc. run serves until
 // the end fails or ctx ends; stop releases what start opened.
 func (s *Session) startForwardPlane(ctx context.Context, pc *peer.Conn, f *protocol.RunnerOpenPortForwardRequest, taskIDHex string) (run func() error, stop func(), err error) {
+	if f.Direction == protocol.PortForwardDirection_Link {
+		return s.startLinkPlane(ctx, pc, f)
+	}
 	sockets, refusal := s.forwardSocketsFor(taskIDHex, string(f.AgentProfile), f.Host())
 	if refusal != "" {
 		return nil, nil, forwardPlaneError(refusal)
@@ -278,6 +281,31 @@ func (s *Session) startForwardPlane(ctx context.Context, pc *peer.Conn, f *proto
 		return rem.readLoop, func() { s.planeForwards.set(f.ForwardId, nil); _ = rem.conn.Close() }, nil
 	}
 	return nil, nil, forwardPlaneError("this runner carries no " + f.Protocol.String() + " forward of this direction on a connection of its own")
+}
+
+// startLinkPlane is startForwardPlane for an ip link. Its device is on the
+// runner's host, whatever the task's agent runs in.
+func (s *Session) startLinkPlane(ctx context.Context, pc *peer.Conn, f *protocol.RunnerOpenPortForwardRequest) (run func() error, stop func(), err error) {
+	l, up, err := s.openIPLink(f, pc)
+	if err != nil {
+		return nil, nil, err
+	}
+	s.logger().Info(up, "fwd", f.ForwardId)
+	broken := make(chan error, 2) // the device failed: one from each direction, and no more is read
+	onPlaneDatagram(pc, f.ForwardId, func(dg *protocol.ForwardDatagram) {
+		if err := l.Deliver(dg.Payload); err != nil {
+			select {
+			case broken <- err:
+			default:
+			}
+		}
+	})
+	s.planeForwards.set(f.ForwardId, &l.Drops)
+	run = func() error {
+		go func() { broken <- l.Run(ctx) }()
+		return <-broken
+	}
+	return run, func() { s.planeForwards.set(f.ForwardId, nil); _ = l.Close() }, nil
 }
 
 type forwardPlaneError string

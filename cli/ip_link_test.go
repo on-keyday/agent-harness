@@ -35,17 +35,28 @@ func TestParseIPLink(t *testing.T) {
 
 func TestParseIPLinkLine(t *testing.T) {
 	want, _ := ParseIPLink("10.200.0.1/30", "10.200.0.2")
-	for _, line := range []string{"10.200.0.1/30 10.200.0.2", "  10.200.0.1/30\t 10.200.0.2  "} {
-		got, err := ParseIPLinkLine(line)
+	for _, line := range []string{"10.200.0.1/30 10.200.0.2", "  10.200.0.1/30\t 10.200.0.2  ", "10.200.0.1/30 10.200.0.2 --route direct"} {
+		got, route, err := ParseIPLinkLine(line)
 		if err != nil {
 			t.Fatalf("%q: %v", line, err)
+		}
+		if want := protocol.DataPlaneRoute_Splice; strings.Contains(line, "direct") == (route == want) {
+			t.Fatalf("%q: route %v", line, route)
 		}
 		if got.ClientPrefix() != want.ClientPrefix() || got.RunnerPrefix() != want.RunnerPrefix() {
 			t.Fatalf("%q parsed to %+v", line, got)
 		}
 	}
 	for _, line := range []string{"10.200.0.1/30", "a b c", ""} {
-		if _, err := ParseIPLinkLine(line); err == nil || !strings.Contains(err.Error(), "want <client-addr>/<prefix> <runner-addr>") {
+		if _, _, err := ParseIPLinkLine(line); err == nil || !strings.Contains(err.Error(), "want <client-addr>/<prefix> <runner-addr>") {
+			t.Errorf("%q: error = %v", line, err)
+		}
+	}
+}
+
+func TestParseIPLinkLineRefusesAnOptionItCannotHonour(t *testing.T) {
+	for line, want := range map[string]string{"10.200.0.1/30 10.200.0.2 --host": "--host", "10.200.0.1/30 10.200.0.2 --route fast": "--route"} {
+		if _, _, err := ParseIPLinkLine(line); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: error = %v", line, err)
 		}
 	}

@@ -33,6 +33,15 @@ type forwardPlane struct {
 	close func()
 }
 
+func (p *forwardPlane) ended() bool {
+	select {
+	case <-p.conn.Done():
+		return true
+	default:
+		return false
+	}
+}
+
 // forwardPlaneRefusalWait is how long a refused connection waits for the
 // server's closed record, which carries the runner's reason (a port it could
 // not bind). forwardPlaneEndWait is the same wait when a running one ends.

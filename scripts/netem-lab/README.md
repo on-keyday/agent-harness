@@ -71,7 +71,7 @@ one-way delay, doubled round trip.
 netem-lab.py [--name N] up    [--profile P] [knobs...] [-- <extra runner flags>]
 netem-lab.py [--name N] env
 netem-lab.py [--name N] bench [--runs N] [--size-mb N] [--routes A,B] [--push-timeout S]
-netem-lab.py [--name N] bench-forward [--runs N] [--size-mb N] [--pings N] [--routes A,B]
+netem-lab.py [--name N] bench-forward [--ip] [--runs N] [--size-mb N] [--pings N] [--routes A,B]
 netem-lab.py [--name N] exec  {srv|rtr|cli|usr} -- <cmd...>
 netem-lab.py [--name N] shape [--profile P] [knobs...]
 netem-lab.py [--name N] path  {1|2} {up|down}
@@ -263,7 +263,8 @@ scripts/netem-lab/netem-lab.py --name r bench --routes splice,forwarded,direct -
   in `srv` or `cli`, so it shares a host with one of the ends and `direct`
   cannot differ from `forwarded` by its path.
 - `--server-delay MS` is added to the server's leg only, one-way. `--delay 1
-  --server-delay 49` is a server 100 ms away from two machines 2 ms apart.
+  --server-delay 49` is a server 50 ms (round trip) from each of two machines
+  that are 2 ms apart, so a round trip through the server takes 100 ms.
 - `--no-nat`, because `direct` has the client dial the runner's address, which
   the lab's NAT hides.
 - The routes take turns within each round, so a load that comes and goes falls
@@ -284,7 +285,9 @@ beside the runner through `forward -L` (`forward_probe.py`): 64-byte round trips
 on one open connection (p50 / p95 over every run's pings), then one bulk transfer
 each way. The first ping of a run is dropped: it also pays for the connection the
 runner opens. `none` goes to the service with no harness between: what the path
-alone costs.
+alone costs. `--ip` does the same over an ip link's own addresses, and
+`--size-mb 0` leaves the bulk transfer out, which a link over a long path needs
+minutes for.
 
 Results of both: `docs/superpowers/specs/2026-12-31-runner-data-routes-design.md` §4.
 

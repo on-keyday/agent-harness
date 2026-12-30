@@ -238,7 +238,7 @@ A forward has the same choice: `Ctrl+G` in the port-forward (`p` / `b`) and
 raw-connect forms switches the runner's end between where the task's agent runs
 and the runner's host (`forward_local_host` / `forward_remote_host`), and the
 forwards modal (`f`) has a `place` column reading `task` or `host`. `Ctrl+R` in
-the same forms chooses the route (`splice`, `forwarded`, `direct`), and the line
+the same forms, and in the IP link one (`L`), chooses the route (`splice`, `forwarded`, `direct`), and the line
 under the modal's table names the selected forward's; a forward the server does
 not see the bytes of shows its traffic as unknown.
 `record get` and `transcript get` there need `-o FILE`, except

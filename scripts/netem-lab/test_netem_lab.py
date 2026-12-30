@@ -500,6 +500,11 @@ class ForwardProbe(unittest.TestCase):
         self.assertEqual([netem_lab._percentile(xs, q) for q in (.5, .95, 1)], [50, 95, 100])
         self.assertEqual(netem_lab._percentile([3.0], .95), 3)
 
+    def test_link_up_is_the_registered_line(self):
+        up = "ip link: hlink0 up, 10.200.0.1/30, mtu 1100\n"
+        self.assertFalse(netem_lab._link_up(up))  # this end only
+        self.assertTrue(netem_lab._link_up(up + "ip 10.200.0.1/30 <-> 10.200.0.2 (task 0123456789ab, fwd 3)\n"))
+
     def test_summary_pools_the_pings_of_every_run(self):
         runs = [{"rtt_ms": [1, 2], "up_mbps": 5, "down_mbps": 6}, {"rtt_ms": [9], "up_mbps": 7, "down_mbps": 6}]
         out = netem_lab._forward_summary("direct", runs, 1)

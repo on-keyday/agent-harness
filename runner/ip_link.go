@@ -93,40 +93,15 @@ func (s *Session) startIPLink(ctx context.Context, req *protocol.RunnerOpenPortF
 		log.Info("ip link: setup failed", "fwd", req.ForwardId, "detail", detail)
 		s.sendSetupResult(req.ForwardId, false, detail)
 	}
-	if s.worktreeDirFor(hex.EncodeToString(req.TaskId.Id[:])) == "" {
-		fail("unknown task")
-		return
-	}
 	if s.Sender == nil {
 		fail("no sender wired")
 		return
 	}
-	cfg := req.Link()
-	var err error
-	if cfg == nil {
-		err = errors.New("no link configuration")
-	} else {
-		err = cfg.Validate()
-	}
+	l, up, err := s.openIPLink(req, s.Sender)
 	if err != nil {
-		fail("malformed link request: " + err.Error())
-		return
-	}
-	open := s.openTun
-	if open == nil {
-		open = iplink.OpenTun
-	}
-	addr := cfg.RunnerPrefix()
-	dev, err := open(addr, int(cfg.Mtu))
-	if err != nil {
-		if errors.Is(err, iplink.ErrNotLinux) {
-			fail(fmt.Sprintf("%v (this runner is %s)", err, runtime.GOOS))
-			return
-		}
 		fail(err.Error())
 		return
 	}
-	l := iplink.NewLink(req.ForwardId, dev, s.Sender)
 	if !s.ipLinkRegistry().add(req.ForwardId, l) {
 		// The connection ended while the device was being opened. Nothing
 		// would ever close a link registered on this session now.
@@ -135,12 +110,43 @@ func (s *Session) startIPLink(ctx context.Context, req *protocol.RunnerOpenPortF
 		return
 	}
 	s.sendSetupResult(req.ForwardId, true, "")
-	log.Info(iplink.UpLine(l.Name(), addr, int(cfg.Mtu)), "fwd", req.ForwardId)
+	log.Info(up, "fwd", req.ForwardId)
 	go func() {
 		if err := l.Run(ctx); err != nil {
 			s.endIPLink(req.ForwardId, err)
 		}
 	}()
+}
+
+// openIPLink brings up the runner's device of req, on the runner's host, for a
+// link whose packets go out on send. up is the line that names the device.
+func (s *Session) openIPLink(req *protocol.RunnerOpenPortForwardRequest, send iplink.Sender) (l *iplink.Link, up string, err error) {
+	if s.worktreeDirFor(hex.EncodeToString(req.TaskId.Id[:])) == "" {
+		return nil, "", errors.New("unknown task")
+	}
+	cfg := req.Link()
+	if cfg == nil {
+		return nil, "", errors.New("malformed link request: no link configuration")
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, "", fmt.Errorf("malformed link request: %w", err)
+	}
+	if err := iplink.CheckSize(send, int(cfg.Mtu)); err != nil {
+		return nil, "", err
+	}
+	open := s.openTun
+	if open == nil {
+		open = iplink.OpenTun
+	}
+	addr := cfg.RunnerPrefix()
+	dev, err := open(addr, int(cfg.Mtu))
+	if errors.Is(err, iplink.ErrNotLinux) {
+		return nil, "", fmt.Errorf("%w (this runner is %s)", err, runtime.GOOS)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return iplink.NewLink(req.ForwardId, dev, send), iplink.UpLine(dev.Name(), addr, int(cfg.Mtu)), nil
 }
 
 // endIPLink ends a link whose device failed after setup, and tells the server,

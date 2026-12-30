@@ -11,7 +11,6 @@ import (
 
 	"github.com/on-keyday/agent-harness/iplink"
 	"github.com/on-keyday/agent-harness/runner/protocol"
-	"github.com/on-keyday/objtrsf/trsf"
 )
 
 // ParseIPLink turns --ip and --ip-peer into a link: local is this client's tun
@@ -31,13 +30,21 @@ func ParseIPLink(local, peer string) (protocol.IpLinkConfig, error) {
 }
 
 // ParseIPLinkLine reads the TUI's one-line form, "<client-addr>/<prefix>
-// <runner-addr>" -- the same two values --ip and --ip-peer take.
-func ParseIPLinkLine(s string) (protocol.IpLinkConfig, error) {
-	f := strings.Fields(s)
-	if len(f) != 2 {
-		return protocol.IpLinkConfig{}, fmt.Errorf("ip link: want <client-addr>/<prefix> <runner-addr>, got %q", s)
+// <runner-addr> [--route R]" -- the values --ip, --ip-peer and --route take.
+func ParseIPLinkLine(s string) (protocol.IpLinkConfig, protocol.DataPlaneRoute, error) {
+	rest, opt, err := SplitForwardOptions(s)
+	if err != nil {
+		return protocol.IpLinkConfig{}, 0, err
 	}
-	return ParseIPLink(f[0], f[1])
+	f := strings.Fields(rest)
+	if len(f) != 2 {
+		return protocol.IpLinkConfig{}, 0, fmt.Errorf("ip link: want <client-addr>/<prefix> <runner-addr>, got %q", s)
+	}
+	if opt.Host {
+		return protocol.IpLinkConfig{}, 0, errors.New("ip link: --host has no meaning here, a link is always on the runner's host")
+	}
+	cfg, err := ParseIPLink(f[0], f[1])
+	return cfg, opt.Route, err
 }
 
 // IPLinkSpecString renders a link for the listing: "ip 10.200.0.1/30 <->
@@ -63,6 +70,8 @@ func (e *ForwardClosedError) Error() string {
 type IPLinkOptions struct {
 	// Open creates the device; nil means iplink.OpenTun.
 	Open iplink.Opener
+	// Route is how the packets travel; the zero value is splice.
+	Route protocol.DataPlaneRoute
 	// OnRegistered, when non-nil, is called with the server-assigned id once
 	// the link is registered, so a caller can name it in a later kill.
 	OnRegistered func(id uint64)
@@ -86,6 +95,11 @@ func RunIPLink(ctx context.Context, c *Client, taskIDHex string, cfg protocol.Ip
 	if open == nil {
 		open = iplink.OpenTun
 	}
+	if opts.Route == protocol.DataPlaneRoute_Splice {
+		if err := iplink.CheckSize(c.conn, int(cfg.Mtu)); err != nil {
+			return err
+		}
+	}
 	addr := cfg.ClientPrefix()
 	dev, err := open(addr, int(cfg.Mtu))
 	if err != nil {
@@ -93,17 +107,26 @@ func RunIPLink(ctx context.Context, c *Client, taskIDHex string, cfg protocol.Ip
 	}
 	logf(iplink.UpLine(dev.Name(), addr, int(cfg.Mtu)))
 
-	ctrl, fid, err := c.RegisterIPLink(ctx, taskIDHex, cfg)
+	reg, err := c.RegisterIPLink(ctx, taskIDHex, cfg, opts.Route)
 	if err != nil {
 		_ = dev.Close()
 		return err
+	}
+	fid := reg.id
+	if reg.plane != nil {
+		if err := iplink.CheckSize(reg.plane.conn, int(cfg.Mtu)); err != nil {
+			_ = reg.ctrl.CloseBoth() // deregisters
+			reg.plane.close()
+			_ = dev.Close()
+			return err
+		}
 	}
 	if opts.OnRegistered != nil {
 		opts.OnRegistered(fid)
 	}
 	logf(fmt.Sprintf("%s (task %s, fwd %d)", IPLinkSpecString(&cfg), taskIDHex[:min(12, len(taskIDHex))], fid))
 
-	runCtx, cancel := context.WithCancel(ctx)
+	runCtx, cancel := reg.hold(ctx, logf)
 	defer cancel()
 	var devErr error
 	var devErrOnce sync.Once
@@ -114,7 +137,7 @@ func RunIPLink(ctx context.Context, c *Client, taskIDHex string, cfg protocol.Ip
 			cancel()
 		})
 	}
-	l := iplink.NewLink(fid, dev, c.conn)
+	l := iplink.NewLink(fid, dev, reg.sender(c))
 	registerIPLinkClient(fid, &ipLinkClient{link: l, fail: fail})
 	defer func() {
 		unregisterIPLinkClient(fid)
@@ -128,7 +151,7 @@ func RunIPLink(ctx context.Context, c *Client, taskIDHex string, cfg protocol.Ip
 
 	// serveForwardControl closes ctrl on the way out, which is what tells the
 	// server the client end is gone.
-	closed := serveForwardControl(runCtx, ctrl, logf, nil)
+	closed := serveForwardControl(runCtx, reg.ctrl, logf, nil)
 	// fail may be running on the dispatch goroutine right now, writing devErr,
 	// if the control loop ended for its own reason. Passing through the Once
 	// waits for that write and orders it before the read below.
@@ -141,28 +164,28 @@ func RunIPLink(ctx context.Context, c *Client, taskIDHex string, cfg protocol.Ip
 	case ctx.Err() != nil:
 		return nil
 	}
+	if reg.plane != nil && reg.plane.ended() {
+		return errors.New("forward stopped: its connection to the runner ended")
+	}
 	return errors.New("forward stopped: server connection lost")
 }
 
-// RegisterIPLink registers an ip × link forward. The server holds the answer
-// until the runner's device is up, so an error here can carry the runner's own
-// reason (link_failed, "runner: ...").
-func (c *Client) RegisterIPLink(ctx context.Context, taskIDHex string, cfg protocol.IpLinkConfig) (trsf.BidirectionalStream, uint64, error) {
+// RegisterIPLink registers an ip × link forward. It returns once the runner's
+// device is up -- the server holds the answer until then, and on the routes
+// with a connection of their own the runner does -- so an error here can carry
+// the runner's own reason (link_failed, "runner: ...").
+func (c *Client) RegisterIPLink(ctx context.Context, taskIDHex string, cfg protocol.IpLinkConfig, route protocol.DataPlaneRoute) (*RegisteredForward, error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
-		return nil, 0, fmt.Errorf("forward: parse task id: %w", err)
+		return nil, fmt.Errorf("forward: parse task id: %w", err)
 	}
 	// os_socket: the tun is an OS device. Savability is refused on the
 	// direction instead (PortForwardConfigSpec).
 	body := protocol.RegisterPortForwardRequest{TaskId: tid, Direction: protocol.PortForwardDirection_Link,
 		ClientEndpoint: protocol.ClientEndpointKind_OsSocket,
-		Protocol:       protocol.ForwardProtocol_Ip, Route: protocol.DataPlaneRoute_Splice}
+		Protocol:       protocol.ForwardProtocol_Ip, Route: route}
 	body.SetLink(cfg) // Protocol is ip, set above
-	reg, err := c.registerForward(ctx, body)
-	if err != nil {
-		return nil, 0, err
-	}
-	return reg.ctrl, reg.id, nil
+	return c.registerForward(ctx, body)
 }
 
 // ipLinkClient is one link this process holds: the pump, and what to do when

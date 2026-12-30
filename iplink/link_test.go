@@ -192,3 +192,39 @@ func TestUpLine(t *testing.T) {
 		t.Fatalf("UpLine = %q", got)
 	}
 }
+
+type sizedSender int
+
+func (s sizedSender) SendDatagram([]byte) error { return nil }
+func (s sizedSender) MaxDatagramSize() int      { return int(s) }
+
+// A connection a full packet does not fit is refused before the link is up,
+// and one it just fits is not: the pump's own size test agrees at the edge.
+func TestCheckSizeAgreesWithThePump(t *testing.T) {
+	full := make([]byte, protocol.IpLinkMTU)
+	need := 0
+	for n := protocol.IpLinkMTU; need == 0; n++ {
+		if CheckSize(sizedSender(n), protocol.IpLinkMTU) == nil {
+			need = n
+		}
+	}
+	for n, dropped := range map[int]uint64{need: 0, need - 1: 1} {
+		dev := newFakeDevice()
+		l := NewLink(1, dev, sizedSender(n))
+		done := make(chan error, 1)
+		go func() { done <- l.Run(context.Background()) }()
+		dev.in <- full
+		dev.in <- full[:1] // read only after the full one was dealt with
+		for len(dev.in) > 0 {
+			time.Sleep(time.Millisecond)
+		}
+		_ = l.Close()
+		<-done
+		if got := l.Drops.Snapshot(1).DroppedOversize; got != dropped {
+			t.Errorf("a %d-byte limit: %d full packets dropped, want %d", n, got, dropped)
+		}
+	}
+	if err := CheckSize(sizedSender(need-1), protocol.IpLinkMTU); err == nil || !strings.Contains(err.Error(), "1100") {
+		t.Errorf("refusal = %v", err)
+	}
+}

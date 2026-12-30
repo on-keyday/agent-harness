@@ -62,6 +62,19 @@ func NewLink(forwardID uint64, dev Device, send Sender) *Link {
 	return &Link{forwardID: forwardID, dev: dev, send: send}
 }
 
+// CheckSize reports why a link of this mtu cannot use the connection send: a
+// full packet would not fit one datagram, and nothing below fragments, so
+// small packets would cross and full ones vanish. Every end asks before its
+// device is brought up.
+func CheckSize(send Sender, mtu int) error {
+	dg := protocol.ForwardDatagram{Payload: make([]byte, mtu)}
+	need := 1 + len(dg.MustAppend(nil)) // the AppKind byte
+	if have := send.MaxDatagramSize(); have < need {
+		return fmt.Errorf("ip link: a packet of mtu %d needs a %d-byte datagram, and this connection carries %d", mtu, need, have)
+	}
+	return nil
+}
+
 // Name is the device's kernel name (hlink0, ...).
 func (l *Link) Name() string { return l.dev.Name() }
 

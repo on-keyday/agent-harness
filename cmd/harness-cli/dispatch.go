@@ -1457,7 +1457,8 @@ func (h cliVerbs) forwardIPLink(a verb.ForwardOpenAction) error {
 	fctx, cancel := interruptContext("forward", h.ctx)
 	defer cancel()
 	logf := func(s string) { fmt.Fprintln(os.Stderr, s) }
-	return cli.RunIPLink(fctx, c, a.TaskID, cfg, logf, cli.IPLinkOptions{})
+	route, _ := verb.ParseDataPlaneRoute(a.Route) // validated at bind
+	return cli.RunIPLink(fctx, c, a.TaskID, cfg, logf, cli.IPLinkOptions{Route: route})
 }
 
 // --- ssh-gateway --------------------------------------------------------
