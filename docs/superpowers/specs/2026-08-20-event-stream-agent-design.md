@@ -262,8 +262,14 @@ So an interactive `--continue` passes over a conversation that a one-shot
 started, even after an interactive run has added to it. The TUI's `r` on a
 finished one-shot is the third row. The id `--resume` needs is in the
 one-shot's own output (`session_id` on its `init` line). Not measured: an
-event-stream conversation resumed as an interactive session, and agents other
-than claude.
+event-stream conversation resumed as an interactive session.
+
+The other agents, the same day, with each preset's resume template, once each:
+
+| agent | a one-shot resumed as an interactive session |
+|---|---|
+| codex 0.179.0 | **opens a new conversation**, with nothing said; an older interactive one if the task has one. With `--include-non-interactive` added it opens the one-shot's, in both cases |
+| agy 1.6.6, opencode 2.4.2, pi 1.4.0, kiro 3.12.1 | opens the one-shot's conversation |
 
 The channel is undocumented and version-coupled. `system/init.capabilities`
 advertises `interrupt_receipt_v1`, `interrupt_cancel_queued_v1` and
