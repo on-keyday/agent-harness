@@ -12,6 +12,8 @@ package datadir
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -178,6 +180,66 @@ func (f File) Truncate(size int64) error {
 		return err
 	}
 	return errors.Join(h.Truncate(size), h.Close())
+}
+
+// MendJSONLines makes f, a log of one JSON value per line, end in a complete
+// line, so that what is appended next is a line of its own. A last line without
+// its newline is what a crash or a failed write leaves: one that is a whole
+// value gets its newline, since a reader may have counted it already, and any
+// other is cut off. cut is how many bytes that removed. Nothing may be writing
+// to f meanwhile.
+//
+// It opens f for writing only when there is something to mend: a file that may
+// only be appended to refuses that.
+func (f File) MendJSONLines() (cut int64, err error) {
+	h, err := f.Open()
+	if err != nil {
+		return 0, err
+	}
+	defer h.Close()
+	fi, err := h.Stat()
+	if err != nil {
+		return 0, err
+	}
+	size := fi.Size()
+	start, err := lastLineStart(h, size)
+	if err != nil || start == size {
+		return 0, err
+	}
+	last := make([]byte, size-start)
+	if _, err := h.ReadAt(last, start); err != nil {
+		return 0, err
+	}
+	if json.Valid(last) {
+		w, err := f.OpenFile(os.O_WRONLY | os.O_APPEND)
+		if err != nil {
+			return 0, err
+		}
+		_, err = w.Write([]byte{'\n'})
+		return 0, errors.Join(err, w.Close())
+	}
+	if err := f.Truncate(start); err != nil {
+		return 0, err
+	}
+	return size - start, nil
+}
+
+// lastLineStart is the offset after the last newline in the first size bytes of
+// r, 0 when there is none.
+func lastLineStart(r io.ReaderAt, size int64) (int64, error) {
+	buf := make([]byte, 64<<10)
+	for end := size; end > 0; {
+		start := max(end-int64(len(buf)), 0)
+		b := buf[:end-start]
+		if _, err := r.ReadAt(b, start); err != nil {
+			return 0, err
+		}
+		if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+			return start + int64(i) + 1, nil
+		}
+		end = start
+	}
+	return 0, nil
 }
 
 // Remove removes the file or empty directory f.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"sync"
@@ -547,25 +548,59 @@ func (e *WALEvent) UnmarshalJSON(b []byte) error {
 }
 
 // WAL is a write-ahead log that appends events as JSONL to a file.
+//
+// A failed write costs that event and no later one: the file is closed, and the
+// next Write opens it again and repairs the line the failure left unfinished.
+// Nothing waits or retries in between, because callers write with the task
+// store locked.
 type WAL struct {
-	mu sync.Mutex
-	f  *os.File
-	w  *bufio.Writer
+	mu       sync.Mutex
+	file     datadir.File
+	openFile func() (io.WriteCloser, error) // a test puts a failing file here
+	f        io.WriteCloser                 // nil after a failure, until the next Write
+	closed   bool
 }
 
-// OpenWAL opens (creating if necessary) the WAL file at path in append mode.
+// errWALTail is a WAL that opens but whose unfinished last line is still there.
+var errWALTail = errors.New("WAL: cannot repair the unfinished last line")
+
+// OpenWAL opens (creating if necessary) the WAL file at path in append mode. A
+// last line that cannot be repaired now is logged and left to the next Write:
+// a full disk must not keep the server from starting.
 func OpenWAL(path string) (*WAL, error) {
-	f, err := datadir.At(path).OpenFile(os.O_APPEND | os.O_CREATE | os.O_WRONLY)
-	if err != nil {
+	file := datadir.At(path)
+	wal := &WAL{file: file, openFile: func() (io.WriteCloser, error) {
+		return file.OpenFile(os.O_APPEND | os.O_CREATE | os.O_WRONLY)
+	}}
+	if err := wal.openLocked(); errors.Is(err, errWALTail) {
+		slog.Error("WAL: opened, but nothing is recorded until its last line can be repaired", "path", path, "err", err)
+	} else if err != nil {
 		return nil, err
 	}
-	return &WAL{
-		f: f,
-		w: bufio.NewWriter(f),
-	}, nil
+	return wal, nil
 }
 
-// Write appends one event as JSON + newline. Flushes immediately so a crash loses at most the last in-flight write.
+// openLocked sets wal.f to a file that ends in a complete line, or leaves it nil.
+func (wal *WAL) openLocked() error {
+	f, err := wal.openFile()
+	if err != nil {
+		return err
+	}
+	cut, err := wal.file.MendJSONLines()
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("%w: %w", errWALTail, err)
+	}
+	if cut > 0 {
+		slog.Warn("WAL: cut an unfinished last line", "path", wal.file.String(), "bytes", cut)
+	}
+	wal.f = f
+	return nil
+}
+
+// Write appends one event as JSON + newline, in one write to the file: a crash
+// of the server loses at most the event being written. It is not synced, so a
+// power cut may lose more.
 func (wal *WAL) Write(ev WALEvent) error {
 	if ev.Ts == 0 {
 		ev.Ts = time.Now().UnixNano()
@@ -576,19 +611,32 @@ func (wal *WAL) Write(ev WALEvent) error {
 	if err != nil {
 		return err
 	}
-	b = append(b, '\n')
-	if _, err := wal.w.Write(b); err != nil {
+	if wal.closed {
+		return os.ErrClosed
+	}
+	if wal.f == nil {
+		if err := wal.openLocked(); err != nil {
+			return err
+		}
+	}
+	if _, err := wal.f.Write(append(b, '\n')); err != nil {
+		_ = wal.f.Close()
+		wal.f = nil
 		return err
 	}
-	return wal.w.Flush()
+	return nil
 }
 
-// Close flushes buffered data and closes the underlying file.
+// Close closes the underlying file. A Write after it fails.
 func (wal *WAL) Close() error {
 	wal.mu.Lock()
 	defer wal.mu.Unlock()
-	if err := wal.w.Flush(); err != nil {
-		return err
+	if wal.closed {
+		return os.ErrClosed
+	}
+	wal.closed = true
+	if wal.f == nil {
+		return nil
 	}
 	return wal.f.Close()
 }

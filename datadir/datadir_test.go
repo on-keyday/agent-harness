@@ -145,13 +145,14 @@ func TestNothingLeavesTheDirectory(t *testing.T) {
 		t.Skip("no symlinks here:", err)
 	}
 	ops := map[string]func(File) error{
-		"ReadFile":  func(f File) error { _, err := f.ReadFile(); return err },
-		"Stat":      func(f File) error { _, err := f.Stat(); return err },
-		"Truncate":  func(f File) error { return f.Truncate(0) },
-		"Write":     func(f File) error { return f.Write([]byte("x")) },
-		"Remove":    File.Remove,
-		"RemoveAll": File.RemoveAll,
-		"OpenFile":  func(f File) error { h, err := f.OpenFile(os.O_RDWR); h.Close(); return err },
+		"ReadFile":      func(f File) error { _, err := f.ReadFile(); return err },
+		"Stat":          func(f File) error { _, err := f.Stat(); return err },
+		"Truncate":      func(f File) error { return f.Truncate(0) },
+		"Write":         func(f File) error { return f.Write([]byte("x")) },
+		"Remove":        File.Remove,
+		"RemoveAll":     File.RemoveAll,
+		"MendJSONLines": func(f File) error { _, err := f.MendJSONLines(); return err },
+		"OpenFile":      func(f File) error { h, err := f.OpenFile(os.O_RDWR); h.Close(); return err },
 	}
 	for name, op := range ops {
 		for _, f := range []File{In(dir, "..", "out", "f"), In(dir, "link", "f")} {
@@ -215,6 +216,53 @@ func TestAFailedRewriteKeepsTheOldFile(t *testing.T) {
 	}
 	if _, err := f.Suffixed(".tmp").Stat(); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the temporary file is left: %v", err)
+	}
+}
+
+func TestMendJSONLinesLeavesACompleteLastLine(t *testing.T) {
+	long := `{"p":"` + strings.Repeat("x", 200<<10)  // longer than one backward read
+	edge := `{"p":"` + strings.Repeat("x", 64<<10-6) // exactly one backward read
+	for name, c := range map[string]struct{ in, want string }{
+		"empty":                       {"", ""},
+		"complete":                    {"{}\n{}\n", "{}\n{}\n"},
+		"torn":                        {"{}\n{\"a\":", "{}\n"},
+		"torn, long":                  {"{}\n" + long, "{}\n"},
+		"torn, newline at the edge":   {"{}\n" + edge, "{}\n"},
+		"only a torn line":            {`{"a":`, ""},
+		"zeros a power cut left":      {"{}\n\x00\x00", "{}\n"},
+		"whole but its newline":       {"{}\n{\"a\":1}", "{}\n{\"a\":1}\n"},
+		"whole but its newline, long": {"{}\n" + long + `"}`, "{}\n" + long + "\"}\n"},
+	} {
+		f := In(t.TempDir(), "log")
+		if err := f.Write([]byte(c.in)); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 { // the second finds nothing to do
+			cut, err := f.MendJSONLines()
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			got, err := f.ReadFile()
+			if err != nil || string(got) != c.want {
+				t.Errorf("%s: %d bytes, want %d (%v)", name, len(got), len(c.want), err)
+			}
+			if want := max(len(c.in)-len(c.want), 0); cut != int64(want) {
+				t.Errorf("%s: cut %d, want %d", name, cut, want)
+			}
+			c.in = c.want
+		}
+	}
+	if runtime.GOOS != "windows" { // a complete log is not opened for writing
+		p := filepath.Join(t.TempDir(), "log")
+		if err := os.WriteFile(p, []byte("{}\n"), 0o400); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := At(p).MendJSONLines(); err != nil {
+			t.Errorf("complete and read-only: %v", err)
+		}
+	}
+	if _, err := In(t.TempDir(), "absent").MendJSONLines(); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("absent: %v", err)
 	}
 }
 

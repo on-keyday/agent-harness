@@ -13,9 +13,10 @@ import (
 )
 
 // restoreIndex answers `restore --list` without parsing the WAL again each
-// time. The WAL is append-only (nothing in the server rewrites or compacts it),
-// so the index remembers the byte offset it has consumed and, on the next
-// question, reads only what was appended since.
+// time. The WAL is append-only (nothing in the server rewrites or compacts it;
+// WAL cuts only a last line that does not parse, which the index has not
+// consumed), so the index remembers the byte offset it has consumed and, on the
+// next question, reads only what was appended since.
 //
 // It is for the cost of the question, not for its answer: a full read parsed
 // every event the server ever wrote (a task_created carries a whole prompt) on
@@ -67,18 +68,20 @@ func (x *restoreIndex) list(walPath string, live func(string) bool, log *slog.Lo
 	return x.st.list(live), protocol.RestoreWALStatus_Ok
 }
 
-// advance applies the events between the consumed offset and the end of the
-// file. It returns how many lines did not parse, and a read error that stopped it.
+// advance applies the events between the consumed offset and the end the file
+// has when it starts: reading on past that could join a torn last line to what
+// WAL wrote in its place meanwhile. It returns how many lines did not parse, and a read error that stopped it.
 func (x *restoreIndex) advance(walPath string, log *slog.Logger) (defects int, err error) {
 	f, err := datadir.At(walPath).Open()
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
-	if _, err := f.Seek(x.offset, io.SeekStart); err != nil {
+	fi, err := f.Stat()
+	if err != nil {
 		return 0, err
 	}
-	br := bufio.NewReaderSize(f, 1<<16)
+	br := bufio.NewReaderSize(io.NewSectionReader(f, x.offset, fi.Size()-x.offset), 1<<16)
 	for {
 		b, rerr := br.ReadBytes('\n')
 		complete := rerr == nil
