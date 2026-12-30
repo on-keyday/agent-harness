@@ -163,11 +163,13 @@ and both end as input to its terminal:
   bin/harness-cli board read chat.operator      # its answer, if it sent one
   ```
 
-  Look at `ls` first. If the session shows `blocked:permission`, the wake line and
-  its Enter land on that question and choose the highlighted answer; on the "do
-  you trust this folder" question that is "No, exit", and the session ends. Wait
-  until the user has answered, or add `--no-wake`: the text is then handed over at
-  the next turn.
+  Look at the screen first (`bin/harness-cli session snapshot <task-id>`). If it
+  shows a question or a menu, the wake line and its Enter land on that and can
+  choose the highlighted answer; on the "do you trust this folder" question that
+  is "No, exit", and the session ends. Wait until the user has answered, or add
+  `--no-wake`: the text is then handed over at the next turn. Do not go by `ls`
+  alone: `blocked:permission` there is the agent's own report, and an agent that
+  does not report shows nothing.
 
 - **Control of the terminal itself** (a menu, a permission question, Esc,
   `/clear`, a shell or another TUI): `session snapshot` to see the screen,
