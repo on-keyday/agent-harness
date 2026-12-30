@@ -15,8 +15,23 @@ Check where you are first: `echo "$HARNESS_TASK_ID"; pwd`.
 - **`HARNESS_TASK_ID` is set**: you are inside a harness task and there is nothing
   to set up. "Use the harness" then means using it from here: read `harness-cli
   skill harness-cli`, and `harness-cli skill supervising-workers` to hand work to
-  other sessions. Of the rest of this file only the table in step 5 is for you:
-  the skills the user can call.
+  other sessions. Do two things from this file. Your first reply gives the user the
+  way in to **this** session, before anything else, and then two or three rows of
+  the table in step 5, the skills they can call here. The rest is not for you.
+
+  Take HOST:PORT from `HARNESS_SERVER_CID` (`ws:HOST:PORT-...`) and fill in both,
+  with your task id:
+
+  - WebUI: open `http://HOST:PORT/#psk=<operator secret>` in a browser and pick this
+    task.
+  - TUI: `HARNESS_OPERATOR_PSK_FILE=<file with the operator secret> harness-tui
+    --server-cid 'ws:HOST:PORT-*'`, then `r` on this task; `Ctrl+]` leaves it running.
+
+  The secret is in the server's data directory, in `operator-psk`. The user fills
+  it in; do not look for it. Say that this is the address the runner uses: from
+  another machine, or behind a proxy, theirs can differ, and 127.0.0.1 works only on
+  the runner's own machine. With `wss:` the page is `https://`; with `udp:` you do not
+  know the page's port, so ask for it instead of guessing.
 - **It is unset, but the path is under `.harness-worktrees/<task id>/`**: someone
   opened you by hand in the checkout of a task. A harness already exists, and this
   directory belongs to that task; its agent may be working in it now.
