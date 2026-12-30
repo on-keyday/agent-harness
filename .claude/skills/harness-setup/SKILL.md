@@ -16,8 +16,9 @@ Check where you are first: `echo "$HARNESS_TASK_ID"; pwd`.
   to set up. "Use the harness" then means using it from here: read `harness-cli
   skill harness-cli`, and `harness-cli skill supervising-workers` to hand work to
   other sessions. Do two things from this file. Your first reply gives the user the
-  way in to **this** session, before anything else, and then two or three rows of
-  the table in step 5, the skills they can call here. The rest is not for you.
+  way in to **this** session, before anything else, with the keys from "Once they
+  are in" in step 5, and then two or three rows of the table there, the skills they
+  can call here. The rest is not for you.
 
   Take HOST:PORT from `HARNESS_SERVER_CID` (`ws:HOST:PORT-...`) and fill in both,
   with your task id:
@@ -57,8 +58,9 @@ harness.
 **Every reply you give the user once a session is open says how to reach it in the
 TUI and in the WebUI**, a report of finished work included. Someone who reads only
 "the tests are written" never learns that there is a screen to work from. The first
-such reply gives the two commands of step 5, filled in, and two or three skills to
-call there: "press `r` in the TUI" is no use to someone who has never opened it.
+such reply gives the two commands of step 5, filled in, the keys to look around
+with, and two or three skills to call there: "press `r` in the TUI" is no use to
+someone who has never opened it.
 Later replies need a line or two.
 
 ## How it is laid out
@@ -237,6 +239,23 @@ echo "http://127.0.0.1:8539/#psk=$(cat /path/to/this/checkout/.harness-local/loc
 
 The second line prints the operator secret, so let the user run it; do not run it
 yourself or paste its output.
+
+Once they are in, tell them these too, or they will look at one session at a time:
+
+- TUI, on the task list: `g` shows every live session side by side (`Enter` there
+  joins the focused one, `q` goes back), `S` opens a new session, `?` lists all the
+  keys.
+- WebUI: the 「🔲 グリッド表示」 button above the task list is the same grid.
+- Which one for what, as one line: the TUI for talking to an agent and for the grid,
+  the WebUI for reading (files, the agentboard, issues, the tree of which task
+  started which).
+
+Stop there in the first reply; more at once only confuses. Bring up the rest when
+the work calls for it: port forwarding, set up from the TUI, when something the
+session runs has to be opened from the user's machine; the SSH gateway
+(`ssh-gateway start` in the TUI), when they want to reach the session with their own
+ssh or a remote editor. It serves no scp: files go with `file push` / `file pull`.
+See `docs/tui.md` and `docs/exec-ssh-x11.md`.
 
 After a one-shot, the way in is the same, but the key depends on the agent. For
 claude it is `R` (capital) on the finished task: it opens a session on the same
