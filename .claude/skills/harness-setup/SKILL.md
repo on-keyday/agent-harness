@@ -58,7 +58,7 @@ of `up`.
 | The user said | It is | At the end |
 |---|---|---|
 | "use this harness", "run X on it", or nothing clearer | everyday use | leave both daemons running |
-| "try it", "check that it works" | a trial | `down`, if you started them |
+| "try it", "check that it works" | a trial | `down` once the user has looked, if you started them |
 
 Unsure: treat it as everyday use. To test a change to the harness's own code,
 use the `dummy-harness` skill; that instance is not for real work.
@@ -145,12 +145,13 @@ another `--agent` pass that one's:
 Each word is one `--agent-arg`. If the CLI refuses the flag, look in its `--help`.
 Do not fall back to a `--dangerously-*` flag unless the user asks for it.
 
-Use this kind of session by default, not `--oneshot`. A one-shot answers once and
-exits, so nobody can watch it, answer it or correct it. It fits only when the
-user has said they will not look until it is over. A small request is not that: the
-next thing they ask usually builds on it. If you do use one, give it the auto-mode flag
-too, and check what it produced rather than its status: one that was refused a
-file write still ends `Succeeded` with nothing done.
+What matters is where the user ends up: in the TUI or the WebUI, working with a
+session themselves. The session above gives them one to join, so it is the
+default. A `--oneshot` is fine when nobody needs to watch, answer or correct the
+work, but it exits after one answer and leaves no session to join, so step 5 says
+what to tell the user then. Give it the same `--caps` and auto-mode flag, and check
+what it produced rather than its status: one that was refused a file write still
+ends `Succeeded` with nothing done.
 
 For more work on the same thing, continue the same session. There are two ways in,
 and both end as input to its terminal:
@@ -211,6 +212,11 @@ echo "http://127.0.0.1:8539/#psk=$(cat /path/to/this/checkout/.harness-local/loc
 The second line prints the operator secret, so let the user run it; do not run it
 yourself or paste its output.
 
+After a one-shot, the way in is the same, but the key is `R` (capital) on the
+finished task: it opens a session on the same branch, with a new conversation. In
+the WebUI it is the task's Resume without the conversation. Not `r`: it continues
+the conversation, claude cannot continue a one-shot's, and the session ends at once.
+
 What they can call: in a claude session, joined from the TUI or the WebUI, they
 type the name after a slash, with what they want after it, and press Enter. A user
 who does not know these exist never calls them, so give them the two or three rows
@@ -255,5 +261,6 @@ Steps 1 to 3, then one task that writes nothing, which a one-shot is enough for:
 bin/harness-cli session new -d --oneshot --repo /abs/path/to/repo --prompt "Reply with the word ok."
 ```
 
-Then `scripts/local-harness.py down`, but only if you started the daemons in step
-2. The data directory survives, so a later `up` turns the trial into everyday use.
+Then give the user the way in from step 5, so they can look around in the TUI or
+the WebUI. When they have seen enough, `scripts/local-harness.py down`, but only if
+you started the daemons in step 2. The data directory survives, so a later `up` turns the trial into everyday use.
