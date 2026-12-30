@@ -62,7 +62,7 @@ class ExpandAgentsPresetTest(unittest.TestCase):
         )
         self.assertEqual(
             codex["resumeInteractiveArgv"],
-            ["resume", "--last", "--no-daemon", "{args}", "--", "{prompt}"],
+            ["resume", "--last", "--include-non-interactive", "--no-daemon", "{args}", "--", "{prompt}"],
         )
         self.assertEqual(codex["interactiveArgv"], ["--no-daemon", "{args}", "--", "{prompt}"])
 

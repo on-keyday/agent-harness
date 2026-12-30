@@ -184,7 +184,10 @@ KNOWN_AGENT_PRESETS: dict[str, dict[str, str]] = {
         # The one-shot templates do not carry it: `codex exec` never attaches
         # to the daemon and rejects the flag (exit 2 on 0.160.1).
         "interactiveArgv": "--no-daemon {args} -- {prompt}",
-        "resumeInteractiveArgv": "resume --last --no-daemon {args} -- {prompt}",
+        # --include-non-interactive: without it `resume --last` passes over a
+        # conversation `codex exec` started, and opens an older interactive one
+        # or a new one, saying nothing (measured on 0.179.0).
+        "resumeInteractiveArgv": "resume --last --include-non-interactive --no-daemon {args} -- {prompt}",
         "interactivePrompt": "argv",
         "transcriptStore": "codex",
         "streamAdapter": "",

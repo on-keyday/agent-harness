@@ -212,10 +212,12 @@ echo "http://127.0.0.1:8539/#psk=$(cat /path/to/this/checkout/.harness-local/loc
 The second line prints the operator secret, so let the user run it; do not run it
 yourself or paste its output.
 
-After a one-shot, the way in is the same, but the key is `R` (capital) on the
-finished task: it opens a session on the same branch, with a new conversation. In
-the WebUI it is the task's Resume without the conversation. Not `r`: it continues
-the conversation, claude cannot continue a one-shot's, and the session ends at once.
+After a one-shot, the way in is the same, but the key depends on the agent. For
+claude it is `R` (capital) on the finished task: it opens a session on the same
+branch, with a new conversation. In the WebUI it is the task's Resume without the
+conversation. Not `r`: it continues the conversation, claude cannot continue a
+one-shot's, and the session ends at once. For codex, agy, opencode, pi and kiro
+`r` is the better key: it opens the one-shot's own conversation.
 
 What they can call: in a claude session, joined from the TUI or the WebUI, they
 type the name after a slash, with what they want after it, and press Enter. A user
