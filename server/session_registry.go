@@ -25,10 +25,14 @@ func (r *SessionRegistry) Get(taskID string) *SessionMux {
 	return r.m[taskID]
 }
 
-func (r *SessionRegistry) Remove(taskID string) {
+// Remove drops mux as taskID's session. Another mux registered for the task
+// since is a later run's, and stays.
+func (r *SessionRegistry) Remove(taskID string, mux *SessionMux) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.m, taskID)
+	if r.m[taskID] == mux {
+		delete(r.m, taskID)
+	}
 }
 
 // Snapshot returns a shallow copy of the current map. Safe for the caller to

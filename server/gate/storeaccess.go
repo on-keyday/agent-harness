@@ -219,7 +219,7 @@ var StoreEffects = []string{
 	"Registry.SetDraining", "Registry.SetHostStats", "Registry.SetHostCPUUsage", "Registry.SetHostMachine", "Registry.SetUpdateTargets", "Registry.SetMaintenanceTargets", "Registry.SetRootsFileError", "Registry.UnbindTask", "Registry.UpdateAgents", "Registry.UpdateConfig", "RunnerKeyStore.Enroll", "RunnerKeyStore.Remove", "RunnerKeyStore.SetServes", "ScheduleStore.Delete",
 	"ScheduleStore.Put", "ScheduleStore.Settle", "ScheduleStore.Update", "ScheduleStore.UpdateForTask",
 	"TaskStore.Assign", "TaskStore.AssignIfQueued", "TaskStore.BindBackground", "TaskStore.Cancel",
-	"TaskStore.CancelBackgroundRun", "TaskStore.Create", "TaskStore.CreateCredential", "TaskStore.CreateUser",
+	"TaskStore.CancelBackgroundRun", "TaskStore.CancelRunningRun", "TaskStore.Create", "TaskStore.CreateCredential", "TaskStore.CreateUser",
 	"TaskStore.CreateWithinLimits", "TaskStore.CreateWithinLimitsID", "TaskStore.ExpireCredential",
 	"TaskStore.FailHeld", "TaskStore.Finish", "TaskStore.MarkAttached", "TaskStore.MarkFailed",
 	"TaskStore.MarkHold", "TaskStore.MarkReadopted", "TaskStore.PersistReplaySweep", "TaskStore.PruneByIDs", "TaskStore.PruneTerminal",

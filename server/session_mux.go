@@ -153,7 +153,9 @@ func encodeFrame(typ frame.FrameType, payload []byte) []byte {
 type SessionHooks struct {
 	OnAttach func(taskID string)
 	OnDetach func(taskID string)
-	OnStop   func(taskID string)
+	// OnStop names the mux too: by the time it fires the task may be on a
+	// later run, with a mux of its own.
+	OnStop func(taskID string, m *SessionMux)
 	// OnActivity fires when the session's PTY output quiescence crosses the
 	// protocol.ActivityBusyThreshold edge in either direction (busy=true on
 	// the first tick that sees fresh output, busy=false once output has been
@@ -300,7 +302,7 @@ type SessionMux struct {
 	onDetach    func(taskID string)
 	onAttach    func(taskID string)
 	onObservers func(taskID string)
-	onStop      func(taskID string)
+	onStop      func(taskID string, m *SessionMux)
 
 	stopOnce sync.Once
 	stopped  chan struct{}
@@ -1533,7 +1535,7 @@ func (m *SessionMux) Stop() {
 		// end closes it (RecordStore.FinishRun).
 		m.detachRecording()
 		if m.onStop != nil {
-			m.onStop(m.taskID)
+			m.onStop(m.taskID, m)
 		}
 		close(m.stopped)
 	})

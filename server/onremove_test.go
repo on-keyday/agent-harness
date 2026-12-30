@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
+	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
 )
 
@@ -192,7 +194,7 @@ func TestAfterMuxStopped_DetachedStaysBoundUntilOnRemove(t *testing.T) {
 
 	// Mux teardown fires first (observed ordering on abrupt runner death:
 	// the stream dies before the conn-GC deregisters the runner).
-	h.afterMuxStopped(id, runnerID)
+	h.afterMuxStopped(id, 1, runnerID, nil)
 
 	if e, ok := reg.Get(runnerID); !ok || len(e.ActiveTasks) != 1 {
 		t.Fatalf("detached task must stay bound after afterMuxStopped; ActiveTasks=%v", e.ActiveTasks)
@@ -239,7 +241,7 @@ func TestAfterMuxStopped_RunningIsCancelledAndUnbound(t *testing.T) {
 		Conn:             fc,
 	})
 
-	h.afterMuxStopped(id, runnerID)
+	h.afterMuxStopped(id, 1, runnerID, nil)
 
 	te, _ := tasks.Get(id)
 	if te.Status != protocol.TaskStatus_Cancelled {
@@ -290,5 +292,50 @@ func TestFailAndRevokeTasksOf_RevokesBoardEntries(t *testing.T) {
 	}
 	if _, ok := board.Registry().Ticket(rid, tid); ok {
 		t.Error("the auth ticket is still registered after the runner disconnected")
+	}
+}
+
+// A one-shot's runner reports the end of its run before the run's stream
+// closes, so a resume can be in place when the old session's cleanup runs. The
+// cleanup must leave the new run its session, its status and its slot;
+// without its session, an attach answers runner_unreachable for a live agent.
+func TestAfterMuxStopped_LeavesALaterRunAlone(t *testing.T) {
+	reg := NewRegistry()
+	tasks := NewTaskStore()
+	h := &TaskHandler{Tasks: tasks, Registry: reg, Sessions: NewSessionRegistry()}
+	recordOperator(h, objproto.ConnectionID{})
+	fc := &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:8539-33")}
+	id := tasks.Create("/repo", "", protocol.TaskKind_Oneshot, protocol.OperatorOn(protocol.ClientSurface_Cli), protocol.TaskID{}, fc.id.String(), protocol.RunnerSelector{}, nil, authority.Grant{Caps: protocol.Capability_All, Scope: authority.Scope{}}, "")
+	tasks.Assign(id, testRunnerID(fc.id.String()), RunnerHost{}, "", nil, false)
+	reg.Add(&RunnerEntry{ID: fc.id, Identity: testRunnerID(fc.id.String()), MaxTasks: 1,
+		ActiveTasks: map[string]struct{}{id: {}}, ConnectedAt: time.Unix(1, 0), LastTaskActivity: time.Unix(1, 0), Conn: fc})
+	old := NewSessionMux(context.Background(), id, protocol.TaskKind_Oneshot, newFakeStream(t), NewRingBuffer(4096), h.sessionHooks())
+	h.Sessions.Add(id, old)
+
+	// The run's end is reported, and the task resumed at once.
+	tasks.Finish(id, 0, nil)
+	reg.UnbindTask(fc.id, id)
+	if _, err := tasks.Resume(gate.ResumeBy(gate.TestPermit[gate.ResumeTarget]("", 0)), nil, id, "", nil, protocol.RunnerSelector{}, "", protocol.OperatorOn(protocol.ClientSurface_Cli), GrantUpdate{}, protocol.TaskKind_Interactive, "", protocol.TaskID{}, true, RunSpec{}); err != nil {
+		t.Fatal(err)
+	}
+	tasks.Assign(id, testRunnerID(fc.id.String()), RunnerHost{}, "", nil, false)
+	if !reg.BindTask(fc.id, id) {
+		t.Fatal("the resume did not get the slot")
+	}
+	fresh := NewSessionMux(context.Background(), id, protocol.TaskKind_Interactive, newFakeStream(t), NewRingBuffer(4096), h.sessionHooks())
+	t.Cleanup(fresh.Stop)
+	h.Sessions.Add(id, fresh)
+
+	old.Stop() // OnStop runs here
+	h.afterMuxStopped(id, 1, fc.id, old)
+
+	if got := h.Sessions.Get(id); got != fresh {
+		t.Errorf("the new run's session was dropped: %p, want %p", got, fresh)
+	}
+	if e, _ := tasks.Get(id); e.Status != protocol.TaskStatus_Running {
+		t.Errorf("the new run reads %v, want Running", e.Status)
+	}
+	if !reg.TaskBound(id) {
+		t.Error("the new run lost its runner slot")
 	}
 }

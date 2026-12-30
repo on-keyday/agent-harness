@@ -481,7 +481,8 @@ func TestForwardHelperEnds(t *testing.T) {
 	})
 	t.Run("its task ended", func(t *testing.T) {
 		s, tid, _, c := start(t, time.Hour)
-		s.reg.remove(hex.EncodeToString(tid.Id[:]))
+		e, _ := s.reg.get(hex.EncodeToString(tid.Id[:]))
+		s.reg.remove(hex.EncodeToString(tid.Id[:]), e)
 		gone(t, s, c)
 	})
 	t.Run("the connection ended", func(t *testing.T) {

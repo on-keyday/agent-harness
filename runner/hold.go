@@ -41,6 +41,12 @@ type TaskRegistry struct {
 	// of the process.
 	launched map[string]AgentProfile
 
+	// runs is each task's last run here that has not finished cleaning up, by
+	// task id hex: its entry's over channel (awaitPreviousRun). Apart from
+	// tasks, because a disconnect drops the entry there while the run is still
+	// on its way out.
+	runs map[string]chan struct{}
+
 	// sender is the CURRENT connection's sender, installed by each Session as
 	// it is built. A held task's messages have to reach whatever connection
 	// exists when they are sent, not the one that existed when the task
@@ -365,7 +371,56 @@ func (r *TaskRegistry) putUnlessCancelled(taskIDHex string, e *taskEntry) bool {
 		r.tasks = make(map[string]*taskEntry)
 	}
 	r.tasks[taskIDHex] = e
+	if e.over != nil {
+		if r.runs == nil {
+			r.runs = make(map[string]chan struct{})
+		}
+		r.runs[taskIDHex] = e.over
+	}
 	return true
+}
+
+// previousRunWait bounds awaitPreviousRun. What it waits for is a git status
+// and a worktree removal; an agent the server gave up on and this runner still
+// has would hold it for ever.
+const previousRunWait = 15 * time.Second
+
+// awaitPreviousRun waits until the task's last run on this runner has cleaned
+// up after itself. The runner reports a run's end first and then removes its
+// worktree if clean, so a task resumed on that report would otherwise start in
+// a directory about to be deleted. false means the wait ran out.
+func (r *TaskRegistry) awaitPreviousRun(ctx context.Context, taskIDHex string, limit time.Duration) bool {
+	if r == nil {
+		return true
+	}
+	r.mu.Lock()
+	over := r.runs[taskIDHex]
+	r.mu.Unlock()
+	if over == nil {
+		return true
+	}
+	t := time.NewTimer(limit)
+	defer t.Stop()
+	select {
+	case <-over:
+		return true
+	case <-ctx.Done():
+	case <-t.C:
+	}
+	return false
+}
+
+// runOver marks e's run as cleaned up, for awaitPreviousRun.
+func (r *TaskRegistry) runOver(taskIDHex string, e *taskEntry) {
+	close(e.over)
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.runs[taskIDHex] == e.over {
+		delete(r.runs, taskIDHex)
+	}
 }
 
 // startTask counts one task goroutine until done is called. ok is false once
@@ -474,6 +529,11 @@ func (r *TaskRegistry) cancelTask(taskIDHex string) bool {
 	}
 
 	r.mu.Lock()
+	// Pending beside an entry is a resume waiting for the run before it to
+	// end (awaitPreviousRun): the cancel is for the resume.
+	if _, ok := r.pending[taskIDHex]; ok {
+		r.pending[taskIDHex] = true
+	}
 	if e, ok := r.tasks[taskIDHex]; ok && e != nil {
 		rl := e.relay
 		r.mu.Unlock()
@@ -495,9 +555,6 @@ func (r *TaskRegistry) cancelTask(taskIDHex string) bool {
 		e.cancel()
 		return true
 	}
-	if _, ok := r.pending[taskIDHex]; ok {
-		r.pending[taskIDHex] = true
-	}
 	r.mu.Unlock()
 	return false
 }
@@ -505,7 +562,10 @@ func (r *TaskRegistry) cancelTask(taskIDHex string) bool {
 // remove drops a task, unless a hold is armed and covers it: a held task
 // outlives the goroutine that ran it, because that goroutine's deferred
 // cleanup fires on the disconnect this hold exists to survive.
-func (r *TaskRegistry) remove(taskIDHex string) {
+//
+// e is the run being dropped. Another entry under the id is a later run's, and
+// stays: losing it leaves a live child that no cancel reaches.
+func (r *TaskRegistry) remove(taskIDHex string, e *taskEntry) {
 	if r == nil {
 		return
 	}
@@ -515,7 +575,9 @@ func (r *TaskRegistry) remove(taskIDHex string) {
 	if r.hold != nil && r.hold.tasks[taskIDHex] {
 		return
 	}
-	delete(r.tasks, taskIDHex)
+	if r.tasks[taskIDHex] == e {
+		delete(r.tasks, taskIDHex)
+	}
 }
 
 func (r *TaskRegistry) snapshot() map[string]*taskEntry {
@@ -660,7 +722,7 @@ func (r *TaskRegistry) killHeldExcept(accepted map[string]bool, log *slog.Logger
 		}
 		log.Info("hold: killing a child the server did not re-adopt", "task", id)
 		r.endNow(e)
-		r.remove(id)
+		r.remove(id, e)
 	}
 }
 
@@ -688,7 +750,7 @@ func (r *TaskRegistry) killHeldTask(taskIDHex, why string, log *slog.Logger) {
 	}
 	log.Warn("hold: killing the child of a rebind that failed", "task", taskIDHex, "reason", why)
 	r.endNow(e)
-	r.remove(taskIDHex)
+	r.remove(taskIDHex, e)
 }
 
 // killAllHeld ends every held child. The expiry path: the window passed with
@@ -705,7 +767,7 @@ func (r *TaskRegistry) killAllHeld(log *slog.Logger) {
 		}
 		log.Warn("hold: window expired, killing the child", "task", id)
 		r.endNow(e)
-		r.remove(id)
+		r.remove(id, e)
 	}
 }
 
@@ -921,6 +983,6 @@ func (s *Session) cancelTasksUnlessHeld() {
 			continue
 		}
 		e.cancel()
-		s.reg.remove(id)
+		s.reg.remove(id, e)
 	}
 }

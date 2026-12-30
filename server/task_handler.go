@@ -2459,8 +2459,9 @@ func (h *TaskHandler) handleOpenInteractiveWith(p gate.Principal, held gate.Held
 // set is still in place: a TaskFinished that genuinely arrived first already
 // moved the task terminal and the runner Idle, and must not be undone. Cancel
 // is idempotent (skips terminal states) and UnbindTask is idempotent (no-op
-// if the task slot is no longer present), so neither can clobber a fresh
-// scheduler assignment.
+// if the task slot is no longer present). run and mux are the stopped
+// session's own: a task resumed since is on a later run, which this leaves
+// alone.
 //
 // The slot is released only once the task is terminal. A Detached task whose
 // mux died without a TaskFinished (runner death) must STAY in the runner's
@@ -2479,7 +2480,7 @@ func (h *TaskHandler) sessionHooks() SessionHooks {
 	return SessionHooks{
 		OnAttach: func(id string) { h.Tasks.MarkAttached(id, true) },
 		OnDetach: func(id string) { _ = h.Tasks.SetDetached(id) },
-		OnStop:   func(id string) { h.Sessions.Remove(id) },
+		OnStop:   func(id string, m *SessionMux) { h.Sessions.Remove(id, m) },
 		OnObservers: func(id string) {
 			if h.OnSessionObservers != nil {
 				h.OnSessionObservers(id)
@@ -2493,15 +2494,19 @@ func (h *TaskHandler) sessionHooks() SessionHooks {
 	}
 }
 
-func (h *TaskHandler) afterMuxStopped(taskIDHex string, runnerID objproto.ConnectionID) {
-	h.Sessions.Remove(taskIDHex) // defensive — handles race where OnStop fired before Sessions.Add
-	if t, ok := h.Tasks.Get(taskIDHex); ok && t.Status == protocol.TaskStatus_Running {
-		// The runner stream ended while the task still read Running: the
-		// session is over without a cancel, so the process ended it.
-		h.Tasks.Cancel(taskIDHex, protocol.EndReason_ProcessExit, protocol.TaskID{})
-	}
+func (h *TaskHandler) afterMuxStopped(taskIDHex string, run uint32, runnerID objproto.ConnectionID, mux *SessionMux) {
+	h.Sessions.Remove(taskIDHex, mux) // defensive — handles race where OnStop fired before Sessions.Add
+	// The runner stream ended while the task still read Running: the session
+	// is over without a cancel, so the process ended it.
+	h.Tasks.CancelRunningRun(taskIDHex, run, protocol.EndReason_ProcessExit)
 	terminal := true
 	if t, ok := h.Tasks.Get(taskIDHex); ok {
+		if t.Run != run {
+			// The runner reports the end of a run before its stream closes, so
+			// a resume can be in place by now. The slot and the record are that
+			// run's, and this one's were let go when its end was reported.
+			return
+		}
 		switch t.Status {
 		case protocol.TaskStatus_Succeeded, protocol.TaskStatus_Failed, protocol.TaskStatus_Cancelled:
 		default:

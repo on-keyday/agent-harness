@@ -1236,6 +1236,15 @@ func (s *TaskStore) CancelBackgroundRun(id string, reason protocol.EndReason, sw
 	})
 }
 
+// CancelRunningRun cancels the task only if it is still Running and still on
+// run, checked under the same lock as the cancel: the end of one run's session
+// must not cancel the run a resume started since.
+func (s *TaskStore) CancelRunningRun(id string, run uint32, reason protocol.EndReason) bool {
+	return s.cancel(id, reason, protocol.TaskID{}, func(e *TaskEntry) bool {
+		return e.Run == run && e.Status == protocol.TaskStatus_Running
+	})
+}
+
 func (s *TaskStore) cancel(id string, reason protocol.EndReason, by protocol.TaskID, still func(*TaskEntry) bool) bool {
 	now := time.Now()
 	s.mu.Lock()

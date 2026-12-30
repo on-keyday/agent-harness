@@ -12,7 +12,7 @@ func TestSessionRegistry_AddGetRemove(t *testing.T) {
 	if got := r.Get("t1"); got != mux {
 		t.Fatalf("Get returned %v want %v", got, mux)
 	}
-	r.Remove("t1")
+	r.Remove("t1", mux)
 	if got := r.Get("t1"); got != nil {
 		t.Fatal("Remove failed")
 	}
@@ -28,15 +28,27 @@ func TestSessionRegistry_AddReplaces(t *testing.T) {
 	}
 }
 
+func TestSessionRegistry_RemoveLeavesALaterMux(t *testing.T) {
+	r := NewSessionRegistry()
+	a, b := &SessionMux{taskID: "x"}, &SessionMux{taskID: "x"}
+	r.Add("x", a)
+	r.Add("x", b)
+	r.Remove("x", a)
+	if got := r.Get("x"); got != b {
+		t.Fatal("removing a stopped mux dropped the one that replaced it")
+	}
+}
+
 func TestSessionRegistry_Snapshot(t *testing.T) {
 	r := NewSessionRegistry()
-	r.Add("a", &SessionMux{taskID: "a"})
+	a := &SessionMux{taskID: "a"}
+	r.Add("a", a)
 	r.Add("b", &SessionMux{taskID: "b"})
 	snap := r.Snapshot()
 	if len(snap) != 2 {
 		t.Fatalf("snapshot len=%d want 2", len(snap))
 	}
-	r.Remove("a")
+	r.Remove("a", a)
 	if len(snap) != 2 {
 		t.Fatal("snapshot should not be affected by post-snapshot Remove")
 	}

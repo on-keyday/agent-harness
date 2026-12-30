@@ -136,7 +136,9 @@ func (h *TaskHandler) startSession(ss sessionStart) (trsf.BidirectionalStream, p
 	oer.SetEventStream(ss.EventStream)
 	oer.SetRepoPath([]byte(ss.Repo))
 	oer.SetAgentProfile([]byte(ss.Profile)) // server-resolved profile the runner execs with (empty → runner default)
+	var run uint32                          // this run's number, for its cleanup
 	if e, ok := h.Tasks.Get(taskIDHex); ok {
+		run = e.Run
 		setOpenExecMode(&oer, runner, e.recordedMode())
 	}
 	if ss.X11 != nil && ss.EventStream {
@@ -215,7 +217,7 @@ func (h *TaskHandler) startSession(ss sessionStart) (trsf.BidirectionalStream, p
 		}
 	} else if _, err := mux.Attach(parentCtx, tuiStream, protocol.AttachReplay_Ring, 0); err != nil {
 		mux.Stop()
-		h.Sessions.Remove(taskIDHex)
+		h.Sessions.Remove(taskIDHex, mux)
 		finishWithError("initial attach failed: " + err.Error())
 		// The usual cause is the runner refusing the open: it sends an End
 		// frame and closes, and the mux can stop before the opener is
@@ -236,7 +238,7 @@ func (h *TaskHandler) startSession(ss sessionStart) (trsf.BidirectionalStream, p
 	// binding — see afterMuxStopped for the exact rules.
 	go func() {
 		<-mux.Wait()
-		h.afterMuxStopped(taskIDHex, runner.ID)
+		h.afterMuxStopped(taskIDHex, run, runner.ID, mux)
 	}()
 	return tuiStream, protocol.OpenInteractiveStatus_Ok, ""
 }

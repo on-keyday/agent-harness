@@ -196,6 +196,9 @@ type Sender interface {
 type taskEntry struct {
 	cancel   context.CancelFunc
 	repoPath string
+	// over closes once the run has cleaned up after itself, its worktree
+	// included (TaskRegistry.awaitPreviousRun).
+	over chan struct{}
 	// mode is how this task's directory was made when it opened (roots-file
 	// spec D8): file transfer and the cleanup read it, never the root's
 	// current mode.
@@ -985,6 +988,11 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 		mode = s.modeFor(repoPath, false, false, false)
 	}
 
+	if !s.registry().awaitPreviousRun(ctx, taskIDHex, previousRunWait) {
+		log.Warn("the task's previous run has not finished cleaning up; starting anyway",
+			"task_id", taskIDHex, "waited_at_most", previousRunWait)
+	}
+
 	// Register per-task cancellable context.
 	//
 	// ctx is the PROCESS's context when a hold-capable registry is wired, not
@@ -992,7 +1000,7 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	// What ends a task on a disconnect is now an explicit decision:
 	// Session.cancelTasksUnlessHeld.
 	taskCtx, cancel := context.WithCancel(s.taskRootCtx(ctx))
-	entry := &taskEntry{cancel: cancel, repoPath: repoPath, mode: mode, ticket: oer.AuthTicket, noPTY: oer.NoPty()}
+	entry := &taskEntry{cancel: cancel, repoPath: repoPath, over: make(chan struct{}), mode: mode, ticket: oer.AuthTicket, noPTY: oer.NoPty()}
 	s.mu.Lock()
 	s.initMaps()
 	registered := s.reg.putUnlessCancelled(taskIDHex, entry)
@@ -1010,8 +1018,9 @@ func (s *Session) handleOpenExec(ctx context.Context, oer *protocol.OpenExecRunn
 	defer func() {
 		cancel()
 		s.mu.Lock()
-		s.reg.remove(taskIDHex)
+		s.reg.remove(taskIDHex, entry)
 		s.mu.Unlock()
+		s.reg.runOver(taskIDHex, entry)
 	}()
 
 	// Step 2: worktree (skipped for a worktree-less task — agent runs in repoPath directly).
