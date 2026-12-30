@@ -147,7 +147,8 @@ Do not fall back to a `--dangerously-*` flag unless the user asks for it.
 
 Use this kind of session by default, not `--oneshot`. A one-shot answers once and
 exits, so nobody can watch it, answer it or correct it. It fits only when the
-user has decided not to look until it is over; then give it the auto-mode flag
+user has said they will not look until it is over. A small request is not that: the
+next thing they ask usually builds on it. If you do use one, give it the auto-mode flag
 too, and check what it produced rather than its status: one that was refused a
 file write still ends `Succeeded` with nothing done.
 
