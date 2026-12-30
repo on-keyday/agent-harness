@@ -1529,8 +1529,8 @@ with.
 
 Every lab figure above had the client in the server's or the runner's network
 namespace, so `direct` never had a shorter path to take. With the client on a
-host of its own (`netem-lab up --client-host`), a server 100 ms away and the two
-ends 2 ms apart, a 16 MB push runs at 5.5 (`splice`), 2.9 (`forwarded`) and
+host of its own (`netem-lab up --client-host`), a server 50 ms (round trip) from
+each end and the two ends 2 ms apart, a 16 MB push runs at 5.5 (`splice`), 2.9 (`forwarded`) and
 35.2 MB/s (`direct`): the case "the control that was missing" predicted and did
 not measure. On paths of equal length `splice` and `direct` are about level. The
 table, its commands, and the per-runner setting that may refuse a route:

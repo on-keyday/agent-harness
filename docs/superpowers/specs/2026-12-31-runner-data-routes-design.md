@@ -122,7 +122,7 @@ discarded one, udp, median MB/s (stdev):
 |---|---|---|---|---|
 | no delay | 64 MB | 136.1 (3%) | 126.1 (3%) | 145.4 (1%) |
 | 2 ms RTT between every two | 32 MB | 100.5 (4%) | 72.8 (6%) | 91.7 (3%) |
-| **server 100 ms away, client and runner 2 ms apart** | 16 MB | 5.49 (4%) | 2.90 (7%) | **35.19 (1%)** |
+| **server 50 ms RTT from each end, client and runner 2 ms apart** | 16 MB | 5.49 (4%) | 2.90 (7%) | **35.19 (1%)** |
 | 50 ms RTT between every two | 16 MB | 6.43 (14%) | 3.88 (22%) | 7.31 (19%) |
 | 20 ms RTT between every two, 0.5% loss | 8 MB | 8.62 (8%) | 4.22 (10%) | 8.59 (6%) |
 
@@ -148,8 +148,43 @@ the server's answer to their login, and one data connection's handshake was give
 up after its 10 s. Each is one datagram, sent once. An earlier run of the same row
 hung the same way and was ended by hand; `bench --push-timeout` came from that.
 
-This measures file pushes. A forward uses the same connection without the
-per-transfer set-up; its own latency was not measured.
+**Through a forward itself.** A tcp service beside the runner, reached with
+`forward -L`: 64-byte round trips on one open connection, then one bulk transfer
+each way. 7 interleaved runs per route after a discarded one, 50 round trips in
+each. `none` is the same service with no harness between.
+
+| path | route | round trip p50 / p95 (ms) | up, MB/s | down, MB/s |
+|---|---|---|---|---|
+| no delay, 32 MB | none | 0.01 / 0.07 | 7220 (4%) | 7422 (2%) |
+| | splice | 0.10 / 0.15 | 169.8 (2%) | 130.1 (9%) |
+| | forwarded | 0.07 / 0.11 | 174.0 (3%) | 134.5 (20%) |
+| | direct | 0.05 / 0.08 | 197.6 (1%) | 150.5 (17%) |
+| 2 ms RTT between every two, 32 MB | none | 2.05 / 2.16 | 821.9 (2%) | 846.2 (2%) |
+| | splice | 4.34 / 4.46 | 130.2 (2%) | 130.9 (9%) |
+| | forwarded | 4.29 / 4.42 | 106.6 (5%) | 118.4 (6%) |
+| | direct | 2.17 / 2.29 | 157.6 (2%) | 168.5 (10%) |
+| **server 50 ms RTT from each end, client and runner 2 ms apart**, 16 MB | none | 2.05 / 2.21 | 506.0 (22%) | 555.8 (12%) |
+| | splice | 101.86 / 102.15 | 5.84 (3%) | 8.18 (13%) |
+| | forwarded | 101.37 / 101.63 | 3.40 (7%) | 6.22 (13%) |
+| | direct | **2.25 / 2.47** | **141.6 (2%)** | **163.8 (10%)** |
+| 50 ms RTT between every two, 8 MB | none | 50.51 / 50.65 | 15.15 (16%) | 11.90 (19%) |
+| | splice | 101.95 / 102.22 | 5.62 (8%) | 6.84 (9%) |
+| | forwarded | 101.45 / 101.71 | 3.41 (6%) | 4.83 (5%) |
+| | direct | 50.94 / 51.16 | 7.00 (7%) | 9.49 (12%) |
+
+```
+scripts/netem-lab/netem-lab.py --name fwd bench-forward --routes none,splice,forwarded,direct --size-mb 16 --runs 7 --pings 50
+```
+
+between the same `up` and `down`, with `--delay 0`, `--delay 1`, `--delay 1
+--server-delay 49` and `--delay 25`.
+
+Read: a round trip costs the length of the path and about 0.1 ms on top, so
+`direct` halves it even where every path is equally long, and here takes it from
+102 ms to 2 ms where the server is far. Unlike a file push, `direct` also leads
+in rate on every path. `splice` stays the default: it is the one route every pair
+of transports has with a tap and a traffic count, and `direct` shows each end the
+other's address.
 
 ## 5. Decisions
 
@@ -178,5 +213,5 @@ start on a roots file that has it: remove the key before going back to one.
 |---|---|---|
 | CLI | `runner file-and-forward-routes <runner> any\|no-direct\|no-splice`; `ls`, `ls --json` | `forward --route`, `workspace forward add --route`; `forward ls` |
 | TUI command line | the same verb | the same |
-| TUI | roots dialog (`E`, then `f`); runner detail; a mark in the runner table when something is refused | Ctrl+R in the forward dialogs; a route column |
+| TUI | roots dialog (`E`, then `f`); runner detail; a mark in the runner table when something is refused | Ctrl+R in the forward dialogs; the line under the forwards table names the selected one's (a column squeezed the bind port out at 120 cells) |
 | WebUI | roots dialog (a select); runner card (a badge when something is refused, and a row always) | shown in the list; ~~choosing one~~: out of scope (R1); a browser has no udp, so `direct` cannot be offered there at all |

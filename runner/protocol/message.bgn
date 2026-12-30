@@ -6067,9 +6067,10 @@ format FileListing:
 #
 # MEASURED AGAIN 2026-12-31 with the client on a host of its own in the lab
 # (netem-lab up --client-host), so direct has a path of its own there too. With
-# the server 100 ms away and the two ends 2 ms apart, a 16 MB push ran at 5.5
-# (splice), 2.9 (forwarded) and 35.2 MB/s (direct); on paths of equal length
-# splice and direct were about level. Table and commands: section 4 of
+# the server a 50 ms round trip from each end and the two ends 2 ms apart, a
+# 16 MB push ran at 5.5 (splice), 2.9 (forwarded) and 35.2 MB/s (direct); on
+# paths of equal length splice and direct were about level. Table and commands:
+# section 4 of
 # docs/superpowers/specs/2026-12-31-runner-data-routes-design.md.
 #
 # What direct costs instead is AVAILABILITY. The first push after an idle period
