@@ -1843,9 +1843,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case FileEditRequestMsg:
 		a.cmdresult.Append("loading " + msg.Rel + " for edit…")
 		return a, DoFileEditLoad(a.client, msg.TaskID, msg.Rel,
-			// The route is a command-line choice; the interactive widgets
-			// take the default.
-			protocol.DataPlaneRoute_Splice)
+			a.widgetFileRoute(msg.TaskID))
 
 	case FileGitRequestMsg:
 		return a, a.openGitNarrowed(msg.TaskID, msg.Path)
@@ -1884,9 +1882,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A retargeted path is a new file wherever it points, so there is no
 		// baseline to compare it against — push it as a create.
 		if msg.Create || msg.Name != msg.Doc.Rel {
-			return a, DoFileEditCreate(a.client, msg.TaskID, msg.Name, msg.Text, msg.Doc, protocol.DataPlaneRoute_Splice)
+			return a, DoFileEditCreate(a.client, msg.TaskID, msg.Name, msg.Text, msg.Doc, a.widgetFileRoute(msg.TaskID))
 		}
-		return a, DoFileEditCommit(a.client, msg.TaskID, msg.Doc, msg.Text, force, protocol.DataPlaneRoute_Splice)
+		return a, DoFileEditCommit(a.client, msg.TaskID, msg.Doc, msg.Text, force, a.widgetFileRoute(msg.TaskID))
 
 	case FileEditCommittedMsg:
 		switch {
@@ -1910,7 +1908,7 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// cmdresult — tell them there, too.
 			if a.filepicker.IsOpen() {
 				a.filepicker.SetOpResult("saved: "+msg.Rel, false)
-				return a, DoListFilesFor(a.client, a.filepicker.TaskID(), a.filepicker.CurDir())
+				return a, DoListFilesFor(a.client, a.filepicker.TaskID(), a.filepicker.CurDir(), a.filepicker.route)
 			}
 		}
 		return a, nil

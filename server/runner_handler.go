@@ -732,7 +732,7 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		if !ok {
 			return
 		}
-		slog.Info("RunnerHandler: runner reread its roots file", "runnerID", runnerID,
+		slog.Info("RunnerHandler: runner sent its roots-file configuration", "runnerID", runnerID,
 			"roots", len(roots), "max_tasks", entry.MaxTasks, "file_and_forward_routes", entry.DataRoutes.String(), "error", errText)
 		if h.OnRunnerUpdated != nil {
 			h.OnRunnerUpdated(entry)

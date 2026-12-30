@@ -70,7 +70,8 @@ one-way delay, doubled round trip.
 ```
 netem-lab.py [--name N] up    [--profile P] [knobs...] [-- <extra runner flags>]
 netem-lab.py [--name N] env
-netem-lab.py [--name N] exec  {srv|rtr|cli} -- <cmd...>
+netem-lab.py [--name N] bench [--runs N] [--size-mb N] [--routes A,B] [--push-timeout S]
+netem-lab.py [--name N] exec  {srv|rtr|cli|usr} -- <cmd...>
 netem-lab.py [--name N] shape [--profile P] [knobs...]
 netem-lab.py [--name N] path  {1|2} {up|down}
 netem-lab.py [--name N] failover [--leg N] [--timeout S]
@@ -248,6 +249,29 @@ Two things measured about the noise itself, so nobody re-derives them:
   the ±31–81% resolution) were all taken against that bug. **Re-measure before
   comparing anything to them.** The resolution figures a `bench` run prints are
   still the right way to read a result; they are simply much tighter now.
+
+### Comparing `file --route`
+
+```bash
+scripts/netem-lab/netem-lab.py --name r up --client-host --no-nat --delay 1 --server-delay 49
+scripts/netem-lab/netem-lab.py --name r bench --routes splice,forwarded,direct --size-mb 16 --runs 7
+```
+
+- `--client-host` gives the client a namespace of its own (`usr`, `10.93.0.2`)
+  behind the router, and `bench` pushes from there. Without it the client runs
+  in `srv` or `cli`, so it shares a host with one of the ends and `direct`
+  cannot differ from `forwarded` by its path.
+- `--server-delay MS` is added to the server's leg only, one-way. `--delay 1
+  --server-delay 49` is a server 100 ms away from two machines 2 ms apart.
+- `--no-nat`, because `direct` has the client dial the runner's address, which
+  the lab's NAT hides.
+- The routes take turns within each round, so a load that comes and goes falls
+  on all of them.
+- `--push-timeout` (300 s) ends a push that does not finish and prints which of
+  our functions it was in. It is reported as failed and is in no rate. With
+  `--loss` this happens: a control message is one datagram, sent once.
+
+Results: `docs/superpowers/specs/2026-12-31-runner-data-routes-design.md` §4.
 
 ## Two paths, and `failover`
 

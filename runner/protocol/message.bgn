@@ -6065,6 +6065,13 @@ format FileListing:
 # the path is worth 1.75x when it removes a hop, and worth nothing when it does
 # not. splice still leads, on the two mechanisms above.
 #
+# MEASURED AGAIN 2026-12-31 with the client on a host of its own in the lab
+# (netem-lab up --client-host), so direct has a path of its own there too. With
+# the server 100 ms away and the two ends 2 ms apart, a 16 MB push ran at 5.5
+# (splice), 2.9 (forwarded) and 35.2 MB/s (direct); on paths of equal length
+# splice and direct were about level. Table and commands: section 4 of
+# docs/superpowers/specs/2026-12-31-runner-data-routes-design.md.
+#
 # What direct costs instead is AVAILABILITY. The first push after an idle period
 # failed with "no answer within 10s", and one of three warm attempts failed the
 # same way -- the punch has a lifetime, and the peer here is behind a host
@@ -7391,9 +7398,11 @@ format RegisterPortForwardRequest:
     if protocol == ForwardProtocol.ip:
         link :IpLinkConfig
 
-# Reuses OpenPortForwardStatus. A local registration can only answer ok,
-# no_such_task or internal_error: its listener is bound client-side before the
-# request is sent, and the runner is not consulted.
+# Reuses OpenPortForwardStatus. A local registration on splice can only answer
+# ok, no_such_task or internal_error: its listener is bound client-side before
+# the request is sent, and the runner is not consulted. On the other two routes
+# the runner is asked to take a grant, and either direction can also answer
+# route_unavailable.
 format RegisterPortForwardResponse:
     status     :OpenPortForwardStatus
     forward_id :u64

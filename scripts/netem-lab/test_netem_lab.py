@@ -465,5 +465,18 @@ class RunnerRowParse(unittest.TestCase):
                 self.assertIsNone(netem_lab._runner_row(st))
 
 
+class HungPush(unittest.TestCase):
+    """A push that never ends is reported with the functions it waited in."""
+
+    def test_only_this_repositorys_frames(self):
+        dump = ("SIGQUIT: quit\n\ngoroutine 1 [select]:\n"
+                "github.com/on-keyday/agent-harness/cli.(*Client).OpenFileTransfer(0xc0)\n"
+                "\t/x/cli/file_transfer.go:90 +0x1\nruntime.gopark()\n"
+                "github.com/on-keyday/agent-harness/cli.(*Client).OpenFileTransfer(0xc0)\n")
+        self.assertEqual(netem_lab._own_frames(dump),
+                         "    github.com/on-keyday/agent-harness/cli.(*Client).OpenFileTransfer(0xc0)")
+        self.assertEqual(netem_lab._own_frames("no dump"), "    (no goroutine dump)")
+
+
 if __name__ == "__main__":
     unittest.main()

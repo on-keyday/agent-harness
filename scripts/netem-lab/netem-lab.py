@@ -861,7 +861,11 @@ def cmd_bench(args) -> int:
     for i in range(args.runs + 1):
         for route in routes:
             start = time.monotonic()
-            proc = ns_run(st, cns, [*prefix, cli_bin, "--server-cid", st["CID"],
+            # A push whose control message was lost waits for an answer that
+            # does not come. SIGQUIT makes it say where it waits.
+            proc = ns_run(st, cns, ["timeout", "-s", "QUIT", "-k", "5",
+                                    str(args.push_timeout),
+                                    *prefix, cli_bin, "--server-cid", st["CID"],
                                     "file", "push", "-f", "--route", route,
                                     task_id, str(payload), f"bench{i}"],
                           check=False)
@@ -870,6 +874,11 @@ def cmd_bench(args) -> int:
                 # Counted, not fatal: a route that is sometimes not there is
                 # part of what comparing routes has to report.
                 failed[route] += 1
+                if proc.returncode == 124:
+                    print(f"  run {i:<4} {route:<10} HUNG: not done after "
+                          f"{args.push_timeout}s; it was in")
+                    print(_own_frames(proc.stderr))
+                    continue
                 print(f"  run {i:<4} {route:<10} FAILED after {elapsed:.1f}s: "
                       f"{(proc.stderr or proc.stdout).strip()[:300]}")
                 continue
@@ -889,6 +898,13 @@ def cmd_bench(args) -> int:
         print(f"  === {route}  failed={failed[route]}")
         print(_bench_summary(rates[route]))
     return 1 if any(failed.values()) else 0
+
+
+def _own_frames(dump: str) -> str:
+    """The lines of a goroutine dump that name this repository's functions."""
+    own = [ln.strip() for ln in dump.splitlines()
+           if ln.startswith("github.com/on-keyday/agent-harness/")]
+    return "\n".join(f"    {ln[:160]}" for ln in dict.fromkeys(own)) or "    (no goroutine dump)"
 
 
 def _bench_summary(rates: list[float]) -> str:
@@ -1107,6 +1123,9 @@ def main(argv: list[str]) -> int:
     bench.add_argument("--routes", default="splice",
                        help="comma-separated `file push --route` words, run in "
                             "turn within each round")
+    bench.add_argument("--push-timeout", dest="push_timeout", type=int, default=300,
+                       help="seconds after which one push counts as hung "
+                            "(reported apart, never part of a rate)")
     bench.add_argument("--no-pin", dest="pin", action="store_false", default=True)
     pa = sub.add_parser("path")
     pa.add_argument("leg", type=int, choices=(1, 2))

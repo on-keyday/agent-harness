@@ -486,6 +486,13 @@ bin/harness-cli forward <task-id> -L 5353:127.0.0.1:5353/udp
 # is always on the host. TUI: Ctrl+G in the `p` / `b` and raw-connect forms;
 # WebUI: a checkbox in the raw-connect card and beside a preview's API target.
 bin/harness-cli forward --host <task-id> -L 5432:127.0.0.1:5432
+# --route says how the bytes travel, here and on every `file` verb: splice (the
+# default; the server can read them), forwarded (it passes packets it cannot
+# read) or direct (your machine dials the runner; udp at both ends). A route that
+# cannot be taken is an error naming the ones that can, never another route. The
+# server cannot count or tap a forwarded or direct one. The runner's owner may
+# refuse a route: operations.md, "Which routes a runner takes".
+bin/harness-cli forward --route direct <task-id> -L 3000
 # An IP link: a tun device on this host (10.200.0.1/30) and one on the runner
 # (10.200.0.2), MTU 1100, and `ping 10.200.0.2` answers through the harness.
 # Point-to-point only — nothing behind either end is routed. Linux at both ends,

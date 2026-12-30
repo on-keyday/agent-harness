@@ -1,0 +1,182 @@
+# Which routes a runner takes, and port forwards off the server
+
+Status: approved (operator, 2026-12-31) and built. Read against main 3d26056e
+plus the direct file-transfer work it sits on.
+
+## 1. Intent
+
+`file --route` has had three routes since 2026-09-06
+(`2026-09-06-file-transfer-without-server-decrypt-design.md`): `splice`, where
+the server reads the bytes; `forwarded`, where it passes packets it cannot read;
+and `direct`, where the client dials the runner. Two things were missing.
+
+- Nothing on a runner's side could refuse a route. `direct` gives a client the
+  runner's address, and the runner the client's; `splice` lets the server read
+  the content. An owner who minds either had no place to say so.
+- Port forwards had `splice` only.
+
+**Goals:** a per-runner setting that the runner itself enforces and that takes
+effect without a restart; `--route` on port forwards.
+
+**Non-goals:** terminals, exec, git and transcripts, which still pass through the
+server; `ip` links; a choice of route in the WebUI (R1).
+
+**Failure even if it works:** a route is replaced by another without saying so;
+an operator reads "no-splice" as "the server cannot read anything on this
+runner"; a forward that nobody may hold any longer goes on carrying.
+
+## 2. The setting
+
+`file_and_forward_routes` in the runner's roots file:
+
+| Word | Refuses | Which means |
+|---|---|---|
+| `any` (default; the same as no key) | nothing | as before |
+| `no-direct` | `direct` | no client is given this runner's address to dial |
+| `no-splice` | `splice` | the server cannot read these bytes; `forwarded` and `direct` go |
+
+The name says its scope, and every surface that shows the value adds
+`DataRoutesOutOfScope`: terminals, exec and git still pass through the server.
+
+It is a roots-file key because that file is already the runner owner's statement
+of what a remote server may make the host do, is reread while the runner runs,
+and can be written from a client when the owner opted in (`remote_edit`).
+
+**The runner refuses.** The server holds a copy, reported with the roots, only to
+refuse earlier and to name the usable routes. A server that ignores the setting
+gets `route_refused` from the runner. What the runner checks:
+
+| Point | Under `no-splice` | Under `no-direct` |
+|---|---|---|
+| a file request or listing arriving over the server connection | refused | |
+| a tcp connection of a `-L`, a `-R` registration, a udp registration over it | refused | |
+| `AuthorizeDataPlane` with a punch target | | refused |
+
+**On a change**, what stands and is now refused ends, with the reason: a direct
+forward under `no-direct`; under `no-splice` a spliced udp forward and a spliced
+`-R`. A spliced tcp `-L` has no runner-side state between connections, so its
+next connection is refused. A connection or transfer already open runs to its
+end: the setting says which routes the runner takes, and cutting a transfer in
+the middle leaves a partial file.
+
+The WebUI asks for `splice` in everything it does, so its file view, preview and
+pane do not work on a `no-splice` runner. The setting says so where it is chosen. The TUI's file picker
+and editor, which ask nobody for a route, use `forwarded` there.
+
+## 3. Port forwards on the other two routes
+
+`-L`, `-R`, `-W`, udp in both directions: `forward --route splice|forwarded|direct`.
+
+```
+client → server   RegisterPortForward(…, route)
+server            caps, scope, the setting, the transports     [as for a file]
+server → runner   AuthorizeDataPlane(slot, grant{kind = register_port_forward,
+                                     direction, protocol, target | bind})
+server → client   Ok{forward_id, control stream, grant_id, slot, mtu, runner_cid}
+client → runner   one connection, kept for the forward's life
+```
+
+- **One connection per forward**, not one per tcp connection: a dial costs
+  several round trips, and a cold congestion window each time is what the file
+  route pays (the 2026-09-06 spec).
+- A tcp connection is a stream on it. It begins with `ForwardStreamHead`, because
+  a stream is announced to the far end only by its first byte, and a server that
+  speaks first (ssh, smtp) would otherwise wait for ever. udp uses the datagram
+  arm that spliced udp forwards use.
+- **The target is in the grant.** The client does not send it on the connection,
+  so it cannot ask for another one than the server checked.
+- `ForwardStreamHead` and the grant name the forward; a stream for another is
+  closed.
+
+**What stays with the server:** registration, `forward ls`, `forward kill`, caps
+and scope, and the end of a forward when its client or its task loses the right.
+All end in the row's teardown, which now also deletes the proxy entry and tells
+the runner to close the connection.
+
+| Event | What ends the content connection |
+|---|---|
+| `forward kill`; `caps set` that narrows; the client's connection to the server ends; the task ends | the server's teardown: `ClosePortForward` to the runner, `DeleteProxy` |
+| the runner's connection to the server ends | the runner: nobody could revoke what it holds |
+| the setting now refuses the route | the runner |
+| the client hangs up | the runner |
+
+**Expiry.** A grant's time bounds how long it may be *redeemed*. A forward that
+was opened in time lives as long as its row, however long that is; an unredeemed
+one goes when the row does.
+
+**What the server no longer knows.** Bytes, connections, last activity and drops
+of these forwards. `forward ls` prints `traffic=unknown`, `--json` prints `null`,
+never 0. `forward tap` is refused with the reason.
+
+**No fallback.** A route that cannot be taken is an error that names the routes
+that can. `direct` needs udp at both ends, as for files.
+
+## 4. Is `direct` worth it for a forward? Measured
+
+The table the file spec used had the client in the server's network namespace, so
+`direct` could not be shorter than the others. `netem-lab up --client-host` gives
+the client a host of its own. 7 interleaved pushes of one file per route after a
+discarded one, udp, median MB/s (stdev):
+
+| path | file | splice | forwarded | direct |
+|---|---|---|---|---|
+| no delay | 64 MB | 136.1 (3%) | 126.1 (3%) | 145.4 (1%) |
+| 2 ms RTT between every two | 32 MB | 100.5 (4%) | 72.8 (6%) | 91.7 (3%) |
+| **server 100 ms away, client and runner 2 ms apart** | 16 MB | 5.49 (4%) | 2.90 (7%) | **35.19 (1%)** |
+| 50 ms RTT between every two | 16 MB | 6.43 (14%) | 3.88 (22%) | 7.31 (19%) |
+| 20 ms RTT between every two, 0.5% loss | 8 MB | 8.62 (8%) | 4.22 (10%) | 8.59 (6%) |
+
+Generated, on one otherwise idle machine, with (the knobs of each row in turn:
+`--delay 0`; `--delay 1`; `--delay 1 --server-delay 49`; `--delay 25`;
+`--delay 10 --loss 0.5`):
+
+```
+scripts/netem-lab/netem-lab.py --name routes up --client-host --no-nat --delay 1 --server-delay 49
+scripts/netem-lab/netem-lab.py --name routes bench --routes splice,forwarded,direct --size-mb 16 --runs 7
+scripts/netem-lab/netem-lab.py --name routes down
+```
+
+Read: `direct` is 6.4 times `splice` where the server is far and the two ends are
+near, and about level with it elsewhere (the 50 ms row's difference is inside its
+spread). `forwarded` is the slowest everywhere it can be told apart, so it is
+chosen for what the server cannot read, not for speed. That is reason enough for
+`direct` on forwards, and none to change the default.
+
+In the lossy row one push in seven failed on each route (n=6 for its medians),
+none of them in the transfer: two `harness-cli` processes waited without end for
+the server's answer to their login, and one data connection's handshake was given
+up after its 10 s. Each is one datagram, sent once. An earlier run of the same row
+hung the same way and was ended by hand; `bench --push-timeout` came from that.
+
+This measures file pushes. A forward uses the same connection without the
+per-transfer set-up; its own latency was not measured.
+
+## 5. Decisions
+
+| # | Decision | By |
+|---|---|---|
+| R1 | measure first; a per-runner setting (any / no direct / no splice); port forwards on `direct`; files and forwards only, said in the name and on screen; default as before; CLI and TUI use it, WebUI shows and sets it | operator, 2026-12-31 |
+| R2 | the setting is a roots-file key, edited like `max_tasks` | this spec |
+| R3 | "refuse both" is not offered: the wire carries it, no surface writes it | this spec |
+| R4 | a change ends standing forwards it refuses, not open connections or transfers | this spec |
+| R5 | one connection per forward, target in the grant | this spec |
+| R6 | the runner ends its forward connections with its server connection, so a server restart ends them; a spliced tcp forward ends then too | this spec |
+| R7 | `forwarded` comes with `direct`: it is the same connection reached another way, and `no-splice` would otherwise leave a ws client no route for a forward | this spec |
+| R8 | the TUI's picker takes `forwarded` on a `no-splice` runner. Not a silent replacement: nobody named a route, and splice there can only fail | this spec |
+
+## 6. Rollout
+
+Server first, then runners. A runner from before this answers no grant for a
+forward, and reports no setting: the server refuses `--route forwarded|direct`
+forwards and the edit there and says to update the runner. `ls` prints
+`file_and_forward_routes=unsupported`. A runner from before the key does not
+start on a roots file that has it: remove the key before going back to one.
+
+## 7. Surfaces
+
+| Surface | The setting | A forward's route |
+|---|---|---|
+| CLI | `runner file-and-forward-routes <runner> any\|no-direct\|no-splice`; `ls`, `ls --json` | `forward --route`, `workspace forward add --route`; `forward ls` |
+| TUI command line | the same verb | the same |
+| TUI | roots dialog (`E`, then `f`); runner detail; a mark in the runner table when something is refused | Ctrl+R in the forward dialogs; a route column |
+| WebUI | roots dialog (a select); runner card (a badge when something is refused, and a row always) | shown in the list; ~~choosing one~~: out of scope (R1); a browser has no udp, so `direct` cannot be offered there at all |

@@ -245,6 +245,9 @@ each root its own:
   the file has none. Either is 1..8192; a value outside is refused at startup
   and, on a reread, kept out like any bad file. Lowering it stops no running
   task; new work waits until the count is under it.
+- `"file_and_forward_routes": "any"|"no-direct"|"no-splice"` at the top says
+  which `--route`s the runner takes for file transfers and port forwards
+  ([below](#which-routes-a-runner-takes)); also reread.
 - Over udp, a hello, a reread or a hold ack too long for one datagram sends
   its lists on a stream instead, so a long roots list (up to 255 roots) or
   many held tasks no longer stop a runner registering or holding. Design:
@@ -270,14 +273,16 @@ each root its own:
   with `worktree_unavailable` and the reason.
 
 **Changing it from a client.** A roots file that says `"remote_edit": true` at
-its top lets a client with the `runner_edit` capability change its roots and
-`max_tasks`; no other file can be changed from a client:
+its top lets a client with the `runner_edit` capability change its roots,
+`max_tasks` and `file_and_forward_routes`; no other file can be changed from a
+client:
 
 ```bash
 bin/harness-cli runner roots add <runner> /abs/repo [--worktree=off] [--inject=on]
 bin/harness-cli runner roots set <runner> /abs/repo --inject=off   # a switch not named keeps its value
 bin/harness-cli runner roots rm  <runner> /abs/repo
 bin/harness-cli runner max-tasks <runner> 8
+bin/harness-cli runner file-and-forward-routes <runner> no-splice
 ```
 
 - `<runner>` is 8 or more hex of the `id=` in `ls`, or the label of its enrolled
@@ -328,6 +333,54 @@ but not together with `--resume-conversation` (TUI `r`): the agent would start
 in another directory, where its conversation is not — the open is refused
 `mode_change_with_conversation`. Design:
 `docs/superpowers/specs/2026-12-04-runner-roots-file-design.md`.
+
+### Which routes a runner takes
+
+`file … --route` and `forward --route` choose how the bytes travel:
+
+| Route | Who can read them | Needs |
+| --- | --- | --- |
+| `splice` (default) | the server too | nothing |
+| `forwarded` | the client and the runner; the server passes packets it cannot read | nothing |
+| `direct` | the client and the runner; the server is not in the path | udp at both ends, able to reach each other. Each learns the other's IP address |
+
+`direct` is worth choosing for speed when the server is far away and the two
+ends are near each other; on paths of equal length it is about as fast as
+`splice`. `forwarded` is the slowest and is chosen for what the server cannot
+read.
+
+`file_and_forward_routes` in the roots file is the runner owner's say:
+
+| Setting | Refuses |
+| --- | --- |
+| `any`, or no key | nothing |
+| `no-direct` | `direct`: no client is given this runner's address |
+| `no-splice` | `splice`: the server cannot read these bytes |
+
+- **It covers file transfers and port forwards only.** Terminals, `exec`, git
+  and transcripts still pass through the server, which can read them.
+- The runner refuses, whatever the server does. The error names the routes that
+  are left; none is taken in place of the one asked for.
+- A change is in use at once. A standing forward it refuses ends with that
+  reason (a spliced tcp `-L` stays listed and refuses its next connection); a
+  transfer, and a connection through a spliced forward, already open runs to its
+  end.
+- The WebUI uses `splice` for its file view, preview and pane, so those do not
+  work on a `no-splice` runner. The TUI's file picker and editor use `forwarded`
+  there.
+- `ls` shows `file_and_forward_routes=` (`unsupported`: a runner from before
+  this; `--json` has the same key). TUI: `d` on the runner, a `[no-splice]` /
+  `[no-direct]` mark before its roots in the table, and `E` then `f` to set it.
+  WebUI: the runner card, and **📁 Roots…** to set it.
+- **Update the runner before writing the key**, as with `remote_edit`: an older
+  one does not start on a file holding it. Remove it before going back to an
+  older runner.
+
+A forward on `forwarded` or `direct` is registered, listed and killed as any
+other, and ends when its task or its client loses the right. The server does not
+see its bytes: `forward ls` says `traffic=unknown` (`null` in `--json`), and
+`forward tap` is refused. It also ends when the runner's connection to the server
+does. Design: `docs/superpowers/specs/2026-12-31-runner-data-routes-design.md`.
 
 ## Runner agents
 

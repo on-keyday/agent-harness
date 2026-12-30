@@ -73,9 +73,11 @@ type FilePickerModel struct {
 	client    *cli.Client
 	taskID    string
 	taskShort string
-	curDir    string // "" = worktree root; otherwise like "subdir/nested"
-	entries   []cli.FileEntryView
-	cursor    int
+	// route carries everything the picker does (App.widgetFileRoute).
+	route   protocol.DataPlaneRoute
+	curDir  string // "" = worktree root; otherwise like "subdir/nested"
+	entries []cli.FileEntryView
+	cursor  int
 
 	inputMode        pickerInputMode
 	input            textinput.Model
@@ -157,17 +159,18 @@ func (m *FilePickerModel) SetOpResult(msg string, isErr bool) {
 
 // OpenFor begins a picker session for taskID. Returns a Cmd that
 // loads the worktree root listing — App should run it.
-func (m *FilePickerModel) OpenFor(c *cli.Client, taskID string) tea.Cmd {
+func (m *FilePickerModel) OpenFor(c *cli.Client, taskID string, route protocol.DataPlaneRoute) tea.Cmd {
 	m.open = true
 	m.client = c
 	m.taskID = taskID
+	m.route = route
 	m.taskShort = shortTaskID(taskID)
 	m.curDir = ""
 	m.entries = nil
 	m.cursor = 0
 	m.inputMode = pickerNone
 	m.msg = "loading..."
-	return DoListFilesFor(c, taskID, "")
+	return DoListFilesFor(c, taskID, "", m.route)
 }
 
 // Close tears the picker down and clears state.
@@ -205,11 +208,11 @@ func (m *FilePickerModel) Close() {
 
 // DoListFilesFor is the tea.Cmd that fetches a worktree directory
 // listing for the picker. Result lands as a FilePickerListingMsg.
-func DoListFilesFor(c *cli.Client, taskID, relPath string) tea.Cmd {
+func DoListFilesFor(c *cli.Client, taskID, relPath string, route protocol.DataPlaneRoute) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		entries, err := c.ListFiles(ctx, taskID, relPath, protocol.DataPlaneRoute_Splice)
+		entries, err := c.ListFiles(ctx, taskID, relPath, route)
 		return FilePickerListingMsg{TaskID: taskID, RelDir: relPath, Entries: entries, Err: err}
 	}
 }
@@ -275,7 +278,7 @@ func (m FilePickerModel) Update(msg tea.Msg) (FilePickerModel, tea.Cmd) {
 			}
 		}
 		if m.client != nil && m.taskID != "" {
-			return m, DoListFilesFor(m.client, m.taskID, m.curDir)
+			return m, DoListFilesFor(m.client, m.taskID, m.curDir, m.route)
 		}
 		return m, nil
 	case tea.KeyMsg:
@@ -333,7 +336,7 @@ func (m FilePickerModel) handleBrowseKey(k tea.KeyMsg) (FilePickerModel, tea.Cmd
 		m.entries = nil
 		m.cursor = 0
 		m.msg = "loading..."
-		return m, DoListFilesFor(m.client, m.taskID, newDir)
+		return m, DoListFilesFor(m.client, m.taskID, newDir, m.route)
 	case "backspace", "left", "h":
 		if m.curDir == "" {
 			return m, nil
@@ -343,10 +346,10 @@ func (m FilePickerModel) handleBrowseKey(k tea.KeyMsg) (FilePickerModel, tea.Cmd
 		m.entries = nil
 		m.cursor = 0
 		m.msg = "loading..."
-		return m, DoListFilesFor(m.client, m.taskID, newDir)
+		return m, DoListFilesFor(m.client, m.taskID, newDir, m.route)
 	case "r":
 		m.msg = "refreshing..."
-		return m, DoListFilesFor(m.client, m.taskID, m.curDir)
+		return m, DoListFilesFor(m.client, m.taskID, m.curDir, m.route)
 	case "u":
 		// Push: prompt for local source path. The destination is derived
 		// when the user commits the input (curDir, or curDir/<selectedDir>
@@ -462,7 +465,7 @@ func (m FilePickerModel) handleNewDirKey(k tea.KeyMsg) (FilePickerModel, tea.Cmd
 		m.inputMode = pickerNone
 		m.input.Blur()
 		m.msg = "creating " + rel + "..."
-		return m, DoFileMkdir(m.client, m.taskID, rel, true, protocol.DataPlaneRoute_Splice)
+		return m, DoFileMkdir(m.client, m.taskID, rel, true, m.route)
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(k)
@@ -566,7 +569,7 @@ func (m FilePickerModel) commitInputPath(path string) (FilePickerModel, tea.Cmd)
 		m.pendingPushLocal = path
 		m.pendingPushRemote = dest
 		m.pendingPushRecursive = recursive
-		return m, DoFilePush(m.client, m.taskID, path, dest, recursive, false, false, protocol.DataPlaneRoute_Splice)
+		return m, DoFilePush(m.client, m.taskID, path, dest, recursive, false, false, m.route)
 	case pickerAskPullDst:
 		if m.cursor < 0 || m.cursor >= len(m.entries) {
 			m.inputMode = pickerNone
@@ -592,7 +595,7 @@ func (m FilePickerModel) commitInputPath(path string) (FilePickerModel, tea.Cmd)
 		}
 		m.inputMode = pickerNone
 		m.localBrowseActive = false
-		return m, DoFilePull(m.client, m.taskID, src, path, recursive, true, protocol.DataPlaneRoute_Splice, cli.FileTransferRange{})
+		return m, DoFilePull(m.client, m.taskID, src, path, recursive, true, m.route, cli.FileTransferRange{})
 	}
 	return m, nil
 }
@@ -754,7 +757,7 @@ func (m FilePickerModel) handleConfirmKey(k tea.KeyMsg) (FilePickerModel, tea.Cm
 		}
 		// Remote delete dispatch.
 		m.inputMode = returnMode
-		return m, DoFileDelete(m.client, m.taskID, joinRel(m.curDir, target), rec, force, protocol.DataPlaneRoute_Splice)
+		return m, DoFileDelete(m.client, m.taskID, joinRel(m.curDir, target), rec, force, m.route)
 
 	case "n", "N", "esc":
 		returnMode := m.deleteReturnMode
@@ -785,7 +788,7 @@ func (m FilePickerModel) handlePushOverwriteKey(k tea.KeyMsg) (FilePickerModel, 
 		m.pendingPushRemote = ""
 		m.pendingPushRecursive = false
 		m.inputMode = pickerNone
-		return m, DoFilePush(m.client, m.taskID, local, remote, rec, true, false, protocol.DataPlaneRoute_Splice)
+		return m, DoFilePush(m.client, m.taskID, local, remote, rec, true, false, m.route)
 	case "n", "N", "esc":
 		m.pendingPushLocal = ""
 		m.pendingPushRemote = ""
@@ -812,7 +815,7 @@ func (m FilePickerModel) handlePullOverwriteKey(k tea.KeyMsg) (FilePickerModel, 
 		m.pendingPullRecursive = false
 		m.inputMode = pickerNone
 		m.localBrowseActive = false
-		return m, DoFilePull(m.client, m.taskID, src, dst, rec, true, protocol.DataPlaneRoute_Splice, cli.FileTransferRange{})
+		return m, DoFilePull(m.client, m.taskID, src, dst, rec, true, m.route, cli.FileTransferRange{})
 	case "n", "N", "esc":
 		m.pendingPullSrc = ""
 		m.pendingPullDst = ""

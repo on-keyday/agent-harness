@@ -52,6 +52,8 @@ func (c *Client) OpenForwardTap(ctx context.Context, forwardID uint64, opts Forw
 	case protocol.OpenForwardTapStatus_Ok:
 	case protocol.OpenForwardTapStatus_NoSuchForward:
 		return nil, fmt.Errorf("forward tap: no such forward %d (unknown, or outside your forward_tap scope)", forwardID)
+	case protocol.OpenForwardTapStatus_NotReadHere:
+		return nil, fmt.Errorf("forward tap: forward %d goes by the forwarded or direct route, so the server does not see its bytes and cannot tap them (forward ls: route=)", forwardID)
 	default:
 		return nil, fmt.Errorf("forward tap: server error (status=%v)", r.Status)
 	}

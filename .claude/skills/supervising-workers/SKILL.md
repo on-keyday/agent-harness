@@ -687,8 +687,9 @@ and the scope forms (`--json` for the machine-readable form).
   `--force` ends them all, so use it only when told those tasks may end.
 - **Changing a runner's repos or concurrency — `runner_edit`.** `harness-cli
   runner roots add <runner> <path>` (`set` changes its `--worktree=on|off` /
-  `--inject=on|off`, `rm` removes it) and `runner max-tasks <runner> <N>` change
-  a connected runner's roots file; `<runner>` is its id (8+ hex) or its key's
+  `--inject=on|off`, `rm` removes it), `runner max-tasks <runner> <N>` and
+  `runner file-and-forward-routes <runner> any|no-direct|no-splice` change a
+  connected runner's roots file; `<runner>` is its id (8+ hex) or its key's
   label. No other bit implies it, and a runner on an unbound key needs it
   global. Only a runner whose `ls` row reads `remote_edit=on` takes it: `off` is
   its operator's choice, so ask, do not retry. `rm` ends no task. Grant it
@@ -882,7 +883,11 @@ do not retry, ask whoever granted you. `forward ls` shows `place=task|host`.
 cleartext, so routinely Authorization headers and credentials. Holding a
 forward is a different power from reading what goes through it, so
 `forward_local` does not imply it and neither does `forward_remote`; the byte
-COUNTS on `forward ls` need neither. `forward_link` puts a network interface
+COUNTS on `forward ls` need neither. A forward opened with `--route forwarded`
+or `direct` passes the server unread: `forward ls` says `traffic=unknown` (not
+0) and a tap is refused. When a runner's setting (`file_and_forward_routes=` in
+`ls`) refuses the route you asked for, `forward` and `file` say which are left:
+pass one with `--route`. `forward_link` puts a network interface
 at each end of a forward (`forward --ip`): a port forward names one target, a
 link names none, so every service bound to all addresses on either host becomes
 reachable from the other. Neither port-forward bit implies it, and it implies

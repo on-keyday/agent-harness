@@ -1524,3 +1524,19 @@ reads `send/ack` and `send/self`, never a park with data buffered and the window
 open. What is left there is NewReno's own behaviour and an RTT-proportional
 per-push preamble — two ordinary questions, not the one this document opened
 with.
+
+## Amendment — the three routes with a path of their own each, and port forwards (2026-12-31)
+
+Every lab figure above had the client in the server's or the runner's network
+namespace, so `direct` never had a shorter path to take. With the client on a
+host of its own (`netem-lab up --client-host`), a server 100 ms away and the two
+ends 2 ms apart, a 16 MB push runs at 5.5 (`splice`), 2.9 (`forwarded`) and
+35.2 MB/s (`direct`): the case "the control that was missing" predicted and did
+not measure. On paths of equal length `splice` and `direct` are about level. The
+table, its commands, and the per-runner setting that may refuse a route:
+`2026-12-31-runner-data-routes-design.md`.
+
+That spec also takes port forwards off the server on request, which "What this
+covers" and the Non-goals ruled out because `forward tap` and the counters read
+the bytes. They still do on `splice`, the default; on the other two routes a tap
+is refused and the counts read as unknown.

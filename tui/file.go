@@ -199,3 +199,21 @@ func DoFileEditCreate(c *cli.Client, taskID, rel, text string, doc cli.FileEditD
 		return FileEditCommittedMsg{Rel: rel, Status: st, Err: err}
 	}
 }
+
+// widgetFileRoute is the route the file picker and the editor use, which ask
+// nobody: splice, or forwarded on a runner whose file_and_forward_routes
+// refuses splice, where splice could only fail. The route of a typed `file`
+// line is what it says.
+func (a *App) widgetFileRoute(taskID string) protocol.DataPlaneRoute {
+	for _, t := range a.tasks.Rows() {
+		if FormatTaskID(t.Id) != taskID {
+			continue
+		}
+		for _, r := range a.runners.rowRunners {
+			if p, _ := r.DataRoutes(); r.Id == t.AssignedTo && p.RefuseSplice {
+				return protocol.DataPlaneRoute_Forwarded
+			}
+		}
+	}
+	return protocol.DataPlaneRoute_Splice
+}

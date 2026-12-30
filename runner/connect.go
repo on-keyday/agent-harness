@@ -61,6 +61,15 @@ func rootsOf(cfg Config) []Root {
 	return RootsFromFlags(cfg.AllowedRoots, cfg.NoWorktree, cfg.ForceInjectHarnessSettings)
 }
 
+// configInUse is the roots-file configuration of cfg, as the flags make it
+// for a runner started without a file.
+func configInUse(cfg Config) RootsConfig {
+	if cfg.RootsState != nil {
+		return cfg.RootsState.Load()
+	}
+	return RootsConfig{Roots: rootsOf(cfg), MaxTasks: max(cfg.MaxTasks, 1)}
+}
+
 // profilesOf is the agent profiles cfg serves now.
 func profilesOf(cfg Config) ProfileSet {
 	if cfg.AgentsState != nil {
@@ -665,6 +674,12 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		cfg.Tasks.markHelloSeen(sender)
 		if cfg.RootsWatcher != nil {
 			cfg.RootsWatcher.OnConnected()
+		} else if err := cfg.Tasks.SendRunnerConfig(RunnerConfigOf(configInUse(cfg), "")); err != nil {
+			// A runner without a roots file has no watcher, and nothing in its
+			// hello says that it knows the data routes (every bit there is
+			// spoken for): without this the server would take it for one from
+			// before them, and give it no port forward's grant.
+			slog.Info("runner configuration not sent", "err", err)
 		}
 		if cfg.AgentsWatcher != nil {
 			cfg.AgentsWatcher.OnConnected()

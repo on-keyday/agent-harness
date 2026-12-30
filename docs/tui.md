@@ -207,7 +207,7 @@ The cmdline accepts `session {new,attach,ls,kill}
 / forward {ls,kill,tap} / conns
 / grid / overview / topology / caps / scope
 / caps set / caps set-parent / caps audit / caps reach / caps what-if / caps requests / caps approve / caps reject / workspace {save,apply,detach,ls,show,rm} / workspace forward {add,rm}
-/ server {dial-runner,log,maint} / runner {enroll,keys,serves,unenroll,kick,update,maint,max-tasks,log} / runner roots {add,set,rm} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
+/ server {dial-runner,log,maint} / runner {enroll,keys,serves,unenroll,kick,update,maint,max-tasks,file-and-forward-routes,log} / runner roots {add,set,rm} / runner dial {add,ls,rm} / ssh-gateway / cancel / prune / repo / display / clear / help / quit`.
 `u` on the runners table lists the selected machine's maintenance operations
 (`runner maint`; on the server row, `server maint`; see
 [Operations](operations.md#maintenance-operations-runner-maint--server-maint)),
@@ -218,7 +218,9 @@ it. `d` on either row shows `maint:` and each operation's last record.
 `E` on the runners table opens the selected runner's roots (`runner roots`,
 `runner max-tasks`; see [Operations](operations.md#runner-roots)): `a` adds one,
 `Enter` changes the selected one's worktree / inject, `x` removes it after a
-`y`, `m` sets the concurrent tasks. A runner whose roots file does not take
+`y`, `m` sets the concurrent tasks, `f` which routes its file transfers and
+port forwards may take (`runner file-and-forward-routes`; see
+[Operations](operations.md#which-routes-a-runner-takes)). A runner whose roots file does not take
 edits shows the list and what to write in the file.
 `exec <task-id> [--] <cmd>...` runs a command in that task's worktree and prints
 its output into the cmdresult pane, stdout marked `1|` and stderr `2|`;
@@ -235,7 +237,10 @@ table) has a `where` row, switched with `←` / `→`, for the same choice.
 A forward has the same choice: `Ctrl+G` in the port-forward (`p` / `b`) and
 raw-connect forms switches the runner's end between where the task's agent runs
 and the runner's host (`forward_local_host` / `forward_remote_host`), and the
-forwards modal (`f`) has a `place` column reading `task` or `host`.
+forwards modal (`f`) has a `place` column reading `task` or `host`. `Ctrl+R` in
+the same forms chooses the route (`splice`, `forwarded`, `direct`), and the modal
+has a `route` column; a forward the server does not see the bytes of shows its
+traffic as unknown.
 `record get` and `transcript get` there need `-o FILE`, except
 `record get --format text [--tail N]`, which holds no escape sequence and
 prints in the cmdresult pane.

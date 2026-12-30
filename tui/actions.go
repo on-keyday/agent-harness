@@ -594,7 +594,7 @@ func (a *App) onFilePicker(msg tea.KeyMsg) (tea.Cmd, bool) {
 			"file picker: task is " + taskStatusStr(t.Status) + " — only Running or Detached tasks have a worktree"))
 		return nil, true
 	}
-	cmd := a.filepicker.OpenFor(a.client, taskID)
+	cmd := a.filepicker.OpenFor(a.client, taskID, a.widgetFileRoute(taskID))
 	a.filepicker.SetSize(a.width, a.overlayHeight())
 	return cmd, true
 }
