@@ -39,6 +39,13 @@ reach it, and the user can watch and answer it. You, outside, act with the
 operator secret, which allows everything, and nobody can message you through the
 harness.
 
+**Every reply you give the user once a session is open says how to reach it in the
+TUI and in the WebUI**, a report of finished work included. Someone who reads only
+"the tests are written" never learns that there is a screen to work from. The first
+such reply gives the two commands of step 5, filled in, and two or three skills to
+call there: "press `r` in the TUI" is no use to someone who has never opened it.
+Later replies need a line or two.
+
 ## How it is laid out
 
 It is built for a fleet: one always-on server, one runner on each machine that has
@@ -195,9 +202,13 @@ the commands are the same from here as from inside a task:
 sessions and read their diffs, `bin/harness-cli skill session-debugging` to read a
 screen, type into it, or find out why a session looks stuck.
 
-**5. Hand the session over.** Your first reply after opening it always has these
-two parts, also when the work is unfinished or stopped at a question: the way in,
-and what they can call there.
+**5. Hand the session over.** Your first reply after opening it, or after finding
+one already open, always has these two parts, also when the work is finished,
+unfinished or stopped at a question: the way in, and what they can call there.
+Put them before the details of the work. Every later reply ends with the way in
+again, in one or two lines: the task id, `r` on it in the TUI, the same task in the
+WebUI, and that the next request can be typed there directly. Give the commands
+again if the user may not have used them yet.
 
 The way in is both of these, with the values filled in, and the task id to look
 for:
