@@ -1514,15 +1514,14 @@ func (s *TaskStore) FailHeld(id, reason string) {
 	e.HoldDeadline = 0
 	e.EndReason = protocol.EndReason_Failed
 	e.DeadlineAt, e.QueueDeadlineAt = 0, 0
-	s.writeUsageLocked(id, e)
-	wal := s.wal
-	onFinish := s.OnFinish
-	s.mu.Unlock()
-	if wal != nil {
-		if err := wal.Write(WALEvent{Type: "task_failed", TaskID: id, Reason: reason, EndReason: uint8(protocol.EndReason_Failed), Ts: now.UnixNano()}); err != nil {
+	if s.wal != nil {
+		if err := s.wal.Write(WALEvent{Type: "task_failed", TaskID: id, Reason: reason, EndReason: uint8(protocol.EndReason_Failed), Ts: now.UnixNano()}); err != nil {
 			slog.Error("WAL write failed", "op", "task_failed", "task_id", id, "err", err)
 		}
 	}
+	s.writeUsageLocked(id, e)
+	onFinish := s.OnFinish
+	s.mu.Unlock()
 	if onFinish != nil {
 		onFinish(id, -1, protocol.TaskStatus_Failed)
 	}
@@ -1535,9 +1534,9 @@ func (s *TaskStore) FailHeld(id, reason string) {
 // point rather than defensiveness: the ack window is wide enough for a
 // TaskFinished to land in it, and because WAL replay is order-sensitive a
 // task_held written after that task's task_finished would win — the next
-// server would then offer a task whose child has already exited. Checking
-// under the same lock that the finish path takes closes the race with no
-// coordination between the two.
+// server would then offer a task whose child has already exited. The check
+// and the record are made in one hold of the lock, as the finish path makes
+// its own, which closes the race with no coordination between the two.
 //
 // The WAL write happens here, inside the store, the way task_assigned does
 // (see Assign): a caller that wrote the record itself could not have made the
@@ -1557,12 +1556,8 @@ func (s *TaskStore) MarkHold(id, runnerIdentityHex, holdIDHex string, deadlineNs
 	t.Status = protocol.TaskStatus_Held
 	t.HoldID = holdIDHex
 	t.HoldDeadline = deadlineNs
-	s.writeUsageLocked(id, t)
-	wal := s.wal
-	onHold := s.OnHold
-	s.mu.Unlock()
-	if wal != nil {
-		if err := wal.Write(WALEvent{
+	if s.wal != nil {
+		if err := s.wal.Write(WALEvent{
 			Type: "task_held", TaskID: id, RunnerID: runnerIdentityHex,
 			HoldID: holdIDHex, HoldDeadlineNs: deadlineNs,
 			Ts: time.Now().UnixNano(),
@@ -1570,6 +1565,9 @@ func (s *TaskStore) MarkHold(id, runnerIdentityHex, holdIDHex string, deadlineNs
 			slog.Error("WAL write failed", "op", "task_held", "task_id", id, "err", err)
 		}
 	}
+	s.writeUsageLocked(id, t)
+	onHold := s.OnHold
+	s.mu.Unlock()
 	// After the WAL write, so a subscriber that reacts to the event cannot
 	// observe a hold the log does not yet carry. The event is best-effort by
 	// nature — the server publishing it is on its way out — and the ordering
@@ -1622,17 +1620,16 @@ func (s *TaskStore) MarkReadopted(id, runnerIdentityHex, holdIDHex string, detac
 	t.HoldID = ""
 	t.HoldDeadline = 0
 	settled := t.Status
-	wal := s.wal
-	onReadopt := s.OnReadopt
-	s.mu.Unlock()
-	if wal != nil {
-		if err := wal.Write(WALEvent{
+	if s.wal != nil {
+		if err := s.wal.Write(WALEvent{
 			Type: "task_readopted", TaskID: id, RunnerID: runnerIdentityHex,
 			HoldID: holdIDHex, Ts: now.UnixNano(),
 		}); err != nil {
 			slog.Error("WAL write failed", "op", "task_readopted", "task_id", id, "err", err)
 		}
 	}
+	onReadopt := s.OnReadopt
+	s.mu.Unlock()
 	if onReadopt != nil {
 		onReadopt(id, settled)
 	}

@@ -2,9 +2,12 @@ package server
 
 import (
 	"encoding/hex"
+	"encoding/json"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -92,6 +95,84 @@ func TestMarkHoldRefusesATaskThatJustFinished(t *testing.T) {
 	got, _ := fresh.Get(id)
 	if got.Status == protocol.TaskStatus_Held {
 		t.Error("a finished task replayed as Held — the hold record was written anyway")
+	}
+}
+
+// lockCheckedFile is a WAL file that notes each record's type and whether the
+// store was locked while it was written.
+type lockCheckedFile struct {
+	io.WriteCloser
+	s        *TaskStore
+	types    []string
+	unlocked []string
+}
+
+func (f *lockCheckedFile) Write(b []byte) (int, error) {
+	var ev WALEvent
+	if err := json.Unmarshal(b, &ev); err != nil {
+		return 0, err
+	}
+	f.types = append(f.types, ev.Type)
+	if f.s.mu.TryLock() {
+		f.s.mu.Unlock()
+		f.unlocked = append(f.unlocked, ev.Type)
+	}
+	return f.WriteCloser.Write(b)
+}
+
+// Replay goes by the order of the records, so each must be written before
+// another transition can take the lock: a task_held written after the lock is
+// released can land behind the task_finished of a run that ended in between,
+// and the finished task replays as Held. The lock itself is checked, not a
+// race for it, so nothing here depends on timing. The hooks are the other way
+// round: after the record, and unlocked, because they read the store.
+func TestHoldTransitionsAreRecordedUnderTheLock(t *testing.T) {
+	s, _ := storeWithWAL(t)
+	f := &lockCheckedFile{WriteCloser: s.wal.f, s: s}
+	s.wal.f = f
+
+	var hooks []string
+	hook := func(after string) {
+		hooks = append(hooks, after)
+		if last := f.types[len(f.types)-1]; last != after {
+			t.Errorf("the hook of %s ran when the last record was %s", after, last)
+		}
+		if !s.mu.TryLock() {
+			t.Errorf("the hook of %s ran with the store locked", after)
+			return
+		}
+		s.mu.Unlock()
+	}
+	s.OnHold = func(string) { hook("task_held") }
+	s.OnReadopt = func(string, protocol.TaskStatus) { hook("task_readopted") }
+	s.OnFinish = func(_ string, exit int32, _ protocol.TaskStatus) {
+		if exit == 0 {
+			hook("task_finished")
+		} else {
+			hook("task_failed")
+		}
+	}
+
+	rid := testRunnerID("r")
+	deadline := time.Now().Add(time.Minute).UnixNano()
+	id := runningTask(t, s, rid)
+	must(t, s.MarkHold(id, rid.Hex(), "cafe", deadline))
+	must(t, s.MarkReadopted(id, rid.Hex(), "cafe", true))
+	must(t, s.MarkHold(id, rid.Hex(), "beef", deadline))
+	s.FailHeld(id, "hold_expired")
+	s.Finish(runningTask(t, s, rid), 0, nil)
+
+	if len(f.unlocked) != 0 {
+		t.Errorf("written without the store's lock: %q", f.unlocked)
+	}
+	transitions := []string{"task_held", "task_readopted", "task_held", "task_failed", "task_finished"}
+	want := slices.Concat([]string{"task_created", "task_assigned"}, transitions[:4],
+		[]string{"task_created", "task_assigned"}, transitions[4:])
+	if !slices.Equal(f.types, want) {
+		t.Errorf("records %q, want %q", f.types, want)
+	}
+	if !slices.Equal(hooks, transitions) {
+		t.Errorf("hooks after %q, want %q", hooks, transitions)
 	}
 }
 
