@@ -737,6 +737,16 @@ type IssueIDAction struct {
 	Sub string
 }
 
+// IssueLandedAction is built by: issue landed.
+type IssueLandedAction struct {
+	ActionMarker
+	// the task whose work landed (32 hex), instead of an issue id: the task of the issue's newest run
+	Task string
+	// the commit that was pushed (hex), kept in the history entry
+	Commit string
+	ID     string
+}
+
 // IssueLsAction is built by: issue ls.
 type IssueLsAction struct {
 	ActionMarker
@@ -800,7 +810,11 @@ type IssueStatsAction struct {
 	Since time.Duration
 	// count only issues filed for this repo, matched EXACTLY against the registered repo string (no prefix…
 	Repo string
-	// one JSON document: the window, the totals and every bucket, zeros included
+	// count only issues whose key starts with this, e.g. bug: (repeatable: any of them); - is the issues o…
+	KeyPrefixes []string
+	// leave out issues whose key starts with this (repeatable; - as for --key-prefix), e.g. idea: to count…
+	ExcludeKeyPrefixes []string
+	// one JSON document: the window, the totals, every bucket and every figure, zeros included; a value th…
 	JSON bool
 }
 
@@ -7252,6 +7266,15 @@ func init() {
 			}
 			return a, nil
 		},
+		"issue landed\x00cli": func(b Bound) (Action, error) {
+			a := IssueLandedAction{}
+			a.Task = b.Str("task")
+			a.Commit = b.Str("commit")
+			if len(b.Args) > 0 {
+				a.ID = b.Args[0]
+			}
+			return a, nil
+		},
 		"issue ls\x00cli": func(b Bound) (Action, error) {
 			a := IssueLsAction{}
 			a.JSON = b.Bool("json")
@@ -7359,6 +7382,8 @@ func init() {
 				a.Since = v
 			}
 			a.Repo = b.Str("repo")
+			a.KeyPrefixes = stringsOf(b.Custom["key-prefix"])
+			a.ExcludeKeyPrefixes = stringsOf(b.Custom["exclude-key-prefix"])
 			a.JSON = b.Bool("json")
 			return a, nil
 		},
@@ -7379,6 +7404,8 @@ func init() {
 				a.Since = v
 			}
 			a.Repo = b.Str("repo")
+			a.KeyPrefixes = stringsOf(b.Custom["key-prefix"])
+			a.ExcludeKeyPrefixes = stringsOf(b.Custom["exclude-key-prefix"])
 			a.JSON = b.Bool("json")
 			return a, nil
 		},
@@ -7399,6 +7426,8 @@ func init() {
 				a.Since = v
 			}
 			a.Repo = b.Str("repo")
+			a.KeyPrefixes = stringsOf(b.Custom["key-prefix"])
+			a.ExcludeKeyPrefixes = stringsOf(b.Custom["exclude-key-prefix"])
 			a.JSON = b.Bool("json")
 			return a, nil
 		},
@@ -9136,6 +9165,7 @@ const (
 	CmdIssueRm                    = "issue rm"
 	CmdIssueArchive               = "issue archive"
 	CmdIssueUnarchive             = "issue unarchive"
+	CmdIssueLanded                = "issue landed"
 	CmdIssueLs                    = "issue ls"
 	CmdIssueShow                  = "issue show"
 	CmdIssueStats                 = "issue stats"
@@ -12758,6 +12788,27 @@ func ParseCmdIssueUnarchive(sf Surface, args []string, ctx map[string]string) (I
 	return a, nil
 }
 
+func ParseCmdIssueLanded(sf Surface, args []string, ctx map[string]string) (IssueLandedAction, error) {
+	var zero IssueLandedAction
+	sp, ok := Lookup("issue", "landed")
+	if !ok {
+		return zero, fmt.Errorf("issue landed: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(IssueLandedAction)
+	return a, nil
+}
+
 func ParseCmdIssueLs(sf Surface, args []string, ctx map[string]string) (IssueLsAction, error) {
 	var zero IssueLsAction
 	sp, ok := Lookup("issue", "ls")
@@ -14020,6 +14071,8 @@ type CLIDispatch[R any] interface {
 	IssueArchive(IssueIDAction) R
 	// issue unarchive
 	IssueUnarchive(IssueIDAction) R
+	// issue landed
+	IssueLanded(IssueLandedAction) R
 	// issue ls
 	IssueLs(IssueLsAction) R
 	// issue show
@@ -14989,6 +15042,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.IssueUnarchive(a), true, nil
+	case CmdIssueLanded:
+		a, perr := ParseCmdIssueLanded(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.IssueLanded(a), true, nil
 	case CmdIssueLs:
 		a, perr := ParseCmdIssueLs(CLI, args, ctx)
 		if perr != nil {
@@ -15628,6 +15687,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		case "unarchive":
 			return h.IssueUnarchive(a), true
 		}
+	case IssueLandedAction:
+		return h.IssueLanded(a), true
 	case IssueLsAction:
 		return h.IssueLs(a), true
 	case IssueShowAction:
@@ -16598,6 +16659,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdIssueUnarchive:
 			a, perr := ParseCmdIssueUnarchive(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdIssueLanded:
+			a, perr := ParseCmdIssueLanded(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

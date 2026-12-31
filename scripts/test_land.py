@@ -52,6 +52,7 @@ class LandCase(unittest.TestCase):
                                                 "LAND_WASM_CMD": "true",
                                                 "LAND_WHOAMI_CMD": "false",
                                                 "LAND_RUNNERS_CMD": "false",
+                                                "LAND_LANDED_CMD": "false",
                                                 "LAND_BINCMP": "off",
                                                 "LAND_BUILD_CMD": "sh -c 'touch built'"})
         self.env.start()
@@ -81,6 +82,77 @@ class LandTest(LandCase):
         self.assertEqual(g(self.main, "rev-parse", "HEAD"), self.head)
         self.assertTrue((self.main / "built").exists(), "make build did not run in the main checkout")
         self.assertIn("restart the server", out)
+
+    # --- the issues told that their work landed ----------------------------
+
+    TASK = "ab" * 16
+
+    def landed_cmd(self, rc: int = 0) -> tuple["mock._patch_dict", Path]:
+        """A stand-in for `harness-cli issue landed` that keeps its argv, one
+        call a line, with what origin's main was at the time."""
+        log, script = Path(self._tmp.name) / "landed.log", Path(self._tmp.name) / "landed.sh"
+        script.write_text(f"#!/bin/sh\necho \"$(git -C {self.origin} rev-parse main) $*\" >> {log}\n"
+                          f"echo 'issue landed: said' {'>&2' if rc else ''}\nexit {rc}\n")
+        script.chmod(0o755)
+        return mock.patch.dict(os.environ, {"LAND_LANDED_CMD": str(script)}), log
+
+    def test_a_named_issue_is_recorded_after_the_push(self) -> None:
+        env, log = self.landed_cmd()
+        with env, mock.patch.object(land, "go_deps", return_value=set()):
+            rc, out, err = self.run_land("--issue", "1" * 32, "--issue", "2" * 32)
+        self.assertEqual(rc, 0, err)
+        # The first field is origin's main when it ran: the push was done.
+        self.assertEqual(log.read_text().splitlines(),
+                         [f"{self.head} --commit {self.head} {'1' * 32}", f"{self.head} --commit {self.head} {'2' * 32}"])
+        self.assertIn("land: issue landed: said", out)
+
+    def test_a_rebased_task_branch_names_its_task(self) -> None:
+        # The worker's branch keeps the commit it made; a rebased copy lands.
+        g(self.main, "worktree", "add", "-q", "-b", f"harness/{self.TASK}", str(Path(self._tmp.name) / "worker"), "main")
+        commit(Path(self._tmp.name) / "worker", "work", "w\n")
+        g(self.wt, "reset", "-q", "--hard", f"harness/{self.TASK}")
+        self.head = g(self.wt, "rev-parse", "HEAD")
+        # Cut from the unpushed commit, nothing done on it yet: not a landing.
+        g(self.main, "branch", "harness/" + "ef" * 16, self.head)
+        g(self.main, "branch", "harness/" + "cd" * 16, "main")  # ends in a commit that is not pushed now
+        g(self.main, "checkout", "-q", "main")
+        commit(self.main, "other", "y\n")
+        g(self.main, "push", "-q", "origin", "main")
+        g(self.wt, "rebase", "-q", "main")
+        head = g(self.wt, "rev-parse", "HEAD")
+        self.assertNotEqual(head, self.head)
+        env, log = self.landed_cmd()
+        with env, mock.patch.object(land, "go_deps", return_value=set()):
+            rc, _, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(log.read_text().splitlines(), [f"{head} --commit {head} --task {self.TASK}"])
+
+    def test_no_issue_found_says_so(self) -> None:
+        env, log = self.landed_cmd()
+        with env, mock.patch.object(land, "go_deps", return_value=set()):
+            rc, out, err = self.run_land()
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(log.exists())
+        self.assertIn("issue landing: none recorded", out)
+
+    def test_a_failed_record_does_not_fail_the_landing(self) -> None:
+        env, _ = self.landed_cmd(rc=1)
+        with env, mock.patch.object(land, "go_deps", return_value=set()):
+            rc, out, err = self.run_land("--issue", "1" * 32)
+        self.assertEqual(rc, 0, err)
+        self.assertIn(f"issue landing: not recorded for {'1' * 32}: issue landed: said", out)
+        self.assertTrue((self.main / "built").exists())
+
+    def test_nothing_is_recorded_when_nothing_was_pushed(self) -> None:
+        env, log = self.landed_cmd()
+        with env, mock.patch.object(land, "go_deps", return_value=set()):
+            self.run_land("--issue", "1" * 32, "--dry-run")
+            self.assertFalse(log.exists(), "--dry-run recorded a landing")
+            self.run_land()
+            rc, out, err = self.run_land("--issue", "1" * 32)  # origin/main is HEAD already
+        self.assertEqual(rc, 0, err)
+        self.assertIn(f"issue landing: not recorded for {'1' * 32}: nothing was pushed now", out)
+        self.assertFalse(log.exists())
 
     def test_refuses_when_origin_moved_on(self) -> None:
         g(self.main, "checkout", "-q", "-b", "elsewhere")
@@ -374,6 +446,8 @@ class RemoteHostTest(LandCase):
             "land: wire skew check: true",
             "land: wasm check: make wasm-check",
             f"land: push: git push origin {self.head}:refs/heads/main",
+            "land: issue landing: none recorded; no harness/<task-id> branch ends in a pushed commit. "
+            f"If this was an issue's work: harness-cli issue landed --commit {self.head[:12]} ISSUE",
             f"land: fast-forward main checkout: git merge --ff-only -q {self.head}",
             "land: build: sh -c 'touch built'",
             f"land: landed {self.head[:12]} and built {self.main}/bin",

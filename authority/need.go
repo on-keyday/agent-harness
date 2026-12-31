@@ -56,6 +56,7 @@ const (
 	ClauseIssueSpawn                        // IssueDecide: spawn (a decision creates a task)
 	ClauseIssueResume                       // IssueDecide with task: resume (a decision resumes an ended task)
 	ClauseExecPlace                         // OpenExecRun: ExecPlaceCap(host)
+	ClauseIssueLanded                       // IssueLanded: issue_edit
 )
 
 // Later is a requirement the request alone cannot decide; the handler decides
@@ -499,6 +500,15 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 			AnyOf:  IssueReadCaps,
 			Report: IssueViewCap,
 		})
+	case protocol.TaskControlKind_IssueLanded:
+		// Reporting that an issue's work reached the trunk writes to the
+		// issue's record and does nothing else: issue_edit, "file issues and
+		// change them", is what an operator who grants it means to hand over.
+		// issue_decide is not: it chooses what runs. The route defers the
+		// clause: the task a decision started reports on that issue with no
+		// bit, since it speaks of its own work and starts, grants and closes
+		// nothing by it.
+		n.Clauses = append(n.Clauses, same(ClauseIssueLanded, IssueEditCap))
 	case protocol.TaskControlKind_IssueDecide:
 		// A decision creates a task, as `session new` does: spawn on top of
 		// issue_decide. Not deferred: unlike a schedule's, it is decided by the

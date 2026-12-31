@@ -293,6 +293,7 @@ var reachCases = map[protocol.TaskControlKind]reachCase{
 	protocol.TaskControlKind_IssueArchive:   {class: names, obj: issueObj, field: "Id"},
 	protocol.TaskControlKind_IssueUnarchive: {class: names, obj: archivedObj, field: "Id"},
 	protocol.TaskControlKind_IssueShow:      {class: names, obj: issueObj, field: "Id"},
+	protocol.TaskControlKind_IssueLanded:    {class: names, obj: issueObj, field: "Id"},
 
 	protocol.TaskControlKind_AgentSend:         {class: names, obj: topicObj, field: "Topic", asAgent: true},
 	protocol.TaskControlKind_AgentSubscribe:    {class: names, obj: topicObj, field: "Pattern", asAgent: true},

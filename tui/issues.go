@@ -614,6 +614,7 @@ func (a *App) onIssueShowMsg(msg IssueShowMsg) {
 // onIssues (Y) opens the issue list modal and asks for a fresh list.
 func (a *App) onIssues(msg tea.KeyMsg) (tea.Cmd, bool) {
 	a.issues.Open(a.width, a.height)
+	a.fitIssueList()
 	return a.requestIssueList(), true
 }
 

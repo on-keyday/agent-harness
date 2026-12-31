@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Land the current branch's HEAD on main, the whole procedure in one command.
 
-    python3 scripts/land.py [--dry-run] [--host HOST]
+    python3 scripts/land.py [--dry-run] [--host HOST] [--issue ID]...
 
 Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
 
@@ -18,7 +18,13 @@ Run it from the worktree (or checkout) whose HEAD is the work to land. In order:
    under cli/ must still build for GOOS=js. Step 5's `make build` builds only
    the WebUI's wasm binary, which does not import all of them (cli/agent), so
    a !js-only symbol used there passed landing and failed CI's wasm-check.
-3. `git push origin HEAD:main`.
+3. `git push origin HEAD:main`. Right after it, tell the harness which issues'
+   work this was (`harness-cli issue landed`), so `issue stats` can show how
+   long finished work waits: the --issue ids, or without one the tasks whose
+   branch harness/<task-id> ends in a commit made on it and just pushed
+   (compared by author time, author and subject, which a rebase keeps). Squashed or reworded work
+   matches nothing, so name it with --issue. What was recorded, or that nothing
+   was, is printed; a failure here never fails the landing.
 4. Fast-forward the MAIN checkout's `main` to HEAD (the checkout every runner
    slot and `harness-cli` on PATH run from).
 5. `make build` in that checkout: bin/ is what runners execute, and nothing
@@ -57,7 +63,8 @@ working tree.
 
 Each step that fails stops the run with nothing after it done, and says which
 step and why. LAND_IDENT_CMD / LAND_HOMEDIRS_CMD / LAND_SKEW_CMD / LAND_WASM_CMD / LAND_BUILD_CMD replace those
-steps, and LAND_WHOAMI_CMD / LAND_RUNNERS_CMD the server and runner queries (tests).
+steps, and LAND_WHOAMI_CMD / LAND_RUNNERS_CMD the server and runner queries, LAND_LANDED_CMD
+the `harness-cli issue landed` of step 3 (tests).
 """
 from __future__ import annotations
 
@@ -65,6 +72,7 @@ import argparse
 import json
 import os
 import hashlib
+import re
 import shlex
 import subprocess
 import sys
@@ -458,7 +466,50 @@ def wasm_check_on_host(root: Path, head: str, host: str) -> bool:
     return False
 
 
-def land(cwd: Path, *, dry_run: bool = False, host: str = "") -> int:
+def landed_tasks(root: Path, base: str, head: str) -> list[str]:
+    """The tasks whose branch harness/<task-id> ends in one of base..head's
+    commits, by what a rebase keeps: author time, author email, subject. The
+    branch's reflog must show that commit being made on it: a branch only cut
+    from, or moved onto, an unpushed commit has no work of its own there."""
+    fmt = "%at%x00%ae%x00%s"
+    pushed = set(git(root, "log", f"--format={fmt}", f"{base}..{head}").splitlines())
+    tasks = []
+    for ref in git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads/harness/").splitlines():
+        m = re.fullmatch(r"harness/([0-9a-f]{32})", ref)
+        if not m:
+            continue
+        tip = git(root, "log", "-1", f"--format={fmt}", f"refs/heads/{ref}")
+        if tip in pushed and any(
+                l.startswith("commit") and l.split("\0", 1)[1] == tip
+                for l in git(root, "reflog", "show", f"--format=%gs%x00{fmt}", f"refs/heads/{ref}").splitlines()):
+            tasks.append(m.group(1))
+    return tasks
+
+
+def record_landings(root: Path, main: Path, base: str, head: str, issues: list[str]) -> list[str]:
+    """Report the pushed work's issues to the harness; the lines to print.
+    Never raises: the push is done, and this is only a record of it."""
+    try:
+        targets = [[i] for i in issues] or [["--task", t] for t in landed_tasks(root, base, head)]
+    except (LandError, OSError, subprocess.SubprocessError) as e:
+        return [f"issue landing: not recorded ({e}); name the issue: harness-cli issue landed --commit {head[:12]} ISSUE"]
+    if not targets:
+        return ["issue landing: none recorded; no harness/<task-id> branch ends in a pushed commit. "
+                f"If this was an issue's work: harness-cli issue landed --commit {head[:12]} ISSUE"]
+    argv = shlex.split(os.environ.get("LAND_LANDED_CMD", "")) or [str(main / "bin" / "harness-cli"), "issue", "landed"]
+    lines = []
+    for t in targets:
+        try:
+            p = subprocess.run([*argv, "--commit", head, *t], cwd=main, capture_output=True, text=True, timeout=30)
+            said = (p.stdout if p.returncode == 0 else p.stderr or p.stdout).strip().splitlines()
+            last = said[-1] if said else f"exit {p.returncode}"
+            lines.append(last if p.returncode == 0 else f"issue landing: not recorded for {' '.join(t)}: {last}")
+        except (OSError, subprocess.SubprocessError) as e:
+            lines.append(f"issue landing: not recorded for {' '.join(t)}: {e}")
+    return lines
+
+
+def land(cwd: Path, *, dry_run: bool = False, host: str = "", issues: list[str] | None = None) -> int:
     root = Path(git(cwd, "rev-parse", "--show-toplevel"))
     head = git(root, "rev-parse", "HEAD")
     git(root, "fetch", "-q", "origin")
@@ -499,8 +550,13 @@ def land(cwd: Path, *, dry_run: bool = False, host: str = "") -> int:
             host = ""  # not asked again for the binaries: an unreachable one costs a timeout
             run_step("wasm check", wasm, root)
         run_step("push", ["git", "push", "origin", f"{head}:refs/heads/main"], root)
+        for line in record_landings(root, main, base, head, issues or []):
+            print(f"land: {line}")
     else:
         print("land: origin/main is already HEAD; nothing to push")
+        for i in issues or []:
+            print(f"land: issue landing: not recorded for {i}: nothing was pushed now. If its landing was not reported "
+                  f"when it was: harness-cli issue landed --commit {head[:12]} {i} (the server records the time of the report)")
     run_step("fast-forward main checkout", ["git", "merge", "--ff-only", "-q", head], main)
     run_step("build", build, main)
     module = next((l.split()[1] for l in (root / "go.mod").read_text().splitlines()
@@ -534,9 +590,12 @@ def cli(argv: list[str]) -> int:
     ap.add_argument("--dry-run", action="store_true", help="check and print the plan; change nothing")
     ap.add_argument("--host", default=os.environ.get("LAND_REMOTE_HOST", ""),
                     help="ssh destination to make the heavy checks on (default: $LAND_REMOTE_HOST; none: all here)")
+    ap.add_argument("--issue", action="append", default=[], metavar="ID",
+                    help="issue whose work this lands, recorded as landed after the push (repeatable; default: "
+                    "the issues of the harness/<task-id> branches that end in a pushed commit)")
     args = ap.parse_args(argv)
     try:
-        return land(Path.cwd(), dry_run=args.dry_run, host=args.host)
+        return land(Path.cwd(), dry_run=args.dry_run, host=args.host, issues=args.issue)
     except LandError as e:
         print(f"land: {e}", file=sys.stderr)
         return 1

@@ -39,3 +39,8 @@ test("series in fixed slots, zeros printed, one row per bucket, a caption per ba
   assert.equal(v.rows.length, 2);
   assert.equal(v.describe(5), "");
 });
+
+test("the kinds switched off are flags too, and an empty answer says it is the choice of kinds", () => {
+  assert.deepEqual(issueStatsTokens({ bucket: "1d", off: ["idea:"] }), ["--bucket", "1d", "--exclude-key-prefix", "idea:"]);
+  assert.match(issueStatsView({ issues: 0, total: 9, buckets: [] }, "", ["idea:"]).note, /選んだ種類の issue はありません/);
+});

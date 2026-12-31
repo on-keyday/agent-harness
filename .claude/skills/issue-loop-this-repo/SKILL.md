@@ -36,7 +36,11 @@ the three-UI rule below is walked item by item with `surface-parity-checklist`.
   and runs `make build`. Never cherry-pick onto the remote. `--host HOST` (or
   `LAND_REMOTE_HOST`, set outside the repository) makes the skew check, the wasm
   check and the binary comparison on another machine; one it did not make is made
-  here, and `make build` always runs here.
+  here, and `make build` always runs here. **Pass `--issue <issue-id>`** (once
+  per issue) for the issues the landing carries out: after the push it sends
+  `issue landed` for each, which is what `issue stats` measures the landing wait
+  from. Without it, only an issue whose task's `harness/<task-id>` branch ends on
+  a landed commit is found, which a squash or an amend misses.
 - A **child of a parent session** reports ready instead of landing.
 - Stage by explicit path only. Commit messages end with the co-author line the
   session was given. The repository is public: no local hostnames, addresses or

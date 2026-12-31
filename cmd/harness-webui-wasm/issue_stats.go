@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"strconv"
 	"syscall/js"
 	"time"
@@ -31,38 +32,90 @@ import (
 // bucketChoices, buckets, issues, total, filed, closed, open, repo, repos};
 // each bucket {start, end (unix ms), label (01-02 15:04; 01-02 for 1d), filed,
 // closed, open}; repos the repo words of every row in `issue ls --group repo`'s
-// order (- for none, last).
+// order (- for none, last); kinds the key prefixes of every row the same way.
+// figures is cli.IssueStatsFigures as --json prints it (cli/issue_stats_flow.go),
+// null for a value that is not known.
 
 // issueStatsRowJS is one row for JS: the times as decimal nanosecond strings
-// (a unix-ns value does not fit a JS number), "0" = not closed.
+// (a unix-ns value does not fit a JS number), "0" = not closed; events are
+// [kind, time] pairs; deliver "" = no decision.
 func issueStatsRowJS(r protocol.IssueStatsRow) map[string]any {
+	events := make([]any, 0, len(r.Events))
+	for _, e := range r.Events {
+		events = append(events, []any{verb.EnumWireName(e.Kind.String()), strconv.FormatUint(e.At, 10)})
+	}
+	deliver := ""
+	if d := r.Deliver(); d != nil {
+		deliver = verb.EnumWireName(d.String())
+	}
 	return map[string]any{
 		"id": hex.EncodeToString(r.Id.Id[:]), "state": verb.EnumWireName(r.IssueState.String()),
 		"filedNs": strconv.FormatUint(r.CreatedAt, 10), "closedNs": strconv.FormatUint(r.ClosedAt, 10), "repo": string(r.Repo),
+		"key": string(r.Key), "title": string(r.Title), "closeReason": verb.EnumWireName(r.CloseReason.String()),
+		"trimmed": r.HistoryTrimmed(), "deliver": deliver, "events": events,
 	}
 }
 
-// issueStatsRowsFromJS reads issueStatsRowJS objects back.
+// issueStatsEnum is the member of a wire enum that word names; the bridge wrote
+// the word from the same names (issueStatsRowJS), so ok is false only for an
+// absent or foreign one.
+func issueStatsEnum[E interface {
+	~uint8
+	String() string
+}](word string) (E, bool) {
+	for n := 0; word != "" && n < 256; n++ {
+		if e := E(n); verb.EnumWireName(e.String()) == word {
+			return e, true
+		}
+	}
+	return 0, false
+}
+
+// issueStatsRowsFromJS reads issueStatsRowJS objects back. A field that is
+// absent is the row's zero.
 func issueStatsRowsFromJS(v js.Value) []protocol.IssueStatsRow {
 	if v.Type() != js.TypeObject {
 		return nil
 	}
-	num := func(o js.Value, k string) uint64 {
-		if s := o.Get(k); s.Type() == js.TypeString {
-			n, _ := strconv.ParseUint(s.String(), 10, 64)
-			return n
+	text := func(v js.Value) string {
+		if v.Type() == js.TypeString {
+			return v.String()
 		}
-		return 0
+		return ""
+	}
+	num := func(v js.Value) uint64 {
+		n, _ := strconv.ParseUint(text(v), 10, 64)
+		return n
 	}
 	out := make([]protocol.IssueStatsRow, 0, v.Length())
 	for i := 0; i < v.Length(); i++ {
 		o := v.Index(i)
-		r := protocol.IssueStatsRow{CreatedAt: num(o, "filedNs"), ClosedAt: num(o, "closedNs")}
+		r := protocol.IssueStatsRow{CreatedAt: num(o.Get("filedNs")), ClosedAt: num(o.Get("closedNs"))}
+		if raw, err := hex.DecodeString(text(o.Get("id"))); err == nil && len(raw) == len(r.Id.Id) {
+			copy(r.Id.Id[:], raw)
+		}
 		if r.ClosedAt != 0 {
 			r.IssueState = protocol.IssueState_Closed
+		} else if st, ok := issueStatsEnum[protocol.IssueState](text(o.Get("state"))); ok {
+			r.IssueState = st
 		}
-		if repo := o.Get("repo"); repo.Type() == js.TypeString {
-			r.SetRepo([]byte(repo.String()))
+		r.CloseReason, _ = issueStatsEnum[protocol.IssueCloseReason](text(o.Get("closeReason")))
+		if d, ok := issueStatsEnum[protocol.IssueDeliver](text(o.Get("deliver"))); ok {
+			r.SetDecisionPresent(true)
+			r.SetDeliver(d)
+		}
+		r.SetHistoryTrimmed(o.Get("trimmed").Truthy())
+		r.SetRepo([]byte(text(o.Get("repo"))))
+		r.SetKey([]byte(text(o.Get("key"))))
+		r.SetTitle([]byte(text(o.Get("title"))))
+		if ev := o.Get("events"); ev.Type() == js.TypeObject {
+			var events []protocol.IssueStatsEvent
+			for n := 0; n < ev.Length(); n++ {
+				if k, ok := issueStatsEnum[protocol.IssueHistoryKind](text(ev.Index(n).Index(0))); ok {
+					events = append(events, protocol.IssueStatsEvent{Kind: k, At: num(ev.Index(n).Index(1))})
+				}
+			}
+			r.SetEvents(events)
 		}
 		out = append(out, r)
 	}
@@ -92,6 +145,15 @@ func issueStatsJS(rows []protocol.IssueStatsRow, a verb.IssueStatsAction, now ti
 	for _, w := range words {
 		repos = append(repos, w)
 	}
+	kindWords := cli.IssueStatsKindChoices(rows)
+	kinds := make([]any, 0, len(kindWords))
+	for _, w := range kindWords {
+		kinds = append(kinds, w)
+	}
+	figures, err := json.Marshal(st.Figures)
+	if err != nil {
+		return nil, err
+	}
 	choices := make([]any, 0, len(verb.IssueStatsBucketNames))
 	for _, n := range verb.IssueStatsBucketNames {
 		choices = append(choices, n)
@@ -100,6 +162,7 @@ func issueStatsJS(rows []protocol.IssueStatsRow, a verb.IssueStatsAction, now ti
 		"text": text.String(), "heading": cli.IssueStatsHeading(st), "bucket": st.Bucket.String(), "bucketChoices": choices,
 		"repo": st.Repo, "buckets": buckets, "issues": float64(st.Issues), "total": float64(st.Total),
 		"filed": float64(st.Filed), "closed": float64(st.Closed), "open": float64(st.Open), "repos": repos,
+		"kinds": kinds, "figures": js.Global().Get("JSON").Call("parse", string(figures)),
 	}, nil
 }
 

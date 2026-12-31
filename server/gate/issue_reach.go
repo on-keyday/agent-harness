@@ -67,6 +67,9 @@ func (p Principal) IssueReadReach(readBits ...protocol.Capability) func(filer st
 // several issues reads the one its row names. Holding an issue bit adds this
 // issue to what the bit's reach shows; it never removes
 // it, so an operator-filed issue, which no task scope reaches, stays readable.
+//
+// The same task may also report that this issue's work landed (issue_landed):
+// a word about its own work, which changes the record and nothing else.
 func (p Principal) OwnIssue() (string, bool) {
 	if _, ok := p.record(); !ok {
 		return "", false

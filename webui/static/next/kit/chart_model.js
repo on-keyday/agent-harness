@@ -34,23 +34,29 @@ export function tickIndexes(n, plotW, labelPx) {
   return out;
 }
 
+const BAR_MAX = 24;
+const UNIT_PX = 10; // a % or a kanji after a y tick is wider than a digit
 const CHAR_PX = 6.2; // the 10px label font's average glyph width
 
 // chartGeometry({ width, height, columns, line, labelChars }):
 //   columns: arrays of values, one per column series, each n long (drawn side
 //            by side in each band, a 2px gap between them when the band allows);
 //   line:    n values drawn as one 2px line through the band centres, or null;
-//   labelChars: the widest x label's length in characters.
+//   labelChars: the widest x label's length in characters;
+//   yTop:    the axis's top when it is fixed (100 for a percentage), 0 = from
+//            the values;
+//   unitChars: how many characters follow each y tick's number.
+// A column is at most BAR_MAX px wide; what is left of its band is space.
 // Returns { plot, yMax, yTicks: [{y, value}], bands: [{x, w, cx}],
 //           bars: [[{x, y, w, h, value}]] per series, points: [{x, y, value}],
 //           linePath, xTicks: [index] }.
-export function chartGeometry({ width, height, columns = [], line = null, labelChars = 5 }) {
+export function chartGeometry({ width, height, columns = [], line = null, labelChars = 5, yTop = 0, unitChars = 0 }) {
   const n = Math.max(0, ...columns.map((c) => c.length), line ? line.length : 0);
   const all = [...columns.flat(), ...(line || [])];
-  const top = Math.max(0, ...all);
+  const top = yTop || Math.max(0, ...all);
   const step = niceStep(top, 4);
   const yMax = Math.max(step, Math.ceil(top / step) * step);
-  const left = 8 + Math.ceil(String(yMax).length * CHAR_PX);
+  const left = 8 + Math.ceil(String(yMax).length * CHAR_PX + unitChars * UNIT_PX);
   const plot = { x: left, y: 8, w: Math.max(1, width - left - 6), h: Math.max(1, height - 8 - 20) };
   const yOf = (v) => plot.y + plot.h - (v / yMax) * plot.h;
   const yTicks = [];
@@ -60,12 +66,13 @@ export function chartGeometry({ width, height, columns = [], line = null, labelC
   const k = Math.max(1, columns.length);
   const gap = band >= 8 ? 2 : 0;
   const side = Math.max(band >= 4 ? 1 : 0, band * 0.15);
-  const barW = Math.max(1, (band - 2 * side - gap * (k - 1)) / k);
+  const barW = Math.min(BAR_MAX, Math.max(1, (band - 2 * side - gap * (k - 1)) / k));
+  const inset = (band - k * barW - gap * (k - 1)) / 2;
   const bands = [];
   for (let i = 0; i < n; i++) bands.push({ x: plot.x + i * band, w: band, cx: plot.x + (i + 0.5) * band });
   const bars = columns.map((vals, s) => vals.map((v, i) => {
     const h = Math.max(0, plot.y + plot.h - yOf(v));
-    return { x: plot.x + i * band + side + s * (barW + gap), y: plot.y + plot.h - h, w: barW, h, value: v };
+    return { x: plot.x + i * band + inset + s * (barW + gap), y: plot.y + plot.h - h, w: barW, h, value: v };
   }));
   const points = (line || []).map((v, i) => ({ x: bands[i].cx, y: yOf(v), value: v }));
   const linePath = points.map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`).join("");

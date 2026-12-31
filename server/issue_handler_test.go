@@ -179,6 +179,8 @@ func issueResp(t *testing.T, resp protocol.TaskControlResponse) protocol.IssueRe
 		r = resp.IssueShow()
 	case protocol.TaskControlKind_IssueStats:
 		r = resp.IssueStats()
+	case protocol.TaskControlKind_IssueLanded:
+		r = resp.IssueLanded()
 	}
 	if r == nil {
 		t.Fatalf("no issue response in %+v (kind %v)", resp, resp.Kind)
@@ -212,6 +214,8 @@ func (e *issueEnv) byID(t *testing.T, conn *fakeConn, kind protocol.TaskControlK
 			r.SetIssueUnarchive(req)
 		case protocol.TaskControlKind_IssueShow:
 			r.SetIssueShow(req)
+		case protocol.TaskControlKind_IssueLanded:
+			r.SetIssueLanded(protocol.IssueLandedRequest{Id: req.Id})
 		}
 	}, nil)
 }

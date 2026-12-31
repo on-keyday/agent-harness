@@ -9,14 +9,14 @@ import (
 
 // lastKind is the highest TaskControlKind the protocol defines. The test below
 // fails when a kind is added past it, so the bound cannot go stale silently.
-const lastKind = protocol.TaskControlKind_IssueDecide
+const lastKind = protocol.TaskControlKind_IssueLanded
 
 func reqOf(k protocol.TaskControlKind) *protocol.TaskControlRequest {
 	return &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: k}}
 }
 
 func TestEveryKindIsClassified(t *testing.T) {
-	if s := (lastKind + 1).String(); s != "TaskControlKind(139)" {
+	if s := (lastKind + 1).String(); s != "TaskControlKind(140)" {
 		t.Fatalf("kind %d is now %q: a kind was added past lastKind; classify it in RequestNeed and move lastKind", lastKind+1, s)
 	}
 	for k := protocol.TaskControlKind(0); k <= lastKind; k++ {
@@ -218,6 +218,10 @@ func TestIssueNeeds(t *testing.T) {
 		if got := RequestNeed(recReq); !reflect.DeepEqual(got.Clauses, wantRec) {
 			t.Errorf("decide record=%v: %+v, want %+v", on, got.Clauses, wantRec)
 		}
+	}
+	landed := []Clause{{ID: ClauseIssueLanded, AnyOf: protocol.Capability_IssueEdit, Report: protocol.Capability_IssueEdit}}
+	if got := RequestNeed(reqOf(protocol.TaskControlKind_IssueLanded)); got.Class != NeedBits || !reflect.DeepEqual(got.Clauses, landed) || len(got.Later) != 0 {
+		t.Errorf("landed: %+v, want exactly issue_edit", got)
 	}
 	read := []Clause{{ID: ClauseIssueRead, AnyOf: protocol.Capability_IssueView | protocol.Capability_IssueEdit | protocol.Capability_IssueDecide, Report: protocol.Capability_IssueView}}
 	for _, k := range []protocol.TaskControlKind{protocol.TaskControlKind_IssueList, protocol.TaskControlKind_IssueShow, protocol.TaskControlKind_IssueStats} {

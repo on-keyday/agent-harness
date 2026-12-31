@@ -541,7 +541,7 @@ func (s *Server) startIssues() {
 				// Started, then gone from the store: its outcome was never seen.
 				cur.State, cur.CloseReason = protocol.IssueState_Closed, protocol.IssueCloseReason_TaskCancelled
 				cur.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: now, TaskID: tid,
-					Message: "the task is no longer in the store (pruned); its outcome was not seen"})
+					Message: issueEndPruned})
 			case !ok || t.Run < want:
 				// Absent: the creation never happened. Present at an earlier run:
 				// the resume never happened (the task is the one it was before).
@@ -559,12 +559,12 @@ func (s *Server) startIssues() {
 				}
 				if reason == protocol.IssueCloseReason_TaskSucceeded && cur.Decision != nil && issueDeliveryChecked(cur.Decision.Deliver) {
 					check = append(check, issueTaskEnd{taskID: tid, at: now, reason: reason, status: t.Status, run: want,
-						message: "found ended at server start"})
+						message: issueEndFoundAtStart})
 					return nil
 				}
 				cur.State, cur.CloseReason = protocol.IssueState_Closed, reason
 				cur.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Ended, At: now, TaskID: tid,
-					Message: "found ended at server start"})
+					Message: issueEndFoundAtStart})
 			}
 			cur.edited(now)
 			return nil
@@ -576,6 +576,20 @@ func (s *Server) startIssues() {
 		}
 		s.issueChanged(i.ID)
 	}
+}
+
+// The `ended` entries startIssues writes for a run whose end the server did not
+// see. Their time is the server start's, so issueEndUnseen keeps it out of the
+// durations `issue stats` computes. Stored entries are recognised by these
+// words: changing one leaves the older entries counted as ends that were seen.
+const (
+	issueEndPruned       = "the task is no longer in the store (pruned); its outcome was not seen"
+	issueEndFoundAtStart = "found ended at server start"
+)
+
+func issueEndUnseen(e IssueHistoryEntry) bool {
+	return e.Kind == protocol.IssueHistoryKind_Ended &&
+		(e.Message == issueEndPruned || strings.HasPrefix(e.Message, issueEndFoundAtStart))
 }
 
 // issueTaskEnd is one end of an issue's task, as issueTaskEvent applies it.

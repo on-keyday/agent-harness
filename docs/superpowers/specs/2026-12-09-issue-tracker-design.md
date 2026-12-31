@@ -1619,3 +1619,109 @@ gates). `IssueDecideRequest` carries its authority as a `GrantBlock` and its run
 options as a `RunOptions`, the formats an open and a schedule use too, and
 `issue_decide` has a new kind number. The defaults of an option that is not
 named are unchanged. Design: `2026-12-30-shared-start-parameters-design.md`.
+
+## Amendment — 2026-12-31: `issue stats` says where the time goes; `issue landed`
+
+**Added to:** Amendment 10 (`issue stats` counted filed / closed / open only),
+D10 (the history kinds) and Amendment 12 (what a decision's task may do with no
+bit). **Replaces** Amendment 10's `IssueStatsBody` row (id, state, two times,
+repo).
+
+**The use that was missing:** issue `af608421`. The three series say that the
+list grows, not why: how long an issue waits for a decision, how long its runs
+take, whether old ones close at all, which kind it is, how often one is redone,
+and how long finished work waits to reach the trunk — which no record held.
+
+**Decided by the operator (2026-12-31, the decision on that issue):**
+
+- The wire and the counting for all eight metrics are made at once, the wire
+  decided one time. The CLI's `--json` and the WebUI's figures come first; the
+  TUI gets a few lines, to be extended once it is known which figures help.
+- A landing is recorded by a small verb `land.py` calls after its push, usable
+  from any repository. It is a self-report: the landing wait is a reference
+  value, always with how many of how many are known, and unknown is never 0.
+- The verb's permission follows from what it means. Existing records are not
+  rewritten.
+- Not built: waiting-line forecasts (M/M/c), Little's law.
+
+**Claude's details, each cheap to reverse:**
+
+- *The row carries the history's kinds and times, not computed durations.* Every
+  metric is a function of them, so a later one needs no wire change. `edited`
+  and `proposed` are left out (nothing measures them), texts always, the title
+  except on an issue that is not closed (the oldest-first list names it). Cost:
+  32,577 bytes for 264 issues on a dummy harness, about 123 each, against 43
+  before; one round trip still. A server and a client of different ages answer
+  `issue stats` with a decode error, not with wrong numbers; no shim.
+- *Counting* is `cli/issue_stats_flow.go` for every surface, called from
+  `ComputeIssueStats`.
+- *A censored wait is not dropped.* Close and decision waits use Kaplan-Meier
+  with the still-open (undecided) issues as censored. The decided-only quantiles
+  are shown beside it, labelled as reading shorter, because until half of the
+  issues are decided the honest median is "unknown". An issue closed with no
+  decision is censored at its close.
+- *Unknown* is null in JSON, and counted: a history that lost its oldest entries
+  (50 kept), a run with no end, a landing nobody reported. An `ended` entry the
+  server wrote at its start, for a run that ended unseen, has the start's time;
+  the row sends it with time 0, so the run is unknown and not days long. Stored
+  entries are recognised by their message, since nothing else marks them.
+- *Windows.* Pace and new-per-close cover `--since`; the rest covers every
+  issue counted, since a wait over a 3-day window would hold almost no closes.
+- *Filters* `--key-prefix` / `--exclude-key-prefix`, repeatable, `-` for no
+  kind. The WebUI's switches are the exclusion, so a new kind is counted until
+  switched off.
+- *Landing* is a history entry `landed`, at the server's time, one per run (the
+  first is kept; a repeat answers ok). It changes neither the state nor
+  `edited_at`: a decider's read is not outdated by it. An archived issue takes
+  one, as a landing may come after the 7 days. An issue with no run is refused
+  (`no_run`): there is nothing it could be the landing of. So is one reported for
+  a task whose run is not the newest: kept, it would be a wrong time on the
+  newest run and turn that run's own report away as a repeat. No time can be passed
+  in, so nothing is backfilled; the past stays unknown.
+- *Permission.* `issue_edit` with the filer in its scope, or none for the
+  caller's own issue. It writes a line to the issue's record and starts,
+  closes and grants nothing, which is what whoever gave `issue_edit` handed
+  over. `issue_decide` alone is not enough: it was given for choosing what runs.
+  The own-issue exception is Amendment 12's reason again: a worker decided with
+  `--deliver land` holds no bit and is the one that knows. What it can falsify
+  is its own issue's landing time.
+- *`land.py`* takes `--issue ID` (repeatable); without it, it reports for each
+  local `harness/<task-id>` branch whose tip is among the pushed commits by
+  author time, email and subject (a rebase keeps those), if the branch's reflog
+  shows that commit being made on it (a branch just cut from an unpushed commit
+  has landed nothing). Of 207 such branches 12
+  matched the trunk's last 400 commits, since an amend or a squash changes them,
+  so naming the issue is the way to rely on. A report that fails is printed and
+  the landing stands.
+- *Not done by the server watching the trunk:* it would need the repository's
+  landing rules (which branch, squash or not) and a runner online, per repo.
+- *Rollback.* A server from before this refuses to start on an `issues.json`
+  holding a `landed` entry (F1's rule). Rolling back needs the file from before
+  or the entries removed by hand.
+
+**Surface walk** (`surface-parity-checklist` 1–39 for `issue landed`, the two
+filters and the figures; S1–S6 do not fire):
+
+| Item | Verdict | Evidence / reason |
+|---|---|---|
+| 1, 2 | done | Rows in `cli/verb/table.go`; exactly one of the issue id and `--task` is the grammar's `ExactlyOne`. |
+| 3, 4 | done | The TUI's `S` is unchanged and shows more; no new key. |
+| 5 | n/a | No picker or form. |
+| 6, 34a | done / omitted | New page: a switch per kind, as the Issues screen's chips; the figures. Old page: omitted (frozen). |
+| 7, 8 | done / omitted | `issue stats`' flags reach the page's command line; `issueStatsCompute` answers the figures. `issue landed` is on the CLI and MCP only, with the reason in its row: a landing reported by hand, later, records the wrong time, and what pushes is a script or an agent. |
+| 9, 26 | n/a | Not authority. |
+| 10, 29, 30 | done | `issue landed` names the issue, and says when the run had one already. |
+| 11–14, 16–23, 18a | n/a | No task or runner field. |
+| 15 | done | `cli/verb/caps.go`: `issue_edit` names `issue landed`. |
+| 24, 25, 33 | done | Per flag in the help. `--commit` absent is an entry with none. `-` is refused nowhere: it names the issues of no kind. |
+| 27, 28a, 32 | done | One request build, one count. |
+| 28 | done | `landed` in `issues.json`; an older file has none, which reads unknown. |
+| 31 | done | Zeros are printed; a value that is not known is null / 「不明」. |
+| 34, 38 | n/a | No varying column set, no live screen. |
+| 35, 36, 37 | done | `docs/issues.md`, `docs/tui.md`; `supervising-workers` and `landing-to-main` with both mirrors; `issue-loop-this-repo`; this amendment. |
+| 39 | done | The eight metrics are in `--json` and on the page. The TUI has the medians and totals, not the split by kind, new-per-close or p85 (the operator's order). The CLI's text form has the buckets only; its help says that `--json` has the rest. |
+
+**Tests:** `cli/issue_stats_flow_test.go`, `server/issue_landed_test.go`,
+`authority/need_test.go`, `scripts/test_land.py`, `tui/issue_stats_test.go`,
+`webui/static/issue_stats_test.mjs`, `next/manage/issue_flow_model_test.mjs`,
+`next/kit/chart_model_test.mjs`.

@@ -4,6 +4,8 @@
 // in Go, the function the CLI prints from) turns the server's rows into
 // buckets. This file only lays the answer out.
 
+import { kindTokens } from "./issue_flow_model.js";
+
 // The --since presets the select offers ("" = the verb's default, 24
 // buckets). Each is parsed by the verb's grammar, not here.
 export const ISSUE_STATS_SINCE = [
@@ -16,12 +18,13 @@ export const ISSUE_STATS_SINCE = [
   { value: "30d", label: "30 日" },
 ];
 
-// issueStatsTokens: the selects as `issue stats` flags.
-export function issueStatsTokens({ bucket = "", since = "", repo = "" } = {}) {
+// issueStatsTokens: the selects, and the kinds switched off, as `issue stats` flags.
+export function issueStatsTokens({ bucket = "", since = "", repo = "", off = [] } = {}) {
   const t = [];
   if (bucket) t.push("--bucket", bucket);
   if (since) t.push("--since", since);
   if (repo) t.push("--repo", repo);
+  t.push(...kindTokens(off));
   return t;
 }
 
@@ -45,13 +48,15 @@ export function issueStatsTickLabel(labels, i, prev) {
 //   columns / line / labels the chart's series, in fixed colour slots;
 //   describe(i) one band in words (the chart's caption and tooltip);
 //   rows    the table view, one row per bucket.
-export function issueStatsView(stats, repo = "") {
+export function issueStatsView(stats, repo = "", off = []) {
   if (!stats) return { error: "", note: "", summary: "", columns: [], line: null, labels: [], rows: [], describe: () => "" };
   if (stats.error) return { error: stats.error, note: "", summary: "", columns: [], line: null, labels: [], rows: [], describe: () => "" };
   const b = stats.buckets || [];
   let note = "";
   if (!stats.issues) {
-    note = stats.total
+    note = stats.total && off.length
+      ? `選んだ種類の issue はありません(全 ${stats.total} 件)`
+      : stats.total
       ? `repo ${repo} の issue はありません(全 ${stats.total} 件)`
       : "issue はまだありません。起票されると、ここに起票・解決・残数の推移が出ます。";
   }

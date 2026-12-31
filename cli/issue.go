@@ -289,6 +289,7 @@ var issueStatusGloss = map[protocol.IssueStatus]string{
 	protocol.IssueStatus_NoSuchTask:         "no such task, or it is outside your resume scope",
 	protocol.IssueStatus_AgentNotPermitted:  "the agent, one of its args or the prompt is outside your agents: condition (`whoami` shows it)",
 	protocol.IssueStatus_ProfileUnavailable: "no runner serving the repo advertises that agent profile (`ls` lists each runner's agents)",
+	protocol.IssueStatus_NoRun:              "no decision has started a task for this issue, or its newest run is another task's",
 	protocol.IssueStatus_RunnerDraining:     "the runner named is draining: name another, or none, and the run waits (runner drain --off takes tasks again)",
 }
 
@@ -335,6 +336,8 @@ func issueResponseOf(resp *protocol.TaskControlResponse) *protocol.IssueResponse
 		return resp.IssueList()
 	case protocol.TaskControlKind_IssueShow:
 		return resp.IssueShow()
+	case protocol.TaskControlKind_IssueLanded:
+		return resp.IssueLanded()
 	}
 	return nil
 }
@@ -716,6 +719,38 @@ func (c *Client) IssueUnarchive(ctx context.Context, id string) error {
 	return err
 }
 
+// IssueLanded reports that the work of an issue's newest run is on the trunk:
+// the issue a names, or the one its task's row names. It returns that issue's
+// id and the server's note, "" when this report is the one kept.
+func (c *Client) IssueLanded(ctx context.Context, a verb.IssueLandedAction) (id, note string, err error) {
+	body := protocol.IssueLandedRequest{}
+	if a.Task != "" {
+		task, err := parseTaskIDHex(a.Task)
+		if err != nil {
+			return "", "", err
+		}
+		body.SetTaskPresent(true)
+		body.SetTaskId(task)
+	} else {
+		iid, err := parseIssueID(a.ID)
+		if err != nil {
+			return "", "", err
+		}
+		body.Id = iid
+	}
+	body.SetCommit([]byte(a.Commit))
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_IssueLanded}}
+	req.SetIssueLanded(body)
+	r, err := c.issueRoundTrip(ctx, "landed", req)
+	if err != nil {
+		return "", "", err
+	}
+	if err := issueStatusError("landed", r.Status, r.Message); err != nil {
+		return "", "", err
+	}
+	return issueHex(r.Id), string(r.Message), nil
+}
+
 // IssueList returns every live issue the caller can reach.
 func (c *Client) IssueList(ctx context.Context) ([]protocol.IssueRow, error) {
 	return c.issueList(ctx, false)
@@ -894,6 +929,22 @@ func IssueIDWith(ctx context.Context, c *Client, a verb.IssueIDAction, out io.Wr
 	return nil
 }
 
+// IssueLandedWith runs issue landed.
+func IssueLandedWith(ctx context.Context, c *Client, a verb.IssueLandedAction, out io.Writer) error {
+	id, note, err := c.IssueLanded(ctx, a)
+	if err != nil {
+		return err
+	}
+	if note == "" {
+		note = "landing recorded"
+		if a.Commit != "" {
+			note += " (commit " + a.Commit + ")"
+		}
+	}
+	_, err = fmt.Fprintf(out, "issue landed %s: %s\n", id, note)
+	return err
+}
+
 // IssueLsWith runs issue ls: the rows a admits (every row when it names no
 // filter), as text or --json, grouped as a.Group says.
 func IssueLsWith(ctx context.Context, c *Client, a verb.IssueLsAction, out io.Writer) error {
@@ -962,6 +1013,10 @@ func IssueDecideOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.I
 
 func IssueIDOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueIDAction, out io.Writer) error {
 	return recordDial(ctx, peerCID, func(c *Client) error { return IssueIDWith(ctx, c, a, out) })
+}
+
+func IssueLandedOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueLandedAction, out io.Writer) error {
+	return recordDial(ctx, peerCID, func(c *Client) error { return IssueLandedWith(ctx, c, a, out) })
 }
 
 func IssueLsOut(ctx context.Context, peerCID objproto.ConnectionID, a verb.IssueLsAction, out io.Writer) error {

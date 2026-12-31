@@ -105,6 +105,8 @@ func (h *TaskHandler) handleIssue(c *call) {
 			resp.SetIssueShow(r)
 		case protocol.TaskControlKind_IssueStats:
 			resp.SetIssueStats(r)
+		case protocol.TaskControlKind_IssueLanded:
+			resp.SetIssueLanded(r)
 		}
 		conn.SendMessage(resp.MustAppend([]byte{byte(appwire.AppKind_TaskControl)})) //nolint:errcheck
 	}
@@ -249,6 +251,35 @@ func (h *TaskHandler) handleIssue(c *call) {
 		respondWithBody(conn, "issue detail", detail, func(streamID uint64) {
 			send(protocol.IssueResponse{Status: protocol.IssueStatus_Ok, StreamId: streamID, Id: id, IssueState: detail.Row.IssueState})
 		})
+	case protocol.TaskControlKind_IssueLanded:
+		r := req.IssueLanded()
+		if r == nil {
+			empty()
+			return
+		}
+		id, commit, task := h.issueLandedTarget(r), string(r.Commit), ""
+		if r.TaskId() != nil {
+			task = hexTaskIDProto(*r.TaskId())
+		}
+		// The clause the route defers: the task whose run is the issue's newest
+		// reports on it with no bit; anything else needs issue_edit, then its reach.
+		var reach func(Issue) bool
+		if h.ownNewestIssue(who, id) {
+			task = actorHex(who.Principal)
+			reach = func(Issue) bool { return true }
+		} else {
+			switch _, v := gate.RequireClause[gate.IssueLandedClause](c, ""); v.Kind {
+			case gate.Allowed:
+			case gate.Denied:
+				deny(v.Report)
+				return
+			default:
+				send(issueRefusal(protocol.IssueStatus_NoSuchIssue, ""))
+				return
+			}
+			reach = h.issueActReacher(who, authority.IssueEditCap)
+		}
+		send(h.issueLanded(who, reach, id, task, commit))
 	case protocol.TaskControlKind_IssueStats:
 		body := h.issueStatsBody(who)
 		respondWithBody(conn, "issue stats", &body, func(streamID uint64) {

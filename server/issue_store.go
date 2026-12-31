@@ -439,6 +439,32 @@ func (st *IssueStore) Update(id string, f func(*Issue) error) error {
 	return nil
 }
 
+// UpdateAny is Update for an issue in the live list or the archive: a landing is
+// often reported after the week that archives a closed issue. An archived issue
+// stays archived, so f must not reopen it.
+func (st *IssueStore) UpdateAny(id string, f func(*Issue) error) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	set, save := st.m, st.saveLocked
+	prev, ok := set[id]
+	if !ok {
+		set, save = st.arch, st.saveArchiveLocked
+		if prev, ok = set[id]; !ok {
+			return ErrIssueNotFound
+		}
+	}
+	cur := prev.clone()
+	if err := f(&cur); err != nil {
+		return err
+	}
+	set[id] = cur
+	if err := save(); err != nil {
+		set[id] = prev
+		return err
+	}
+	return nil
+}
+
 // UpdateRunningFor runs f on the issue that is running run `run` of task
 // taskID (state running, taskID its newest task, started at that run), then
 // saves when f reports a change; a failed save restores the issue. It returns
@@ -954,6 +980,7 @@ var issueHistoryKindNames = map[protocol.IssueHistoryKind]string{
 	protocol.IssueHistoryKind_Ended:        "ended",
 	protocol.IssueHistoryKind_Closed:       "closed",
 	protocol.IssueHistoryKind_Reopened:     "reopened",
+	protocol.IssueHistoryKind_Landed:       "landed",
 }
 
 // byName inverts one of the name tables; ok is false for a name the table lacks.

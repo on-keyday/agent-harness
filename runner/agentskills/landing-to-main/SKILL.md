@@ -125,6 +125,21 @@ FF local trunk up to origin if it's a true FF (`git -C "$MAIN_WT" merge --ff-onl
 origin/$TRUNK`), then land via Procedure A's `--onto` variant (drops the dup
 replays) + the repo's mode.
 
+## After the push: report the landing of an issue's work
+
+When what landed carries out a harness issue, say so once the push succeeded (in
+Mode B, once the PR merged):
+
+```bash
+harness-cli issue landed --commit "$(git rev-parse HEAD)" <issue-id>   # one per issue; --task <task-id> when you know only the task
+```
+
+The server records its own time, so send it then and not later; the issue's
+state does not change, and a repeat is harmless. The task a decision started or
+resumed needs no capability for its own issue while the newest run is its;
+anyone else needs `issue_edit` reaching it. A refusal does not undo the landing: mention it and go on. Where the
+repo has a landing script, look whether it sends this already.
+
 ## Harness caveats (any repo)
 
 - **Worktree path routing**: inside a harness worktree, bare `/…/<repo>/<rel>`

@@ -115,8 +115,12 @@ tasks table's `ls` row name the issue a task was started for. `S` in the
 modal draws `issue stats` under the list: filed, closed and open per bucket as
 three sparklines, each with its window total and its largest bucket (the
 height of a full block); `S` again steps the bucket 3h → 1h → 1d → off, and the
-summary re-counts whenever the list re-reads. `issue stats` on the command line
-prints the table with any `--bucket` / `--since` / `--repo`.
+summary re-counts whenever the list re-reads. Under them, where the window leaves
+the list ten rows, five lines give the pace, the wait for a decision, the share
+closed by age, the ages of the open issues and the landing wait
+([Issues](issues.md#waits-ages-and-pace)); a smaller window says how many lines
+are left out. `issue stats` on the command line
+prints the table with any `--bucket` / `--since` / `--repo` / `--key-prefix`.
 
 **Caps requests** (`J`, or the command line's `caps requests` / `caps approve`
 / `caps reject`) open a modal list of the pending bits tasks asked for or were

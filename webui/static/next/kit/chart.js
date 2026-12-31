@@ -6,9 +6,12 @@
 // which a touch screen reaches by tapping a band — and every value is also in
 // the caller's table view.
 //
+// One series has no legend: the heading over the chart names it.
+//
 // Props: columns [{name, values, slot}], line {name, values, slot} | null,
 // labels [string] (one per band), tickLabel(i, prevI) → string (default
-// labels[i]), describe(i) → string, height (px), ariaLabel. slot is the
+// labels[i]), describe(i) → string, height (px), ariaLabel, yTop (a fixed axis
+// top, e.g. 100), unit (written after each y tick). slot is the
 // categorical colour slot 1–3 (tokens.css --chart-N), fixed per series.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "./html.js";
@@ -29,24 +32,24 @@ function useWidth(ref) {
   return w;
 }
 
-export function ColumnLineChart({ columns = [], line = null, labels = [], tickLabel, describe, height = 200, ariaLabel = "" }) {
+export function ColumnLineChart({ columns = [], line = null, labels = [], tickLabel, describe, height = 200, ariaLabel = "", yTop = 0, unit = "" }) {
   const box = useRef(null);
   const width = useWidth(box);
   const [hover, setHover] = useState(-1);
   const n = labels.length;
   const shown = hover >= 0 && hover < n ? hover : n - 1;
-  const g = width ? chartGeometry({ width, height, columns: columns.map((c) => c.values), line: line ? line.values : null,
+  const g = width ? chartGeometry({ width, height, columns: columns.map((c) => c.values), line: line ? line.values : null, yTop, unitChars: unit.length,
     labelChars: Math.max(1, ...labels.map((l, i) => (tickLabel ? tickLabel(i, i - 1) : l).length)) }) : null;
   const label = (i, prev) => (tickLabel ? tickLabel(i, prev) : labels[i]);
   const legend = [...columns, ...(line ? [line] : [])];
   return html`<div class="kit-chart" ref=${box}>
-    <div class="kit-chart-legend">${legend.map((s) => html`<span key=${s.name} class="kit-chart-key">
-      <span class=${`kit-chart-swatch kit-chart-s${s.slot}${s === line ? " kit-chart-swatch-line" : ""}`}></span>${s.name}</span>`)}</div>
+    ${legend.length > 1 ? html`<div class="kit-chart-legend">${legend.map((s) => html`<span key=${s.name} class="kit-chart-key">
+      <span class=${`kit-chart-swatch kit-chart-s${s.slot}${s === line ? " kit-chart-swatch-line" : ""}`}></span>${s.name}</span>`)}</div>` : null}
     ${g ? html`<svg class="kit-chart-svg" width=${width} height=${height} role="img" aria-label=${ariaLabel}
         onPointerLeave=${() => setHover(-1)}>
       ${g.yTicks.map((t) => html`<g key=${`y${t.value}`}>
         <line class="kit-chart-grid" x1=${g.plot.x} x2=${g.plot.x + g.plot.w} y1=${t.y} y2=${t.y} />
-        <text class="kit-chart-tick" x=${g.plot.x - 4} y=${t.y + 3} text-anchor="end">${t.value}</text></g>`)}
+        <text class="kit-chart-tick" x=${g.plot.x - 4} y=${t.y + 3} text-anchor="end">${t.value}${unit}</text></g>`)}
       ${shown >= 0 && g.bands[shown] ? html`<rect class="kit-chart-hover" x=${g.bands[shown].x} y=${g.plot.y}
         width=${g.bands[shown].w} height=${g.plot.h} />` : null}
       ${g.bars.map((bs, s) => bs.map((b, i) => b.h > 0 ? html`<path key=${`b${s}-${i}`}

@@ -93,8 +93,10 @@ func (m *IssueStatsModel) SetAnswer(msg IssueStatsMsg) {
 	}
 }
 
-// View is the panel, width cells wide (the modal's box), or "" while off.
-func (m *IssueStatsModel) View(width int) string {
+// View is the panel, width cells wide (the modal's box) and at most rows high
+// when it can be, or "" while off. The sparklines are always drawn; of the
+// figure lines under them as many as fit, and the heading says how many do not.
+func (m *IssueStatsModel) View(width, rows int) string {
 	if !m.IsOpen() {
 		return ""
 	}
@@ -107,6 +109,15 @@ func (m *IssueStatsModel) View(width int) string {
 		lines = []string{MutedStyle.Render("loading…")}
 	default:
 		lines = issueStatsLines(m.stats)
+		if m.stats.Issues > 0 {
+			more := issueStatsFigureLines(m.stats.Figures)
+			// The border takes two rows and the heading one.
+			fit := min(len(more), max(0, rows-3-len(lines)))
+			lines = append(lines, more[:fit]...)
+			if left := len(more) - fit; left > 0 {
+				head += MutedStyle.Render(fmt.Sprintf(" · %d more in a taller window", left))
+			}
+		}
 	}
 	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
 	if width > 2 {
@@ -140,6 +151,41 @@ func issueStatsLines(st cli.IssueStats) []string {
 	return lines
 }
 
+// issueStatsFigureLines are the main figures, each line narrow enough for the
+// panel of an 80-column window, where a wrapped one would push the modal off
+// the screen (the rest is in
+// `issue stats --json` and the WebUI's 統計 view). A value the record does not
+// give reads "unknown".
+func issueStatsFigureLines(f cli.IssueStatsFigures) []string {
+	pace := fmt.Sprintf("pace   filed %.1f/day · closed %.1f/day · %s", f.Pace.FiledPerDay, f.Pace.ClosedPerDay, f.Pace.Trend)
+	if d := f.Pace.DaysToEmpty; d != nil {
+		pace += fmt.Sprintf(", empty in %.0fd", *d)
+	}
+	closedBy := func(d int) string {
+		if c, ok := f.Closing.At(d); ok {
+			return fmt.Sprintf("%dd %.0f%%", d, c.Closed*100)
+		}
+		return fmt.Sprintf("%dd unknown", d)
+	}
+	oldest := ""
+	if len(f.Open.Oldest) > 0 {
+		oldest = " · oldest " + cli.IssueStatsDuration(&f.Open.Oldest[0].Age)
+	}
+	reopened := fmt.Sprintf("%d of %d reopened", f.Reopened.Count, f.Reopened.Of)
+	if f.Reopened.Of == 0 && f.Reopened.Unknown > 0 {
+		reopened = "reopened unknown"
+	}
+	return []string{
+		pace,
+		fmt.Sprintf("time   to a decision p50 %s (n %d) · in runs p50 %s (n %d)",
+			cli.IssueStatsDuration(f.Decision.P50), f.Decision.N, cli.IssueStatsDuration(f.Run.P50), f.Run.N),
+		fmt.Sprintf("closed within %s · %s · %s (n %d)", closedBy(1), closedBy(7), closedBy(21), f.Closing.N),
+		fmt.Sprintf("open   median age %s%s · %s", cli.IssueStatsDuration(f.Open.P50), oldest, reopened),
+		fmt.Sprintf("landed p50 %s after run (n %d) · %d in it · %d of %d known",
+			cli.IssueStatsDuration(f.Landing.P50), f.Landing.N, f.Landing.DuringRun, f.Landing.Known, f.Landing.Of),
+	}
+}
+
 // --- the App's half ---
 
 // requestIssueStats asks for the panel's numbers; nil while it is off.
@@ -151,9 +197,26 @@ func (a *App) requestIssueStats() tea.Cmd {
 	return DoIssueStats(a.client, a.issueStats.seq, a.issueStats.Bucket())
 }
 
+// issueListMinRows is the least of the list the figure lines may leave.
+const issueListMinRows = 10
+
+// fitIssueList gives the panel's figure lines rows of the list, which otherwise
+// takes all the screen has, while the panel is on and the list keeps
+// issueListMinRows. In a smaller window the list keeps its size and the panel
+// says that there is more.
+func (a *App) fitIssueList() {
+	h := modalTableHeight(a.height)
+	if n := len(issueStatsFigureLines(cli.IssueStatsFigures{})); a.issueStats.IsOpen() && h-n >= issueListMinRows {
+		h -= n
+	}
+	a.issues.SetSize(modalTableWidth(a.width), h)
+}
+
 // onIssueStatsKey is S in the issues modal: the next bucket, or off.
 func (a *App) onIssueStatsKey() tea.Cmd {
-	if !a.issueStats.Next() {
+	open := a.issueStats.Next()
+	a.fitIssueList()
+	if !open {
 		return nil
 	}
 	if a.client == nil {

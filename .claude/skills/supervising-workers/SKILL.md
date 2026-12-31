@@ -1027,7 +1027,8 @@ harness-cli issue edit --proposal 1 --text "..." <issue-id>  # rewrite proposal 
 harness-cli issue close <issue-id>       # drop it, nothing starts; reopen undoes
 harness-cli issue archive <issue-id>     # a closed issue → the archive (read-only; unarchive undoes)
 harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
-                                         # filed / closed / open per time bucket
+                                         # filed / closed / open per time bucket; --json adds waits, ages, pace, by kind
+harness-cli issue landed --commit <sha> <issue-id>    # its work was just pushed to the trunk (or --task <task-id>)
 ```
 
 - **Needs `issue_edit`** (`whoami` first); `ls` / `show` / `stats` alone need
@@ -1039,7 +1040,12 @@ harness-cli issue stats [--bucket 1h|3h|1d] [--since 7d] [--repo R] [--json]
   the decide with `caps refused: …`), and the decision
   records you as its decider. It needs no issue bit to read its own issue:
   a task a decision started or resumed may `issue show` that issue (only that
-  one), and its prompt says so.
+  one), and its prompt says so. It may also report that issue's landing, while
+  the issue's newest run is its own.
+- **`issue landed` is for whoever pushed**, right after the push: the server
+  records its own time, so a late report measures the wrong wait. It changes no
+  state. A repeat keeps the first; `no_run` means no decision ever started a
+  task for that issue, or the `--task` named is not its newest run's.
 - **`issue decide --deliver commit|land|none`** (default `commit`) tells the
   started task what to leave behind, in its prompt. For `commit` and `land`, a
   task that ends succeeded with uncommitted changes in its worktree closes the

@@ -51,3 +51,18 @@ test("nothing to draw: no bands, an axis of 0..1, no path", () => {
   const g = chartGeometry({ width: 300, height: 200, columns: [[], []], line: [] });
   assert.deepEqual([g.bands.length, g.yMax, g.linePath, g.xTicks.length], [0, 1, "", 0]);
 });
+
+test("a fixed axis top: a percentage is drawn against 100 whatever its largest value", () => {
+  const g = chartGeometry({ width: 300, height: 200, line: [0, 40], yTop: 100 });
+  assert.equal(g.yMax, 100);
+  const pct = chartGeometry({ width: 300, height: 200, line: [0, 40], yTop: 100, unitChars: 1 });
+  assert.ok(pct.plot.x >= g.plot.x + 8, "room for the unit after the widest tick");
+  assert.ok(Math.abs(g.points[1].y - (g.plot.y + g.plot.h * 0.6)) < 1e-9);
+});
+
+test("a wide band's column stays 24px and stands in its middle", () => {
+  const g = chartGeometry({ width: 1200, height: 200, columns: [[3, 1]] });
+  const b = g.bars[0][1];
+  assert.equal(b.w, 24);
+  assert.ok(Math.abs(b.x + b.w / 2 - g.bands[1].cx) < 1e-9);
+});

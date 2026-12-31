@@ -250,6 +250,11 @@ func (h *TaskHandler) routes() map[protocol.TaskControlKind]gate.Route[ConnHandl
 			Deferred: []authority.ClauseID{authority.ClauseIssueRead},
 			Handle:   h.serveIssue},
 		protocol.TaskControlKind_IssueStats: {Target: gate.Listing(), Handle: h.serveIssue},
+		// Landed defers its bit as Show does: the task whose work landed
+		// reports on its own issue with none.
+		protocol.TaskControlKind_IssueLanded: {Target: gate.Lookup(),
+			Deferred: []authority.ClauseID{authority.ClauseIssueLanded},
+			Handle:   h.serveIssue},
 		// Workspace copies: no task is their target; the bit is the whole gate
 		// (workspace-server-copy spec W3).
 		protocol.TaskControlKind_WorkspacePush:   {Target: gate.Infra(), Handle: h.handleWorkspace},

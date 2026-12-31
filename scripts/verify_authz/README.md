@@ -80,7 +80,10 @@ partial/failed run do not mean that the whole suite passed.
   global the reopen is allowed and the decide is still refused, and only a
   global `issue_decide` reaches the operator's issue. Each refusal sits beside
   the same call under the wider scope. This is what the
-  `scheduled-issue-rounds` skill's setup step relies on.
+  `scheduled-issue-rounds` skill's setup step relies on. `archive` and `landed`
+  are `issue_edit`'s, in its scope; `issue_decide` alone, reaching the same
+  issue, reports no landing. (The task a decision started, which needs no bit for
+  its own issue, is in the server's unit tests.)
 - A task bound to a schedule (`bound-caps`, current revision only like
   `issue`): the actor's `caps set` on its own child naming no choice is
   refused naming the schedule, `--task-only` writes the task alone, and

@@ -2529,6 +2529,17 @@ finally:
         check("issue-scope/unarchive-operator-issue-refused", ["issue", "unarchive", operator_closed], contains=gone)
         narrow("global")
         check("issue-scope/unarchive-operator-issue-allowed", ["issue", "unarchive", operator_closed], True, unchanged=False)
+
+        # A landing is issue_edit's too, over the issue's filer. issue_decide
+        # reaching the same issue does not report one.
+        narrow("ids:" + watcher)
+        check("issue-scope/landed-operator-issue-refused", ["issue", "landed", operator_issue], contains=gone)
+        check("issue-scope/landed-watcher-issue-allowed", ["issue", "landed", watcher_issue], True, unchanged=False)
+        narrow("global")
+        check("issue-scope/landed-operator-issue-allowed", ["issue", "landed", operator_issue], True, unchanged=False)
+        grant("issue_decide", "global")
+        check("issue-scope/landed-needs-issue-edit", ["issue", "landed", operator_issue],
+              contains="requires capability issue_edit")
         grant("issue_view", "global")
         check("issue-scope/archive-needs-issue-edit", ["issue", "archive", operator_closed],
               contains="requires capability issue_edit")

@@ -1599,6 +1599,10 @@ enum TaskControlKind:
     credential_issue        # appended
     credential_rekey        # appended
     issue_decide            # appended
+    # A run's work reached the repository's trunk (issue tracker, amendment of
+    # 2026-12-31): sent after the push by whatever pushed. issue_edit with the
+    # issue in reach, or the task the issue's decision started, on that issue.
+    issue_landed            # appended
 
 # CallerKind is on whose behalf something was asked for. It is recorded (task
 # origin, issue and schedule history), so its numbers are on disk as well as on
@@ -4404,6 +4408,7 @@ format TaskControlRequest:
         TaskControlKind.caps_request_list        => caps_request_list        :CapsRequestListRequest
         TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestDecideRequest
         TaskControlKind.issue_stats              => issue_stats              :IssueStatsRequest
+        TaskControlKind.issue_landed             => issue_landed             :IssueLandedRequest
         TaskControlKind.workspace_push           => workspace_push           :WorkspacePushRequest
         TaskControlKind.workspace_pull           => workspace_pull           :WorkspaceNameRequest
         TaskControlKind.workspace_list           => workspace_list           :WorkspaceListRequest
@@ -4650,6 +4655,7 @@ format TaskControlResponse:
         TaskControlKind.caps_request_list        => caps_request_list        :CapsRequestResponse
         TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestResponse
         TaskControlKind.issue_stats              => issue_stats              :IssueResponse
+        TaskControlKind.issue_landed             => issue_landed             :IssueResponse
         TaskControlKind.workspace_push           => workspace_push           :WorkspaceResponse
         TaskControlKind.workspace_pull           => workspace_pull           :WorkspaceResponse
         TaskControlKind.workspace_list           => workspace_list           :WorkspaceResponse
@@ -9060,6 +9066,7 @@ enum IssueHistoryKind:
     ended
     closed
     reopened
+    landed                  # appended: the newest run's work was reported on the trunk (issue_landed); at most one a run
 
 enum IssueStatus:
     :u8
@@ -9085,6 +9092,7 @@ enum IssueStatus:
     profile_unavailable     # decide whose agent no candidate runner for the repo and selector offers (as OpenInteractiveStatus.profile_unavailable)
     agent_not_permitted     # as OpenInteractiveStatus.agent_not_permitted
     runner_draining         # as OpenInteractiveStatus.runner_draining: a decide whose selector names runners
+    no_run                  # appended: landed on an issue no decision has started a task for, or for a task that is not its newest run's
 
 # One short text: a proposal on a new issue's body.
 format IssueText:
@@ -9329,11 +9337,35 @@ format IssueDetail:
     archived :u1
     reserved2 :u7
 
+# The newest run's work is on the trunk. The issue is named by its id, or with
+# task_present by the task whose work it is: the issue that task's row names, and
+# id is then all zero. A task whose run is not the issue's newest is no_run.
+# commit is what was pushed, as hex, for the history entry; empty = not said.
+# The time is the server's own at receipt. It is the sender's word: nothing
+# looks at a repository. A run already reported keeps its first record, and the
+# answer is ok with a message saying so.
+format IssueLandedRequest:
+    task_present :u1
+    reserved :u7
+    id :IssueID
+    if task_present == 1:
+        task_id :TaskID
+    commit_len :u8
+    commit :[commit_len]u8
+
 # `issue stats` (Amendment 10): the request names nothing; the server answers
 # IssueResponse with stream_id set, and the stream carries an IssueStatsBody.
 # Bucketing, --since and --repo are the client's, as ls's --state is.
 format IssueStatsRequest:
     reserved :u8
+
+# One entry of an issue's history as the statistics read it: what happened and
+# when, nothing else. at is unix nanos; 0 = the time is not known: an `ended`
+# entry the server wrote at its start for a run that ended unseen carries the
+# time of that start, not of the end.
+format IssueStatsEvent:
+    kind :IssueHistoryKind
+    at :u64
 
 # One issue the caller sees (the reach `issue ls` applies). created_at is when
 # it was filed. closed_at is set only for an issue that is closed now: the time
@@ -9342,6 +9374,16 @@ format IssueStatsRequest:
 # provisional task_cancelled reason does not count), so a reopened and closed
 # again issue counts at its latest close, and one reopened and still open has
 # none. 0 = not closed. Times are unix nanos.
+#
+# events is the issue's kept history, oldest first, without its `edited` and
+# `proposed` entries. It is sent as it is and not summed up here: every figure
+# made from it (cli/issue_stats_flow.go) is then the client's to define, and a
+# new one needs no change to this format.
+# history_trimmed = 1: the store has dropped the oldest entries (it keeps 50),
+# so what events does not show may still have happened: unknown, not zero.
+# deliver is the current decision's; an open issue has no decision.
+# title is set only while the issue is not closed, for the list of the oldest
+# ones: a closed issue's would only add to an answer that holds the archive too.
 format IssueStatsRow:
     id :IssueID
     issue_state :IssueState
@@ -9349,6 +9391,18 @@ format IssueStatsRow:
     closed_at :u64
     repo_len :u16
     repo :[repo_len]u8
+    close_reason :IssueCloseReason
+    history_trimmed :u1
+    decision_present :u1
+    reserved :u6
+    if decision_present == 1:
+        deliver :IssueDeliver
+    key_len :u16
+    key :[key_len]u8
+    title_len :u16
+    title :[title_len]u8
+    events_len :u8
+    events :[events_len]IssueStatsEvent
 
 format IssueStatsBody:
     rows_len :u16

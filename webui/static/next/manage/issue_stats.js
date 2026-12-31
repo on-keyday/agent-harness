@@ -5,7 +5,8 @@
 // `issue stats` prints), so a select costs no round trip. Filed and closed per
 // bucket are columns, the open count at each bucket's end a line, on ONE axis
 // (all three count issues). "closed" is each currently closed issue's latest
-// close; the note under the chart says so.
+// close; the note under the chart says so. The other figures (pace, share
+// closed by age, waits, ages, kinds) are issue_flow.js's, over the same rows.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { html } from "../kit/html.js";
 import { Field } from "../kit/field.js";
@@ -13,6 +14,7 @@ import { ColumnLineChart } from "../kit/chart.js";
 import { issueEventRefresher } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { ISSUE_STATS_SINCE, issueStatsTokens, issueStatsTickLabel, issueStatsView } from "./issue_stats_model.js";
+import { IssueFigures, KindFilter, PaceTiles } from "./issue_flow.js";
 import { ListHead, Loading, useLoad, useTaskLines } from "./screen.js";
 
 function useReloadOnIssueEvents(reload) {
@@ -26,11 +28,12 @@ export function IssueStatsView() {
   const [bucket, setBucket] = useState("3h");
   const [since, setSince] = useState("");
   const [repo, setRepo] = useState("");
+  const [off, setOff] = useState([]); // the kinds switched off
   const st = useLoad(() => harness.issueStatsRows(), []);
   useReloadOnIssueEvents(st.reload);
-  const stats = useMemo(() => (st.data ? harness.issueStatsCompute(st.data.rows, issueStatsTokens({ bucket, since, repo }), 0) : null),
-    [st.data, bucket, since, repo]);
-  const v = issueStatsView(stats, repo);
+  const stats = useMemo(() => (st.data ? harness.issueStatsCompute(st.data.rows, issueStatsTokens({ bucket, since, repo, off }), 0) : null),
+    [st.data, bucket, since, repo, off]);
+  const v = issueStatsView(stats, repo, off);
   const choices = (stats && stats.bucketChoices) || [bucket];
   const repos = (stats && stats.repos) || [];
   useEffect(() => { if (repo && stats && !stats.error && !repos.includes(repo)) setRepo(""); }, [stats]);
@@ -51,11 +54,13 @@ export function IssueStatsView() {
           ${repos.map((r) => html`<option key=${r} value=${r}>${r}</option>`)}
         </select><//>
     </div>
+    <${KindFilter} kinds=${(stats && stats.kinds) || []} off=${off} onChange=${setOff} />
     <${Loading} st=${st} />
     ${v.error ? html`<p class="manage-warn" role="alert">${v.error}</p>` : null}
     ${stats && !v.error ? html`
       <p class="manage-note manage-mono">${stats.heading}</p>
       ${v.note ? html`<p class="manage-note manage-stats-empty">${v.note}</p>` : html`
+        <${PaceTiles} figures=${stats.figures} />
         <p class="manage-stats-summary">${v.summary}</p>
         <${ColumnLineChart} columns=${v.columns} line=${v.line} labels=${v.labels} height=${220}
           tickLabel=${(i, prev) => issueStatsTickLabel(v.labels, i, prev)} describe=${v.describe}
@@ -66,6 +71,7 @@ export function IssueStatsView() {
             <thead><tr><th>区間</th><th>起票</th><th>解決</th><th>残</th></tr></thead>
             <tbody>${v.rows.map((r) => html`<tr key=${r.key}><td>${r.label}</td><td>${r.filed}</td><td>${r.closed}</td><td>${r.open}</td></tr>`)}</tbody>
           </table>
-        </details>`}` : null}
+        </details>
+        <${IssueFigures} figures=${stats.figures} />`}` : null}
   </div>`;
 }

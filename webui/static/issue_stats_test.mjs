@@ -86,3 +86,24 @@ test("the command line routes `issue stats` to the bridge with the typed tokens"
   const call = plain(ctx.calls.find((c) => c[0] === "issueStats"));
   assert.deepEqual(call, ["issueStats", ["--bucket", "1d", "--since", "7d"]]);
 });
+
+test("the figures are over each row's history; what it does not say is null, and --exclude-key-prefix leaves a kind out", () => {
+  const h = (n) => NOW - 10 * 3600000 + n * 3600000;
+  const at = (n) => ns(h(n));
+  const ran = { ...row(at(0), at(3)), key: "bug:x", closeReason: "task_succeeded", deliver: "commit",
+    events: [["filed", at(0)], ["decided", at(1)], ["started", at(1)], ["ended", at(3)], ["landed", at(5)]] };
+  const silent = { ...ran, events: ran.events.slice(0, 4) };
+  const open = { ...row(at(0)), id: "ab".repeat(16), state: "open", key: "idea:y", title: "an idea", events: [["filed", at(0)]] };
+  const f = compute([ran, silent, open], []).figures;
+  assert.equal(f.decision_wait.p50_seconds, 3600);
+  assert.deepEqual([f.decision_wait.decided, f.decision_wait.waiting], [2, 1]);
+  assert.equal(f.decision_wait.p85_seconds, null, "a third is still waiting");
+  assert.equal(f.run.p50_seconds, 7200);
+  assert.deepEqual([f.landing_wait.of, f.landing_wait.known, f.landing_wait.unknown, f.landing_wait.p50_seconds], [2, 1, 1, 7200]);
+  assert.deepEqual(f.kinds.map((k) => k.kind), ["bug:", "idea:"]);
+  assert.deepEqual([f.open_age.oldest[0].id, f.open_age.oldest[0].title], ["ab".repeat(16), "an idea"]);
+  const less = compute([ran, silent, open], ["--exclude-key-prefix", "idea:"]);
+  assert.deepEqual([less.issues, less.total, less.figures.decision_wait.waiting], [2, 3, 0]);
+  assert.deepEqual(less.kinds, ["bug:", "idea:"], "the choices are every row's kinds, the excluded one included");
+  assert.equal(compute([], []).figures.landing_wait.p50_seconds, null);
+});

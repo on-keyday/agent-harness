@@ -86,9 +86,69 @@ func TestIssueStatsPanelFitsAnEightyByTwentyFour(t *testing.T) {
 	a = press(t, a, runes("S"))
 	a.Update(IssueStatsMsg{Seq: a.issueStats.seq, Stats: cli.ComputeIssueStats(nil, verb.IssueStatsAction{}, time.Now()), At: time.Now()})
 	box := a.issues.ModalView("")
-	panel := a.issueStats.View(lipgloss.Width(box))
+	panel := a.issueStats.View(lipgloss.Width(box), a.overlayHeight()-lipgloss.Height(box))
 	if got := lipgloss.Height(box) + lipgloss.Height(panel); got > a.overlayHeight() {
 		t.Errorf("modal %d + panel %d rows = %d, the overlay has %d", lipgloss.Height(box), lipgloss.Height(panel), got, a.overlayHeight())
+	}
+}
+
+// The figure lines need rows the list would take: with room for both they show
+// and the whole fits, at 80x24 the panel says there is more, and turning the
+// panel off gives the rows back.
+func TestIssueStatsFigureLinesTakeRowsFromTheList(t *testing.T) {
+	now := time.Now()
+	ago := func(d time.Duration) uint64 { return uint64(now.Add(-d).UnixNano()) }
+	stats := []protocol.IssueStatsRow{{CreatedAt: ago(50 * time.Hour)}, {CreatedAt: ago(30 * time.Hour), ClosedAt: ago(time.Hour), IssueState: protocol.IssueState_Closed}}
+	at := func(w, h int) (*App, int) {
+		rows := make([]protocol.IssueRow, 60)
+		for i := range rows {
+			rows[i] = issueFixRow(byte(i+1), "an issue", protocol.IssueState_Open, protocol.IssueCloseReason_None)
+		}
+		a := issuesApp(t, rows...)
+		a.client = &cli.Client{}
+		a.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		a = press(t, a, tea.KeyMsg{Type: tea.KeyEsc})
+		a = press(t, a, runes("Y"))
+		before := lipgloss.Height(a.issues.ModalView(""))
+		a = press(t, a, runes("S"))
+		a.Update(IssueStatsMsg{Seq: a.issueStats.seq, Stats: cli.ComputeIssueStats(stats, verb.IssueStatsAction{Bucket: verb.IssueStatsBucket3h}, now), At: now})
+		return a, before
+	}
+	lines := []string{"pace   filed", "growing", "to a decision p50 unknown (n 2)", "closed within 1d 0% · 7d unknown", "landed p50 unknown after run (n 0) · 0 in it · 0 of 0 known"}
+	a, before := at(140, 45)
+	v := a.View()
+	for _, want := range lines {
+		if !strings.Contains(v, want) {
+			t.Errorf("140x45 lacks %q:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "taller window") || lipgloss.Height(v) > 45 {
+		t.Errorf("140x45 is %d rows high, or says there is more:\n%s", lipgloss.Height(v), v)
+	}
+	for range issueStatsSteps {
+		a = press(t, a, runes("S"))
+	}
+	if got := lipgloss.Height(a.issues.ModalView("")); got != before {
+		t.Errorf("with the panel off the list is %d rows, want its %d back", got, before)
+	}
+	a, _ = at(80, 24)
+	if v := a.View(); !strings.Contains(v, "5 more in a taller window") || strings.Contains(v, "pace   filed") || lipgloss.Height(v) > 24 {
+		t.Errorf("80x24, %d rows high:\n%s", lipgloss.Height(v), v)
+	}
+}
+
+// No figure line wraps in the panel of an 80-column window, large counts included.
+func TestIssueStatsFigureLinesFitEightyColumns(t *testing.T) {
+	big, days := 99.9*86400, 999.0
+	f := cli.IssueStatsFigures{Pace: cli.IssueStatsPace{FiledPerDay: 99.9, ClosedPerDay: 199.9, Trend: "emptying", DaysToEmpty: &days}}
+	f.Reopened.Count, f.Reopened.Of, f.Landing.Known, f.Landing.Of = 999, 9999, 9999, 9999
+	f.Landing.N, f.Landing.DuringRun = 9999, 9999
+	f.Decision.N, f.Run.N, f.Closing.N = 9999, 9999, 9999
+	f.Open.Oldest = []cli.IssueStatsOldIssue{{Age: big}}
+	for _, l := range issueStatsFigureLines(f) { // a nil value reads "unknown", the widest a duration gets
+		if w := lipgloss.Width(l); w > modalTableWidth(80) {
+			t.Errorf("%d cells, the panel has %d: %s", w, modalTableWidth(80), l)
+		}
 	}
 }
 

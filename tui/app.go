@@ -2711,7 +2711,7 @@ func (a *App) overlayView() (string, bool) {
 	}
 	if a.issues.IsOpen() {
 		box := a.issues.ModalView(a.issueRmID)
-		if s := a.issueStats.View(lipgloss.Width(box)); s != "" {
+		if s := a.issueStats.View(lipgloss.Width(box), a.overlayHeight()-lipgloss.Height(box)); s != "" {
 			box = lipgloss.JoinVertical(lipgloss.Left, box, s)
 		}
 		return lipgloss.Place(a.width, h, lipgloss.Center, lipgloss.Center, box), true

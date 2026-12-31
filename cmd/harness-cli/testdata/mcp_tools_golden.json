@@ -4445,6 +4445,31 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "readOnlyHint": false
+    },
+    "description": "say that an issue's work is on the trunk, for whatever pushed it to call right after the push succeeded (a landing script, or the task that landed). The issue's history gets one `landed` entry with the server's time, and `issue stats` reads the wait from the end of the run to it. Nothing is checked against a repository: it is your word. The issue's state does not change",
+    "inputSchema": {
+      "properties": {
+        "commit": {
+          "default": "",
+          "type": "string"
+        },
+        "issue-id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "task": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "issue_landed"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "readOnlyHint": true
     },
@@ -4523,9 +4548,21 @@
           ],
           "type": "string"
         },
+        "exclude-key-prefix": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "json": {
           "default": false,
           "type": "boolean"
+        },
+        "key-prefix": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "repo": {
           "default": "",

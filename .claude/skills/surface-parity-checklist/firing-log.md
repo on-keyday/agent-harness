@@ -6024,3 +6024,15 @@ n/a:     the rest (no task field, session default, stored record, live screen or
 missed:  18, found by looking at the TUI: the runner detail had the words, on a line the popup cut at 130 cells,
          and the part cut off was that terminals, exec and git are not covered. The test looked at the string,
          not at what fits. It checks the width now.
+
+## 2026-12-31 — `issue landed`; `issue stats` with waits, ages, pace and a split by kind
+
+done:    1, 2, 4 (`S` shows more), 6 and 34a (new page), 7, 8, 10, 15, 24, 25, 27, 28 (`landed` in `issues.json`),
+         28a, 29–33, 35, 36, 37, 39 (dummy harness: CLI, TUI in a PTY, new page at 390 and 1280).
+omitted: 3, 4, 6 for `issue landed` (CLI and MCP only: it is sent at the push, by what pushed; a button pressed
+         later records the wrong time), 6 on the old page (frozen), 39 in part (the TUI has the main figures,
+         the CLI's text the buckets: the operator's order).
+n/a:     the rest (no task or runner field, option of a launch, capability bit or live screen).
+missed:  4, found by looking at the TUI: the list under `Y` takes every row the window has, so the new lines
+         showed at no window size, while the test of the panel alone passed. The list gives them rows now, and
+         the test draws the whole screen.

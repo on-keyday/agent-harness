@@ -38,8 +38,9 @@ reported, closed at the next server start) and `dropped` (`issue close` or `issu
 a land (`--deliver`) and the task's worktree still held uncommitted changes; the
 `ended` entry names them.
 Each change is a history entry (`filed`, `edited`, `proposed`, `decided`,
-`start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`); the
-last 50 are kept. `start_refused` means the decision's task could not be
+`start_refused`, `start_lost`, `started`, `ended`, `closed`, `reopened`,
+`landed`); the last 50 are kept. `landed` is what `issue landed` reported and
+changes no state. `start_refused` means the decision's task could not be
 created or resumed (a spawn limit, a missing grant on the decider, or a named
 task that was resumed by someone else first) — the issue stays `open` and the
 reason is in the history and in the refusal. An agent that no connected runner
@@ -70,7 +71,8 @@ harness-cli issue reopen <issue-id>
 harness-cli issue rm <issue-id>               # a closed issue, or an archived one
 harness-cli issue archive <issue-id>          # a closed issue → the archive
 harness-cli issue unarchive <issue-id>        # back to the live list, still closed
-harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--json]   # filed / closed / open per bucket
+harness-cli issue landed [--commit SHA] <issue-id>   # its work is on the trunk; or --task <task-id> for the id
+harness-cli issue stats [--bucket 1h|3h|1d] [--since DUR] [--repo REPO] [--key-prefix P]... [--exclude-key-prefix P]... [--json]   # filed / closed / open per bucket; --json: every figure
 ```
 
 - **`--key` makes filing idempotent.** A key the list already holds answers
@@ -277,9 +279,14 @@ end. It counts every issue `issue ls` would list for you.
   `d` = 24h, e.g. `7d`, `1d12h`) is how far back the first bucket reaches, and
   defaults to 24 buckets. At most 1000 buckets. `--repo` counts only the issues filed for that
   repo, matched exactly; `-` counts those filed with no repo.
-- **Cost.** One request: the server answers each issue's filing time, its
-  latest close time and its repo on a stream (`IssueStatsBody`, about 43 bytes
-  an issue), and the client buckets them. Measured on a loopback dummy harness
+- **By kind**: `--key-prefix P` counts only the issues whose key starts with
+  `P`, `--exclude-key-prefix P` leaves them out; each may be repeated, and `-` is
+  the issues of no kind (no `:` in the key, or no key).
+- **Cost.** One request: the server answers each issue's times, repo, key and
+  history (kinds and times, no text; the title only while it is not closed) on a
+  stream (`IssueStatsBody`; 32,577 bytes for 264 issues on a dummy harness,
+  about 123 an issue), and the client counts them. When it was three times and
+  a repo an issue, it was measured on a loopback dummy harness
   holding 51 issues (median of 15 runs on one connection, 2026-12-10, by a
   throwaway Go program over `cli.Client`): `issue stats` 1 round trip, 10.5 ms,
   2,195 bytes; the same answer from `issue ls` plus 51 `issue show`: 52 round
@@ -289,6 +296,56 @@ end. It counts every issue `issue ls` would list for you.
   CLI prints it, the TUI's `S` and the WebUI's 統計 view draw it, MCP has it as
   `issue_stats`. Needs `issue_view`, `issue_edit` or `issue_decide`, as `ls` does.
 
+### Waits, ages and pace
+
+`issue stats --json` and the WebUI's 統計 view also give the figures below; the
+TUI's `S` shows the main ones; the CLI's text form is the buckets only. The pace
+and new-per-close are about the window `--since` covers. The rest is about every
+issue counted, whenever it was filed.
+
+| `--json` | What it is |
+|---|---|
+| `pace` | issues filed and closed a day, and the difference. `days_to_empty` is set only while more close than are filed (`trend` `emptying`; otherwise `growing` or `level`). `new_per_close`: issues filed for each one closed |
+| `decision_wait` | filing to the first decision. An issue nobody has decided counts as "longer than this so far" (Kaplan-Meier), so the median is null until half are decided; `decided_only` is over the decided ones alone, which reads shorter |
+| `run` | the time an issue spent in runs, all of them summed, from the start being recorded (it may still queue for a runner) to the end |
+| `share` | the time from filing to close, split into undecided, in runs, and neither |
+| `closing` | the share closed within N days of filing, by Kaplan-Meier: an issue still open counts as not closed yet. `at_risk` is how many issues the value at that day rests on; the days end where no issue has been seen longer |
+| `open_age` | the ages of the issues not closed, in bins, their median, and the ten oldest |
+| `reopened` | how many of the issues that ever closed were reopened |
+| `landing_wait` | the end of the newest run to its landing (below): `known` of `of` issues have one |
+| `kinds` | most of the above by key prefix |
+
+A value the record does not give is **null**, and the issue is counted under
+`unknown`, never as 0: a history that lost its oldest entries (50 are kept), a
+run with no recorded end or one that ended while the server was down (its entry
+has the time of the restart), a landing nobody reported. Every wait has its `n`.
+
+### Landings — `issue landed`
+
+A decision's run ends when the work is committed, and the push to the trunk
+comes later, from whoever lands. Nothing the server sees marks it, so what
+pushed says so: `issue landed [--commit SHA] <issue-id>`, or `--task <task-id>`
+for the issue that task's `ls` row names, right after the push succeeded. The
+issue's history gets one `landed` entry with the server's time; its state does
+not change.
+
+- **It is the sender's word.** The server checks no repository, so
+  `landing_wait` is a reference value, and it always says how many of how many
+  issues are known. Issues from before the verb have none and stay unknown;
+  there is no way to give a past time.
+- One landing is kept per run: a repeat answers ok and keeps the first. A run
+  after a reopen can land again. An archived issue takes one too. An issue no
+  decision started a task for is refused (`no_run`), and so is a `--task` whose
+  run is not the issue's newest: an earlier run's landing is not kept.
+- `issue_edit` with the issue in its scope: it writes to the issue's record and
+  starts, closes and grants nothing. The task a decision started or resumed
+  needs no bit for its own issue while the newest run is its, so a worker told
+  to land can report it.
+- A landing with several issues sends one per issue. A task resumed for several
+  issues is `--task` for the newest only; name the others by id.
+- A server from before this verb refuses to start on an `issues.json` that holds
+  a `landed` entry, so rolling the server back needs that file from before.
+
 ## Capabilities and reach
 
 Three bits ([Capabilities](capabilities.md)), independent:
@@ -297,7 +354,7 @@ Three bits ([Capabilities](capabilities.md)), independent:
   and nothing else: it files, edits, closes and decides none. For a reader
   that must not change the list.
 - **`issue_edit`** — `new`, `edit`, `propose`, `close`, `reopen`, `rm`,
-  `archive`, `unarchive`, and `ls` / `show` / `stats`.
+  `archive`, `unarchive`, `landed`, and `ls` / `show` / `stats`.
 - **`issue_decide`** — `decide`, and `ls` / `show` / `stats`. Two paths, and
   they need different bits. A decision that starts a NEW task also needs
   **`spawn`** and room under the decider's spawn limits. A `--task` decision
@@ -312,7 +369,7 @@ in the task scope of an issue bit; the operator sees all. Two reaches, kept apar
 and neither is the caller's visibility:
 
 - **Acting** on an issue (`edit`, `propose`, `close`, `reopen`, `rm`,
-  `archive`, `unarchive`, and `decide`) is the bit's own scope: `issue_edit`'s
+  `archive`, `unarchive`, `landed`, and `decide`) is the bit's own scope: `issue_edit`'s
   for all but the last,
   `issue_decide`'s for `decide`. The default scope is the caller's subtree, so a
   task granted nothing special acts on what it and its descendants filed.
@@ -331,9 +388,11 @@ reaches nothing. An issue out of reach answers `no_such_issue`, never a denial.
 **A task a decision started or resumed may `issue show` that issue** — the one
 its `ls` row names as `issue=` — with no bit and whatever its scope, so the
 worker can read the proposals and history its prompt does not carry (the prompt
-says so). Only `show`, and only that issue: any other issue, and `ls` / `stats`,
+says so), and may report its landing (`issue landed`) while the issue's newest
+run is its own. Only these two, and only
+that issue: any other issue, and `ls` / `stats`,
 still need an issue bit, and such a refusal is still recorded as a caps request
-— for `issue_view`, the bit that only reads.
+— for `issue_view`, the bit that only reads, or `issue_edit` for `landed`.
 
 **The task that filed an issue, and its descendants, may decide it** like any
 other task whose `issue_decide` reaches it: a supervisor can file an issue as the
@@ -409,8 +468,9 @@ presses **Decide and start**.
   heading shows both filters and how many of the list they show; `S` the stats
   summary under the list (`issue stats` as three sparklines, filed / closed /
   open, each with its window total and its largest bucket; `S` again steps the
-  bucket 3h → 1h → 1d → off; it re-counts whenever the list re-reads), and
-  `esc` closes.
+  bucket 3h → 1h → 1d → off; it re-counts whenever the list re-reads), with five
+  lines of the figures under them where the window leaves the list ten rows, and
+  `esc` closes. `issue landed` is on the CLI and MCP only: what pushed sends it.
 - **WebUI**: the **Issues** button opens the dialog — the list, then a detail
   view with the body under "written by the filer", the proposals as buttons,
   a free-text box, a deadline, **Decide and start**, **Drop** and **Propose**;
@@ -456,7 +516,11 @@ presses **Decide and start**.
   line. The new page's Issues screen has **📈 統計**: filed and closed per
   bucket as columns and the open count as a line, on one axis, with 区間
   (`--bucket`), 期間 (`--since`) and repo selects, a legend, the hovered or
-  tapped bucket in words under the chart, and a 表で見る table. It reads the
+  tapped bucket in words under the chart, and a 表で見る table; a switch per kind
+  (`--exclude-key-prefix`); the pace, reopening and landing wait as tiles; and
+  under the chart the share closed by age, the split of the time, the open
+  issues' ages with the oldest (a press opens the issue), and a table and bars
+  by kind. It reads the
   server's rows once (and again on an issue event or ↻) and re-counts on every
   select change without a round trip. The old page has no such view (frozen);
   `issue stats` works on both pages' command line.

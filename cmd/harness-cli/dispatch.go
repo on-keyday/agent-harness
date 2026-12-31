@@ -1810,6 +1810,10 @@ func (h cliVerbs) IssueShow(a verb.IssueShowAction) error {
 	return cli.IssueShowOut(h.ctx, h.cid(), a.ID, a.JSON, h.stdout())
 }
 
+func (h cliVerbs) IssueLanded(a verb.IssueLandedAction) error {
+	return cli.IssueLandedOut(h.ctx, h.cid(), a, h.stdout())
+}
+
 func (h cliVerbs) IssueStats(a verb.IssueStatsAction) error {
 	return cli.IssueStatsOut(h.ctx, h.cid(), a, h.stdout())
 }

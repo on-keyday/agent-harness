@@ -18,7 +18,9 @@ import (
 // its filing time and the time it last closed (server/issue_stats.go defines
 // that); ComputeIssueStats is the ONE place the rows become buckets. The CLI,
 // the TUI's S summary, the WebUI's 統計 view (through the wasm bridge) and MCP
-// all count through it, so no surface can bucket an issue differently.
+// all count through it, so no surface can bucket an issue differently. The
+// figures beside the buckets are issue_stats_flow.go's, computed by it too; the
+// text form prints the buckets, --json everything.
 
 // IssueStatsRows asks the server for every issue the caller sees, as stats rows.
 func (c *Client) IssueStatsRows(ctx context.Context) ([]protocol.IssueStatsRow, error) {
@@ -75,6 +77,10 @@ type IssueStats struct {
 	// last bucket's).
 	Filed, Closed, Open int
 	Buckets             []IssueStatsBucketCount
+	// KeyPrefixes and ExcludeKeyPrefixes are the flags as given.
+	KeyPrefixes, ExcludeKeyPrefixes []string
+	// Figures are over the same issues (issue_stats_flow.go).
+	Figures IssueStatsFigures
 }
 
 // issueStatsFloor is the start of the bucket holding t: the local clock hour
@@ -102,7 +108,7 @@ func issueStatsStep(start time.Time, b verb.IssueStatsBucket, n int) time.Time {
 // that bucket. Open at a bucket's end counts every row, not only those filed
 // in the window: filed before End minus closed before End.
 func ComputeIssueStats(rows []protocol.IssueStatsRow, a verb.IssueStatsAction, now time.Time) IssueStats {
-	st := IssueStats{Bucket: a.Bucket, Repo: a.Repo, Total: len(rows)}
+	st := IssueStats{Bucket: a.Bucket, Repo: a.Repo, Total: len(rows), KeyPrefixes: a.KeyPrefixes, ExcludeKeyPrefixes: a.ExcludeKeyPrefixes}
 	last := issueStatsFloor(now, a.Bucket)
 	first := issueStatsStep(last, a.Bucket, -(verb.IssueStatsDefaultBuckets - 1))
 	if a.Since > 0 {
@@ -126,10 +132,12 @@ func ComputeIssueStats(rows []protocol.IssueStatsRow, a verb.IssueStatsAction, n
 		return !t.Before(b.Start) && t.Before(b.End)
 	}
 	before := func(ns uint64, end time.Time) bool { return time.Unix(0, int64(ns)).Before(end) }
+	counted := make([]protocol.IssueStatsRow, 0, len(rows))
 	for _, r := range rows {
-		if a.Repo != "" && verb.IssueRepoWord(string(r.Repo)) != a.Repo { // as `issue ls --repo` matches
+		if !a.Admits(string(r.Repo), string(r.Key)) {
 			continue
 		}
+		counted = append(counted, r)
 		st.Issues++
 		for i := range st.Buckets {
 			b := &st.Buckets[i]
@@ -151,6 +159,7 @@ func ComputeIssueStats(rows []protocol.IssueStatsRow, a verb.IssueStatsAction, n
 	if n := len(st.Buckets); n > 0 {
 		st.Open = st.Buckets[n-1].Open
 	}
+	st.Figures = issueFigures(counted, st, now)
 	return st
 }
 
@@ -168,8 +177,15 @@ func IssueStatsHeading(st IssueStats) string {
 	if n := len(st.Buckets); n > 0 {
 		from, to = st.Buckets[0].Start.Format(issueStatsClock), st.Buckets[n-1].End.Format(issueStatsClock+" -07:00")
 	}
-	return fmt.Sprintf("issue stats: bucket %s · %d buckets %s → %s · repo %s · %d of %d issues",
-		st.Bucket, len(st.Buckets), from, to, repo, st.Issues, st.Total)
+	kinds := ""
+	if len(st.KeyPrefixes) > 0 {
+		kinds += " · key " + IssueOneLine(strings.Join(st.KeyPrefixes, ", "))
+	}
+	if len(st.ExcludeKeyPrefixes) > 0 {
+		kinds += " · without key " + IssueOneLine(strings.Join(st.ExcludeKeyPrefixes, ", "))
+	}
+	return fmt.Sprintf("issue stats: bucket %s · %d buckets %s → %s · repo %s%s · %d of %d issues",
+		st.Bucket, len(st.Buckets), from, to, repo, kinds, st.Issues, st.Total)
 }
 
 // IssueStatsText writes `issue stats`: the heading, one row per bucket (every
@@ -203,13 +219,18 @@ type issueStatsJSON struct {
 	Closed  int                    `json:"closed"`
 	Open    int                    `json:"open"`
 	Buckets []issueStatsBucketJSON `json:"buckets"`
+	// The filters by kind as given, [] for none.
+	KeyPrefixes        []string `json:"key_prefixes"`
+	ExcludeKeyPrefixes []string `json:"exclude_key_prefixes"`
+	IssueStatsFigures
 }
 
 // IssueStatsJSON writes `issue stats --json`: bucket starts and ends in
 // RFC 3339 with the local offset the buckets were cut on.
 func IssueStatsJSON(out io.Writer, st IssueStats) error {
 	j := issueStatsJSON{Bucket: st.Bucket.String(), Repo: st.Repo, Issues: st.Issues, Total: st.Total,
-		Filed: st.Filed, Closed: st.Closed, Open: st.Open, Buckets: []issueStatsBucketJSON{}}
+		Filed: st.Filed, Closed: st.Closed, Open: st.Open, Buckets: []issueStatsBucketJSON{},
+		KeyPrefixes: append([]string{}, st.KeyPrefixes...), ExcludeKeyPrefixes: append([]string{}, st.ExcludeKeyPrefixes...), IssueStatsFigures: st.Figures}
 	for _, k := range st.Buckets {
 		j.Buckets = append(j.Buckets, issueStatsBucketJSON{Start: k.Start.Format(time.RFC3339), End: k.End.Format(time.RFC3339),
 			Filed: k.Filed, Closed: k.Closed, Open: k.Open})

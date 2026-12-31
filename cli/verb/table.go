@@ -4534,6 +4534,28 @@ var Verbs = []VerbSpec{
 		Examples: []string{"issue unarchive aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 	},
 	{
+		// CLI only: a script calls it right after its push.
+		Path: []string{"issue", "landed"}, CmdlineSurfaces: CLI,
+		MCP: &MCPTool{SideEffect: MCPWrite}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueLanded},
+		NoModalSurface: []NoScreen{{Surface: TUI | WebUI, Kind: Impossible, Why: "the record is the time the server hears of the push, so only what pushed can send a true one; the TUI and the page push nothing, and a button there would record when it was pressed"}},
+		Notes: []string{
+			"say that an issue's work is on the trunk, for whatever pushed it to call right after the push succeeded (a landing script, or the task that landed). The issue's history gets one `landed` entry with the server's time, and `issue stats` reads the wait from the end of the run to it. Nothing is checked against a repository: it is your word. The issue's state does not change",
+			"name the issue by its id, or by --task: the issue that task's row names (`issue=` in `ls`), which a script finds from a branch called harness/<task-id>. One landing per run is kept: repeating it answers ok and keeps the first. An archived issue takes one too; an issue no decision started a task for has no run and is refused (no_run)",
+			"needs issue_edit, with the issue in that bit's scope; the task a decision started or resumed needs no bit for its own issue",
+		},
+		Action: "IssueLandedAction",
+		Args:   []Arg{{Name: "issue-id", Type: ArgTaskID, Optional: true, Field: "ID"}},
+		Flags: []Flag{
+			{Name: "task", Type: FlagString, Default: "", Field: "Task",
+				Help: "the task whose work landed (32 hex), instead of an issue id: the task of the issue's newest run"},
+			{Name: "commit", Type: FlagString, Default: "", Field: "Commit",
+				Help: "the commit that was pushed (hex), kept in the history entry"},
+		},
+		ExactlyOne: []Rule{{Flags: []string{"issue-id", "task"}, Reason: "both name the issue"}},
+		Validate:   issueLandedValidate,
+		Examples:   []string{"issue landed --commit 0123abcd aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "issue landed --task bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+	},
+	{
 		Path: []string{"issue", "ls"}, CmdlineSurfaces: CLI | TUI | WebUI,
 		MCP: &MCPTool{SideEffect: MCPRead}, Sends: []protocol.TaskControlKind{protocol.TaskControlKind_IssueList},
 		WebUIDispatch: WebUIDispatch{Fn: "issueList"},
@@ -4588,6 +4610,8 @@ var Verbs = []VerbSpec{
 			"closed = the latest time each issue that is closed NOW moved to closed: the `closed` history entry (issue close, decide --drop) or the `ended` entry of the run that closed it; an `ended` entry that only replaces a provisional task_cancelled reason does not move it again. An issue reopened and closed again counts once, at its latest close; one reopened and still open counts as never closed, so reopening an issue removes its earlier close from the past buckets",
 			"open = filed and not closed by the end of the bucket (open and running both count): filed up to then minus closed up to then, over every issue you can reach, not only those filed inside the window. A removed issue (`issue rm`) is in no count",
 			"buckets start on local clock boundaries (1h: each hour; 3h: 00:00, 03:00, …; 1d: midnight) and the last one holds now. --since (default: 24 buckets) is how far back the first bucket reaches; --repo counts only the issues filed for that repo, matched exactly (- for no repo)",
+			"--json also gives, over the same issues: the pace (filed and closed a day in the window, and days until none is open only while more close than are filed); the wait for a decision and the time in runs (median and p85); the share closed within N days of filing, by Kaplan-Meier, so issues still open count as not closed yet instead of being left out; the age of the open ones and the oldest; the share reopened; new issues per close, by kind; and the wait from the end of a run to its landing. A kind is the key up to its first \":\", as `issue ls --group key-prefix` groups. Only the pace and new-per-close are about the window; the rest is about every issue counted",
+			"each figure prints how many issues it is over (n). What the record does not show is counted as unknown, never as 0: a history past its 50 entries, a run with no recorded end, a landing nobody reported. Landings are what `issue landed` was told, so that wait is a reference value",
 		},
 		Action: "IssueStatsAction",
 		Flags: []Flag{
@@ -4599,10 +4623,14 @@ var Verbs = []VerbSpec{
 				Help:    fmt.Sprintf("how far back the first bucket reaches: a duration such as 12h, 7d or 1d12h (default: %d buckets; at most %d buckets)", IssueStatsDefaultBuckets, IssueStatsMaxBuckets)},
 			{Name: "repo", Type: FlagString, Default: "", Field: "Repo",
 				Help: "count only issues filed for this repo, matched EXACTLY against the registered repo string (no prefix or path cleaning); - counts the issues filed with no repo. Default: every repo"},
-			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document: the window, the totals and every bucket, zeros included"},
+			{Name: "key-prefix", Type: FlagString, Custom: argListValue, Field: "KeyPrefixes",
+				Help: "count only issues whose key starts with this, e.g. bug: (repeatable: any of them); - is the issues of no kind, whose key has no \":\" or that have no key"},
+			{Name: "exclude-key-prefix", Type: FlagString, Custom: argListValue, Field: "ExcludeKeyPrefixes",
+				Help: "leave out issues whose key starts with this (repeatable; - as for --key-prefix), e.g. idea: to count only work"},
+			{Name: "json", Type: FlagBool, Default: false, Field: "JSON", Help: "one JSON document: the window, the totals, every bucket and every figure, zeros included; a value that is not known is null"},
 		},
 		Validate: issueStatsValidate,
-		Examples: []string{"issue stats", "issue stats --bucket 1h --since 12h", "issue stats --bucket 1d --since 14d --repo /src/app", "issue stats --json"},
+		Examples: []string{"issue stats", "issue stats --bucket 1h --since 12h", "issue stats --bucket 1d --since 14d --repo /src/app", "issue stats --exclude-key-prefix idea:", "issue stats --json"},
 	},
 	// --- credentials (docs/superpowers/specs/2026-11-21-credential-tasks-design.md) ---
 	//

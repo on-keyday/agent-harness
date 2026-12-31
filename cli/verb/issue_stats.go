@@ -1,6 +1,7 @@
 package verb
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -101,6 +102,47 @@ func issueStatsValidate(b Bound) error {
 	// holding now: at most since/bucket + 2 buckets.
 	if n := int64(since/bucket.Duration()) + 2; n > IssueStatsMaxBuckets {
 		return fmt.Errorf("issue stats: --since %s with --bucket %s is up to %d buckets, at most %d", b.Str("since"), bucket, n, IssueStatsMaxBuckets)
+	}
+	return nil
+}
+
+// Admits reports whether a counts an issue filed for repo with key: its repo
+// word is a.Repo (any when none is named), its key matches one of a.KeyPrefixes
+// (any when none is named) and none of a.ExcludeKeyPrefixes.
+func (a IssueStatsAction) Admits(repo, key string) bool {
+	if a.Repo != "" && IssueRepoWord(repo) != a.Repo {
+		return false
+	}
+	return (len(a.KeyPrefixes) == 0 || issueKeyMatches(key, a.KeyPrefixes)) && !issueKeyMatches(key, a.ExcludeKeyPrefixes)
+}
+
+// issueKeyMatches reports whether key starts with one of prefixes, IssueRepoNone
+// standing for a key with no kind, as the heading of that group does.
+func issueKeyMatches(key string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if p == IssueRepoNone {
+			if IssueKeyPrefix(key) == "" {
+				return true
+			}
+		} else if strings.HasPrefix(key, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// issueLandedValidate: --task is a task id and --commit a hash, as the server
+// takes them.
+func issueLandedValidate(b Bound) error {
+	if task := b.Str("task"); task != "" {
+		if raw, err := hex.DecodeString(task); err != nil || len(raw) != 16 {
+			return fmt.Errorf("issue landed: --task %q: a task id is 32 hex", task)
+		}
+	}
+	if c := b.Str("commit"); c != "" {
+		if len(c) > 64 || strings.Trim(c, "0123456789abcdef") != "" {
+			return fmt.Errorf("issue landed: --commit %q: a commit is at most 64 lowercase hex digits", c)
+		}
 	}
 	return nil
 }
