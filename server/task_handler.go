@@ -118,7 +118,15 @@ type TaskHandler struct {
 	// operator): the grant is remembered under it as well as under its
 	// target, so the requester's end withdraws it (RevokeDataPlaneForTask).
 	// A port forward's grant is not remembered with those: its row holds it.
-	SetupDataPlane func(ctx context.Context, clientCID objproto.ConnectionID, entry *RunnerEntry, grant protocol.DataPlaneGrant, direct bool, requester string) (uint16, error)
+	// The answer is the runner's half of the attempt path.offer names, nil
+	// without one.
+	SetupDataPlane func(ctx context.Context, clientCID objproto.ConnectionID, entry *RunnerEntry, grant protocol.DataPlaneGrant, path directPath, requester string) (uint16, *protocol.DirectAnswer, error)
+
+	// ObserverPort is the udp listener's port, 0 without one: this server then
+	// tells the ends of a direct attempt what address it sees (Endpoint
+	// answers).
+	ObserverPort uint16
+	direct       directAttempts
 
 	// NotifyHook is the configured external command for the egress leg of
 	// notify (empty = egress disabled). See server/notify_hook.go.
@@ -2723,6 +2731,7 @@ func (h *TaskHandler) handleList(conn ConnHandle, requestID uint32, p gate.Princ
 	var runnerOrders []protocol.BuildOrder
 	if !one {
 		runnerInfos, runnerOrders = h.runnersAndOrdersFor(rv)
+		h.fillDirect(runnerInfos, conn.ConnectionID(), p.IsOperator())
 	}
 	filteredTasks := tasks
 	redactedHex := ""
@@ -3048,6 +3057,10 @@ func toRunnerInfoAt(r RunnerEntry, now time.Time) protocol.RunnerInfo {
 		info.SetMachineKindPresent(true)
 		info.SetMachineKind(*r.Machine)
 	}
+
+	info.Direct.SetHasSocket(r.DirectSocket)
+	info.Direct.SetRelayed(r.Via != nil)
+	info.Direct.SetObserver([]byte(r.Observer))
 
 	// Populate ActiveTasks.
 	activeTasks := make([]protocol.ActiveTaskRef, 0, len(r.ActiveTasks))

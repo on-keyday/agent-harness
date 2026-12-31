@@ -51,6 +51,11 @@ func ForwardCap(d protocol.PortForwardDirection, host bool) protocol.Capability 
 const ForwardPortCaps = protocol.Capability_ForwardLocal | protocol.Capability_ForwardRemote |
 	protocol.Capability_ForwardLocalHost | protocol.Capability_ForwardRemoteHost
 
+// RouteCaps are the bits whose requests name a data-plane route: what a direct
+// attempt takes, held over the task it is for.
+const RouteCaps = protocol.Capability_FileRead | protocol.Capability_FileWrite | ForwardPortCaps |
+	protocol.Capability_ForwardLink
+
 // FileTransferCap is the bit a file transfer of direction d needs: reading for
 // a pull, writing for everything else (push, delete, mkdir, and any direction
 // not known here -- the stronger answer).

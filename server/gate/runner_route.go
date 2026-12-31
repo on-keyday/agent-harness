@@ -30,6 +30,8 @@ const (
 	// AnswerRootsEdit: an edit of the runner's roots file, matched by request
 	// id and the connection it was put on.
 	AnswerRootsEdit
+	// AnswerCheckPaths: a check_paths, matched as AnswerRootsEdit.
+	AnswerCheckPaths
 )
 
 type ownedKind uint8

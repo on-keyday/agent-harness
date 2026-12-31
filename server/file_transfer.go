@@ -45,7 +45,7 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPe
 		return errResp(protocol.OpenFileTransferStatus_InternalError)
 	}
 	out, err := h.openDataPlane(conn, &runner,
-		protocol.TaskControlKind_OpenFileTransfer, req.Direction, req.TaskId, req.Route)
+		protocol.TaskControlKind_OpenFileTransfer, req.Direction, req.TaskId, req.Route, req.DirectOffer())
 	if err != nil {
 		slog.Warn("file_transfer: requested route unavailable", "task_id", taskIDHex, "err", err)
 		resp := errResp(protocol.OpenFileTransferStatus_RouteUnavailable)
@@ -60,6 +60,7 @@ func (h *TaskHandler) handleOpenFileTransfer(conn ConnHandle, target gate.TaskPe
 			Mtu:        out.MTU,
 			RunnerCid:  out.DialAt,
 			AnsweredBy: answeredBy(answer, runner),
+			Direct:     out.Direct,
 		}
 	}
 
@@ -159,7 +160,7 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, r
 		return errResp(protocol.ListFilesStatus_InternalError)
 	}
 	out, err := h.openDataPlane(conn, &runner,
-		protocol.TaskControlKind_ListFiles, 0, req.TaskId, req.Route)
+		protocol.TaskControlKind_ListFiles, 0, req.TaskId, req.Route, req.DirectOffer())
 	if err != nil {
 		slog.Warn("list_files: requested route unavailable", "task_id", taskIDHex, "err", err)
 		resp := errResp(protocol.ListFilesStatus_RouteUnavailable)
@@ -174,6 +175,7 @@ func (h *TaskHandler) handleListFiles(conn ConnHandle, target gate.TaskPermit, r
 			Mtu:        out.MTU,
 			RunnerCid:  out.DialAt,
 			AnsweredBy: answeredBy(answer, runner),
+			Direct:     out.Direct,
 		}
 	}
 
@@ -218,6 +220,9 @@ type dataPlaneOutcome struct {
 	// legal only because the runner has been punched toward this client.
 	DialAt protocol.ConnID
 	MTU    uint16
+	// Direct is the runner's half of the attempt the request offered; DialAt
+	// is then zero, since the client dials where a check was answered from.
+	Direct protocol.DirectAnswer
 }
 
 // openDataPlane sets up the route the request NAMED.
@@ -244,6 +249,7 @@ func (h *TaskHandler) openDataPlane(
 	dir protocol.FileTransferDirection,
 	taskID protocol.TaskID,
 	route protocol.DataPlaneRoute,
+	offer *protocol.DirectOffer,
 ) (*dataPlaneOutcome, error) {
 	if runner != nil && runner.DataRoutes.Refuses(route) {
 		return nil, fmt.Errorf("route %v: %w", route, errRouteSetting)
@@ -251,7 +257,7 @@ func (h *TaskHandler) openDataPlane(
 	if route == protocol.DataPlaneRoute_Splice {
 		return nil, nil
 	}
-	return h.setupRoute(conn, runner, mintGrant(kind, dir, taskID, dataPlaneGrantTTL), route)
+	return h.setupRoute(conn, runner, mintGrant(kind, dir, taskID, dataPlaneGrantTTL), route, offer)
 }
 
 // errRouteSetting: the runner's file_and_forward_routes refuses the route.
@@ -272,13 +278,14 @@ func (h *TaskHandler) otherRoutes(conn ConnHandle, runner *RunnerEntry, refused 
 	}
 	client, rc := conn.ConnectionID(), runner.Conn.ConnectionID()
 	d.SetForwardedOk(refused != protocol.DataPlaneRoute_Forwarded && dataPlaneRoute(client, rc))
-	d.SetDirectOk(refused != protocol.DataPlaneRoute_Direct && directRefusal(client, runner) == "" && !runner.DataRoutes.RefuseDirect)
+	d.SetDirectOk(refused != protocol.DataPlaneRoute_Direct && (runner.DirectSocket && !isBrowser(h.lookupCaller(client)) || directRefusal(client, runner) == "") && !runner.DataRoutes.RefuseDirect)
 	return d
 }
 
 // setupRoute pushes grant to the runner and opens the path route names,
-// forwarded or direct.
-func (h *TaskHandler) setupRoute(conn ConnHandle, runner *RunnerEntry, grant protocol.DataPlaneGrant, route protocol.DataPlaneRoute) (*dataPlaneOutcome, error) {
+// forwarded or direct; offer is a direct request's half of an attempt, nil from
+// a client from before it.
+func (h *TaskHandler) setupRoute(conn ConnHandle, runner *RunnerEntry, grant protocol.DataPlaneGrant, route protocol.DataPlaneRoute, offer *protocol.DirectOffer) (*dataPlaneOutcome, error) {
 	if h.SetupDataPlane == nil {
 		return nil, fmt.Errorf("route %v: this server has no data-plane endpoint", route)
 	}
@@ -291,8 +298,16 @@ func (h *TaskHandler) setupRoute(conn ConnHandle, runner *RunnerEntry, grant pro
 		return nil, fmt.Errorf("route %v: one end has no transport (client=%q runner=%q)",
 			route, clientCID.Transport, rc.Transport)
 	}
-	direct := route == protocol.DataPlaneRoute_Direct
-	if direct {
+	path := directPath{direct: route == protocol.DataPlaneRoute_Direct}
+	if offer != nil {
+		if !path.direct {
+			return nil, fmt.Errorf("route %v: a direct offer came with it", route)
+		}
+		if err := h.takeAttempt(conn, offer, runner); err != nil {
+			return nil, fmt.Errorf("route direct: %w", err)
+		}
+		path.offer = offer
+	} else if path.direct {
 		// Naming a transport pair that cannot dial is the common way to ask for
 		// direct by mistake -- a browser, or a ws client against a udp runner --
 		// so say which pair rather than just refusing.
@@ -306,20 +321,24 @@ func (h *TaskHandler) setupRoute(conn ConnHandle, runner *RunnerEntry, grant pro
 	// under who asked as well as under its target: the requester's authority
 	// ending (a narrowing caps change, a credential's revoke, expiry or re-key)
 	// must withdraw what it minted.
-	slot, err := h.SetupDataPlane(ctx, clientCID, runner, grant, direct, h.principalHex(clientCID))
+	slot, answer, err := h.SetupDataPlane(ctx, clientCID, runner, grant, path, h.principalHex(clientCID))
 	if err != nil {
 		return nil, fmt.Errorf("route %v: %w", route, err)
 	}
-	out := &dataPlaneOutcome{
-		GrantID: grant.GrantId,
-		Slot:    slot,
-		MTU:     dataPlaneMTU(clientCID, runner),
+	out := &dataPlaneOutcome{GrantID: grant.GrantId, Slot: slot}
+	if answer != nil {
+		out.Direct = *answer
+		return out, nil
 	}
-	if direct {
+	out.MTU = dataPlaneMTU(clientCID, runner)
+	if path.direct {
 		out.DialAt = protocol.ConnIDFromObjproto(rc)
 	}
 	return out, nil
 }
+
+// isBrowser: the caller is the WebUI, which has no udp socket.
+func isBrowser(c protocol.Caller) bool { return c.Surface == protocol.ClientSurface_Webui }
 
 // dataPlaneSetupTimeout bounds the runner round trip in openDataPlane. Short
 // because exceeding it is now an answer the caller acts on, not a silent

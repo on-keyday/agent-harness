@@ -218,6 +218,8 @@ func (s *Server) awaitsAnswer(cid objproto.ConnectionID, kind gate.AnswerKind, r
 		return ok
 	case gate.AnswerRootsEdit:
 		return s.taskHandler.rootsEdits.awaits(cid, requestID)
+	case gate.AnswerCheckPaths:
+		return s.taskHandler.direct.awaits(cid, requestID)
 	}
 	return false
 }

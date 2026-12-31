@@ -152,6 +152,15 @@ func dataPlaneDirectOK(clientCID, runnerCID objproto.ConnectionID) bool {
 	return clientCID.Transport == "udp" && runnerCID.Transport == "udp"
 }
 
+// directPath says how a data plane is to skip this process: not at all, by
+// having the runner open its way to the client's control connection
+// (punch_target, what a client or a runner from before direct_socket uses), or
+// by an attempt both ends take part in (offer).
+type directPath struct {
+	direct bool
+	offer  *protocol.DirectOffer
+}
+
 // setupDataPlane mints a grant, pushes it to the runner, and installs the
 // forwarding entry that carries the client's packets to it.
 //
@@ -166,26 +175,36 @@ func (s *Server) setupDataPlane(
 	clientCID objproto.ConnectionID,
 	entry *RunnerEntry,
 	grant protocol.DataPlaneGrant,
-	direct bool,
+	path directPath,
 	requester string,
-) (uint16, error) {
+) (uint16, *protocol.DirectAnswer, error) {
 	if ep == nil {
-		return 0, fmt.Errorf("data plane: no endpoint")
+		return 0, nil, fmt.Errorf("data plane: no endpoint")
 	}
 	if entry == nil || entry.Conn == nil {
-		return 0, fmt.Errorf("data plane: runner offline")
+		return 0, nil, fmt.Errorf("data plane: runner offline")
 	}
 	runnerCID := entry.Conn.ConnectionID()
 	slot := randomSlotID(clientCID.ID, runnerCID.ID)
 	if slot == 0 {
-		return 0, fmt.Errorf("data plane: could not draw a slot id")
+		return 0, nil, fmt.Errorf("data plane: could not draw a slot id")
+	}
+	if path.offer != nil {
+		answer, err := s.authorizeDirect(ctx, clientCID, entry, slot, grant, path.offer)
+		if err != nil {
+			return 0, nil, err
+		}
+		if grant.Kind != protocol.TaskControlKind_RegisterPortForward { // see below
+			s.rememberGrant(hex.EncodeToString(grant.TaskId.Id[:]), issuedGrant{
+				grantID: grant.GrantId, entry: entry, clientCID: clientCID, slot: slot, noProxy: true,
+				issuedUnixMs: uint64(time.Now().UnixMilli()), requester: requester,
+			})
+		}
+		return slot, answer, nil
 	}
 
-	req := protocol.AuthorizeDataPlaneRequest{
-		SlotId: slot,
-		Mtu:    dataPlaneMTU(clientCID, entry),
-		Grant:  grant,
-	}
+	req := protocol.AuthorizeDataPlaneRequest{SlotId: slot, Grant: grant}
+	req.SetMtu(dataPlaneMTU(clientCID, entry))
 	// The direct route needs the runner to open the return path first. A host
 	// firewall drops an unsolicited inbound datagram even on a LAN with no NAT
 	// -- measured, not assumed: three live runners refused a dial that then
@@ -196,16 +215,16 @@ func (s *Server) setupDataPlane(
 	// Ordering: the runner starts punching when it answers this, and the client
 	// is not told to dial until that answer arrives, so the path is opening
 	// before the first dial packet leaves.
-	if direct {
+	if path.direct {
 		req.PunchTarget = protocol.ConnIDFromObjproto(
 			objproto.NewConnectionID(clientCID.Transport, clientCID.Addr, slot))
 	}
 	resp, err := s.sendAuthorizeDataPlaneRequest(ctx, entry, req)
 	if err != nil {
-		return 0, fmt.Errorf("data plane: authorize: %w", err)
+		return 0, nil, fmt.Errorf("data plane: authorize: %w", err)
 	}
 	if resp.Status != protocol.AuthorizeDataPlaneStatus_Ok {
-		return 0, fmt.Errorf("data plane: runner refused: %v", resp.Status)
+		return 0, nil, fmt.Errorf("data plane: runner refused: %v", resp.Status)
 	}
 
 	// A runner behind relays is reached at the outermost one's address, and
@@ -214,10 +233,10 @@ func (s *Server) setupDataPlane(
 	if walkErr != nil || !hopsOK {
 		s.sendRevokeDataPlaneRequest(entry, grant.GrantId)
 		if walkErr != nil {
-			return 0, fmt.Errorf("data plane: relays: %w", walkErr)
+			return 0, nil, fmt.Errorf("data plane: relays: %w", walkErr)
 		}
 		h := hopErrs[0]
-		return 0, fmt.Errorf("data plane: relay %s did not pass the slot on: status=%v err=%v", h.HopID, h.Status, h.Err)
+		return 0, nil, fmt.Errorf("data plane: relay %s did not pass the slot on: status=%v err=%v", h.HopID, h.Status, h.Err)
 	}
 
 	owned := objproto.NewConnectionID(clientCID.Transport, clientCID.Addr, slot)
@@ -226,13 +245,13 @@ func (s *Server) setupDataPlane(
 		// The grant is already at the runner; it expires on its own, and the
 		// client is answered with an error rather than a slot it cannot use.
 		s.sendRevokeDataPlaneRequest(entry, grant.GrantId)
-		return 0, fmt.Errorf("data plane: SetProxy(%v, %v): %w", owned, allocate, err)
+		return 0, nil, fmt.Errorf("data plane: SetProxy(%v, %v): %w", owned, allocate, err)
 	}
 	if grant.Kind == protocol.TaskControlKind_RegisterPortForward {
 		// The forward's row holds it (portForward.plane) and its teardown ends
 		// it. This record is pruned after dataPlaneRecordMaxAge, which a
 		// forward outlives, and one that lost its record could not be ended.
-		return slot, nil
+		return slot, nil, nil
 	}
 	s.rememberGrant(hex.EncodeToString(grant.TaskId.Id[:]), issuedGrant{
 		grantID:      grant.GrantId,
@@ -242,7 +261,7 @@ func (s *Server) setupDataPlane(
 		issuedUnixMs: uint64(time.Now().UnixMilli()),
 		requester:    requester,
 	})
-	return slot, nil
+	return slot, nil, nil
 }
 
 // endForwardPlane removes the forwarding entry of a port forward's data plane.
@@ -259,6 +278,9 @@ type issuedGrant struct {
 	entry     *RunnerEntry
 	clientCID objproto.ConnectionID
 	slot      uint16
+	// noProxy: a direct attempt's slot, which this process forwards nothing at.
+	// The same number may be another grant's that it does.
+	noProxy bool
 	// issuedUnixMs is when this record was made, for the age floor. NOT the
 	// grant's expiry: a transfer may legitimately outlive that, and pruning on
 	// it would drop the record of one still running.
@@ -344,7 +366,7 @@ func (s *Server) revokeDataPlaneForTask(taskIDHex string) int {
 
 	ep := s.dataPlaneEndpoint.Load()
 	for _, g := range grants {
-		if ep != nil {
+		if ep != nil && !g.noProxy {
 			owned := objproto.NewConnectionID(g.clientCID.Transport, g.clientCID.Addr, g.slot)
 			(*ep).DeleteProxy(owned) //nolint:errcheck
 		}
@@ -386,7 +408,7 @@ func (s *Server) finishDataPlane(by gate.RunnerDataPlaneReport, grantID [16]byte
 	if found == nil {
 		return
 	}
-	if ep := s.dataPlaneEndpoint.Load(); ep != nil {
+	if ep := s.dataPlaneEndpoint.Load(); ep != nil && !found.noProxy {
 		owned := objproto.NewConnectionID(found.clientCID.Transport, found.clientCID.Addr, found.slot)
 		(*ep).DeleteProxy(owned) //nolint:errcheck
 	}

@@ -92,7 +92,7 @@ func handleAuthorizeDataPlane(
 		return
 	}
 	sess.startGrantSweeper(ctx, logger)
-	if st := sess.ensureGrants().insert(req.Grant, req.SlotId, req.Mtu, req.PunchTarget.TransportLen != 0); st != protocol.AuthorizeDataPlaneStatus_Ok {
+	if st := sess.ensureGrants().insert(req.Grant, req.SlotId, req.Mtu(), req.PunchTarget.TransportLen != 0); st != protocol.AuthorizeDataPlaneStatus_Ok {
 		respond(st)
 		return
 	}

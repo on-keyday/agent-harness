@@ -120,6 +120,19 @@ func (p Principal) RequireExec(id uint64) (Permit[ExecKill], Verdict) {
 	return permitFor[ExecKill](e.TaskHex, id), allowed()
 }
 
+// RequireRoute is what a direct attempt toward taskHex's runner takes: any bit
+// whose requests name a data-plane route (authority.RouteCaps), over the task.
+// A bit's condition is left out: it bounds what a forward connects, which the
+// attempt does not name and the forward's own request is checked for.
+func (p Principal) RequireRoute(taskHex string) (Permit[RouteReach], bool) {
+	for b := protocol.Capability(1); b != 0 && b <= authority.RouteCaps; b <<= 1 {
+		if authority.RouteCaps&b != 0 && p.Has(b) && p.InScopeIgnoringCondition(b, taskHex) {
+			return permitFor[RouteReach](taskHex, 0), true
+		}
+	}
+	return Permit[RouteReach]{}, false
+}
+
 // RequireObject admits obj inside the task a ConditionedTarget route of kind
 // admitted (Call.TargetPermit): the Router admitted it with bit's condition
 // left out, so this is the check the condition gets. A refusal is about an

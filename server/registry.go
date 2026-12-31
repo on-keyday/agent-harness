@@ -125,6 +125,11 @@ type RunnerEntry struct {
 	// the routes that are left.
 	DataRoutes      protocol.DataRoutePolicy
 	DataRoutesKnown bool
+	// DirectSocket: it sent direct_socket, so it takes part in direct attempts
+	// with a socket of its own; one that did not is sent no request about them.
+	// Observer is its roots file's observer, "" for none.
+	DirectSocket bool
+	Observer     string
 	// Maintenance: the entries it last sent in maintenance_targets; nil =
 	// none sent (maintTargets then reads UpdateTargets). Replaced whole.
 	Maintenance []MaintTarget

@@ -177,6 +177,9 @@ func (Regrant) taskRead()      {}
 func (Rekey) taskRead()        {}
 func (Condition) taskRead()    {}
 
+// RouteReach is checked against the task a direct attempt is prepared for.
+func (RouteReach) taskRead() {}
+
 // RecordSwitchClause is checked against the task whose recording it switches.
 func (RecordSwitchClause) taskRead() {}
 

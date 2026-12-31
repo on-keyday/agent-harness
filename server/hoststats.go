@@ -142,6 +142,19 @@ func (r *Registry) SetHostCPUUsage(id objproto.ConnectionID, u protocol.HostCpuU
 	return true
 }
 
+// SetDirectSocket records that a runner takes part in direct attempts, and the
+// address it observes at. Reports whether id is a registered runner.
+func (r *Registry) SetDirectSocket(id objproto.ConnectionID, observer string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.runners[id]
+	if !ok {
+		return false
+	}
+	e.DirectSocket, e.Observer = true, observer
+	return true
+}
+
 // SetHostMachine records what kind of machine a runner said it runs on.
 // Reports whether id is a registered runner.
 func (r *Registry) SetHostMachine(id objproto.ConnectionID, k protocol.MachineKind) bool {

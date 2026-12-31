@@ -60,6 +60,12 @@ enum RunnerMessageType:
     host_machine                   # appended: whether the runner's machine is a VM and which kind,
                                    # sent once on each connection. A server from before it drops
                                    # the message and keeps the connection
+    direct_socket                  # appended: this runner takes part in the direct route with a
+                                   # udp socket of its own (DirectSocket). Sending it is what says
+                                   # so: a runner that never does gets punch_target, as before. A
+                                   # server from before it drops the message and keeps the
+                                   # connection
+    check_paths_response           # appended: answer to check_paths
 
 enum RunnerRequestType:
     :u8
@@ -115,6 +121,13 @@ enum RunnerRequestType:
                           # (runner roots edit). Sent only to a runner whose
                           # RunnerFeatures set edit_roots; answered by
                           # roots_edited.
+    # The three below are sent only to a runner that sent direct_socket.
+    gather_candidates     # a direct attempt begins: ask these observers what
+                          # address they see. The answer goes with the
+                          # authorize_data_plane or check_paths that follows.
+    check_paths           # check the way to this client and carry nothing
+                          # (runner reach); answered by check_paths_response
+    expect_path_checks    # you are an observer: answer these tokens
 
 # AllowedRoot is a single repository root path the runner is willing to accept tasks for.
 format AllowedRoot:
@@ -861,6 +874,8 @@ format RunnerMessage:
         RunnerMessageType.runner_agents => runner_agents :RunnerAgents
         RunnerMessageType.host_cpu_usage => host_cpu_usage :HostCpuUsage
         RunnerMessageType.host_machine => host_machine :HostMachine
+        RunnerMessageType.direct_socket => direct_socket :DirectSocket
+        RunnerMessageType.check_paths_response => check_paths_response :CheckPathsResponse
         .. => error("Unexpected message")
 
 # HostStats is one reading of the machine a runner, or the server, runs on:
@@ -1055,6 +1070,9 @@ format RunnerRequest:
         RunnerRequestType.sample_usage => sample_usage :SampleUsageRequest
         RunnerRequestType.prepare_forward => prepare_forward :PrepareForwardRequest
         RunnerRequestType.edit_roots => edit_roots :EditRootsRequest
+        RunnerRequestType.gather_candidates => gather_candidates :GatherCandidatesRequest
+        RunnerRequestType.check_paths => check_paths :CheckPathsRequest
+        RunnerRequestType.expect_path_checks => expect_path_checks :ExpectPathChecksRequest
 
 # Server -> runner, RunnerRequestType.leave: `runner kick` asked this runner to
 # go. It ends its tasks and the process exits 0. by names who kicked it, as the
@@ -1603,6 +1621,12 @@ enum TaskControlKind:
     # 2026-12-31): sent after the push by whatever pushed. issue_edit with the
     # issue in reach, or the task the issue's decision started, on that issue.
     issue_landed            # appended
+    # The direct route (2026-12-31-direct-route-nat-traversal-design.md). A
+    # client that names route=direct sends prepare_direct first, and then the
+    # request with a DirectOffer in it.
+    prepare_direct          # appended: begin one attempt to reach a runner
+    runner_reach            # appended: check the way to a runner, carry nothing
+    direct_outcome          # appended: how the caller's own attempt ended
 
 # CallerKind is on whose behalf something was asked for. It is recorded (task
 # origin, issue and schedule history), so its numbers are on disk as well as on
@@ -2035,6 +2059,8 @@ format RunnerInfo:
     serves :RunnerServes
     if machine_kind_present == 1:
         machine_kind :MachineKind
+    # Appended: what the server knows of the direct route to this runner.
+    direct :RunnerDirect
 
 # Whose tasks a runner takes (2026-12-29-users-design.md U9, U10), recorded on
 # its enrolled key. operator = the tasks no user owns. A key whose record says
@@ -4409,6 +4435,9 @@ format TaskControlRequest:
         TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestDecideRequest
         TaskControlKind.issue_stats              => issue_stats              :IssueStatsRequest
         TaskControlKind.issue_landed             => issue_landed             :IssueLandedRequest
+        TaskControlKind.prepare_direct           => prepare_direct           :PrepareDirectRequest
+        TaskControlKind.runner_reach             => runner_reach             :RunnerReachRequest
+        TaskControlKind.direct_outcome           => direct_outcome           :DirectOutcomeRequest
         TaskControlKind.workspace_push           => workspace_push           :WorkspacePushRequest
         TaskControlKind.workspace_pull           => workspace_pull           :WorkspaceNameRequest
         TaskControlKind.workspace_list           => workspace_list           :WorkspaceListRequest
@@ -4656,6 +4685,9 @@ format TaskControlResponse:
         TaskControlKind.caps_request_decide      => caps_request_decide      :CapsRequestResponse
         TaskControlKind.issue_stats              => issue_stats              :IssueResponse
         TaskControlKind.issue_landed             => issue_landed             :IssueResponse
+        TaskControlKind.prepare_direct           => prepare_direct           :PrepareDirectResponse
+        TaskControlKind.runner_reach             => runner_reach             :RunnerReachResponse
+        TaskControlKind.direct_outcome           => direct_outcome           :DirectOutcomeResponse
         TaskControlKind.workspace_push           => workspace_push           :WorkspaceResponse
         TaskControlKind.workspace_pull           => workspace_pull           :WorkspaceResponse
         TaskControlKind.workspace_list           => workspace_list           :WorkspaceResponse
@@ -6174,10 +6206,15 @@ format OpenFileTransferRequest:
                           # directories of the destination before writing.
                           # mkdir: MkdirAll instead of strict Mkdir.
                           # Ignored by pull / delete / dir_pull / dir_delete.
-    reserved   :u6
+    # 1 = direct_offer follows route. Took a reserved bit: a client from before
+    # it sends 0, and direct is then set up the way it knows (punch_target).
+    direct_offer_present :u1
+    reserved   :u5
     # The zero value is splice, so a caller that says nothing -- an old peer, a
     # widget passing the default -- gets the path that was always there.
     route :DataPlaneRoute
+    if direct_offer_present == 1:
+        direct_offer :DirectOffer
 
 # ReadRunnerAnswer is appended to the response of every read-only query the
 # server relays to a runner: a task's transcripts, its git history, file ls and
@@ -6249,13 +6286,23 @@ format OpenFileTransferResponse:
     answered_by :ReadRunnerAnswer
     # Appended: with route_unavailable.
     routes :DataRoutes
+    # Appended: with ok on a request that carried a direct_offer: how to reach
+    # the runner. slot_id is then the id to dial with, on the address a check
+    # was answered from; runner_cid stays zero.
+    direct :DirectAnswer
 
 format ListFilesRequest:
     task_id      :TaskID
-    rel_path_len :u16
+    # 1 = direct_offer follows route, as in OpenFileTransferRequest. The highest
+    # bit of what was rel_path_len's 16: a path is a part of one datagram, so a
+    # client from before this always sent 0 there.
+    direct_offer_present :u1
+    rel_path_len :u15
     rel_path     :[rel_path_len]u8
     # Same choice as OpenFileTransferRequest.route, and the same zero value.
     route :DataPlaneRoute
+    if direct_offer_present == 1:
+        direct_offer :DirectOffer
 
 enum ListFilesStatus:
     :u8
@@ -6299,6 +6346,10 @@ format ListFilesResponse:
     answered_by :ReadRunnerAnswer
     # Appended: with route_unavailable.
     routes :DataRoutes
+    # Appended: with ok on a request that carried a direct_offer: how to reach
+    # the runner. slot_id is then the id to dial with, on the address a check
+    # was answered from; runner_cid stays zero.
+    direct :DirectAnswer
 
 # A grant is one request on one task, for a bounded time. It is NOT the task's
 # auth_ticket: that names the task's agent, this names a request.
@@ -6357,8 +6408,16 @@ format AuthorizeDataPlaneRequest:
     # past the datagram MTU on the UDP leg. The server sends the smaller of the
     # two. 0 means "use your own default", which is what a same-transport pair
     # needs and what an older server sends.
-    mtu :u16
+    #
+    # direct_offer_present is the highest bit of what was mtu's 16; no
+    # transport's packet is larger than 16384. 1 = direct_offer follows
+    # punch_target, which is then zero: check the way to this client. Set only
+    # toward a runner that sent direct_socket.
+    direct_offer_present :u1
+    mtu :u15
     punch_target :ConnID
+    if direct_offer_present == 1:
+        direct_offer :DirectOffer
     grant :DataPlaneGrant
 
 enum AuthorizeDataPlaneStatus:
@@ -6371,6 +6430,11 @@ enum AuthorizeDataPlaneStatus:
                      # invalidate a credential a live connection may hold
     route_refused    # the runner's file_and_forward_routes setting refuses
                      # direct, which punch_target asks for. Appended.
+    # Appended with direct_offer, whose sender alone is ever answered these.
+    ok_direct        # ok, and direct follows
+    unknown_attempt  # no gather_candidates came for this attempt, or it was used
+    too_many_attempts  # this runner checks as many attempts as it may at once
+    no_direct_socket # the udp socket could not be opened
 
 format AuthorizeDataPlaneResponse:
     status  :AuthorizeDataPlaneStatus
@@ -6378,6 +6442,184 @@ format AuthorizeDataPlaneResponse:
     # by (runner connection, slot_id), because requests from several clients can
     # be in flight to one runner at once (EstablishRelayResponse.slot_id).
     slot_id :u16
+    if status == AuthorizeDataPlaneStatus.ok_direct:
+        direct :DirectAnswer
+
+# --- the direct route: finding a path between a client and a runner ----------
+# docs/superpowers/specs/2026-12-31-direct-route-nat-traversal-design.md. Each
+# end opens a udp socket for direct alone, learns the addresses it may be
+# reached at, tells the other through the server, and both send path checks
+# (objtrsf PathCheck) to each other's addresses until one is answered.
+
+enum CandidateKind:
+    :u8
+    observed = "observed"  # an observer outside the host saw the socket there
+    local    = "local"     # an address of the host itself
+    learned  = "learned"   # where a check came from; never sent as a candidate,
+                           # only told in a DirectOutcome
+
+# One address an end may be reached at. At most 20 bytes, so that
+# MaxPathCandidates of them fit a datagram beside the largest request.
+format PathCandidate:
+    kind :CandidateKind
+    ip_len :u8
+    ip_len == 4 || ip_len == 16
+    ip :[ip_len]u8
+    port :u16
+
+# What two or more observers say about one socket.
+enum ObservedPorts:
+    :u8
+    unknown = "unknown"  # fewer than two observers outside this host's network answered
+    same    = "same"
+    changes = "changes"  # the NAT gives every destination another port
+
+# What one end tells the other about itself.
+format PathEnd:
+    observers_asked    :u8
+    observers_answered :u8
+    ports              :ObservedPorts
+    candidates_len     :u8   # at most protocol.MaxPathCandidates
+    candidates         :[candidates_len]PathCandidate
+
+# attempt is prepare_direct's; it is good for one request.
+format DirectOffer:
+    attempt :[16]u8
+    end     :PathEnd
+
+# token is what every check of this attempt carries, drawn by the runner. All
+# zero when the request was not for direct, or came without an offer.
+format DirectAnswer:
+    token :[16]u8
+    end   :PathEnd
+
+# Something outside an end's NAT that says what address it sees.
+format PathObserver:
+    # Empty = the server: the address of the reader's own connection to it when
+    # that is udp, else that host and this port.
+    # Else a runner's `observer`: a host name or an address.
+    host_len :u8
+    host     :[host_len]u8
+    port     :u16
+    token    :[16]u8
+
+# client -> server. runner_id is asked for by `runner reach`; else it is zero
+# and task_id names the task the request to come is for.
+format PrepareDirectRequest:
+    task_id   :TaskID
+    runner_id :RunnerID
+
+enum PrepareDirectStatus:
+    :u8
+    ok = "ok"
+    # With anything else a request goes out without an offer, and the server
+    # answers it as it did before this, with its own reason if it refuses.
+    not_found      = "not_found"       # no such task or runner in reach
+    runner_offline = "runner_offline"
+    setting        = "setting"         # its file_and_forward_routes refuses direct
+    build          = "build"           # it never sent direct_socket
+
+format PrepareDirectResponse:
+    status  :PrepareDirectStatus
+    # What `runner reach` prints beside direct; not set with not_found.
+    refuse_splice :u1
+    reserved      :u7
+    attempt :[16]u8
+    observers_len :u8
+    observers :[observers_len]PathObserver
+    # The round trip between the server and the runner, as their connection
+    # measures it; 0 = not measured. With the caller's own to the server it is
+    # the forwarded route's.
+    runner_rtt_us :u32
+
+# client -> server: the checks of a direct request without the request.
+format RunnerReachRequest:
+    offer :DirectOffer
+
+enum RunnerReachStatus:
+    :u8
+    ok = "ok"
+    unknown_attempt = "unknown_attempt"  # not prepared on this connection, or used
+    refused = "refused"                  # the runner refused; detail says why
+    runner_offline = "runner_offline"
+
+format RunnerReachResponse:
+    status :RunnerReachStatus
+    detail_len :u8
+    detail :[detail_len]u8
+    direct :DirectAnswer
+
+enum DirectResult:
+    :u8
+    ok      = "ok"
+    no_path = "no_path"  # no check was answered
+    failed  = "failed"   # one was, and the connection did not come up
+
+format DirectOutcome:
+    result :DirectResult
+    kind   :CandidateKind   # of the runner's address that answered; with ok
+    rtt_us :u32             # of that check; with ok
+    ours   :u8              # candidates the client had
+    theirs :u8              # candidates the runner had
+
+# client -> server, once per attempt that got as far as the checks. The server
+# keeps it for the listing, and trusts it as far as that.
+format DirectOutcomeRequest:
+    attempt    :[16]u8
+    outcome    :DirectOutcome
+    forward_id :u64   # the port forward this path carries; 0 = none
+
+format DirectOutcomeResponse:
+    known :u8   # 0 = no such attempt of this connection
+
+# What RunnerInfo says of the direct route.
+format RunnerDirect:
+    has_socket      :u1   # it sent direct_socket
+    outcome_present :u1   # outcome and the two after it follow
+    same_host       :u1   # the attempt came from the address the reader has
+    relayed         :u1   # the server reaches it through another runner
+    reserved        :u4
+    observer_len    :u8
+    observer        :[observer_len]u8   # its roots file's observer; empty = none
+    if outcome_present == 1:
+        outcome        :DirectOutcome
+        outcome_age_ms :u64
+        # Whose attempt it was: the client's address. Empty for a reader that
+        # is not the operator, unless same_host.
+        from_len :u8
+        from_host :[from_len]u8
+
+# runner -> server, on every connection once its hello is answered, and again
+# when observer changes.
+format DirectSocket:
+    observer_len :u8
+    observer     :[observer_len]u8   # host:port others reach its udp listener at; empty = none
+
+# server -> runner.
+format GatherCandidatesRequest:
+    attempt :[16]u8
+    observers_len :u8
+    observers :[observers_len]PathObserver
+
+format CheckPathsRequest:
+    request_id :u32
+    offer :DirectOffer
+
+format CheckPathsResponse:
+    request_id :u32   # the request's
+    status  :AuthorizeDataPlaneStatus
+    if status == AuthorizeDataPlaneStatus.ok_direct:
+        direct :DirectAnswer
+
+# server -> a runner that is an observer: answer checks with these tokens for
+# this long. It counts from the arrival, so the two clocks need not agree.
+format ExpectPathChecksRequest:
+    for_ms :u32
+    tokens_len :u8
+    tokens :[tokens_len]PathTokenValue
+
+format PathTokenValue:
+    token :[16]u8
 
 # server -> runner. Idempotent: revoking an unknown grant is ok.
 format RevokeDataPlaneRequest:
@@ -7412,7 +7654,12 @@ format RegisterPortForwardRequest:
     # on a link, whose runner end is the host's under forward_link. See
     # docs/superpowers/specs/2026-12-23-forward-place-design.md.
     host     :u1
-    reserved :u7
+    # 1 = direct_offer follows, as in OpenFileTransferRequest. Took a reserved
+    # bit.
+    direct_offer_present :u1
+    reserved :u6
+    if direct_offer_present == 1:
+        direct_offer :DirectOffer
     if protocol == ForwardProtocol.ip:
         link :IpLinkConfig
 
@@ -7439,6 +7686,8 @@ format RegisterPortForwardResponse:
     runner_cid :ConnID
     # Appended: with route_unavailable.
     routes :DataRoutes
+    # Appended: OpenFileTransferResponse.direct.
+    direct :DirectAnswer
 
 format PortForwardListQuery:
     task_id :TaskID   # all-zero = every forward visible to the caller
@@ -7495,6 +7744,12 @@ enum ForwardCounterKey:
     runner_dropped_oversize   = "runner_dropped_oversize"
     runner_dropped_congestion = "runner_dropped_congestion"
     runner_dropped_queue      = "runner_dropped_queue"
+
+    # Appended. The way a direct forward's connection took when it was opened,
+    # as the client reported it (direct_outcome): present only once it did. The
+    # kind is a CandidateKind, the round trip that of the check in microseconds.
+    direct_path_kind   = "direct_path_kind"
+    direct_path_rtt_us = "direct_path_rtt_us"
 
 format ForwardCounter:
     key   :ForwardCounterKey

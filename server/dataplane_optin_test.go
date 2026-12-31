@@ -23,7 +23,7 @@ func TestSpliceRouteTouchesNothing(t *testing.T) {
 	recordOperator(h, objproto.ConnectionID{})
 	out, err := h.openDataPlane(nil, nil,
 		protocol.TaskControlKind_OpenFileTransfer, protocol.FileTransferDirection_Push,
-		protocol.TaskID{}, protocol.DataPlaneRoute_Splice)
+		protocol.TaskID{}, protocol.DataPlaneRoute_Splice, nil)
 	if err != nil {
 		t.Fatalf("splice must never fail: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestANamedRouteThatCannotBeTakenIsRefusedNotSpliced(t *testing.T) {
 	} {
 		out, err := h.openDataPlane(nil, nil,
 			protocol.TaskControlKind_OpenFileTransfer, protocol.FileTransferDirection_Push,
-			protocol.TaskID{}, r)
+			protocol.TaskID{}, r, nil)
 		if err == nil {
 			t.Fatalf("route %v was not refused; out=%+v", r, out)
 		}

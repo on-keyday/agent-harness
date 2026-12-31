@@ -145,6 +145,9 @@ type RunnerHandler struct {
 	// OnRootsEdited, when set, receives an answer to an edit_roots, once the
 	// runner that was asked is known to have sent it (gate.AnswerRootsEdit).
 	OnRootsEdited func(protocol.RootsEdited)
+	// OnCheckPaths is OnRootsEdited for the answer to a check_paths
+	// (gate.AnswerCheckPaths).
+	OnCheckPaths func(protocol.CheckPathsResponse)
 
 	// OnConnIdentified, when non-nil, is called after a runner has been
 	// registered via RunnerHello so the server can emit a conn_identified event
@@ -257,9 +260,16 @@ func (h *RunnerHandler) runnerRoutes() map[protocol.RunnerMessageType]gate.Runne
 		// The runner's own agents (agents-reload spec §5.4).
 		protocol.RunnerMessageType_RunnerAgents: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.RunnerAgents() != nil) }),
 		// A reading of the runner's own machine.
-		protocol.RunnerMessageType_HostStats:     route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
-		protocol.RunnerMessageType_HostCpuUsage:  route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostCpuUsage() != nil) }),
-		protocol.RunnerMessageType_HostMachine:   route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostMachine() != nil) }),
+		protocol.RunnerMessageType_HostStats:    route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostStats() != nil) }),
+		protocol.RunnerMessageType_HostCpuUsage: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostCpuUsage() != nil) }),
+		protocol.RunnerMessageType_HostMachine:  route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.HostMachine() != nil) }),
+		protocol.RunnerMessageType_DirectSocket: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.DirectSocket() != nil) }),
+		protocol.RunnerMessageType_CheckPathsResponse: route(func(m *protocol.RunnerMessage) gate.Owned {
+			if v := m.CheckPathsResponse(); v != nil {
+				return gate.AnswersRequest(gate.AnswerCheckPaths, v.RequestId)
+			}
+			return gate.Owned{}
+		}),
 		protocol.RunnerMessageType_UpdateTargets: route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateTargets() != nil) }),
 		protocol.RunnerMessageType_UpdateEnded:   route(func(m *protocol.RunnerMessage) gate.Owned { return self(m.UpdateEnded() != nil) }),
 		// The answer to an edit of its roots file.
@@ -775,6 +785,23 @@ func (h *RunnerHandler) dispatch(c *gate.RunnerCall[ConnHandle]) {
 		// Listing-only, like host_stats.
 		if m := msg.HostMachine(); m != nil {
 			h.Registry.SetHostMachine(runnerID, m.Kind)
+		}
+		return
+
+	case protocol.RunnerMessageType_DirectSocket:
+		if m := msg.DirectSocket(); m != nil {
+			observer := string(m.Observer)
+			if _, _, err := protocol.ParseObserver(observer); observer != "" && err != nil {
+				slog.Warn("RunnerHandler: observer refused", "runnerID", runnerID, "err", err)
+				observer = ""
+			}
+			h.Registry.SetDirectSocket(runnerID, observer)
+		}
+		return
+
+	case protocol.RunnerMessageType_CheckPathsResponse:
+		if m := msg.CheckPathsResponse(); m != nil && h.OnCheckPaths != nil {
+			h.OnCheckPaths(*m)
 		}
 		return
 

@@ -127,6 +127,10 @@ func portForwardInfo(pf *portForward) protocol.PortForwardInfo {
 	if pf.link != nil {
 		info.SetLink(*pf.link) // Protocol, set above, is ip: the arm exists
 	}
+	if p := pf.directPath.Load(); p != nil {
+		info.SetCounter(protocol.ForwardCounterKey_DirectPathKind, uint64(p.Kind))
+		info.SetCounter(protocol.ForwardCounterKey_DirectPathRttUs, uint64(p.RttUs))
+	}
 	// The datagram group, as a group, zeros included -- and ONLY on a row that
 	// carries datagrams (udp, ip). That
 	// split is the existence condition the counter list exists to express: a tcp
@@ -211,7 +215,7 @@ func (h *TaskHandler) teardownPortForward(by gate.ForwardEnd, pf *portForward, r
 // further packet of it crosses this process. The runner's half is ended by
 // ClosePortForward.
 func (h *TaskHandler) endForwardPlane(pf *portForward) {
-	if p := pf.plane.Swap(nil); p != nil && h.EndForwardPlane != nil {
+	if p := pf.plane.Swap(nil); p != nil && !p.noProxy && h.EndForwardPlane != nil {
 		h.EndForwardPlane(pf.clientCID, p.slot)
 	}
 }

@@ -89,6 +89,7 @@ const (
 	LaterForwardDirection                // "forward direction"
 	LaterRecordRetention                 // "record retention"
 	LaterGrantReach                      // "grant reach"
+	LaterRouteReach                      // "route reach"
 )
 
 // NeedClass says what kind of answer a Need is. The zero value is a kind
@@ -391,7 +392,9 @@ var classOnly = map[protocol.TaskControlKind]NeedClass{
 	// Caps requests (caps-request spec D8): a task files only its own entries,
 	// as progress_set writes only its own row; the list is filtered to the
 	// caller's own entries and those of the tasks it could caps-set.
-	protocol.TaskControlKind_CapsRequest:     NeedNone,
+	protocol.TaskControlKind_CapsRequest: NeedNone,
+	// How the caller's own attempt ended, on the connection that prepared it.
+	protocol.TaskControlKind_DirectOutcome:   NeedNone,
 	protocol.TaskControlKind_CapsRequestList: NeedNone,
 
 	protocol.TaskControlKind_SetCaps: NeedIdentity,
@@ -563,6 +566,11 @@ func RequestNeed(req *protocol.TaskControlRequest) Need {
 		// registry lookup. Never PermissionDenied, as ExecRunKill below.
 		n.Later = append(n.Later, Later{ID: LaterForwardDirection, What: "forward direction", Possible: ForwardPortCaps |
 			protocol.Capability_ForwardLink})
+	case protocol.TaskControlKind_PrepareDirect, protocol.TaskControlKind_RunnerReach:
+		// Any bit whose requests name a route, over the task or over one on the
+		// runner. Never PermissionDenied: the request the attempt is for names
+		// its own bit, and a refusal here would record another one as asked for.
+		n.Later = append(n.Later, Later{ID: LaterRouteReach, What: "route reach", Possible: RouteCaps})
 	case protocol.TaskControlKind_ExecRunKill:
 		// Never PermissionDenied: a missing bit answers NotFound, so a refusal
 		// cannot confirm that an exec the caller may not see exists.

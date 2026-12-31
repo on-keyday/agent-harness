@@ -29,6 +29,7 @@ func TestLaterIDMatchesWhat(t *testing.T) {
 		LaterForwardDirection: "forward direction",
 		LaterRecordRetention:  "record retention",
 		LaterGrantReach:       "grant reach",
+		LaterRouteReach:       "route reach",
 	}
 	seen := map[LaterID]bool{}
 	for k := protocol.TaskControlKind(0); k <= lastKind; k++ {

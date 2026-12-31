@@ -63,6 +63,9 @@ type portForward struct {
 	// until its setup answered and on splice for good. Set after the row is
 	// published, so a pointer swapped whole.
 	plane atomic.Pointer[forwardPlane]
+	// directPath is what the client said of the path a direct forward took
+	// (direct_outcome), nil until it did.
+	directPath atomic.Pointer[protocol.DirectOutcome]
 	// link is the ip link's configuration, set exactly when protocolKind is
 	// ip. Stated at registration and never changed, like the two above.
 	link *protocol.IpLinkConfig
@@ -115,6 +118,8 @@ type portForward struct {
 // forwardPlane is what the server set up for one forward's own connection.
 type forwardPlane struct {
 	slot uint16
+	// noProxy: as issuedGrant.noProxy.
+	noProxy bool
 }
 
 // readHere reports whether this process carries, and so reads and counts, the

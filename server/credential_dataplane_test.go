@@ -64,12 +64,12 @@ func TestDataPlaneGrantRecordsItsRequester(t *testing.T) {
 	runner := &RunnerEntry{Conn: &fakeConn{id: objproto.MustParseConnectionID("ws:127.0.0.1:9602-1")}}
 
 	var requester *string
-	h.SetupDataPlane = func(_ context.Context, _ objproto.ConnectionID, _ *RunnerEntry, _ protocol.DataPlaneGrant, _ bool, req string) (uint16, error) {
+	h.SetupDataPlane = func(_ context.Context, _ objproto.ConnectionID, _ *RunnerEntry, _ protocol.DataPlaneGrant, _ directPath, req string) (uint16, *protocol.DirectAnswer, error) {
 		requester = &req
-		return 7, nil
+		return 7, nil, nil
 	}
 	if _, err := h.openDataPlane(conn, runner, protocol.TaskControlKind_OpenFileTransfer,
-		protocol.FileTransferDirection_Pull, target, protocol.DataPlaneRoute_Forwarded); err != nil {
+		protocol.FileTransferDirection_Pull, target, protocol.DataPlaneRoute_Forwarded, nil); err != nil {
 		t.Fatalf("openDataPlane: %v", err)
 	}
 	if requester == nil {

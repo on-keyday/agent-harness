@@ -526,6 +526,7 @@ func New(cfg Config) *Server {
 	s.runnerHandler.OnMaintEnded = s.taskHandler.maintEnded
 	// A runner's answer to a change of its roots file.
 	s.runnerHandler.OnRootsEdited = s.taskHandler.rootsEdited
+	s.runnerHandler.OnCheckPaths = s.taskHandler.direct.deliver
 	// The runner routes check ownership against the server's facts; the
 	// grant and answer tables they read live on the Server.
 	s.runnerHandler.Facts = gateFacts{s.taskHandler}
@@ -1016,11 +1017,12 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	s.taskHandler.Endpoint = ep
+	s.taskHandler.ObserverPort = observerPort(s.cfg.UDPAddr)
 	// Wired here rather than in New because the endpoint only exists once the
 	// listener is up, and SetProxy needs it. A nil hook is the splice path, so
 	// a server built without a listener keeps working.
-	s.taskHandler.SetupDataPlane = func(ctx context.Context, clientCID objproto.ConnectionID, entry *RunnerEntry, grant protocol.DataPlaneGrant, direct bool, requester string) (uint16, error) {
-		return s.setupDataPlane(ctx, ep, clientCID, entry, grant, direct, requester)
+	s.taskHandler.SetupDataPlane = func(ctx context.Context, clientCID objproto.ConnectionID, entry *RunnerEntry, grant protocol.DataPlaneGrant, path directPath, requester string) (uint16, *protocol.DirectAnswer, error) {
+		return s.setupDataPlane(ctx, ep, clientCID, entry, grant, path, requester)
 	}
 	s.dataPlaneEndpoint.Store(&ep)
 	s.taskHandler.OnDialed = s.onDialed
@@ -1551,6 +1553,18 @@ type streamingConn struct {
 	// what its identity, forwards and execs are recorded under, so a client
 	// reconnecting on the same id is told apart from it.
 	gen uint64
+}
+
+// RTT is the round trip to the peer as the transport smooths it, 0 before one
+// was measured.
+func (c streamingConn) RTT() time.Duration {
+	if c.trans == nil {
+		return 0
+	}
+	if st := c.trans.GetInternalState(); st != nil {
+		return st.SmoothedRTT
+	}
+	return 0
 }
 
 // ConnGen is the connection's own generation (TaskHandler.connGenFor).

@@ -328,7 +328,7 @@ func (h *TaskHandler) forwardRouteRefusal(conn ConnHandle, p gate.Permit[gate.Co
 		return refuse("the runner has not said that it carries port forwards on any route but splice: update it, or try again if it has only just connected", routes)
 	case !dataPlaneRoute(client, rc):
 		return refuse("one end has no transport", routes)
-	case req.Route == protocol.DataPlaneRoute_Direct:
+	case req.Route == protocol.DataPlaneRoute_Direct && !(req.DirectOfferPresent() && runner.DirectSocket):
 		if why := directRefusal(client, &runner); why != "" {
 			return refuse(why, routes)
 		}
@@ -381,14 +381,14 @@ func (h *TaskHandler) finishPlaneForward(p gate.Permit[gate.Condition], pf *port
 	}
 	grant := mintGrant(protocol.TaskControlKind_RegisterPortForward, 0, req.TaskId, dataPlaneGrantTTL)
 	grant.SetForward(body)
-	out, err := h.setupRoute(pf.clientCxn, &runner, grant, pf.route)
+	out, err := h.setupRoute(pf.clientCxn, &runner, grant, pf.route, req.DirectOffer())
 	if err != nil {
 		slog.Warn("port_forward: route not set up", "task_id", pf.taskIDHex, "fwd", fid, "err", err)
 		resp := fail(protocol.OpenPortForwardStatus_RouteUnavailable, err.Error())
 		resp.Routes = h.otherRoutes(pf.clientCxn, &runner, pf.route, true)
 		return resp
 	}
-	pf.plane.Store(&forwardPlane{slot: out.Slot})
+	pf.plane.Store(&forwardPlane{slot: out.Slot, noProxy: !out.Direct.IsZero()})
 	// Torn down meanwhile (killed, the runner or the client gone): the close
 	// that sent may have reached the runner before the grant did, and found no
 	// plane here to remove.
@@ -406,6 +406,7 @@ func (h *TaskHandler) finishPlaneForward(p gate.Permit[gate.Condition], pf *port
 		SlotId:    out.Slot,
 		Mtu:       out.MTU,
 		RunnerCid: out.DialAt,
+		Direct:    out.Direct,
 	}
 }
 

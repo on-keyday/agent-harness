@@ -365,6 +365,9 @@ var reachCases = map[protocol.TaskControlKind]reachCase{
 	protocol.TaskControlKind_WorkspaceRm:        {class: names, obj: workspaceObj, field: "Name"},
 	protocol.TaskControlKind_WorkspaceRename:    {class: names, obj: workspaceObj, field: "Name"},
 
+	protocol.TaskControlKind_PrepareDirect:          {class: names, obj: taskObj, sameForOwner: ""},
+	protocol.TaskControlKind_RunnerReach:            {class: ownOnly},
+	protocol.TaskControlKind_DirectOutcome:          {class: ownOnly},
 	protocol.TaskControlKind_Notify:                 {class: ownOnly},
 	protocol.TaskControlKind_Whoami:                 {class: ownOnly},
 	protocol.TaskControlKind_ProgressSet:            {class: ownOnly},

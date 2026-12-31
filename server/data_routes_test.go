@@ -30,6 +30,9 @@ type routesEnv struct {
 	grants []protocol.DataPlaneGrant
 	direct []bool
 	ended  []uint16 // slots whose forwarding entry was removed
+	// offer goes with the next registrations; lastAttempt is a test's own.
+	offer       *protocol.DirectOffer
+	lastAttempt [16]byte
 }
 
 // newRoutesEnv is a caller and its running child on a runner with setting p;
@@ -46,9 +49,9 @@ func newRoutesEnv(t *testing.T, transport string, p protocol.DataRoutePolicy, kn
 	r := e.h.Registry.runners[tcid("runner-1")]
 	r.DataRoutes, r.DataRoutesKnown = p, known
 	e.h.Registry.mu.Unlock()
-	e.h.SetupDataPlane = func(_ context.Context, _ objproto.ConnectionID, _ *RunnerEntry, g protocol.DataPlaneGrant, direct bool, _ string) (uint16, error) {
-		e.grants, e.direct = append(e.grants, g), append(e.direct, direct)
-		return 77, nil
+	e.h.SetupDataPlane = func(_ context.Context, _ objproto.ConnectionID, _ *RunnerEntry, g protocol.DataPlaneGrant, path directPath, _ string) (uint16, *protocol.DirectAnswer, error) {
+		e.grants, e.direct = append(e.grants, g), append(e.direct, path.direct)
+		return 77, nil, nil
 	}
 	e.h.EndForwardPlane = func(_ objproto.ConnectionID, slot uint16) { e.ended = append(e.ended, slot) }
 	return e
@@ -73,6 +76,10 @@ func (e *routesEnv) ask(t *testing.T, dir protocol.PortForwardDirection, proto p
 	rf.SetBindAddr([]byte("127.0.0.2"))
 	if proto == protocol.ForwardProtocol_Ip {
 		rf.SetLink(testLinkConfig(t, "10.200.0.1/30", "10.200.0.2"))
+	}
+	if e.offer != nil {
+		rf.SetDirectOfferPresent(true)
+		rf.SetDirectOffer(*e.offer)
 	}
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RegisterPortForward, RequestId: 1}}
 	req.SetRegisterPortForward(rf)

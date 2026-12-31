@@ -85,6 +85,9 @@ type (
 	// ScheduleState: the power a schedule's state needs (SchedulePower,
 	// ScheduleRunPower) was held, for the schedule it names.
 	ScheduleState struct{}
+	// RouteReach: a capability that names a data-plane route was held over the
+	// task (Principal.RequireRoute).
+	RouteReach struct{}
 	// BoardReach: the acting task may publish on the topic (agentboard's
 	// Publishable / PublishableBy), or the caller is the operator.
 	BoardReach struct{}

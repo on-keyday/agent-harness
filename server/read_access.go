@@ -878,3 +878,48 @@ func (h *TaskHandler) actionHolders(p gate.Principal, id [16]byte) ([]TaskEntry,
 	}
 	return tasks, schedules, true
 }
+
+// runnerOnRoute is the connected runner id for a caller who may name a
+// data-plane route to it: the operator, or the holder of a capability that
+// names one over a task running there (gate.Principal.RequireRoute).
+func (h *TaskHandler) runnerOnRoute(p gate.Principal, id protocol.RunnerID) (RunnerEntry, bool) {
+	e, ok := h.Registry.GetByIdentity(id)
+	if !ok || id.IsZero() {
+		return RunnerEntry{}, false
+	}
+	if p.IsOperator() {
+		return e, true
+	}
+	for task := range e.ActiveTasks {
+		if _, ok := p.RequireRoute(task); ok {
+			return e, true
+		}
+	}
+	return RunnerEntry{}, false
+}
+
+// observingRunners are the runners whose owner offers them as observers of a
+// direct attempt, one per address, in a fixed order. except is the attempt's
+// own runner: it stands inside its own NAT. No reach is asked: the address is
+// in a roots file to be told to whoever may begin an attempt.
+func (h *TaskHandler) observingRunners(except protocol.RunnerID) []RunnerEntry {
+	var out []RunnerEntry
+	for _, e := range h.Registry.List() {
+		if e.DirectSocket && e.Observer != "" && e.Conn != nil && e.Identity != except {
+			out = append(out, e)
+		}
+	}
+	slices.SortFunc(out, func(a, b RunnerEntry) int {
+		return strings.Compare(a.Observer+a.Identity.Hex(), b.Observer+b.Identity.Hex())
+	})
+	return slices.CompactFunc(out, func(a, b RunnerEntry) bool { return a.Observer == b.Observer })
+}
+
+// directForwardOf is the forward id when conn registered it with route direct.
+func (h *TaskHandler) directForwardOf(conn ConnHandle, id uint64) (*portForward, bool) {
+	pf, ok := h.pforwards().get(id)
+	if !ok || pf.route != protocol.DataPlaneRoute_Direct || pf.clientCID != conn.ConnectionID() || pf.clientGen != h.connGenFor(conn) {
+		return nil, false
+	}
+	return pf, true
+}

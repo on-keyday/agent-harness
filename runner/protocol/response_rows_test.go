@@ -25,6 +25,7 @@ var inlineRowsAllowed = map[string]string{
 		"diagnostic only",
 	"WhoAmIResponse": "the caller's own overrides: 8 bytes + 16 per id each, and a task holds " +
 		"one per --scope-for clause it was granted",
+	"PrepareDirectResponse": "at most MaxPathObservers, which TestDirectMessagesFit holds to a datagram",
 }
 
 // TestResponseRowsAreNotInline fails when a response format in message.bgn holds
