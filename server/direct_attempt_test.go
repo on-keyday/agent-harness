@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/on-keyday/agent-harness/authority"
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
 	"github.com/on-keyday/objtrsf/objproto"
@@ -89,6 +90,16 @@ func TestPrepareDirect(t *testing.T) {
 		return protocol.PrepareDirectRequest{RunnerId: testRunnerID("runner-1")}
 	}
 	bind := func(e *directEnv) { e.h.Registry.BindHeldTask(tcid("runner-1"), e.target) }
+	// A task that runs on the runner and is no child of the caller.
+	foreign := func(e *directEnv) string {
+		id := e.h.Tasks.Create("/r", "f", protocol.TaskKind_Oneshot, protocol.CallerOf(protocol.CallerKind_Agent), protocol.TaskID{}, "",
+			protocol.RunnerSelector{}, nil, authority.Grant{}, "")
+		e.h.Tasks.mu.Lock()
+		defer e.h.Tasks.mu.Unlock()
+		e.h.Tasks.tasks[id].Status = protocol.TaskStatus_Running
+		e.h.Tasks.tasks[id].AssignedTo = testRunnerID("runner-1")
+		return id
+	}
 	for _, tc := range []struct {
 		name   string
 		p      protocol.DataRoutePolicy
@@ -102,6 +113,9 @@ func TestPrepareDirect(t *testing.T) {
 		{"a task out of reach", protocol.DataRoutesAny, nil, func(e *directEnv) protocol.PrepareDirectRequest {
 			return protocol.PrepareDirectRequest{TaskId: protocol.TaskID{Id: [16]byte{0xee}}}
 		}, protocol.PrepareDirectStatus_NotFound},
+		{"a running task that is not the caller's", protocol.DataRoutesAny, nil, func(e *directEnv) protocol.PrepareDirectRequest {
+			return protocol.PrepareDirectRequest{TaskId: hexToTaskID(t, foreign(e))}
+		}, protocol.PrepareDirectStatus_NotFound},
 		{"no-direct", protocol.DataRoutesNoDirect, nil, byTask, protocol.PrepareDirectStatus_Setting},
 		{"no-splice", protocol.DataRoutesNoSplice, nil, byTask, protocol.PrepareDirectStatus_Ok},
 		{"a runner from before it", protocol.DataRoutesAny, func(e *directEnv) {
@@ -111,6 +125,7 @@ func TestPrepareDirect(t *testing.T) {
 		}, byTask, protocol.PrepareDirectStatus_Build},
 		{"the runner, with a task there in reach", protocol.DataRoutesAny, bind, byRunner, protocol.PrepareDirectStatus_Ok},
 		{"the runner, with none there", protocol.DataRoutesAny, nil, byRunner, protocol.PrepareDirectStatus_NotFound},
+		{"the runner, with another's task there", protocol.DataRoutesAny, func(e *directEnv) { e.h.Registry.BindHeldTask(tcid("runner-1"), foreign(e)) }, byRunner, protocol.PrepareDirectStatus_NotFound},
 		{"the runner, with no bit", protocol.DataRoutesAny, func(e *directEnv) { bind(e); e.setCaps(protocol.Capability_Spawn) }, byRunner, protocol.PrepareDirectStatus_NotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -195,6 +210,10 @@ func TestDirectOfferIsTakenOnce(t *testing.T) {
 	if r := e.list(t, other, attempt); r.Status != protocol.ListFilesStatus_RouteUnavailable || len(e.paths) != 0 {
 		t.Fatalf("another connection's attempt: %v, %d set up", r.Status, len(e.paths))
 	}
+	// A later connection may come from the same address and port.
+	if _, ok := e.h.direct.take(attempt, e.cid, e.h.connGenFor(e.conn)+1, time.Now()); ok {
+		t.Fatal("a later connection on the same id took the attempt")
+	}
 	r := e.list(t, e.conn, attempt)
 	if r.Status != protocol.ListFilesStatus_Ok || r.Direct.Token != [16]byte{9} || r.SlotId != 77 || r.Mtu != 0 || r.RunnerCid.TransportLen != 0 {
 		t.Fatalf("%+v", r)
@@ -204,6 +223,12 @@ func TestDirectOfferIsTakenOnce(t *testing.T) {
 	}
 	if r := e.list(t, e.conn, attempt); r.Status != protocol.ListFilesStatus_RouteUnavailable || len(e.paths) != 1 {
 		t.Fatalf("the same attempt again: %v", r.Status)
+	}
+
+	// Prepared for one runner, asked of another.
+	attempt = e.prepare(t, protocol.PrepareDirectRequest{TaskId: e.tid}).Attempt
+	if err := e.h.takeAttempt(e.conn, &protocol.DirectOffer{Attempt: attempt}, &RunnerEntry{ID: tcid("runner-2")}); err == nil {
+		t.Fatal("another runner's attempt was taken")
 	}
 
 	// Too old: a minute is what the runner keeps its half for.
