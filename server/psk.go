@@ -118,6 +118,13 @@ type pskGate struct {
 	credentialKey [32]byte
 	// runnerKeys is the set of keys allowed to register under role=runner.
 	runnerKeys *RunnerKeyStore
+	// noteFailure is told of each handshake this gate refuses, as labels from
+	// fixed sets (authFailures). nil counts nothing.
+	noteFailure func(role, reason string)
+	// claimedRole is the role the request being checked names, as such a label.
+	claimedRole string
+	// strayNoted: this connection's missing PskAuthRequest is counted.
+	strayNoted bool
 	// cid names the connection in the gate's own log lines.
 	cid string
 	// operatorPSK is the secret a role=operator connection must prove via the
@@ -143,7 +150,7 @@ type pskGate struct {
 func newPSKGate() *pskGate {
 	// authed is always false initially: every connection must complete the
 	// identity handshake before any other message is processed.
-	return &pskGate{}
+	return &pskGate{claimedRole: authRoleNone}
 }
 
 func (g *pskGate) Authed() bool { return g.authed }
@@ -160,6 +167,24 @@ func (g *pskGate) Authed() bool { return g.authed }
 func (g *pskGate) RefuseIdentity() {
 	g.authed = false
 	g.identityRefused = true
+	g.failed(authReasonNotRecorded)
+}
+
+// failed counts one refusal of this connection's handshake.
+func (g *pskGate) failed(reason string) {
+	if g.noteFailure != nil {
+		g.noteFailure(g.claimedRole, reason)
+	}
+}
+
+// authRoleLabel is r as a log label: its own name, or authRoleUnknown for a
+// role this server does not take.
+func authRoleLabel(r protocol.AuthRole) string {
+	switch r {
+	case protocol.AuthRole_Operator, protocol.AuthRole_Agent, protocol.AuthRole_Runner, protocol.AuthRole_Credential:
+		return r.String()
+	}
+	return authRoleUnknown
 }
 
 // Role is the authenticated role: AuthRole_Operator, _Agent, _Credential or
@@ -238,6 +263,7 @@ func (g *pskGate) AllowsMessage(data []byte) bool {
 func (g *pskGate) respond(sendFn func([]byte), transcript []byte, status protocol.PskAuthStatus) {
 	if status != protocol.PskAuthStatus_Ok {
 		g.rejected, g.hasRejected = status, true
+		g.failed(status.String())
 	}
 	resp := protocol.PskAuthResponse{Status: status}
 	if g.serverKey != nil {
@@ -288,19 +314,28 @@ func (g *pskGate) Check(
 	}
 	kind := appwire.AppKind(data[0])
 	if kind != appwire.AppKind_PskAuth {
-		// Non-PSK message before auth — fail-closed.
+		// Non-PSK message before auth — fail-closed. No answer is sent, so it
+		// is counted here, once: what is queued behind it, or behind a request
+		// already refused, is not another attempt.
+		if !g.hasRejected && !g.strayNoted {
+			g.strayNoted = true
+			g.failed(authReasonNoRequest)
+		}
 		return false, true, nil
 	}
 
 	// Step 1: Decode PskAuthRequest from data[1:].
 	// Decode is parse-only; safe before binder verification (spec: "decode is
 	// parse-only and the brgen decoder is robust to malformed input").
+	g.claimedRole = authRoleNone
 	var req protocol.PskAuthRequest
 	if err := req.DecodeExact(data[1:]); err != nil {
 		slog.Warn("pskGate: failed to decode PskAuthRequest", "err", err)
 		g.respond(sendFn, transcript, protocol.PskAuthStatus_NoIdentity)
 		return true, true, nil
 	}
+
+	g.claimedRole = authRoleLabel(req.Role)
 
 	// Step 2: the proof, before any identity action; one case per role. The
 	// binder of an agent is keyed by its task's ticket, so proving it IS the

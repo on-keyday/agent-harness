@@ -943,6 +943,50 @@ MCP (`server_log` / `runner_log`), TUI (`l` on the runners panel or cmdline),
 and WebUI (`📜 Server log` / runner row `📜 Log` buttons or cmdline). Design:
 `docs/superpowers/specs/2026-11-28-pillar-c-host-logs-design.md`.
 
+### Refused logins (`auth_failed`)
+
+The server logs every handshake it refuses, whoever tried: a client with the
+operator secret, an agent, a runner or a credential.
+
+```bash
+bin/harness-cli server log --max-bytes 4194304 | grep auth_failed
+```
+
+```
+… level=WARN msg=auth_failed remote=203.0.113.7 role=Operator reason=BadPsk count=1 last=… total=1
+… level=WARN msg=auth_failed remote=203.0.113.7 role=Operator reason=BadPsk count=99 last=… total=100
+```
+
+The first failure of a `remote`, `role` and `reason` is written at once; further
+ones are one line a minute, and none when nothing failed. `count` is what the
+line adds, `last` the latest of them, and `total` all failures of that role and
+reason, from any address, since the server started. The last line of a role and
+reason is therefore its total, at most a minute behind. A restart begins again
+at 0.
+
+| `role` | `reason` | means |
+| --- | --- | --- |
+| `Operator` | `BadPsk` | a wrong operator secret: a stale setting, or somebody guessing |
+| `Runner` | `BadPsk` | a runner whose signature does not match the key it names |
+| `Runner` | `NotEnrolled` | a runner waiting to be [enrolled](#runner-enrollment); it retries, so the lines go on until it is. `runner key not enrolled` beside it has the key |
+| `Agent` | `BadTicket` | an agent whose task this server does not know as live: usually one that ended, or was not re-adopted after a restart |
+| `Credential` | `BadTicket` | an unknown credential, or a wrong key for it |
+| `Credential` | `Expired`, `Revoked` | the right key of a credential that has ended |
+| any, `None`, `Unknown` | `NoIdentity` | a request this server cannot read, or a role it does not take: usually a build of another version, as after an update |
+| `None` | `NoAuthRequest` | a first message that is no login at all |
+| any | `IdentityNotRecorded` | a valid login whose task or credential ended in the same moment |
+
+- `remote` is the address the server sees. Behind a reverse proxy it is the
+  proxy's, and for a client that comes through a runner, that runner's.
+- At most 32 combinations of `remote`, `role` and `reason` are followed at a
+  time. Failures beyond them are counted in lines with `remote=other_sources`:
+  `total` stays exact, but somebody who fails from many addresses can keep
+  another address from being named.
+- A connection that ends before it sends a login is not counted, since nothing
+  was refused: a dropped link or a port check does that too.
+- Nothing is blocked or slowed down, and logins refused by a runner itself
+  (`--route direct` and `forwarded`) are not here.
+
 ## Machine load, CPU, memory, disk and temp dir (`ls` runners)
 
 Each runner reads its machine every 30 s and sends the reading to the server;

@@ -181,6 +181,9 @@ type Server struct {
 	activeConnsMu sync.Mutex
 	activeConns   map[objproto.ConnectionID]streamingConn
 
+	// authFailures counts refused handshakes into the log.
+	authFailures *authFailures
+
 	// holdRespCh correlates a runner's hold ack with the shutdown sequence
 	// waiting for it, keyed by the runner IDENTITY: one hold goes to every
 	// registered runner and each answers exactly once, so the identity already
@@ -317,6 +320,7 @@ func New(cfg Config) *Server {
 		relayRespCh:       make(map[relayWaitKey]chan protocol.EstablishRelayResponse),
 		pendingDialOrigin: make(map[objproto.ConnectionID]*DialOrigin),
 		activeConns:       make(map[objproto.ConnectionID]streamingConn),
+		authFailures:      newAuthFailures(cfg.Logger),
 	}
 	// Tick starts queued background sessions through the same session start
 	// an interactive open uses (A-D12). The task handler is built below.
@@ -1415,6 +1419,7 @@ func (s *Server) serve(ctx context.Context, ep objproto.Endpoint, mux *http.Serv
 		}
 	}
 
+	defer s.authFailures.Flush()
 	go objproto.AutoGarbageCollect(ep, 10*time.Second, 30*time.Second, 1*time.Minute, 5*time.Minute)
 	go objproto.AutoKeyUpdate(ep, 1*time.Minute, objproto.DefaultKeyUpdateInterval)
 	ch := ep.GetNewActiveConnectionChannel()
@@ -1755,6 +1760,9 @@ func (s *Server) handleConnection(ctx context.Context, session objproto.Connecti
 	gate.serverKey = s.cfg.ServerKey
 	gate.runnerKeys = s.cfg.RunnerKeys
 	gate.cid = session.ConnectionID().String()
+	gate.noteFailure = func(role, reason string) {
+		s.authFailures.Note(session.ConnectionID().Addr.Addr(), role, reason)
+	}
 	if s.Board != nil {
 		gate.TicketFor = s.Board.Registry().Ticket
 	}
