@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   isFileTaskEligible, eligibleFileTasks,
   joinPath, parentDir, sortEntries, formatFileSize,
+  fileDeletion, folderDeletion,
 } from "./files_model.js";
 
 test("isFileTaskEligible: only Running and Detached are eligible (IA §5.2 & U9)", () => {
@@ -43,4 +44,21 @@ test("path and entry helpers work cleanly", () => {
   );
   assert.equal(formatFileSize(512), "512 B");
   assert.equal(formatFileSize(2048), "2.0 KiB");
+});
+
+test("a folder is deleted from inside it, and the worktree itself never", () => {
+  const inner = folderDeletion("outer/inner");
+  assert.equal(inner.rel, "outer/inner");
+  assert.equal(inner.isDir, true);
+  assert.match(inner.message, /outer\/inner を中身ごと/);
+  assert.equal(folderDeletion("outer/").rel, "outer");
+  for (const top of ["", "/", null, undefined]) assert.equal(folderDeletion(top), null);
+});
+
+test("the delete button takes the selected file only", () => {
+  const f = fileDeletion("outer", { name: "a.txt", isDir: false });
+  assert.equal(f.rel, "outer/a.txt");
+  assert.equal(f.isDir, false);
+  assert.equal(fileDeletion("outer", null), null);
+  assert.equal(fileDeletion("outer", { name: "inner", isDir: true }), null);
 });

@@ -16,6 +16,7 @@ import { harness } from "./bridge.js";
 import { fileTarget, fileSavedSeq } from "./slices.js";
 import {
   eligibleFileTasks, isFileTaskEligible, joinPath, parentDir, sortEntries, formatFileSize,
+  fileDeletion, folderDeletion,
 } from "./files_model.js";
 import { openPreviewOverlay, openEditorOverlay } from "./preview.js";
 
@@ -176,20 +177,14 @@ export function FilesView() {
     }
   };
 
-  const onDelete = async () => {
-    if (!taskId || !selected) return;
-    const rel = joinPath(dir, selected.name);
-    const ok = await askConfirm({
-      title: selected.isDir ? "ディレクトリ削除" : "ファイル削除",
-      message: selected.isDir ? `ディレクトリ ${rel} を再帰的に削除しますか (rm -rf)?` : `${rel} を削除しますか?`,
-      danger: true,
-      confirmLabel: "削除",
-    });
-    if (!ok) return;
+  const runDelete = async (req) => {
+    if (!taskId || !req) return;
+    if (!(await askConfirm({ title: req.title, message: req.message, danger: true, confirmLabel: "削除" }))) return;
     try {
-      await harness.fileDelete(taskId, rel, !!selected.isDir, true);
-      pushNotice({ level: "info", text: `削除しました: ${rel}` });
-      await loadDir();
+      await harness.fileDelete(taskId, req.rel, req.isDir, req.isDir);
+      pushNotice({ level: "info", text: `削除しました: ${req.rel}` });
+      if (req.isDir) setDir(parentDir(req.rel));
+      else await loadDir();
     } catch (e) {
       pushNotice({ level: "error", text: `削除失敗: ${e.message || e}` });
     }
@@ -243,7 +238,7 @@ export function FilesView() {
           onClick=${() => hasFile && openPreviewOverlay({ taskId, rel: joinPath(dir, selected.name) })}>Preview<//>
         <${Button} size="sm" needs="file push" disabled=${!hasFile}
           onClick=${() => hasFile && openEditorOverlay(taskId, joinPath(dir, selected.name), false)}>Edit<//>
-        <${Button} size="sm" variant="danger" needs="file delete" disabled=${!(taskId && selected)} onClick=${onDelete}>削除<//>
+        <${Button} size="sm" variant="danger" needs="file delete" disabled=${!hasFile} onClick=${() => runDelete(fileDeletion(dir, selected))}>削除<//>
       </div>
     <//>
     <${Dialog} open=${moreOpen} size="sm" title="ファイル操作" onClose=${() => setMoreOpen(false)}>
@@ -251,6 +246,8 @@ export function FilesView() {
         <${Button} needs="file mkdir" onClick=${onMkdir}>📁 フォルダ作成<//>
         <${Button} needs="file push" onClick=${onNewFile}>📄 新規テキストファイル<//>
         <${Button} needs="file pull" onClick=${onPullDir}>⤓ 現在ディレクトリを .tar で取得<//>
+        ${folderDeletion(dir) ? html`<${Button} variant="danger" needs="file delete"
+          onClick=${() => { setMoreOpen(false); runDelete(folderDeletion(dir)); }}>🗑 このフォルダを削除<//>` : null}
       </div>
     <//>
   </div>`;

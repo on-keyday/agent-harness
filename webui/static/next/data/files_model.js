@@ -26,6 +26,22 @@ export function parentDir(dir) {
   return idx < 0 ? "" : d.slice(0, idx);
 }
 
+// What the delete button does to the selected row, null when it has nothing to
+// delete. A folder is never selected: a click on its row opens it.
+export function fileDeletion(dir, selected) {
+  if (!selected || selected.isDir) return null;
+  const rel = joinPath(dir, selected.name);
+  return { rel, isDir: false, title: "ファイル削除", message: `${rel} を削除しますか?` };
+}
+
+// Deleting the folder the view is in, with everything below it; null at the
+// top, which is the task's whole worktree.
+export function folderDeletion(dir) {
+  const rel = joinPath(dir, "");
+  if (!rel) return null;
+  return { rel, isDir: true, title: "フォルダ削除", message: `フォルダ ${rel} を中身ごと削除しますか? 元に戻せません。` };
+}
+
 export function sortEntries(entries) {
   return [...(entries || [])].sort((a, b) => {
     if (!!a.isDir !== !!b.isDir) return a.isDir ? -1 : 1;
