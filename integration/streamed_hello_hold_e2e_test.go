@@ -60,7 +60,8 @@ func awaitSlowAgentStarted(t *testing.T, c *cli.Client, id string) {
 // tasks across a deliberate server restart, and is re-adopted by the next
 // server. The budgets are test overrides over ws: 300 B pushes the hello
 // (6 roots) onto a stream while its streamed form still fits, and 50 B does
-// the same to a 3-task hold ack, which inline is 68 B.
+// the same to the configuration that follows the hello and to a 3-task hold ack,
+// which inline is 68 B.
 func TestStreamedHelloReadoptsHeldTasksAcrossDeliberateRestart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake-claude scripts require bash")
@@ -127,8 +128,12 @@ func TestStreamedHelloReadoptsHeldTasksAcrossDeliberateRestart(t *testing.T) {
 	}
 	eventually(t, func() bool { return registeredWithAllRoots(s1) }, 15*time.Second, 100*time.Millisecond,
 		"the streamed hello registers the runner with its 6 roots")
-	if n := logs.count("control message streamed"); n != 1 {
-		t.Fatalf("%d streamed control messages before the hold, want 1 (the hello):\n%s", n, logs.b.String())
+	// The runner sends its configuration once its hello is answered, which can be
+	// after the server lists it.
+	eventually(t, func() bool { return logs.count("control message streamed") >= 2 }, 10*time.Second, 20*time.Millisecond,
+		"the hello and the runner's configuration are streamed")
+	if n := logs.count("control message streamed"); n != 2 {
+		t.Fatalf("%d streamed control messages before the hold, want 2 (the hello, then the configuration):\n%s", n, logs.b.String())
 	}
 
 	c1, err := cli.Dial(context.Background(), serverCID, protocol.ClientSurface_Cli)
@@ -157,8 +162,8 @@ func TestStreamedHelloReadoptsHeldTasksAcrossDeliberateRestart(t *testing.T) {
 	if held := s1.RunHoldSequence(); held != 3 {
 		t.Fatalf("held %d task(s), want 3", held)
 	}
-	if n := logs.count("control message streamed"); n != 2 {
-		t.Fatalf("%d streamed control messages, want 2 (the hello, then the hold ack):\n%s", n, logs.b.String())
+	if n := logs.count("control message streamed"); n != 3 {
+		t.Fatalf("%d streamed control messages, want 3 (the hello, the configuration, then the hold ack):\n%s", n, logs.b.String())
 	}
 	cancel1()
 	select {

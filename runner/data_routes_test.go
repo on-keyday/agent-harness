@@ -139,6 +139,21 @@ func TestForwardGrantIsClaimedOnce(t *testing.T) {
 	}
 }
 
+// The server connection ended (RunHandle.Close -> releaseForwardState): a forward
+// on a connection of its own ends too, since nobody could withdraw it any more.
+func TestForwardOnItsOwnConnectionEndsWithTheServers(t *testing.T) {
+	s, _ := routesSession(protocol.DataRoutesAny)
+	s.ensureGrants().insert(forwardGrant(1, 11), 0x21, 0, true)
+	closed := 0
+	if !s.ensureGrants().ClaimForward([16]byte{1}, func() { closed++ }) {
+		t.Fatal("the connection was refused")
+	}
+	s.releaseForwardState()
+	if closed != 1 {
+		t.Fatalf("closed %d times, want 1", closed)
+	}
+}
+
 // What a changed setting ends, by route; a file transfer's grant is no forward.
 func TestSettingEndsTheForwardsItRefuses(t *testing.T) {
 	for _, tc := range []struct {
