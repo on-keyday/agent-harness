@@ -173,3 +173,23 @@ func TestRememberGrantFloorIsAgeNotGrantExpiry(t *testing.T) {
 		t.Fatalf("a transfer outliving the grant TTL must keep its record, or it stops being revocable")
 	}
 }
+
+// Every leg between relays counts: neither end can see one, and a relay passes
+// a packet on as it is. Loopback carries a 16 KB udp packet, so the end-to-end
+// test does not notice a leg left out.
+func TestDataPlaneMTUWalksTheRelays(t *testing.T) {
+	udpInitial, _ := peer.MTUForTransport("udp")
+	client := cid("ws", 1, 1)
+	at := func(id uint16) *fakeConn { return &fakeConn{id: cid("ws", 2, id)} }
+	outer := &RunnerEntry{Conn: at(2)}
+	middle := &RunnerEntry{Conn: at(3), Via: outer, ViaDialAddr: cid("udp", 3, 3)}
+	inner := &RunnerEntry{Conn: at(4), Via: middle, ViaDialAddr: cid("ws", 4, 4)}
+	if got := dataPlaneMTU(client, outer); got != 0 {
+		t.Errorf("no relay, ws at both ends: %d, want 0", got)
+	}
+	for name, e := range map[string]*RunnerEntry{"one relay": middle, "two relays": inner} {
+		if got := dataPlaneMTU(client, e); int(got) != udpInitial {
+			t.Errorf("%s with a udp leg: %d, want %d", name, got, udpInitial)
+		}
+	}
+}
