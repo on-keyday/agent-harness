@@ -14,7 +14,7 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510
 	github.com/mattn/go-runewidth v0.0.33
-	github.com/on-keyday/objtrsf v0.0.0-20261231124050-f00275d1a3b9
+	github.com/on-keyday/objtrsf v0.0.0-20261231170015-528813ecf60c
 	golang.org/x/crypto v0.58.0
 	golang.org/x/oauth2 v0.36.0
 	golang.org/x/sys v0.49.0

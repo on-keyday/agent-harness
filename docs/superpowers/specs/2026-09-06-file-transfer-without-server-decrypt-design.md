@@ -1540,3 +1540,32 @@ That spec also takes port forwards off the server on request, which "What this
 covers" and the Non-goals ruled out because `forward tap` and the counters read
 the bytes. They still do on `splice`, the default; on the other two routes a tap
 is refused and the counts read as unknown.
+
+## Amendment — what the packets "lost" on a lossless path were (2027-01-01)
+
+Answers "what the loss detector is giving up on ... is the next thing to measure".
+Every packet was traced at both ends (sent, received, acknowledged, acknowledgement
+read): on a link that drops nothing all of them had arrived, and none of those
+declared lost had been acknowledged. An ACK takes a packet number and is not itself
+acknowledged, so numbers are missing between data packets as a matter of course, and
+objtrsf could not acknowledge across a missing number: the tracker skipped what came
+after it, and an ACK of more than one range could not be encoded at all and was
+dropped. Fixed in objtrsf `528813e`, without a change of the wire format.
+
+Three `file push` runs over udp (`netem-lab bench`), median MB/s and packets the
+server declared lost, before and after:
+
+| link (round trip) | before | after |
+|---|---|---|
+| 50 ms, 100 Mbit/s | 3.50, 31 lost | 4.42, 0 lost |
+| 2 ms, no rate limit | 173.8, 13928 lost | 186.2, 0 lost |
+| 50 ms, 0.1 % loss | 6.42, 1365 lost | 7.89, 181 lost |
+
+So "`loss_spurious` stays 0" never meant the losses were real, as the earlier
+correction here suspected, and figures over udp from before this date include cuts of
+the window that the path did not ask for.
+
+What still holds a long path below its rate (4.42 of about 12 MB/s) appears to be the
+growth of one packet per round trip after slow start ends at 64 KB. Without that
+limit the sender overshoots: 3.2 instead of 5.1 MB/s on a 50 Mbit/s link, and pings
+up to 390 ms. That is a question for another congestion controller, not a constant.

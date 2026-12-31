@@ -6109,6 +6109,11 @@ format FileListing:
 # size is the ACKED BYTE COUNT, so over one RTT cwnd grows by exactly one ACK's
 # worth of bytes -- 1 MSS with per-packet ACKs, N MSS when an ACK covers N
 # packets. Measured +26 KB/RTT at MTU 1470, ~18x what RFC 5681 s3.1 allows.
+# MEASURED AGAIN 2027-01-01: where the link has a rate, packets are spaced, each
+# is acknowledged by itself, and growth is the standard 1 MSS/RTT. The standard
+# term made a push over a link with 0.1 % loss about four times slower and
+# shortened no queue, so the term stays. Every figure in this comment from before
+# that date was taken while trsf declared received packets lost.
 #
 # A route that cannot be taken is REFUSED with route_unavailable, never
 # silently replaced: a caller that asked for forwarded or direct asked for the
