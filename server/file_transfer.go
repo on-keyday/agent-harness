@@ -272,7 +272,7 @@ func (h *TaskHandler) otherRoutes(conn ConnHandle, runner *RunnerEntry, refused 
 	}
 	client, rc := conn.ConnectionID(), runner.Conn.ConnectionID()
 	d.SetForwardedOk(refused != protocol.DataPlaneRoute_Forwarded && dataPlaneRoute(client, rc))
-	d.SetDirectOk(refused != protocol.DataPlaneRoute_Direct && dataPlaneDirectOK(client, rc) && !runner.DataRoutes.RefuseDirect)
+	d.SetDirectOk(refused != protocol.DataPlaneRoute_Direct && directRefusal(client, runner) == "" && !runner.DataRoutes.RefuseDirect)
 	return d
 }
 
@@ -292,12 +292,13 @@ func (h *TaskHandler) setupRoute(conn ConnHandle, runner *RunnerEntry, grant pro
 			route, clientCID.Transport, rc.Transport)
 	}
 	direct := route == protocol.DataPlaneRoute_Direct
-	if direct && !dataPlaneDirectOK(clientCID, rc) {
+	if direct {
 		// Naming a transport pair that cannot dial is the common way to ask for
 		// direct by mistake -- a browser, or a ws client against a udp runner --
 		// so say which pair rather than just refusing.
-		return nil, fmt.Errorf("route direct: needs both ends on udp (client=%q runner=%q)",
-			clientCID.Transport, rc.Transport)
+		if why := directRefusal(clientCID, runner); why != "" {
+			return nil, fmt.Errorf("route direct: %s", why)
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), dataPlaneSetupTimeout)
 	defer cancel()
@@ -312,7 +313,7 @@ func (h *TaskHandler) setupRoute(conn ConnHandle, runner *RunnerEntry, grant pro
 	out := &dataPlaneOutcome{
 		GrantID: grant.GrantId,
 		Slot:    slot,
-		MTU:     negotiatedMTU(clientCID.Transport, rc.Transport),
+		MTU:     dataPlaneMTU(clientCID, runner),
 	}
 	if direct {
 		out.DialAt = protocol.ConnIDFromObjproto(rc)

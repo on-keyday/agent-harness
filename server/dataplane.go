@@ -83,14 +83,20 @@ func randomSlotID(avoid ...uint16) uint16 {
 // Only the server can compute this: it is the one party that sees both ends.
 // The smaller of the two is the answer, and it is applied as the maximum as
 // well, so neither end's PLPMTUD probes back above what the other can carry.
-func negotiatedMTU(clientTransport, runnerTransport string) uint16 {
-	if clientTransport == runnerTransport {
-		return 0
-	}
+//
+// relayed are the legs between relays, when the runner is behind some: a relay
+// too passes a packet on as it is, so the smallest of all of them counts.
+func negotiatedMTU(clientTransport, runnerTransport string, relayed ...string) uint16 {
 	ci, _ := peer.MTUForTransport(clientTransport)
-	ri, _ := peer.MTUForTransport(runnerTransport)
-	if ri < ci {
-		ci = ri
+	same := true
+	for _, t := range append([]string{runnerTransport}, relayed...) {
+		same = same && t == clientTransport
+		if m, _ := peer.MTUForTransport(t); m < ci {
+			ci = m
+		}
+	}
+	if same {
+		return 0
 	}
 	if ci <= 0 || ci > 0xFFFF {
 		return 0
@@ -108,6 +114,29 @@ func negotiatedMTU(clientTransport, runnerTransport string) uint16 {
 // smaller size and both ends take it.
 func dataPlaneRoute(clientCID, runnerCID objproto.ConnectionID) bool {
 	return clientCID.Transport != "" && runnerCID.Transport != ""
+}
+
+// dataPlaneMTU is negotiatedMTU for every leg between a client and entry.
+func dataPlaneMTU(clientCID objproto.ConnectionID, entry *RunnerEntry) uint16 {
+	var relayed []string
+	for e := entry; e.Via != nil; e = e.Via {
+		relayed = append(relayed, e.ViaDialAddr.Transport)
+	}
+	return negotiatedMTU(clientCID.Transport, entry.Conn.ConnectionID().Transport, relayed...)
+}
+
+// directRefusal says why a client cannot dial entry's runner itself, or "".
+func directRefusal(clientCID objproto.ConnectionID, entry *RunnerEntry) string {
+	rc := entry.Conn.ConnectionID()
+	switch {
+	case entry.Via != nil:
+		// The address on record is the relay's. A client sent there would reach
+		// another runner, which knows nothing of the grant.
+		return "the server reaches this runner through another one, whose address is the only one it has"
+	case !dataPlaneDirectOK(clientCID, rc):
+		return fmt.Sprintf("direct needs both ends on udp (client=%q runner=%q)", clientCID.Transport, rc.Transport)
+	}
+	return ""
 }
 
 // dataPlaneDirectOK reports whether this pair can skip the relay entirely and
@@ -154,7 +183,7 @@ func (s *Server) setupDataPlane(
 
 	req := protocol.AuthorizeDataPlaneRequest{
 		SlotId: slot,
-		Mtu:    negotiatedMTU(clientCID.Transport, runnerCID.Transport),
+		Mtu:    dataPlaneMTU(clientCID, entry),
 		Grant:  grant,
 	}
 	// The direct route needs the runner to open the return path first. A host
@@ -177,6 +206,18 @@ func (s *Server) setupDataPlane(
 	}
 	if resp.Status != protocol.AuthorizeDataPlaneStatus_Ok {
 		return 0, fmt.Errorf("data plane: runner refused: %v", resp.Status)
+	}
+
+	// A runner behind relays is reached at the outermost one's address, and
+	// each relay passes a slot on only once told to.
+	hopsOK, walkErr, hopErrs := walkAndDispatchUpstreamHops(ctx, entry, slot, 0, s.sendEstablishRelayRequest, s.cfg.Logger)
+	if walkErr != nil || !hopsOK {
+		s.sendRevokeDataPlaneRequest(entry, grant.GrantId)
+		if walkErr != nil {
+			return 0, fmt.Errorf("data plane: relays: %w", walkErr)
+		}
+		h := hopErrs[0]
+		return 0, fmt.Errorf("data plane: relay %s did not pass the slot on: status=%v err=%v", h.HopID, h.Status, h.Err)
 	}
 
 	owned := objproto.NewConnectionID(clientCID.Transport, clientCID.Addr, slot)

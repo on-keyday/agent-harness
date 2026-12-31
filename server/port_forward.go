@@ -328,8 +328,10 @@ func (h *TaskHandler) forwardRouteRefusal(conn ConnHandle, p gate.Permit[gate.Co
 		return refuse("the runner has not said that it carries port forwards on any route but splice: update it, or try again if it has only just connected", routes)
 	case !dataPlaneRoute(client, rc):
 		return refuse("one end has no transport", routes)
-	case req.Route == protocol.DataPlaneRoute_Direct && !dataPlaneDirectOK(client, rc):
-		return refuse("direct needs both ends on udp (client="+client.Transport+" runner="+rc.Transport+")", routes)
+	case req.Route == protocol.DataPlaneRoute_Direct:
+		if why := directRefusal(client, &runner); why != "" {
+			return refuse(why, routes)
+		}
 	}
 	return protocol.RegisterPortForwardResponse{}, false
 }

@@ -463,7 +463,12 @@ func dialServerCandidate(ctx context.Context, cfg Config, ep objproto.Endpoint, 
 	// the server forwards here would exist at the objproto layer and be
 	// serviced by nobody. Listen mode has had this loop all along; this is the
 	// same one.
-	startAcceptLoop(ctx, cfg, ep, &lastListenSession, h.session)
+	//
+	// The session is looked up through a variable of this connection's own. It
+	// was the process-wide one of listen mode, so of two runners in one process
+	// each took what was granted to the other, and a test of a runner behind a
+	// relay passed with nothing relayed.
+	startAcceptLoop(ctx, cfg, ep, new(atomic.Pointer[Session]), h.session)
 	return h, nil
 }
 

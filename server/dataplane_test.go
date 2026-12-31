@@ -108,6 +108,13 @@ func TestNegotiatedMTU(t *testing.T) {
 	if got := negotiatedMTU("udp", "ws"); int(got) != udpInitial {
 		t.Fatalf("udp/ws should take the udp size %d, got %d", udpInitial, got)
 	}
+	// A leg between relays counts too, though neither end can see it.
+	if got := negotiatedMTU("ws", "ws", "ws", "udp"); int(got) != udpInitial {
+		t.Fatalf("ws/ws with a udp leg behind the relay should take the udp size %d, got %d", udpInitial, got)
+	}
+	if got := negotiatedMTU("ws", "ws", "ws"); got != 0 {
+		t.Fatalf("ws on every leg should negotiate nothing, got %d", got)
+	}
 }
 
 // The record goes when the runner says the transfer ended -- that is the
