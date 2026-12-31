@@ -425,6 +425,27 @@ func WriteRunnerReach(w io.Writer, rows []RunnerReach) {
 	tw.Flush() //nolint:errcheck // w's error, if any, is the caller's
 }
 
+// WriteReachAddresses prints which addresses an attempt had to go on: this
+// end's, and the runner's with what a check to each gave. Nothing for a row
+// whose addresses were not exchanged.
+func WriteReachAddresses(w io.Writer, r RunnerReach) {
+	if r.Pairs == nil {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, c := range r.Ours.Usable() {
+		fmt.Fprintf(tw, "this end\t%s\t%s\n", c.AddrPort(), c.Kind)
+	}
+	for _, p := range r.Pairs {
+		answer := "no answer"
+		if p.Answered {
+			answer = "answered in " + protocol.PathRTT(p.RTT)
+		}
+		fmt.Fprintf(tw, "runner\t%s\t%s\t%s\n", p.Addr, p.Kind, answer)
+	}
+	tw.Flush() //nolint:errcheck // w's error, if any, is the caller's
+}
+
 type reachAddrJSON struct {
 	Address string `json:"address"`
 	Kind    string `json:"kind"`

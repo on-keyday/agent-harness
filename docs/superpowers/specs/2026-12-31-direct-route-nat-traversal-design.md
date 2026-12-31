@@ -301,3 +301,23 @@ sends nothing; with S1's bounds removed one at a time a test fails; on one netwo
 - **`runner reach` says `failed`** where a try did not come to an end (the runner is
   already busy with four attempts, its socket did not open), apart from `refused`,
   which is the setting's. One runner's failure leaves the others' rows as they are.
+
+## Amendment 3 (2027-01-01): the runner being reached observes for the client
+
+Changes Amendment 2's "never the runner that is the target" (operator approved,
+2027-01-01).
+
+- **Case found on a real network.** The client reaches the server over a VPN, the
+  runner is not on that VPN, and its firewall lets in only what answers a packet it
+  sent. The server sees the client's VPN address, so nobody names the client's outside
+  address, the runner never sends to it, and nothing opens the runner's firewall. The
+  same holds for a client on the server's own network.
+- **The runner itself can name it.** It stands inside its own NAT and so is no observer
+  for itself, but it is outside the client's. With `observer` in its roots file it is
+  now named to the client, before the other runners, and answers the client's token
+  only. Nothing changes on the wire or in the runner.
+- **What it needs:** one udp port of the runner that the client can send to. The rest of
+  its firewall stays closed. Where not even that is open, the client's outside address
+  has to come from another observer.
+- **The runner's detail in the TUI lists the addresses tried** after `r`. Until then only
+  `runner reach --json` on the command line did.

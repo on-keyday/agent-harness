@@ -15,11 +15,12 @@ import (
 const runnerReachTimeout = time.Minute
 
 // RunnerReachMsg is `runner reach`'s answer; ID is the one runner it was for,
-// "" for several.
+// "" for several. Addresses is what the runner's detail shows below Text.
 type RunnerReachMsg struct {
-	ID   string
-	Text string
-	Err  error
+	ID        string
+	Text      string
+	Addresses string
+	Err       error
 }
 
 // DoRunnerReach is `runner reach`, from the command line, the runners table
@@ -38,7 +39,13 @@ func DoRunnerReach(c *cli.Client, names []string) tea.Cmd {
 		}
 		var sb strings.Builder
 		cli.WriteRunnerReach(&sb, rows)
-		return RunnerReachMsg{ID: id, Text: strings.TrimRight(sb.String(), "\n")}
+		msg := RunnerReachMsg{ID: id, Text: strings.TrimRight(sb.String(), "\n")}
+		if len(rows) == 1 {
+			sb.Reset()
+			cli.WriteReachAddresses(&sb, rows[0])
+			msg.Addresses = strings.TrimRight(sb.String(), "\n")
+		}
+		return msg
 	}
 }
 
@@ -68,7 +75,7 @@ func (a *App) reachRunner(id string) tea.Cmd {
 }
 
 // runnerReached shows the answer in the results pane and in that runner's
-// detail when it is still open. The listing has the outcome too, so it is
+// detail when it is still open, there with the addresses tried. The listing has the outcome too, so it is
 // read again.
 func (a *App) runnerReached(msg RunnerReachMsg) tea.Cmd {
 	text := msg.Text
@@ -77,6 +84,9 @@ func (a *App) runnerReached(msg RunnerReachMsg) tea.Cmd {
 		a.cmdresult.Append(ErrorStyle.Render(text))
 	} else {
 		a.cmdresult.Append(text)
+	}
+	if msg.Addresses != "" {
+		text += "\n\naddresses tried:\n" + msg.Addresses
 	}
 	a.detail.SetReach(msg.ID, text)
 	return a.refreshSnapshot()

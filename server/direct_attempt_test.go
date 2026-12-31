@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -151,53 +153,71 @@ func TestPrepareDirect(t *testing.T) {
 	}
 }
 
-// The runners that offer to observe are told the tokens they answer, the two
-// ends get tokens of their own, and the runner of the attempt is no observer
-// of it.
+// The runners that offer to observe are told the tokens they answer, and the two
+// ends get tokens of their own. The runner of the attempt observes for the
+// client and not for itself.
 func TestPathObservers(t *testing.T) {
-	e := newDirectEnv(t, protocol.DataRoutesAny)
-	e.h.Registry.SetDirectSocket(tcid("runner-1"), "target.example:1")
-	conns := map[string]*fakeConn{}
-	for _, n := range []string{"runner-2", "runner-3", "runner-4", "runner-5", "runner-6", "runner-7"} {
-		conns[n] = &fakeConn{id: tcid(n)}
-		e.h.Registry.Add(&RunnerEntry{ID: tcid(n), Identity: testRunnerID(n), Conn: conns[n]})
-	}
-	e.h.Registry.SetDirectSocket(tcid("runner-2"), "") // observes nothing
-	for _, n := range []string{"runner-3", "runner-4", "runner-5", "runner-6", "runner-7"} {
-		e.h.Registry.SetDirectSocket(tcid(n), n+".example:8540")
-	}
-	r := e.prepare(t, protocol.PrepareDirectRequest{TaskId: e.tid})
-	gather := e.toRunner(t, protocol.RunnerRequestType_GatherCandidates)[0].GatherCandidates()
-	if len(r.Observers) != protocol.MaxPathObservers || len(gather.Observers) != protocol.MaxPathObservers {
-		t.Fatalf("%d and %d observers", len(r.Observers), len(gather.Observers))
-	}
-	tokens := map[[16]byte]bool{}
-	told := 0
-	for i, o := range r.Observers {
-		g := gather.Observers[i]
-		name, _, _ := strings.Cut(string(o.Host), ".")
-		if string(g.Host) != string(o.Host) || o.Port != 8540 || conns[name] == nil || name == "runner-2" {
-			t.Fatalf("observer %q:%d, the runner's %q", o.Host, o.Port, g.Host)
-		}
-		tokens[o.Token], tokens[g.Token] = true, true
-		env := *e.condGateEnv
-		env.runner = conns[name]
-		ex := env.toRunner(t, protocol.RunnerRequestType_ExpectPathChecks)
-		if len(ex) != 1 || len(ex[0].ExpectPathChecks().Tokens) != 2 || ex[0].ExpectPathChecks().Tokens[0].Token != o.Token ||
-			ex[0].ExpectPathChecks().Tokens[1].Token != g.Token || ex[0].ExpectPathChecks().ForMs == 0 {
-			t.Fatalf("%s was told %+v", name, ex)
-		}
-		told++
-	}
-	if len(tokens) != 2*protocol.MaxPathObservers || tokens[[16]byte{}] {
-		t.Fatalf("%d distinct tokens", len(tokens))
-	}
-	sent := 0
-	for _, c := range conns {
-		sent += len(c.Sent())
-	}
-	if sent != told {
-		t.Fatalf("%d messages to other runners, %d observers", sent, told)
+	for _, targetObserves := range []bool{false, true} {
+		t.Run(fmt.Sprintf("target observes %v", targetObserves), func(t *testing.T) {
+			e := newDirectEnv(t, protocol.DataRoutesAny)
+			if targetObserves {
+				e.h.Registry.SetDirectSocket(tcid("runner-1"), "runner-1.example:8540")
+			}
+			conns := map[string]*fakeConn{"runner-1": e.runner}
+			for _, n := range []string{"runner-2", "runner-3", "runner-4", "runner-5", "runner-6", "runner-7"} {
+				conns[n] = &fakeConn{id: tcid(n)}
+				e.h.Registry.Add(&RunnerEntry{ID: tcid(n), Identity: testRunnerID(n), Conn: conns[n]})
+				observer := n + ".example:8540"
+				if n == "runner-2" {
+					observer = ""
+				}
+				e.h.Registry.SetDirectSocket(tcid(n), observer)
+			}
+			r := e.prepare(t, protocol.PrepareDirectRequest{TaskId: e.tid})
+			gather := e.toRunner(t, protocol.RunnerRequestType_GatherCandidates)[0].GatherCandidates()
+
+			want := map[string][][16]byte{} // the tokens each runner is to answer
+			distinct := map[[16]byte]bool{}
+			for _, end := range []struct {
+				who       string
+				observers []protocol.PathObserver
+				first     string
+			}{
+				{"the client", r.Observers, map[bool]string{false: "runner-3", true: "runner-1"}[targetObserves]},
+				{"the runner", gather.Observers, "runner-3"},
+			} {
+				if len(end.observers) != protocol.MaxPathObservers {
+					t.Fatalf("%s: %d observers", end.who, len(end.observers))
+				}
+				for i, o := range end.observers {
+					name, _, _ := strings.Cut(string(o.Host), ".")
+					if conns[name] == nil || o.Port != 8540 || i == 0 && name != end.first {
+						t.Fatalf("%s: observer %d is %q:%d, first wanted %s", end.who, i, o.Host, o.Port, end.first)
+					}
+					want[name] = append(want[name], o.Token)
+					distinct[o.Token] = true
+				}
+			}
+			if len(distinct) != 2*protocol.MaxPathObservers || distinct[[16]byte{}] {
+				t.Fatalf("%d distinct tokens", len(distinct))
+			}
+			for name, c := range conns {
+				env := *e.condGateEnv
+				env.runner = c
+				var got [][16]byte
+				for _, ex := range env.toRunner(t, protocol.RunnerRequestType_ExpectPathChecks) {
+					if ex.ExpectPathChecks().ForMs == 0 {
+						t.Errorf("%s answers for no time", name)
+					}
+					for _, k := range ex.ExpectPathChecks().Tokens {
+						got = append(got, k.Token)
+					}
+				}
+				if !slices.Equal(got, want[name]) {
+					t.Errorf("%s was told %x, want %x", name, got, want[name])
+				}
+			}
+		})
 	}
 }
 

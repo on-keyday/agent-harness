@@ -118,6 +118,18 @@ func TestWriteRunnerReach(t *testing.T) {
 		t.Errorf("\n%q\nwant\n%q", out.String(), want)
 	}
 	out.Reset()
+	mine, _ := protocol.NewPathCandidate(protocol.CandidateKind_Observed, netip.MustParseAddrPort("198.51.100.4:6000"))
+	rows[0].Ours.SetCandidates([]protocol.PathCandidate{mine})
+	WriteReachAddresses(&out, rows[0])
+	WriteReachAddresses(&out, rows[1]) // not exchanged: nothing
+	want = "this end  198.51.100.4:6000  observed\n" +
+		"runner    192.0.2.1:5000     local     answered in 2ms\n" +
+		"runner    192.0.2.1:5000     observed  no answer\n"
+	if out.String() != want {
+		t.Errorf("\n%q\nwant\n%q", out.String(), want)
+	}
+	rows[0].Ours = protocol.PathEnd{}
+	out.Reset()
 	if err := WriteRunnerReachJSON(&out, rows); err != nil {
 		t.Fatal(err)
 	}

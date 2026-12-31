@@ -53,6 +53,14 @@ func TestRunnerReach(t *testing.T) {
 	if v := a.detail.View(); !strings.Contains(v, "reach from here") || !strings.Contains(v, "END") {
 		t.Errorf("the answer is not shown whole:\n%s", v)
 	}
+	was := strings.Join(a.cmdresult.lines, "\n")
+	a.runnerReached(RunnerReachMsg{ID: r.Id.Hex(), Text: "none", Addresses: "runner  192.0.2.7:4  local  no answer"})
+	if v := a.detail.View(); !strings.Contains(v, "addresses tried:") || !strings.Contains(v, "192.0.2.7:4  local  no answer") {
+		t.Errorf("the detail does not show the addresses:\n%s", v)
+	}
+	if now := strings.Join(a.cmdresult.lines, "\n"); now == was || strings.Contains(now, "192.0.2.7") {
+		t.Errorf("the results pane has the addresses, or no answer:\n%s", now)
+	}
 	a.detail.Open("Task detail", "x")
 	a.runnerReached(RunnerReachMsg{ID: r.Id.Hex(), Text: "late"})
 	if strings.Contains(a.detail.View(), "late") {

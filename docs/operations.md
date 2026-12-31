@@ -413,7 +413,10 @@ end's inside address, so a runner elsewhere can be offered too, in its roots fil
 - Whoever may use `direct` with some runner learns that address, and so does whoever
   sees the runner in `ls`; `no-direct` on the runner does not change that. The
   observer sees the addresses of both ends and carries none of their bytes.
-- The server names at most three such runners per attempt, never the target.
+- The server names at most four observers to each end, itself included. The runner
+  being reached is named to the client only: it cannot see itself from outside, but
+  it does see the client. A server on the client's own network (or VPN) cannot, so a
+  runner whose firewall lets in one udp port should offer itself with that port.
 - **Update the runner before writing the key**, as with `remote_edit`.
 
 **Which routes reach a runner.** `ls` prints `routes=splice=…,forwarded=…,direct=…`
@@ -436,7 +439,8 @@ no NAT) or `observed` (the outside of its NAT); or why none did. Without
 `runner_view` a runner has to be named by its whole id. `--json` has every
 address tried. It needs what a transfer needs: a capability that names a route
 (`file_read`, `file_write`, or a `forward_*` one but `forward_tap`) over a task on
-that runner. TUI: `r` on the runners table and in the runner's detail. A browser has
+that runner. TUI: `r` on the runners table, and in the runner's detail, which also
+lists every address tried. A browser has
 no udp, so the WebUI shows only what others got. `forward ls` prints `path=` with the
 kind and the round trip of a direct forward. Design:
 `docs/superpowers/specs/2026-12-31-direct-route-nat-traversal-design.md`.

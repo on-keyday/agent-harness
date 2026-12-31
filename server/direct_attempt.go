@@ -284,39 +284,42 @@ func (h *TaskHandler) prepareDirect(conn ConnHandle, p gate.Principal, req *prot
 }
 
 // pathObservers tells every observer to answer, and returns whom the client
-// and the runner are to ask, each with tokens of its own. The runner itself is
-// no observer of its attempt: it stands inside its own NAT.
+// and the runner are to ask, each with tokens of its own. The runner of the
+// attempt observes for the client alone: it stands inside its own NAT, and it is
+// the one observer that surely sees the client from where the client is dialed.
 func (h *TaskHandler) pathObservers(target RunnerEntry) (forClient, forRunner []protocol.PathObserver) {
-	add := func(host string, port uint16) (a, b [16]byte) {
-		a, b = randomToken(), randomToken()
-		for _, x := range []struct {
-			to    *[]protocol.PathObserver
-			token [16]byte
-		}{{&forClient, a}, {&forRunner, b}} {
-			o := protocol.PathObserver{Port: port, Token: x.token}
-			o.SetHost([]byte(host))
-			*x.to = append(*x.to, o)
+	// ask adds an observer to one end's list and returns the token it asks with;
+	// a full list is left as it is.
+	ask := func(to *[]protocol.PathObserver, host string, port uint16) []protocol.PathTokenValue {
+		if len(*to) == protocol.MaxPathObservers {
+			return nil
 		}
-		return a, b
+		o := protocol.PathObserver{Port: port, Token: randomToken()}
+		o.SetHost([]byte(host))
+		*to = append(*to, o)
+		return []protocol.PathTokenValue{{Token: o.Token}}
 	}
 	if h.ObserverPort != 0 && h.Endpoint != nil {
-		a, b := add("", h.ObserverPort)
 		cfg := objproto.PathCheckConfig{Until: time.Now().Add(observerTokenTTL), Answer: true}
-		h.Endpoint.ExpectPathChecks(a, cfg)
-		h.Endpoint.ExpectPathChecks(b, cfg)
-	}
-	for _, r := range h.observingRunners(target.Identity) {
-		if len(forClient) == protocol.MaxPathObservers {
-			break
+		for _, t := range append(ask(&forClient, "", h.ObserverPort), ask(&forRunner, "", h.ObserverPort)...) {
+			h.Endpoint.ExpectPathChecks(t.Token, cfg)
 		}
+	}
+	for _, r := range append([]RunnerEntry{target}, h.observingRunners(target.Identity)...) {
 		host, port, err := protocol.ParseObserver(r.Observer)
 		if err != nil {
-			continue // SetDirectSocket refused it already
+			continue // the target may offer none; SetDirectSocket refused a bad one
 		}
-		a, b := add(host, port)
+		tokens := ask(&forClient, host, port)
+		if r.Identity != target.Identity {
+			tokens = append(tokens, ask(&forRunner, host, port)...)
+		}
+		if len(tokens) == 0 {
+			break
+		}
 		rr := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_ExpectPathChecks}
 		e := protocol.ExpectPathChecksRequest{ForMs: uint32(observerTokenTTL / time.Millisecond)}
-		e.SetTokens([]protocol.PathTokenValue{{Token: a}, {Token: b}})
+		e.SetTokens(tokens)
 		rr.SetExpectPathChecks(e)
 		if err := sendRunnerRequest(r.Conn, &rr); err != nil {
 			slog.Warn("direct: observer not told", "runner", r.Identity.Hex(), "err", err)

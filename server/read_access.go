@@ -900,7 +900,7 @@ func (h *TaskHandler) runnerOnRoute(p gate.Principal, id protocol.RunnerID) (Run
 
 // observingRunners are the runners whose owner offers them as observers of a
 // direct attempt, one per address, in a fixed order. except is the attempt's
-// own runner: it stands inside its own NAT. No reach is asked: the address is
+// own runner, which pathObservers treats apart. No reach is asked: the address is
 // in a roots file to be told to whoever may begin an attempt.
 func (h *TaskHandler) observingRunners(except protocol.RunnerID) []RunnerEntry {
 	var out []RunnerEntry
