@@ -116,7 +116,8 @@ class IsolatedStateTests(unittest.TestCase):
         self.assertEqual(rc, 2, err)
         self.assertIn(contains, err)
         self.assertIsNone(argv)
-        self.assertEqual(self.roots(), before, "a refusal must create nothing")
+        # New ones only: an earlier run's reaper may remove its root meanwhile.
+        self.assertEqual(set(self.roots()) - set(before), set(), "a refusal must create nothing")
 
     def test_refusals(self):
         missing = self.tmp / "no-such-seed"

@@ -214,7 +214,8 @@ class WrapperTests(unittest.TestCase):
     """The podman argv the wrapper assembles, captured by a podman shim."""
 
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        # The wrapper's reaper outlives the run and may still write its log here.
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
         self.tmp = Path(temp.name)
         self.home = self.tmp / "home"
