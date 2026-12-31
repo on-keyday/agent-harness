@@ -28,7 +28,9 @@ type RootsWatcher struct {
 	// SendTargets, when set, reports the roots file's update targets beside
 	// every configuration (runner update); nil sends none.
 	SendTargets func([]UpdateEntry) error
-	Logger      *slog.Logger
+	// ObserverChanged, when set, is told that a reread changed the observer.
+	ObserverChanged func()
+	Logger          *slog.Logger
 }
 
 // NewRootsWatcher watches path for state; send reports to the server.
@@ -99,6 +101,9 @@ func (w *RootsWatcher) apply(c RootsConfig) {
 	}
 	w.lastErr = ""
 	w.report()
+	if w.ObserverChanged != nil && before.Observer != after.Observer {
+		w.ObserverChanged()
+	}
 }
 
 func (w *RootsWatcher) fail(reason string) {

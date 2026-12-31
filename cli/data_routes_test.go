@@ -93,7 +93,7 @@ func TestFileRefusalSaysWhatDirectNeeds(t *testing.T) {
 		for _, err := range []error{
 			openFileTransferStatusError(protocol.OpenFileTransferStatus_RouteUnavailable, d),
 			listFilesStatusError(protocol.ListFilesStatus_RouteUnavailable, d)} {
-			if got := strings.Contains(err.Error(), "both ends on udp"); got != c.want {
+			if got := strings.Contains(err.Error(), "direct needs udp"); got != c.want {
 				t.Errorf("%+v: %v", c, err)
 			}
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"time"
 
 	"github.com/on-keyday/agent-harness/appwire"
@@ -34,6 +35,11 @@ type dataPlaneTarget struct {
 	// answers with one or the other, because only the server knows whether the
 	// punch was asked for.
 	RunnerCID protocol.ConnID
+	// endpoint and addr are the pair a direct attempt found (direct_route.go):
+	// addr is dialed on endpoint, whose NAT mapping it was found with. Nil for
+	// every other case, RunnerCID's included.
+	endpoint objproto.Endpoint
+	addr     netip.AddrPort
 }
 
 // use reports whether the server routed this request end to end.
@@ -66,19 +72,25 @@ const dataPlaneHandshakeTimeout = 10 * time.Second
 // RTT and more with loss.
 func (c *Client) dialDataPlane(ctx context.Context, t dataPlaneTarget) (*peer.Conn, context.CancelFunc, error) {
 	ep := c.conn.Endpoint()
+	if t.endpoint != nil {
+		ep = t.endpoint
+	}
 	if ep == nil {
 		return nil, nil, errors.New("data plane: no endpoint to open a data plane on (accepted conn?)")
 	}
-	// Where to dial, per the server's answer. The endpoint is the same either
-	// way and that is load-bearing for BOTH routes: the relay matches its
-	// forwarding entry on the address this socket sends from, and the direct
-	// route was punched toward that same address. A second socket would be
-	// recognised by neither.
+	// Where to dial, per the server's answer. Without a path found by an
+	// attempt the endpoint is the control connection's, and that is
+	// load-bearing: the relay matches its forwarding entry on the address this
+	// socket sends from, and a runner without a direct socket punches toward
+	// that same address.
 	serverCID := c.conn.Connection().ConnectionID()
 	slotCID := objproto.NewConnectionID(serverCID.Transport, serverCID.Addr, t.SlotID)
 	if t.RunnerCID.TransportLen != 0 {
 		rc := t.RunnerCID.ToObjproto()
 		slotCID = objproto.NewConnectionID(rc.Transport, rc.Addr, t.SlotID)
+	}
+	if t.endpoint != nil {
+		slotCID = objproto.NewConnectionID("udp", t.addr, t.SlotID)
 	}
 
 	// Both ends here are peer.Conn, which defaults to the client half of the

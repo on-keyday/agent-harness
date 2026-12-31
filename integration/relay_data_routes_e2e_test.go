@@ -7,7 +7,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -129,16 +128,20 @@ func testDataRoutesThroughRelay(t *testing.T, behind string) {
 		}
 	}
 
-	// The only address the server has is the relay's, so direct is refused at
-	// once, naming what is left, and never dialed.
+	// The only address the server has is the relay's, but direct does not use
+	// it: the runner behind the relay names its own.
 	udp, err := cli.Dial(ctx, serverCIDAt(t, "udp", cfg.UDPAddr), protocol.ClientSurface_Cli)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer udp.Close()
-	began := time.Now()
-	err = udp.FilePushBytes(ctx, taskID, want, "got-direct", cli.FilePushOpts{Route: protocol.DataPlaneRoute_Direct}, nil)
-	if err == nil || !strings.Contains(err.Error(), "forwarded") || time.Since(began) > 5*time.Second {
-		t.Errorf("push by direct = %v after %v; want a refusal at once that names forwarded", err, time.Since(began))
+	for over, c := range map[string]*cli.Client{"ws": c, "udp": udp} {
+		if err := c.FilePushBytes(ctx, taskID, want, "got-direct-"+over, cli.FilePushOpts{Route: protocol.DataPlaneRoute_Direct}, nil); err != nil {
+			t.Errorf("push by direct over %s: %v", over, err)
+			continue
+		}
+		if got, err := os.ReadFile(filepath.Join(tree, "got-direct-"+over)); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("push by direct over %s: %d bytes arrived, %v", over, len(got), err)
+		}
 	}
 }

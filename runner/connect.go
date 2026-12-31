@@ -110,6 +110,9 @@ type Config struct {
 	// RootsWatcher, when set, rereads the roots file; each connection tells
 	// it once its hello has registered the runner (OnConnected).
 	RootsWatcher *RootsWatcher
+	// udpEndpoint: the endpoint listens on a udp port others can be told, so a
+	// roots file's observer can be served. Set by ListenAndServe.
+	udpEndpoint bool
 	// HostStats, when set, reports this runner's machine; each connection
 	// tells it once its hello is answered (OnConnected), so the server has a
 	// reading at once rather than up to HostStatsInterval later.
@@ -543,6 +546,7 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 		processCtx:       cfg.ProcessCtx,
 		Roots:            rootsOf(cfg),
 		rootsState:       cfg.RootsState,
+		udpEndpoint:      cfg.udpEndpoint,
 		rootsWatcher:     cfg.RootsWatcher,
 		AllowedRoots:     cfg.AllowedRoots,
 		Profiles:         cfg.Profiles,
@@ -686,6 +690,7 @@ func driveAfterConn(ctx context.Context, cfg Config, pc *peer.Conn) (*RunHandle,
 			// before them, and give it no port forward's grant.
 			slog.Info("runner configuration not sent", "err", err)
 		}
+		ReportDirectSocket(cfg, cfg.udpEndpoint)
 		if cfg.AgentsWatcher != nil {
 			cfg.AgentsWatcher.OnConnected()
 		}
@@ -1206,15 +1211,32 @@ func dispatchRunnerRequest(ctx context.Context, session *Session, log *slog.Logg
 		if ad == nil {
 			return
 		}
-		// Synchronous, like EstablishRelay above: a map insert plus one reply,
-		// and the server is blocked on that reply.
-		handleAuthorizeDataPlane(ctx, log, session, session.Endpoint, *ad, func(resp protocol.AuthorizeDataPlaneResponse) error {
+		answer := func(resp protocol.AuthorizeDataPlaneResponse) error {
 			var rm protocol.RunnerMessage
 			rm.Kind = protocol.RunnerMessageType_AuthorizeDataPlaneResponse
 			rm.SetAuthorizeDataPlaneResponse(resp)
 			payload := rm.MustAppend([]byte{byte(appwire.AppKind_RunnerControl)})
 			return session.Sender.Send(payload)
-		})
+		}
+		if ad.DirectOffer() != nil {
+			go session.handleAuthorizeDirect(ctx, *ad, answer)
+			return
+		}
+		// Synchronous, like EstablishRelay above: a map insert plus one reply,
+		// and the server is blocked on that reply.
+		handleAuthorizeDataPlane(ctx, log, session, session.Endpoint, *ad, answer)
+	case protocol.RunnerRequestType_GatherCandidates:
+		if g := req.GatherCandidates(); g != nil {
+			session.handleGatherCandidates(ctx, *g)
+		}
+	case protocol.RunnerRequestType_CheckPaths:
+		if c := req.CheckPaths(); c != nil {
+			go session.handleCheckPaths(ctx, *c)
+		}
+	case protocol.RunnerRequestType_ExpectPathChecks:
+		if e := req.ExpectPathChecks(); e != nil {
+			session.handleExpectPathChecks(*e)
+		}
 	case protocol.RunnerRequestType_RevokeDataPlane:
 		rd := req.RevokeDataPlane()
 		if rd == nil {

@@ -153,13 +153,10 @@ func TestIPLinkRoutesE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer c.Close()
-		l := r.link(t, c, tuns, forwarded)
-		l.stop()
-		_ = l.gone(t, "stop")
-		cfg, _ := cli.ParseIPLink("10.200.0.1/30", "10.200.0.2")
-		err = cli.RunIPLink(r.ctx, c, r.taskID, cfg, nil, cli.IPLinkOptions{Open: (&tunFactory{}).open, Route: direct})
-		if err == nil || !strings.Contains(err.Error(), "--route splice, --route forwarded") {
-			t.Errorf("direct from ws = %v", err)
+		for _, route := range []protocol.DataPlaneRoute{forwarded, direct} {
+			l := r.link(t, c, tuns, route)
+			l.stop()
+			_ = l.gone(t, "stop")
 		}
 	})
 

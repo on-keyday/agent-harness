@@ -558,7 +558,17 @@ func registerResponseError(r *protocol.RegisterPortForwardResponse) error {
 // On the forwarded and direct routes it also opens the connection that carries
 // the bytes. A failure there ends the registration and is returned: the caller
 // named the route so that the server does not read them.
-func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPortForwardRequest) (*RegisteredForward, error) {
+func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPortForwardRequest) (_ *RegisteredForward, outErr error) {
+	attempt, err := c.beginDirect(ctx, body.Route, body.TaskId)
+	if err != nil {
+		return nil, fmt.Errorf("forward: %w", err)
+	}
+	if attempt != nil {
+		body.SetDirectOfferPresent(true)
+		body.SetDirectOffer(attempt.offer())
+	}
+	var forwardID uint64
+	defer func() { attempt.finish(outErr, forwardID) }()
 	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_RegisterPortForward}}
 	req.SetRegisterPortForward(body)
 
@@ -594,6 +604,7 @@ func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPort
 		cancel()
 		return nil, fmt.Errorf("forward: control stream %d not visible", r.StreamId)
 	}
+	forwardID = r.ForwardId
 	reg := &RegisteredForward{ctrl: ctrl, id: r.ForwardId}
 	if body.Route == protocol.DataPlaneRoute_Splice {
 		return reg, nil
@@ -602,6 +613,10 @@ func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPort
 	if !target.use() {
 		_ = ctrl.CloseBoth()
 		return nil, fmt.Errorf("forward: the server set up no %v connection", body.Route)
+	}
+	if target, err = attempt.directTarget(ctx, target, &r.Direct); err != nil {
+		_ = ctrl.CloseBoth() // deregisters
+		return nil, fmt.Errorf("forward: %w", err)
 	}
 	if reg.plane, err = c.openForwardPlane(ctx, r.ForwardId, target); err != nil {
 		// No answer (a deadline) may be a refusal that was lost on the way.

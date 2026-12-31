@@ -92,7 +92,7 @@ var Verbs = []VerbSpec{
 		},
 		Flags: []Flag{
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
-				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (the client dials the runner, which the server punches a path open toward; needs both ends on udp). A route that cannot be taken is refused, never silently replaced"},
+				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (this end and the runner look for a udp path between them, through NATs where that can be done; each learns the other's addresses, local ones included, and so does the server). A route that cannot be taken is refused, never silently replaced"},
 			{Name: "recursive", Aliases: []string{"r"}, Type: FlagBool, Default: false, Field: "Recursive",
 				Help: "transfer a directory tree"},
 			{Name: "force", Aliases: []string{"f"}, Type: FlagBool, Default: false, Field: "Force",
@@ -134,7 +134,7 @@ var Verbs = []VerbSpec{
 		},
 		Flags: []Flag{
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
-				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (the client dials the runner, which the server punches a path open toward; needs both ends on udp). A route that cannot be taken is refused, never silently replaced"},
+				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (this end and the runner look for a udp path between them, through NATs where that can be done; each learns the other's addresses, local ones included, and so does the server). A route that cannot be taken is refused, never silently replaced"},
 			{Name: "recursive", Aliases: []string{"r"}, Type: FlagBool, Default: false, Field: "Recursive",
 				Help: "transfer a directory tree"},
 			{Name: "force", Aliases: []string{"f"}, Type: FlagBool, Default: false, Field: "Force",
@@ -180,7 +180,7 @@ var Verbs = []VerbSpec{
 		},
 		Flags: []Flag{
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
-				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (the client dials the runner, which the server punches a path open toward; needs both ends on udp). A route that cannot be taken is refused, never silently replaced"},
+				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (this end and the runner look for a udp path between them, through NATs where that can be done; each learns the other's addresses, local ones included, and so does the server). A route that cannot be taken is refused, never silently replaced"},
 		},
 		Validate: validateRoute,
 	},
@@ -203,7 +203,7 @@ var Verbs = []VerbSpec{
 		},
 		Flags: []Flag{
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
-				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (the client dials the runner, which the server punches a path open toward; needs both ends on udp). A route that cannot be taken is refused, never silently replaced"},
+				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (this end and the runner look for a udp path between them, through NATs where that can be done; each learns the other's addresses, local ones included, and so does the server). A route that cannot be taken is refused, never silently replaced"},
 			{Name: "parents", Aliases: []string{"p"}, Type: FlagBool, Default: false, Field: "Parents",
 				Help: "create missing parent directories (mkdir -p); also makes an existing directory a success"},
 		},
@@ -229,7 +229,7 @@ var Verbs = []VerbSpec{
 		},
 		Flags: []Flag{
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
-				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (the client dials the runner, which the server punches a path open toward; needs both ends on udp). A route that cannot be taken is refused, never silently replaced"},
+				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (this end and the runner look for a udp path between them, through NATs where that can be done; each learns the other's addresses, local ones included, and so does the server). A route that cannot be taken is refused, never silently replaced"},
 			{Name: "recursive", Aliases: []string{"r"}, Type: FlagBool, Default: false, Field: "Recursive",
 				Help: "target a directory tree instead of a single file (uses dir_delete)"},
 			// Without -r this flag is ignored, so its absence never widens: -r
@@ -264,7 +264,7 @@ var Verbs = []VerbSpec{
 		Examples: []string{"file edit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa docs/x.txt"},
 		Flags: []Flag{
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
-				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (the client dials the runner, which the server punches a path open toward; needs both ends on udp). A route that cannot be taken is refused, never silently replaced"},
+				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (this end and the runner look for a udp path between them, through NATs where that can be done; each learns the other's addresses, local ones included, and so does the server). A route that cannot be taken is refused, never silently replaced"},
 		},
 		Validate: validateRoute,
 	},
@@ -288,7 +288,7 @@ var Verbs = []VerbSpec{
 		Examples: []string{"file new aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa docs/new.txt"},
 		Flags: []Flag{
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
-				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (the client dials the runner, which the server punches a path open toward; needs both ends on udp). A route that cannot be taken is refused, never silently replaced"},
+				Help: "which path carries the bytes: splice (the server terminates both legs and reads them), forwarded (the server forwards packets and cannot read them; slower, by up to half the rate where the server is far), direct (this end and the runner look for a udp path between them, through NATs where that can be done; each learns the other's addresses, local ones included, and so does the server). A route that cannot be taken is refused, never silently replaced"},
 		},
 		Validate: validateRoute,
 	},
@@ -752,7 +752,7 @@ var Verbs = []VerbSpec{
 				Help: "put the runner's end of every -L / -R / -W here on the runner's HOST (needs forward_local_host / forward_remote_host), not where the task's agent runs (forward_local / forward_remote): the two differ on a sandboxed task"},
 			{Name: "route", Type: FlagString, Default: "splice", Field: "Route",
 				OneOf: []string{"splice", "forwarded", "direct"},
-				Help:  "how the bytes of every -L / -R / -W, or of the --ip link, travel: splice (through the server, which can read them), forwarded (through the server, encrypted end to end) or direct (straight to the runner; needs both ends on udp, and each sees the other's address). A route that cannot be taken is an error, never replaced; on forwarded and direct the server knows no traffic and cannot tap"},
+				Help:  "how the bytes of every -L / -R / -W, or of the --ip link, travel: splice (through the server, which can read them), forwarded (through the server, encrypted end to end) or direct (over a udp path that this end and the runner look for between them, through NATs where that can be done; each learns the other's addresses, local ones included, and so does the server). A route that cannot be taken is an error, never replaced; on forwarded and direct the server knows no traffic and cannot tap"},
 			{Name: "ip", Type: FlagString, Default: "", Field: "IP",
 				Help: "ip link: this client's tun address with the shared prefix, e.g. 10.200.0.1/30 (Linux; needs forward_link)"},
 			{Name: "ip-peer", Type: FlagString, Default: "", Field: "IPPeer",

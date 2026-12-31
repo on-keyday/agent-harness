@@ -347,21 +347,31 @@ func TestForwardRoutesE2E(t *testing.T) {
 		})
 	}
 
-	t.Run("direct needs udp at both ends", func(t *testing.T) {
+	// Neither the client nor what the listing says depends on udp toward the
+	// server: the row names the path the client found.
+	t.Run("direct from ws", func(t *testing.T) {
 		c, err := cli.Dial(r.ctx, r.ws, protocol.ClientSurface_Cli)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer c.Close()
-		sp := local(portNum(t, freePort(t)), tcp)
+		lp := portNum(t, freePort(t))
+		sp := local(lp, tcp)
 		sp.Route = protocol.DataPlaneRoute_Direct
-		err = cli.RunForward(r.ctx, c, r.taskID, []cli.ForwardSpec{sp}, func(string) {}, nil)
-		if err == nil || !strings.Contains(err.Error(), "--route splice, --route forwarded") || strings.Contains(err.Error(), "setting refuses") {
-			t.Errorf("direct from ws = %v, want a refusal naming what is left", err)
-		}
-		if rows := r.rows(t); len(rows) != 0 {
-			t.Errorf("the refused forward left %+v", rows)
-		}
+		fctx, stop := context.WithCancel(r.ctx)
+		defer stop()
+		go cli.RunForward(fctx, c, r.taskID, []cli.ForwardSpec{sp}, func(string) {}, nil) //nolint:errcheck
+		waitUntil(t, "the row's path", func() bool {
+			rows := r.rows(t)
+			if len(rows) != 1 {
+				return false
+			}
+			_, ok := rows[0].Counter(protocol.ForwardCounterKey_DirectPathRttUs)
+			return ok
+		})
+		talk(t, lp, "over ws").Close()
+		stop()
+		waitUntil(t, "the row to go", func() bool { return len(r.rows(t)) == 0 })
 	})
 
 	t.Run("ends with the runner's server connection", func(t *testing.T) {

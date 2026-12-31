@@ -66,6 +66,7 @@ func ListenAndServe(ctx context.Context, cfg ListenConfig) error {
 		return fmt.Errorf("runner: listen address: %w", err)
 	}
 
+	cfg.Config.udpEndpoint = cfg.UDPListen != ""
 	ep, httpServer, httpServerDone, err := buildListenEndpoint(cfg, wsPath)
 	if err != nil {
 		return err

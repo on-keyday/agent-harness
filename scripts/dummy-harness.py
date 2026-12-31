@@ -423,7 +423,10 @@ def seed_runner_key(key_file: Path, data: Path, label: str) -> None:
     rows = [{"key": pub, "label": label,
              "enrolled_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
              "enrolled_by": "operator"}]
-    (data / "runner-keys.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+    keys = data / "runner-keys.json"
+    if keys.exists():
+        rows = json.loads(keys.read_text(encoding="utf-8")) + rows
+    keys.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
 
 
 def make_loopback_cert(tmp: Path) -> tuple[Path, Path]:

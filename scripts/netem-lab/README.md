@@ -74,8 +74,8 @@ netem-lab.py [--name N] bench [--runs N] [--size-mb N] [--routes A,B] [--push-ti
 netem-lab.py [--name N] bench-forward [--ip] [--settle S] [--runs N] [--size-mb N] [--pings N] [--routes A,B]
 netem-lab.py [--name N] narrow-link [--leg usr|cli] [--to MTU] [--at S] [--seconds S] [--settle S] [--routes A,B]
 netem-lab.py [--name N] nat-check [--routes A,B] [--json]
-netem-lab.py [--name N] nat-matrix [--only A,B] [--jobs N]
-netem-lab.py [--name N] exec  {srv|rtr|cli|usr|ncli|nusr} -- <cmd...>
+netem-lab.py [--name N] nat-matrix [--only A,B] [--jobs N] [--transport udp|ws] [--no-observer] [--errors]
+netem-lab.py [--name N] exec  {srv|rtr|cli|usr|obs|ncli|nusr} -- <cmd...>
 netem-lab.py [--name N] shape [--profile P] [knobs...]
 netem-lab.py [--name N] path  {1|2} {up|down}
 netem-lab.py [--name N] failover [--leg N] [--timeout S]
@@ -314,10 +314,17 @@ of the run. The leg is restored after each route. Give it 9 seconds or more afte
 scripts/netem-lab/netem-lab.py --name n up --client-nat port-restricted --runner-nat symmetric
 scripts/netem-lab/netem-lab.py --name n nat-check
 #   netem-lab: the server sees the runner at udp:10.94.0.2:60080, the client at udp:10.95.0.2:55709
-#     direct     FAILED  after 10.1s  ...
+#     direct     FAILED  after 5.1s  ...
 #     forwarded  arrived after 0.3s
 scripts/netem-lab/netem-lab.py --name m nat-matrix      # every arrangement, about a minute
+scripts/netem-lab/netem-lab.py --name m nat-matrix --transport ws --errors
 ```
+
+`nat-matrix` compares `direct` with the table below and exits 1 on any difference.
+`--transport` is what both ends speak to the server; `direct` has a udp socket of its
+own. `--errors` prints why each failed push failed. Each lab has an observer (`up
+--observer`): a host `obs` outside every NAT with a second runner whose roots file names
+it as `observer`. `--no-observer` leaves it out, and then nothing is compared.
 
 `--client-nat` and `--runner-nat` put a router of its own (`nusr`, `ncli`) in front
 of that host, in place of the one in `rtr`. What a kind does (`nats.py`):
@@ -335,27 +342,27 @@ outside through a port forward: a server at home and a runner elsewhere.
 `--runner-behind-client` puts the runner there. With the server behind the NAT, `CID`
 is its inside address: use `exec usr`, not `exec cli`.
 
-Which arrangements `file push --route direct` gets through (one run, 2026-12-31, 5 ms
-each way per leg; `forwarded`, the control, arrived in all 31):
+Which arrangements `file push --route direct` gets through, with the observer (one run
+each over udp and ws, 2026-12-31, 5 ms each way per leg, the same both times;
+`forwarded`, the control, arrived in all 31):
 
 | server | client | runner: `none` | `firewall` | `open` | `port-restricted` | `symmetric` |
 |---|---|---|---|---|---|---|
-| outside | `none` | yes | yes | yes | yes | **no** |
+| outside | `none` | yes | yes | yes | yes | yes |
 | outside | `firewall` | yes | yes | yes | yes | **no** |
-| outside | `open` | yes | yes | yes | yes | **no** |
+| outside | `open` | yes | yes | yes | yes | yes |
 | outside | `port-restricted` | yes | yes | yes | yes | **no** |
 | outside | `symmetric` | yes | **no** | yes | **no** | **no** |
-| client's network | `port-restricted` | yes | **no** | yes | **no** | **no** |
+| client's network | `port-restricted` | yes | yes | yes | yes | **no** |
 
-Client and runner behind the same `port-restricted` NAT, server outside: **no**.
+Client and runner behind the same `port-restricted` NAT, server outside: yes, by their
+local addresses.
 
-Three causes. The server hands each end the other's address as the server sees it:
-
-- a `symmetric` NAT shows the other host a different port than it showed the server;
-- a server on the client's network sees the client's inside address, which the
-  runner cannot send to, so the runner's side is never opened;
-- two hosts behind one NAT are given its outside address, and this router does not
-  turn such packets round (hairpin). Some do.
+One cause is left. Both ends send first, each to the addresses the other named, so a
+filter that admits an address it has sent to is opened. A `symmetric` NAT uses a port
+towards the other host that no observer saw. The other end learns it from the first
+packet that arrives, which needs that end to let in a packet from a port it has not sent
+to: `none` and `open` do, `firewall`, `port-restricted` and `symmetric` do not.
 
 The kinds are built from Linux's own translator. Real routers differ, so a "yes" here
 is not a promise about a given one.

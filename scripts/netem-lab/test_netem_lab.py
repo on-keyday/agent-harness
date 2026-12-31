@@ -402,9 +402,12 @@ class ClientHost(unittest.TestCase):
         three = {**plain, "USR_PID": 4}
         self.assertEqual(netem_lab.endpoints(three), ("srv", "cli", "usr"))
         self.assertEqual(netem_lab.client_ns(three), "usr")
+        four = {**three, "OBS_PID": 5}
+        self.assertEqual(netem_lab.endpoints(four), ("srv", "cli", "usr", "obs"))
+        self.assertEqual(netem_lab.client_ns(four), "usr")
 
     def test_every_endpoint_has_devices_a_pid_and_a_place_in_the_kill_order(self):
-        for ns in ("srv", "cli", "usr"):
+        for ns in ("srv", "cli", "usr", "obs"):
             for dev in netem_lab._DEV[ns]:
                 self.assertLessEqual(len(dev.encode()), 15, dev)
             self.assertIn(netem_lab._PID_KEY[ns], netem_lab._KILL_ORDER)
@@ -484,6 +487,20 @@ class Nats(unittest.TestCase):
             netem_lab.placement(get("--runner-nat"), get("--client-nat"),
                                 "--server-behind-client" in flags,
                                 "--runner-behind-client" in flags)
+
+    def test_the_designs_table(self):
+        """§7 of the 2026-12-31 direct-route-nat-traversal design, row by row."""
+        kinds = ("none", "firewall", "open", "port-restricted", "symmetric")
+        rows = {
+            ("public", "none"): "yyyyy", ("public", "open"): "yyyyy",
+            ("public", "firewall"): "yyyyn", ("public", "port-restricted"): "yyyyn",
+            ("public", "symmetric"): "ynynn", ("home", "port-restricted"): "yyyyn",
+        }
+        want = {f"{s}/{c}/{r}": y == "y" for (s, c), row in rows.items()
+                for r, y in zip(kinds, row)} | {"public/port-restricted/same": True}
+        self.assertEqual(
+            {c: netem_lab.direct_expected(*c.split("/")) for c in netem_lab.nat_cells()}, want)
+        self.assertEqual(sum(want.values()), 25)
 
     def test_every_router_has_devices_a_pid_and_a_place_in_the_kill_order(self):
         for nat, (wan, rtr_dev, _) in netem_lab._WAN.items():

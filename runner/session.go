@@ -354,8 +354,14 @@ type Session struct {
 	// planeForwards are the port forwards whose bytes cross a data-plane
 	// connection of their own (forward_plane.go).
 	planeForwards planeForwards
-	grantsOnce    sync.Once // Grants, asked from the dispatch and the accept paths
-	AllowedRoots  []string  // absolute paths this runner is allowed to serve
+	// direct is the udp socket of the direct route and the attempts on it
+	// (direct_route.go), made on first use.
+	direct     *directRoute
+	directOnce sync.Once
+	// udpEndpoint is Config.udpEndpoint.
+	udpEndpoint  bool
+	grantsOnce   sync.Once // Grants, asked from the dispatch and the accept paths
+	AllowedRoots []string  // absolute paths this runner is allowed to serve
 
 	// TranscriptHelper is --transcript-helper: the binary that reads the
 	// agents' transcript stores (cmd/harness-transcript), resolved per

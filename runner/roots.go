@@ -28,6 +28,7 @@ type rootsFileJSON struct {
 	RemoteEdit bool               `json:"remote_edit,omitempty"`
 	DataRoutes *string            `json:"file_and_forward_routes,omitempty"`
 	MaxTasks   *int               `json:"max_tasks,omitempty"`
+	Observer   string             `json:"observer,omitempty"`
 	Roots      *[]rootEntryJSON   `json:"roots"`
 	Update     *[]updateEntryJSON `json:"update,omitempty"`
 }
@@ -51,6 +52,10 @@ type RootsConfig struct {
 	Update     []UpdateEntry
 	RemoteEdit bool
 	DataRoutes protocol.DataRoutePolicy
+	// Observer is the host:port at which others reach this runner's udp
+	// listener, for telling two ends of a direct route what address they come
+	// from; "" = it does not.
+	Observer string
 }
 
 // UpdateEntry is one `update` entry of a roots file: a maintenance operation
@@ -188,6 +193,12 @@ func ParseRootsConfig(data []byte) (RootsConfig, error) {
 		}
 		c.DataRoutes = p
 	}
+	if f.Observer != "" {
+		if _, _, err := protocol.ParseObserver(f.Observer); err != nil {
+			return RootsConfig{}, fmt.Errorf("roots file: observer: %w", err)
+		}
+		c.Observer = f.Observer
+	}
 	if f.MaxTasks != nil {
 		if *f.MaxTasks < 1 || *f.MaxTasks > maxMaxTasks {
 			return RootsConfig{}, fmt.Errorf("roots file: max_tasks %d, want 1..%d", *f.MaxTasks, maxMaxTasks)
@@ -279,7 +290,7 @@ func MarshalRootsFile(roots []Root) []byte {
 
 // MarshalRootsConfig writes a roots file, naming a mode only where it differs
 // from the default, so the file reads as the exceptions it holds; max_tasks,
-// remote_edit and file_and_forward_routes only when set.
+// remote_edit, file_and_forward_routes and observer only when set.
 func MarshalRootsConfig(c RootsConfig) []byte {
 	roots := c.Roots
 	entries := make([]rootEntryJSON, len(roots))
@@ -295,7 +306,7 @@ func MarshalRootsConfig(c RootsConfig) []byte {
 			entries[i].Inject = &v
 		}
 	}
-	f := rootsFileJSON{Roots: &entries, RemoteEdit: c.RemoteEdit}
+	f := rootsFileJSON{Roots: &entries, RemoteEdit: c.RemoteEdit, Observer: c.Observer}
 	if c.DataRoutes != protocol.DataRoutesAny {
 		v := c.DataRoutes.String()
 		f.DataRoutes = &v

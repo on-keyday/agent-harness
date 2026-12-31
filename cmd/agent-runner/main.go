@@ -627,7 +627,6 @@ func main() {
 		rootsWatcher = runner.NewRootsWatcher(cfg.RootsFile, rootsState, tasks.SendRunnerConfig, slog.Default())
 		rootsWatcher.SendTargets = tasks.SendMaintenanceTargets
 		rootsWatcher.Prime()
-		go rootsWatcher.Run(ctx, runner.RootsWatchInterval)
 	}
 	if agentsWatcher != nil {
 		slog.Info("agents file", "path", cfg.AgentsFile, "agents", agentsState.Load().Names())
@@ -683,6 +682,11 @@ func main() {
 			slog.Warn("leaving: the server asked this runner to go", "by", by)
 			cancel()
 		},
+	}
+
+	if rootsWatcher != nil {
+		rootsWatcher.ObserverChanged = func() { runner.ReportDirectSocket(runCfg, cfg.UDPListen != "") }
+		go rootsWatcher.Run(ctx, runner.RootsWatchInterval)
 	}
 
 	if cfg.isListenMode() {

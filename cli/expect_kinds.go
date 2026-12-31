@@ -35,6 +35,15 @@ func WithExpectedKinds(ctx context.Context, verb string, kinds []protocol.TaskCo
 	set := make(map[protocol.TaskControlKind]bool, len(kinds))
 	for _, k := range kinds {
 		set[k] = true
+		switch k {
+		case protocol.TaskControlKind_OpenFileTransfer, protocol.TaskControlKind_ListFiles, protocol.TaskControlKind_RegisterPortForward:
+			// What --route direct sends around them (direct_route.go). Not a
+			// row's to declare: neither is refused for want of a capability, so
+			// an MCP tool declaring them would be offered to a caller who cannot
+			// make the request itself.
+			set[protocol.TaskControlKind_PrepareDirect] = true
+			set[protocol.TaskControlKind_DirectOutcome] = true
+		}
 	}
 	return context.WithValue(ctx, expectedKindsKey{}, &expectedKinds{verb: verb, kinds: set})
 }

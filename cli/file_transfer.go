@@ -46,7 +46,7 @@ func (c *Client) OpenFileTransfer(
 	force bool,
 	mkdirParents bool,
 	route protocol.DataPlaneRoute,
-) (trsf.BidirectionalStream, error) {
+) (_ trsf.BidirectionalStream, outErr error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
 		return nil, fmt.Errorf("file: parse task id: %w", err)
@@ -63,6 +63,15 @@ func (c *Client) OpenFileTransfer(
 	body.SetForce(force)
 	body.SetMkdirParents(mkdirParents)
 	body.Route = route
+	attempt, err := c.beginDirect(ctx, route, tid)
+	if err != nil {
+		return nil, fmt.Errorf("file: %w", err)
+	}
+	if attempt != nil {
+		body.SetDirectOfferPresent(true)
+		body.SetDirectOffer(attempt.offer())
+	}
+	defer func() { attempt.finish(outErr, 0) }()
 	req.SetOpenFileTransfer(body)
 
 	resp, err := c.RoundTripTaskControl(ctx, req)
@@ -83,7 +92,10 @@ func (c *Client) OpenFileTransfer(
 	// The server routed this end to end: dial the slot it allocated, redeem the
 	// grant, and carry the bytes on a connection it cannot read. A zero grant
 	// means it spliced instead, and the stream below is the one it allocated.
-	target := dataPlaneTarget{GrantID: r.GrantId, TaskID: tid, SlotID: r.SlotId, MTU: r.Mtu, RunnerCID: r.RunnerCid}
+	target, err := attempt.directTarget(ctx, dataPlaneTarget{GrantID: r.GrantId, TaskID: tid, SlotID: r.SlotId, MTU: r.Mtu, RunnerCID: r.RunnerCid}, &r.Direct)
+	if err != nil {
+		return nil, fmt.Errorf("file: %w", err)
+	}
 	if target.use() {
 		st, closer, err := c.openDataPlaneStream(ctx, target, func(streamID uint64) protocol.RunnerRequest {
 			rr := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_OpenFileTransfer}
@@ -141,7 +153,7 @@ func (c *Client) ListFiles(ctx context.Context, taskIDHex, relPath string, route
 // Detached task's worktree, and the server fails a runner's tasks when it
 // disconnects, so another runner answering one is possible only in the
 // window that teardown takes.
-func (c *Client) listFiles(ctx context.Context, taskIDHex, relPath string, route protocol.DataPlaneRoute, note *string) ([]FileEntryView, error) {
+func (c *Client) listFiles(ctx context.Context, taskIDHex, relPath string, route protocol.DataPlaneRoute, note *string) (_ []FileEntryView, outErr error) {
 	tid, err := parseTaskIDHex(taskIDHex)
 	if err != nil {
 		return nil, fmt.Errorf("file ls: parse task id: %w", err)
@@ -150,6 +162,15 @@ func (c *Client) listFiles(ctx context.Context, taskIDHex, relPath string, route
 	body := protocol.ListFilesRequest{TaskId: tid}
 	body.SetRelPath([]byte(relPath))
 	body.Route = route
+	attempt, err := c.beginDirect(ctx, route, tid)
+	if err != nil {
+		return nil, fmt.Errorf("file ls: %w", err)
+	}
+	if attempt != nil {
+		body.SetDirectOfferPresent(true)
+		body.SetDirectOffer(attempt.offer())
+	}
+	defer func() { attempt.finish(outErr, 0) }()
 	req.SetListFiles(body)
 
 	resp, err := c.RoundTripTaskControl(ctx, req)
@@ -171,7 +192,10 @@ func (c *Client) listFiles(ctx context.Context, taskIDHex, relPath string, route
 	}
 
 	var st trsf.BidirectionalStream
-	target := dataPlaneTarget{GrantID: r.GrantId, TaskID: tid, SlotID: r.SlotId, MTU: r.Mtu, RunnerCID: r.RunnerCid}
+	target, err := attempt.directTarget(ctx, dataPlaneTarget{GrantID: r.GrantId, TaskID: tid, SlotID: r.SlotId, MTU: r.Mtu, RunnerCID: r.RunnerCid}, &r.Direct)
+	if err != nil {
+		return nil, fmt.Errorf("file ls: %w", err)
+	}
 	if target.use() {
 		s2, closer, err := c.openDataPlaneStream(ctx, target, func(streamID uint64) protocol.RunnerRequest {
 			rr := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_ListFiles}
@@ -255,7 +279,7 @@ func openFileTransferStatusError(s protocol.OpenFileTransferStatus, routes proto
 func fileRouteRefusedText(d protocol.DataRoutes) string {
 	s := routeRefusedText(d)
 	if !d.BySetting() && !d.DirectOk() {
-		s += " (direct needs both ends on udp)"
+		s += " (direct needs udp: a browser has none, and a runner of an older build needs it toward the server at both ends)"
 	}
 	return s
 }

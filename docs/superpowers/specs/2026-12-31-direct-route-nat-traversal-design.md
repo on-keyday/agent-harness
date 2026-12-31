@@ -261,3 +261,31 @@ sends nothing; with S1's bounds removed one at a time a test fails; on one netwo
   observer with lets nobody in.
 - **An answer counts only from an address that was asked.** Another address that answers
   shows nothing about the way there.
+
+## Amendment 2 (2026-12-31): decided or changed while building steps 2 to 4
+
+- **`Probe` goes too, in step 5 (operator, 2026-12-31).** Together with `punch_target`
+  and `runner_cid`, objtrsf loses packet kind 0x67, the formats `Probe` and
+  `MacAddress`, `SendProbe`, `GetProbeInfoChannel`, `WaitProbeInfo`,
+  `AutoRespondProbes` and `ProbeInfo`. §3's "`Probe` stays for what uses it" holds until
+  then and no longer: `punchToward` uses it while old and new builds meet.
+- **Neither hello has a feature bit.** A runner sends `direct_socket` once its hello was
+  answered, and again when `observer` changes in its roots file; a client shows what it
+  can do by sending an offer. A build that does not know either message ignores it, so
+  the handshake, which every upgrade goes through, stays as it was.
+- **An old server answers `prepare_direct` with nothing,** so the client asks twice, one
+  second apart, and then sends the request of before. The two seconds are paid only
+  against an old server.
+- **`prepare_direct` and `runner_reach` are never answered with a permission denial.**
+  A denial is recorded as a request for that capability, and nobody asked for one: a
+  route was asked for. They answer `not_found` and `runner_offline`.
+- **At most four observers:** the server and up to three runners, one per address, never
+  the runner that is the target. Each has a token of its own per end.
+- **An observer must listen on udp** (`--udp-listen`). It is asked on that port, and a
+  runner that only dials out has none that others can be told. Without it, `observer`
+  is logged as not offered.
+- **An end offers at most six addresses, three observed and three local,** and sends to
+  at most eight: the two left are for addresses it learns from packets that arrive.
+- **An observed address that is an own interface's is named `local`.** `local` thus
+  means "that end's own address, nothing translates it", which is one network or an end
+  that is reachable from outside as it is.

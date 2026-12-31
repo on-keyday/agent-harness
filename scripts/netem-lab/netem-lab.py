@@ -122,7 +122,7 @@ def read_state(name: str) -> dict | None:
 # then the holders. Killing the user-namespace holder does NOT cascade — the
 # other holders are separate processes, and a namespace lives as long as any
 # process remains in it — so every one is named here explicitly.
-_KILL_ORDER = ("RUNNER_PID", "SERVER_PID", "USR_PID", "CLI_PID", "SRV_PID",
+_KILL_ORDER = ("OBSERVER_PID", "RUNNER_PID", "SERVER_PID", "OBS_PID", "USR_PID", "CLI_PID", "SRV_PID",
                "NCLI_PID", "NUSR_PID", "USERNS_PID")
 
 
@@ -199,6 +199,8 @@ _DEV = {
     "cli": ("v-cli", "v-rtr-c"),
     # Only with `up --client-host`; endpoints() says whether this lab has it.
     "usr": ("v-usr", "v-rtr-u"),
+    # Only with `up --observer`.
+    "obs": ("v-obs", "v-rtr-o"),
 }
 
 
@@ -210,7 +212,8 @@ def endpoints(st: dict) -> tuple[str, ...]:
     `--route forwarded` cannot be compared: from `cli` a direct dial never
     leaves the host, and from `srv` both routes cross the same one leg.
     """
-    return ("srv", "cli", "usr") if st.get("USR_PID") else ("srv", "cli")
+    return ("srv", "cli") + tuple(
+        ns for ns in ("usr", "obs") if st.get(_PID_KEY[ns]))
 
 
 def client_ns(st: dict) -> str:
@@ -240,7 +243,7 @@ def leg_devs(leg: int) -> tuple[str, str]:
     return _DEV["srv"] if leg == 1 else _SRV_LEG2
 
 _PID_KEY = {"rtr": "USERNS_PID", "srv": "SRV_PID", "cli": "CLI_PID",
-            "usr": "USR_PID", "ncli": "NCLI_PID", "nusr": "NUSR_PID"}
+            "usr": "USR_PID", "obs": "OBS_PID", "ncli": "NCLI_PID", "nusr": "NUSR_PID"}
 
 # The routers of `up --runner-nat` / `--client-nat`: (its outward device, rtr's
 # end of it, the subnet between them). The host behind one keeps the leg and the
@@ -327,11 +330,13 @@ def ns_run(st: dict, ns: str, argv: list[str], check: bool = True, **kw):
 def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
                   tmp: Path, subnet_c: str | None = None,
                   subnet_u: str | None = None,
+                  subnet_o: str | None = None,
                   router_of: dict | None = None,
                   nat_kinds: dict | None = None) -> dict:
     """Create the namespaces, wire them, address them, and route them.
 
-    subnet_u adds `usr`, a host of its own for harness-cli (see endpoints).
+    subnet_u adds `usr`, a host of its own for harness-cli (see endpoints), and
+    subnet_o `obs`, one outside every NAT for a runner that observes.
     router_of and nat_kinds put hosts behind NATs of their own (placement).
 
     Returns the pid and address fields for the state dict. Every namespace is
@@ -351,6 +356,8 @@ def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
     legs = [("srv", subnet_a), ("cli", subnet_b)]
     if subnet_u:
         legs.append(("usr", subnet_u))
+    if subnet_o:
+        legs.append(("obs", subnet_o))
     for ns in [*(ns for ns, _ in legs), *st["NATS"]]:
         # `unshare --net` run INSIDE the user namespace, so the new network
         # namespace is OWNED by it. One created outside would belong to the
@@ -604,6 +611,8 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
     port = dh.pick_port()
     runner_key = tmp / "runner-key"
     dh.seed_runner_key(runner_key, data, "netem-lab")
+    if st.get("OBS_IP"):
+        dh.seed_runner_key(tmp / "observer-key", data, "observer")
     # The operator secret: what this lab's harness-cli proves.
     psk = "netem-" + secrets.token_urlsafe(12).replace("-", "").replace("_", "")
     srv_ip = st["SRV_IP"]
@@ -726,8 +735,45 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
                       f"carry looks like this (is --mtu below the floor?)")
         setup_err("runner never registered")
 
+    if st.get("OBS_IP"):
+        _start_observer(st, args, runner_cid.split(",")[0], psk, data)
+
     st.update({"HARNESS_OPERATOR_PSK": psk, "CID": cid, "RUNNER_CID": runner_cid,
                "REPO": str(repo), "SERVER_PORT": port})
+
+
+def _start_observer(st: dict, args, cid: str, psk: str, data: Path) -> None:
+    """A second runner, on `obs`, that names itself an observer of direct
+    attempts. It listens on udp, which is what the others ask it on; the server
+    dials it."""
+    tmp = Path(st["TMP"])
+    port = dh.pick_port()
+    empty = tmp / "observer-root"
+    empty.mkdir()
+    roots = tmp / "observer-roots.json"
+    roots.write_text(json.dumps({"roots": [{"path": str(empty), "worktree": False}],
+                                 "observer": f"{st['OBS_IP']}:{port}"}), encoding="utf-8")
+    proc = _ns_spawn(st, "obs", [
+        dh.daemon.bin_path("agent-runner"), "--udp-listen", f"0.0.0.0:{port}",
+        "--runner-key-file", str(tmp / "observer-key"),
+        "--server-pubkey-file", str(data / "server-key.pub"),
+        "--roots-file", str(roots), "--hostname", "observer",
+        "--agent-bin", sys.executable,
+    ], tmp / "observer.log")
+    st["OBSERVER_PID"] = proc.pid
+    write_state(args.name, st)
+    cli = [str(dh.daemon.bin_path("harness-cli")), "--server-cid", cid]
+    deadline = time.monotonic() + _REGISTER_TIMEOUT_S
+    out = None
+    while time.monotonic() < deadline and proc.poll() is None:
+        out = ns_run(st, "cli", ["timeout", "10", *cli, "server", "dial-runner",
+                                 f"udp:{st['OBS_IP']}:{port}-*"], check=False)
+        if out.returncode == 0:
+            return
+        time.sleep(0.25)
+    sys.stderr.write(_tail(tmp / "observer.log", 2000))
+    setup_err("the server could not reach the observer: "
+              + ((out.stderr or out.stdout).strip() if out else "it exited"))
 
 
 def cmd_env(name: str) -> int:
@@ -810,6 +856,7 @@ def cmd_up(args, extra: list[str]) -> int:
     st = build_network(knobs, args.subnet_a, args.subnet_b, tmp,
                        args.subnet_c if args.paths == 2 else None,
                        args.subnet_u if args.client_host else None,
+                       args.subnet_o if args.observer else None,
                        router_of, nat_kinds)
     st["TMP"] = str(tmp)
     st["PROFILE"] = args.profile or ""
@@ -1412,6 +1459,8 @@ def cmd_nat_check(args) -> int:
     conns = ns_run(st, cns, [*base, "conns"]).stdout
     seen = {"runner": "?", "client": "?"}
     for addr, role in _CONN_ROW.findall(conns):
+        if st.get("OBS_IP") and f":{st['OBS_IP']}:" in addr:
+            continue
         seen["runner" if role == "runner" else "client"] = addr
     task_id = _sink_task(st, cns, cli_bin)
     payload = Path(st["TMP"]) / "nat-check.bin"
@@ -1440,6 +1489,17 @@ def cmd_nat_check(args) -> int:
     return 0
 
 
+def direct_expected(server: str, client: str, runner: str) -> bool:
+    """Whether `direct` gets through, by the table of §7 of the 2026-12-31
+    direct-route-nat-traversal design. It fails where one end's port changes per
+    destination and the other lets in only a port it has sent to."""
+    if runner == "same":
+        return True
+    picky = ("firewall", "port-restricted", "symmetric")
+    return not (client == "symmetric" and runner in picky
+                or runner == "symmetric" and client in picky)
+
+
 def nat_cells() -> dict[str, list[str]]:
     """Name -> `up` flags of every arrangement `nat-matrix` tries."""
     cells = {f"public/{c}/{r}": ["--client-nat", c, "--runner-nat", r]
@@ -1455,14 +1515,15 @@ def nat_cells() -> dict[str, list[str]]:
     return cells
 
 
-def _nat_cell(name: str, flags: list[str]) -> dict:
+def _nat_cell(name: str, transport: str, observer: bool, flags: list[str]) -> dict:
     """Stand one lab up, check it, take it down. In processes of their own, so
     cells run side by side."""
     me = [sys.executable, str(Path(__file__).resolve()), "--name", name]
     env = dict(os.environ, PYTHONUNBUFFERED="1")
     run = lambda *a: subprocess.run([*me, *a], capture_output=True, text=True, env=env)
     try:
-        up = run("up", "--client-host", "--no-nat", "--delay", "5", "--no-build", *flags)
+        up = run("up", "--client-host", "--no-nat", "--delay", "5", "--no-build",
+                 "--transport", transport, *(["--observer"] if observer else []), *flags)
         if up.returncode != 0:
             return {"setup": (up.stderr or up.stdout).strip()[-400:]}
         got = run("nat-check", "--json", "--routes", "direct,forwarded")
@@ -1491,11 +1552,12 @@ def cmd_nat_matrix(args) -> int:
     started = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         done = dict(zip(cells, pool.map(
-            lambda kv: _nat_cell(f"{args.name}-{kv[0]}", kv[1]),
+            lambda kv: _nat_cell(f"{args.name}-{kv[0]}", args.transport,
+                                 args.observer, kv[1]),
             ((i, flags) for i, flags in enumerate(cells.values())))))
     print(f"{'server':<8}{'client':<17}{'runner':<17}{'direct':<16}{'forwarded':<12}"
           f"{'runner seen at':<24}client seen at")
-    bad = 0
+    bad = differ = 0
     for cell, got in done.items():
         server, client, runner = cell.split("/")
         head = f"{server:<8}{client:<17}{runner:<17}"
@@ -1506,11 +1568,17 @@ def cmd_nat_matrix(args) -> int:
         word = lambda r: f"{'yes' if r['ok'] else 'NO'} ({r['seconds']:g}s)"
         d, f = got["routes"]["direct"], got["routes"]["forwarded"]
         bad += not f["ok"]
+        wrong = args.observer and d["ok"] != direct_expected(server, client, runner)
+        differ += wrong
         print(f"{head}{word(d):<16}{word(f):<12}{got['seen']['runner']:<24}"
-              f"{got['seen']['client']}")
+              f"{got['seen']['client']}" + ("   <- NOT AS DESIGNED" if wrong else ""))
+        if not d["ok"] and args.errors:
+            print(f"        {d['error']}")
     print(f"netem-lab: {len(done)} arrangements in {time.monotonic() - started:.0f}s"
-          + (f"; {bad} say nothing (not run, or the control failed)" if bad else ""))
-    return 1 if bad else 0
+          + (f"; {bad} say nothing (not run, or the control failed)" if bad else "")
+          + (f"; {differ} differ from the design's table" if differ else
+             "; direct as the design's table says" if args.observer else ""))
+    return 1 if bad or differ else 0
 
 
 def main(argv: list[str]) -> int:
@@ -1543,6 +1611,10 @@ def main(argv: list[str]) -> int:
                          "outside through a port forward on the client's NAT")
     up.add_argument("--runner-behind-client", action="store_true",
                     help="the runner behind the client's NAT too")
+    up.add_argument("--observer", action="store_true",
+                    help="a host outside every NAT with a runner that observes "
+                         "direct attempts (`observer` in its roots file)")
+    up.add_argument("--subnet-o", dest="subnet_o", default="10.96.0.0/24")
     up.add_argument("--no-build", dest="build", action="store_false", default=True,
                     help="use the binaries that are there")
     up.add_argument("--subnet-u", dest="subnet_u", default="10.93.0.0/24")
@@ -1616,6 +1688,13 @@ def main(argv: list[str]) -> int:
     nm = sub.add_parser("nat-matrix")
     nm.add_argument("--only", default="", help="run only the arrangements whose "
                     "name (server/client/runner) contains one of these words")
+    nm.add_argument("--transport", default="udp", choices=("udp", "ws"),
+                    help="of both ends toward the server")
+    nm.add_argument("--no-observer", dest="observer", action="store_false",
+                    default=True, help="only the server observes; then nothing is "
+                    "compared with the design's table")
+    nm.add_argument("--errors", action="store_true",
+                    help="print why each direct push failed")
     nm.add_argument("--jobs", type=int, default=8, help="labs at a time")
     sub.add_parser("show")
     sub.add_parser("down")
