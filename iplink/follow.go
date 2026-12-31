@@ -198,9 +198,10 @@ func (f *follower) ask(size int) verdict {
 	began := time.Now()
 	timer := time.NewTimer(f.answer)
 	defer timer.Stop()
-	// The transport takes one datagram off its queue each time one is put on it
-	// or a timer fires, so what a burst left there stays, and a question behind
-	// it waits for as many more. Repeating it brings it out. The first report
+	// An end or a server built on objtrsf before 7636434 takes one datagram off
+	// its queue each time one is put on it or a timer fires, so what a burst
+	// left there stays, and a question behind it waits for as many more.
+	// Repeating it brings it out. The first report
 	// of a round decides it; a later one says at least as much (Link.control).
 	again := time.NewTimer(f.answer / 4)
 	defer again.Stop()

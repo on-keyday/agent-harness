@@ -827,3 +827,26 @@ reserved dead members until the fleet is updated.
 - **§11's "a UDP row renders `oversize=0`"** now reads `relay: oversize=0`, and
   the test that asserts it asserts the substring, so the rename did not break it
   silently. Stated because it looks like it should have.
+
+### Closed: why the queue of 32 drained slowly (2026-12-31)
+
+The transport's run loop sent one datagram per wake, and however many were queued
+left one wake between them. What a burst put on the queue stayed there until
+something unrelated woke the loop, and later sends were refused by the full queue.
+Fixed in `objtrsf` 7636434. Two runs of each build, in the order old, new, new, old:
+
+| offered, 1100 B | loss before | loss after |
+|---|---|---|
+| 500 dg/s | 0%, 0% | 0%, 0% |
+| 1500 dg/s | 58.5%, 57.6% | 0%, 0% |
+| 3500 dg/s | 73.7%, 78.8% | 0%, 0% |
+| 7500 dg/s | 85.4%, 85.7% | 0%, 0% |
+| unpaced (~360,000 dg/s) | 94.1%, 94.0% | 62.3%, 62.2% |
+
+Offered 4000 dg/s at 64 to 8192 bytes, 680 to 923 dg/s arrived before and all of
+them now. The ceiling of about 500 dg/s was this, not the path or the host.
+
+```
+go test -tags integration ./integration -run '^$' \
+  -bench 'BenchmarkUDPForwardSpliceSize|BenchmarkUDPForwardSplice$' -benchtime 1x
+```

@@ -300,3 +300,29 @@ client that gets none looks for the reason on the control stream.
 
 **An unreported setting** (§6) is worded as such: the report is one message and may
 be late or lost, so the refusal says to update the runner or to try again.
+
+## Amendment 2 — the transport's send queue, fixed (2026-12-31)
+
+§4's last paragraph measured a trial copy of `objtrsf` and left the change out. It
+is in now (`objtrsf` 7636434): one wake sends every queued datagram, in turns with
+the connection's streams. One tcp connection across an ip link, 2 ms RTT between
+every two, 8 MB, 5 runs, builds in the order old, new, new, old; median MB/s:
+
+| route | up, before | up, after | down, before | down, after |
+|---|---|---|---|---|
+| splice | 5.18, 4.80 | 15.20, 16.73 | 6.33, 5.39 | 13.17, 13.86 |
+| forwarded | 4.63, 4.21 | 11.87, 11.42 | 5.24, 5.39 | 12.75, 11.02 |
+| direct | 4.01, 3.22 | 20.93, 22.51 | 4.54, 4.12 | 20.96, 20.29 |
+
+So `direct` is the fastest route for a link too, not the slowest as §4 reads. For
+bulk a port forward is still 6 to 10 times faster. Round trips, and port forwards
+over tcp, did not change beyond their spread.
+
+```
+scripts/netem-lab/netem-lab.py --name l up --client-host --no-nat --delay 1
+scripts/netem-lab/netem-lab.py --name l bench-forward --ip --settle 3 \
+  --routes splice,forwarded,direct --size-mb 8 --runs 5 --pings 50
+```
+
+A leg narrowed to 1300 during the transfer (`narrow-link`, each leg once): all six
+go on, longest silence 3.2 to 3.3 s, and 9 to 16 MB/s after it.
