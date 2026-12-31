@@ -60,9 +60,14 @@ func (m *CapsRequestsModel) IsOpen() bool { return m.open }
 // Open shows the modal sized to a w x h screen.
 func (m *CapsRequestsModel) Open(w, h int) {
 	m.open = true
+	m.Resize(w, h)
+	m.table.Focus()
+}
+
+// Resize fits the modal to a w x h screen.
+func (m *CapsRequestsModel) Resize(w, h int) {
 	m.w, m.h = w, h
 	m.SetSize(modalTableWidth(w), modalTableHeight(h))
-	m.table.Focus()
 }
 
 func (m *CapsRequestsModel) Close() {

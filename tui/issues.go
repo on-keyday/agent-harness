@@ -115,9 +115,14 @@ func (m *IssuesModel) Open(w, h int) {
 		m.applyFilter()
 	}
 	m.open = true
+	m.Resize(w, h)
+	m.Focus()
+}
+
+// Resize fits the modal to a w x h screen.
+func (m *IssuesModel) Resize(w, h int) {
 	m.w, m.h = w, h
 	m.SetSize(modalTableWidth(w), modalTableHeight(h))
-	m.Focus()
 }
 
 func (m *IssuesModel) Close() {

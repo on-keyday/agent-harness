@@ -137,6 +137,31 @@ func TestIssueStatsFigureLinesTakeRowsFromTheList(t *testing.T) {
 	}
 }
 
+// A window made smaller, or larger again, while the modal is open refits the
+// list, so the panel under it stays on the screen.
+func TestIssueListFollowsAWindowResize(t *testing.T) {
+	rows := make([]protocol.IssueRow, 60)
+	for i := range rows {
+		rows[i] = issueFixRow(byte(i+1), "an issue", protocol.IssueState_Open, protocol.IssueCloseReason_None)
+	}
+	a := issuesApp(t, rows...)
+	a.client = &cli.Client{}
+	a.Update(tea.WindowSizeMsg{Width: 140, Height: 45})
+	a = press(t, a, runes("S"))
+	now := time.Now()
+	stats := []protocol.IssueStatsRow{{CreatedAt: uint64(now.Add(-time.Hour).UnixNano())}}
+	a.Update(IssueStatsMsg{Seq: a.issueStats.seq, Stats: cli.ComputeIssueStats(stats, verb.IssueStatsAction{Bucket: verb.IssueStatsBucket3h}, now), At: now})
+	large := lipgloss.Height(a.issues.ModalView(""))
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if v := a.View(); !strings.Contains(v, "Stats  bucket") || lipgloss.Height(v) > 24 {
+		t.Errorf("made 80x24 while open, %d rows high:\n%s", lipgloss.Height(v), v)
+	}
+	a.Update(tea.WindowSizeMsg{Width: 140, Height: 45})
+	if got := lipgloss.Height(a.issues.ModalView("")); got != large {
+		t.Errorf("made large again the list is %d rows, want its %d back", got, large)
+	}
+}
+
 // No figure line wraps in the panel of an 80-column window, large counts included.
 func TestIssueStatsFigureLinesFitEightyColumns(t *testing.T) {
 	big, days := 99.9*86400, 999.0

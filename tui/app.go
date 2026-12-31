@@ -2226,6 +2226,9 @@ func (a *App) updateWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	a.authorityPicker.SetSize(a.width, a.overlayHeight())
 	a.workspacePicker.SetSize(a.width, a.overlayHeight())
 	a.workspaceCopies.SetSize(a.width, a.overlayHeight())
+	a.issues.Resize(a.width, a.height)
+	a.fitIssueList()
+	a.capsRequests.Resize(a.width, a.height)
 	return a, nil
 }
 
