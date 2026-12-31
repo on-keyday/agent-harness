@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 )
@@ -250,5 +251,31 @@ func TestIssueStatsRowLeavesOutTheTimeOfAnUnseenEnd(t *testing.T) {
 		if got := r.Events[1].At != 0; got != seen || r.ClosedAt != unixNano(statsAt(5)) {
 			t.Errorf("%q: event at %d, closed at %d; want a time: %v", msg, r.Events[1].At, r.ClosedAt, seen)
 		}
+	}
+}
+
+// A task reused for a second issue is still the first one's newest run, but
+// speaks with no bit only for the issue its row names now.
+func TestIssueLandedByAReusedTask(t *testing.T) {
+	e := newCapsReqEnv(t)
+	conn, task := e.agent(t, 0, "")
+	before := e.ranIssue(t, "", task)
+	now := e.ranIssue(t, "", task)
+	if err := e.store.Update(now, func(i *Issue) error {
+		i.TaskRuns = []uint32{2}
+		// Its start is what makes it the task's current issue.
+		i.appendHistory(IssueHistoryEntry{Kind: protocol.IssueHistoryKind_Started, At: i.CreatedAt.Add(time.Hour), TaskID: task})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if id, ok := e.store.IssueOfTask(task); !ok || id != now {
+		t.Fatalf("the task's row names %q, want the second issue %q", id, now)
+	}
+	if r := e.byID(t, conn, protocol.TaskControlKind_IssueLanded, before); r.Kind != protocol.TaskControlKind_PermissionDenied || len(e.landed(t, before)) != 0 {
+		t.Errorf("the issue before, with no bit: %v, recorded %d; want permission_denied and none", r.Kind, len(e.landed(t, before)))
+	}
+	if r := issueResp(t, e.byID(t, conn, protocol.TaskControlKind_IssueLanded, now)); r.Status != protocol.IssueStatus_Ok || len(e.landed(t, now)) != 1 {
+		t.Errorf("the issue it has now: %v", r.Status)
 	}
 }
