@@ -163,8 +163,12 @@ def current_netns() -> str:
     return os.readlink("/proc/self/ns/net")
 
 
-def wait_for_namespace(pid: int, differs_from: str, timeout: float = 5.0) -> None:
-    """Block until `pid`'s network namespace is distinct from `differs_from`.
+def wait_for_namespace(pid: int, *differs_from: str, timeout: float = 5.0) -> None:
+    """Block until `pid`'s network namespace is none of `differs_from`.
+
+    Name every namespace the child passes through. One started by nsenter is in
+    the host's first and in the entered one next, so comparing with the entered
+    one alone is satisfied before it has moved at all.
 
     Popen returns as soon as the child is forked, which is BEFORE unshare(2)
     runs inside it. Reading /proc/PID/ns/net in that window returns the PARENT's
@@ -174,7 +178,7 @@ def wait_for_namespace(pid: int, differs_from: str, timeout: float = 5.0) -> Non
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            if os.readlink(f"/proc/{pid}/ns/net") != differs_from:
+            if os.readlink(f"/proc/{pid}/ns/net") not in differs_from:
                 return
         except OSError:
             pass

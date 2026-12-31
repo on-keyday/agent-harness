@@ -21,6 +21,8 @@ Usage:
   netem-lab.py [--name N] shape [--profile P] [knobs...]
   netem-lab.py [--name N] path  {1|2} {up|down}
   netem-lab.py [--name N] failover [--leg N] [--timeout S]
+  netem-lab.py [--name N] nat-check [--routes A,B]
+  netem-lab.py [--name N] nat-matrix [--only A,B] [--jobs N]
   netem-lab.py [--name N] show
   netem-lab.py [--name N] down
 
@@ -30,6 +32,7 @@ Design: docs/superpowers/specs/2026-08-31-netem-lab-design.md
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import dataclasses
 import getpass
 import importlib.util
@@ -54,7 +57,8 @@ _SCRIPTS = _HERE.parent
 sys.path.insert(0, str(_HERE))
 sys.path.insert(0, str(_SCRIPTS))
 
-import shaping  # noqa: E402  (path set above)
+import nats  # noqa: E402  (path set above)
+import shaping  # noqa: E402
 import nsutil  # noqa: E402
 
 _DH_PATH = _SCRIPTS / "dummy-harness.py"
@@ -119,7 +123,7 @@ def read_state(name: str) -> dict | None:
 # other holders are separate processes, and a namespace lives as long as any
 # process remains in it — so every one is named here explicitly.
 _KILL_ORDER = ("RUNNER_PID", "SERVER_PID", "USR_PID", "CLI_PID", "SRV_PID",
-               "USERNS_PID")
+               "NCLI_PID", "NUSR_PID", "USERNS_PID")
 
 
 def cmd_down(name: str) -> int:
@@ -236,7 +240,42 @@ def leg_devs(leg: int) -> tuple[str, str]:
     return _DEV["srv"] if leg == 1 else _SRV_LEG2
 
 _PID_KEY = {"rtr": "USERNS_PID", "srv": "SRV_PID", "cli": "CLI_PID",
-            "usr": "USR_PID"}
+            "usr": "USR_PID", "ncli": "NCLI_PID", "nusr": "NUSR_PID"}
+
+# The routers of `up --runner-nat` / `--client-nat`: (its outward device, rtr's
+# end of it, the subnet between them). The host behind one keeps the leg and the
+# address it has without it; only the namespace that holds the leg's router side
+# changes (router_ns), and the shaping stays on that side.
+_WAN = {
+    "ncli": ("w-cli", "x-cli", "10.94.0.0/24"),
+    "nusr": ("w-usr", "x-usr", "10.95.0.0/24"),
+}
+
+
+def router_ns(st: dict, ns: str) -> str:
+    """The namespace a host's leg ends in: `rtr`, or the NAT it sits behind."""
+    return st.get("ROUTER_OF", {}).get(ns, "rtr")
+
+
+def placement(runner_nat: str, client_nat: str, server_behind_client: bool,
+              runner_behind_client: bool) -> tuple[dict, dict]:
+    """(host -> router namespace, NAT namespace -> kind) for `up`'s flags."""
+    if (server_behind_client or runner_behind_client) and client_nat not in nats.TRANSLATING:
+        raise ValueError("a host behind the client's NAT needs a --client-nat that "
+                         "translates: " + ", ".join(nats.TRANSLATING))
+    if runner_behind_client and runner_nat != "none":
+        raise ValueError("--runner-behind-client puts the runner behind the client's "
+                         "NAT; it cannot have a --runner-nat of its own")
+    router_of, kinds = {}, {}
+    if client_nat != "none":
+        router_of["usr"], kinds["nusr"] = "nusr", client_nat
+    if runner_nat != "none":
+        router_of["cli"], kinds["ncli"] = "ncli", runner_nat
+    if server_behind_client:
+        router_of["srv"] = "nusr"
+    if runner_behind_client:
+        router_of["cli"] = "nusr"
+    return router_of, kinds
 
 
 def _addrs(cidr: str) -> tuple[str, str, int]:
@@ -287,10 +326,13 @@ def ns_run(st: dict, ns: str, argv: list[str], check: bool = True, **kw):
 
 def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
                   tmp: Path, subnet_c: str | None = None,
-                  subnet_u: str | None = None) -> dict:
+                  subnet_u: str | None = None,
+                  router_of: dict | None = None,
+                  nat_kinds: dict | None = None) -> dict:
     """Create the namespaces, wire them, address them, and route them.
 
     subnet_u adds `usr`, a host of its own for harness-cli (see endpoints).
+    router_of and nat_kinds put hosts behind NATs of their own (placement).
 
     Returns the pid and address fields for the state dict. Every namespace is
     held by a detached process; the holder for `rtr` also owns the user
@@ -302,13 +344,14 @@ def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
     rtr = nsutil.spawn_holder(
         [*nsutil.unshare_holder_argv(), "sleep", "infinity"], tmp / "rtr.log")
     nsutil.wait_for_namespace(rtr.pid, host_ns)
-    st: dict = {"USERNS_PID": rtr.pid}
+    st: dict = {"USERNS_PID": rtr.pid, "ROUTER_OF": router_of or {},
+                "NATS": nat_kinds or {}}
     rtr_ns = os.readlink(f"/proc/{rtr.pid}/ns/net")
 
     legs = [("srv", subnet_a), ("cli", subnet_b)]
     if subnet_u:
         legs.append(("usr", subnet_u))
-    for ns, _ in legs:
+    for ns in [*(ns for ns, _ in legs), *st["NATS"]]:
         # `unshare --net` run INSIDE the user namespace, so the new network
         # namespace is OWNED by it. One created outside would belong to the
         # host's user namespace and be unreachable without real root.
@@ -316,20 +359,21 @@ def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
             [*nsutil.nsenter_argv(rtr.pid, rtr.pid),
              "unshare", "--net", "sleep", "infinity"],
             tmp / f"{ns}.log")
-        nsutil.wait_for_namespace(holder.pid, rtr_ns)
+        nsutil.wait_for_namespace(holder.pid, host_ns, rtr_ns)
         st[_PID_KEY[ns]] = holder.pid
 
     for ns, cidr in legs:
         end_dev, rtr_dev = _DEV[ns]
+        router = router_ns(st, ns)
         rtr_ip, end_ip, plen = _addrs(cidr)
 
-        ns_run(st, "rtr", ["ip", "link", "add", rtr_dev,
+        ns_run(st, router, ["ip", "link", "add", rtr_dev,
                            "type", "veth", "peer", "name", end_dev])
-        ns_run(st, "rtr", ["ip", "link", "set", end_dev,
+        ns_run(st, router, ["ip", "link", "set", end_dev,
                            "netns", st[_PID_KEY[ns]]])
-        ns_run(st, "rtr", ["ip", "addr", "add", f"{rtr_ip}/{plen}",
+        ns_run(st, router, ["ip", "addr", "add", f"{rtr_ip}/{plen}",
                            "dev", rtr_dev])
-        ns_run(st, "rtr", ["ip", "link", "set", rtr_dev, "up"])
+        ns_run(st, router, ["ip", "link", "set", rtr_dev, "up"])
         ns_run(st, ns, ["ip", "addr", "add", f"{end_ip}/{plen}", "dev", end_dev])
         ns_run(st, ns, ["ip", "link", "set", end_dev, "up"])
         ns_run(st, ns, ["ip", "link", "set", "lo", "up"])
@@ -365,11 +409,40 @@ def build_network(knobs: shaping.Knobs, subnet_a: str, subnet_b: str,
         st["SRV_RTR_IP2"] = rtr_ip
         st["SUBNET_C"] = subnet_c
 
+    for nat, kind in st["NATS"].items():
+        _build_nat(st, nat, kind)
     ns_run(st, "rtr", ["sysctl", "-qw", "net.ipv4.ip_forward=1"])
 
     st["SUBNET_A"] = subnet_a
     st["SUBNET_B"] = subnet_b
     return st
+
+
+def _build_nat(st: dict, nat: str, kind: str) -> None:
+    """Join one NAT router to `rtr` and give it its rules.
+
+    rtr gets no route to what is behind a translating one, so a private address
+    is as unreachable from outside as it is on the internet.
+    """
+    wan, rtr_dev, cidr = _WAN[nat]
+    host = {"ncli": "cli", "nusr": "usr"}[nat]
+    rtr_ip, wan_ip, plen = _addrs(cidr)
+    ns_run(st, "rtr", ["ip", "link", "add", rtr_dev, "type", "veth",
+                       "peer", "name", wan])
+    ns_run(st, "rtr", ["ip", "link", "set", wan, "netns", st[_PID_KEY[nat]]])
+    ns_run(st, "rtr", ["ip", "addr", "add", f"{rtr_ip}/{plen}", "dev", rtr_dev])
+    ns_run(st, "rtr", ["ip", "link", "set", rtr_dev, "up"])
+    ns_run(st, nat, ["ip", "addr", "add", f"{wan_ip}/{plen}", "dev", wan])
+    ns_run(st, nat, ["ip", "link", "set", wan, "up"])
+    ns_run(st, nat, ["ip", "link", "set", "lo", "up"])
+    ns_run(st, nat, ["ip", "route", "add", "default", "via", rtr_ip])
+    ns_run(st, nat, ["sysctl", "-qw", "net.ipv4.ip_forward=1"])
+    for rule in nats.rules(kind, wan, st[f"{host.upper()}_IP"]):
+        ns_run(st, nat, rule)
+    if kind == "firewall":
+        ns_run(st, "rtr", ["ip", "route", "add", st[f"{host.upper()}_IP"],
+                           "via", wan_ip])
+    st[f"{nat.upper()}_WAN_IP"] = wan_ip
 
 
 def apply_middlebox(st: dict, knobs: shaping.Knobs) -> None:
@@ -389,7 +462,7 @@ def apply_middlebox(st: dict, knobs: shaping.Knobs) -> None:
     # one that --pmtu-blackhole could then take the credit for.
     srv_end, srv_rtr = _DEV["srv"]
     mtu = knobs.mtu if knobs.mtu is not None else 1500
-    ns_run(st, "rtr", ["ip", "link", "set", srv_rtr, "mtu", str(mtu)])
+    ns_run(st, router_ns(st, "srv"), ["ip", "link", "set", srv_rtr, "mtu", str(mtu)])
     ns_run(st, "srv", ["ip", "link", "set", srv_end, "mtu", str(mtu)])
 
     # OUTPUT, not FORWARD. The ICMP fragmentation-needed is GENERATED BY the
@@ -443,12 +516,12 @@ def apply_shaping(st: dict, knobs: shaping.Knobs,
     for ns in endpoints(st):
         _, rtr_dev = _DEV[ns]
         for cmd in shaping.qdisc_commands(rtr_dev, leg_knobs(ns, knobs, server_delay)):
-            ns_run(st, "rtr", cmd)
+            ns_run(st, router_ns(st, ns), cmd)
 
     # NAT is rebuilt from scratch each time rather than appended to, so
     # `shape --no-nat` on a live lab REMOVES it instead of stacking a rule.
     ns_run(st, "rtr", ["iptables", "-t", "nat", "-F", "POSTROUTING"])
-    if knobs.nat:
+    if knobs.nat and not st.get("NATS"):
         _, srv_rtr_dev = _DEV["srv"]
         ns_run(st, "rtr", ["iptables", "-t", "nat", "-A", "POSTROUTING",
                            "-o", srv_rtr_dev, "-j", "MASQUERADE"])
@@ -512,7 +585,8 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
     kills only what that file names, and `up` can fail or be killed at any
     point after a spawn.
     """
-    dh.build()
+    if getattr(args, "build", True):
+        dh.build()
 
     tmp = Path(st["TMP"])
     repo = tmp / "repo"
@@ -543,7 +617,17 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
     # a list (runner.ServerCandidates). Keeping them separate is also what lets
     # `bench` and the `exec` recipes go on working unchanged with two legs.
     cid = f"{args.transport}:{srv_ip}:{port}-*"
-    runner_cid = ",".join(f"{args.transport}:{ip}:{port}-*" for ip in legs)
+    # A server behind the client's NAT is reached from outside through a port
+    # forward on that NAT, so the runner dials the NAT's address and the client
+    # the server's own.
+    dial = legs
+    if router_ns(st, "srv") != "rtr" and router_ns(st, "cli") != router_ns(st, "srv"):
+        nat = router_ns(st, "srv")
+        for proto in ("udp", "tcp"):
+            for rule in nats.let_in(proto, port, _WAN[nat][0], srv_ip):
+                ns_run(st, nat, rule)
+        dial = [st[f"{nat.upper()}_WAN_IP"]]
+    runner_cid = ",".join(f"{args.transport}:{ip}:{port}-*" for ip in dial)
 
     # Two legs means the server has to answer on BOTH of its addresses, so it
     # binds every interface. That also gives it a loopback route, which is the
@@ -623,8 +707,8 @@ def start_harness(st: dict, args, extra: list[str]) -> None:
         if runner.poll() is not None:
             break
         try:
-            out = ns_run(st, "cli", [cli_bin, "--server-cid", cid, "ls"], check=False,
-                         timeout=max(deadline - time.monotonic(), 0.1))
+            out = ns_run(st, "cli", [cli_bin, "--server-cid", runner_cid.split(",")[0], "ls"],
+                         check=False, timeout=max(deadline - time.monotonic(), 0.1))
         except subprocess.TimeoutExpired:
             probe_hung = True
             break
@@ -682,6 +766,9 @@ def calibrate(st: dict, knobs: shaping.Knobs,
     pairs = [("cli", "srv")]
     if "usr" in endpoints(st):
         pairs += [("usr", "srv"), ("usr", "cli")]
+    # Only what answers a ping: not a host behind a NAT the other is outside of.
+    pairs = [(frm, to) for frm, to in pairs
+             if router_ns(st, to) in ("rtr", router_ns(st, frm))]
     for frm, to in pairs:
         proc = ns_run(st, frm,
                       ["ping", "-c", "3", "-q", "-W", "5", st[f"{to.upper()}_IP"]],
@@ -707,10 +794,23 @@ def cmd_up(args, extra: list[str]) -> int:
             f"{state_path(args.name)}; run 'down' first")
 
     knobs = knobs_from_args(args)
+    try:
+        router_of, nat_kinds = placement(args.runner_nat, args.client_nat,
+                                         args.server_behind_client,
+                                         args.runner_behind_client)
+    except ValueError as e:
+        die(str(e))
+    if nat_kinds:
+        if args.paths == 2:
+            die("--paths 2 and a NAT of one host's own cannot be combined")
+        # NATs of their own replace the one in `rtr`, and need the client apart.
+        args.client_host = True
+        knobs = dataclasses.replace(knobs, nat=False)
     tmp = Path(tempfile.mkdtemp(prefix="harness-netem.", dir=str(dh.tmp_root())))
     st = build_network(knobs, args.subnet_a, args.subnet_b, tmp,
                        args.subnet_c if args.paths == 2 else None,
-                       args.subnet_u if args.client_host else None)
+                       args.subnet_u if args.client_host else None,
+                       router_of, nat_kinds)
     st["TMP"] = str(tmp)
     st["PROFILE"] = args.profile or ""
     if args.client_host and knobs.nat:
@@ -755,10 +855,11 @@ def cmd_show(name: str) -> int:
         die(f"no instance named {name!r}; run 'up' first")
     for ns in endpoints(st):
         _, rtr_dev = _DEV[ns]
-        print(f"--- rtr:{rtr_dev} (egress toward {ns}) ---")
+        router = router_ns(st, ns)
+        print(f"--- {router}:{rtr_dev} (egress toward {ns}) ---")
         # -s carries sent / dropped / overlimits / backlog, which is what
         # separates "the bottleneck queue overflowed" from "netem dropped it".
-        print(ns_run(st, "rtr",
+        print(ns_run(st, router,
                      ["tc", "-s", "qdisc", "show", "dev", rtr_dev]).stdout)
     print("--- rtr: conntrack entries ---")
     ct = ns_run(st, "rtr", ["conntrack", "-C"], check=False)
@@ -766,6 +867,10 @@ def cmd_show(name: str) -> int:
     print("--- rtr: nat ---")
     print(ns_run(st, "rtr",
                  ["iptables", "-t", "nat", "-S", "POSTROUTING"]).stdout.strip())
+    for nat, kind in st.get("NATS", {}).items():
+        print(f"--- {nat}: {kind}, outside address {st[f'{nat.upper()}_WAN_IP']} ---")
+        print(ns_run(st, nat, ["iptables", "-t", "nat", "-S"]).stdout.strip())
+        print(ns_run(st, nat, ["iptables", "-S"]).stdout.strip())
     print("--- addresses ---")
     for ns in endpoints(st):
         print(f"{ns}: {st[f'{ns.upper()}_IP']} via {st[f'{ns.upper()}_RTR_IP']}")
@@ -1040,7 +1145,7 @@ def cmd_narrow_link(args) -> int:
         die("`narrow-link` needs `up --client-host`, with the harness")
     cli_bin = str(dh.daemon.bin_path("harness-cli"))
     cns, dev = client_ns(st), _DEV[args.leg][1]
-    leg = lambda mtu: ns_run(st, "rtr", ["ip", "link", "set", dev, "mtu", str(mtu)])
+    leg = lambda mtu: ns_run(st, router_ns(st, args.leg), ["ip", "link", "set", dev, "mtu", str(mtu)])
     task_id = _sink_task(st, cns, cli_bin)
     service = _ns_spawn(st, "cli", [sys.executable, _PROBE, "serve", "0.0.0.0", _FORWARD_SERVICE_PORT],
                         Path(st["TMP"]) / "forward-service.log")
@@ -1292,6 +1397,122 @@ def cmd_failover(args) -> int:
     return 0
 
 
+_CONN_ROW = re.compile(r"^\s+(\w+:\S+)-\d+\s+(runner|agent/cli|cli|operator)\b", re.M)
+
+
+def cmd_nat_check(args) -> int:
+    """Push one small file by each route and say which arrived, with the
+    addresses the server has for the two ends: what `direct` dials and punches."""
+    st = read_state(args.name)
+    if st is None:
+        die(f"no instance named {args.name!r}; run 'up' first")
+    cli_bin = str(dh.daemon.bin_path("harness-cli"))
+    cns = client_ns(st)
+    base = [cli_bin, "--server-cid", st["CID"]]
+    conns = ns_run(st, cns, [*base, "conns"]).stdout
+    seen = {"runner": "?", "client": "?"}
+    for addr, role in _CONN_ROW.findall(conns):
+        seen["runner" if role == "runner" else "client"] = addr
+    task_id = _sink_task(st, cns, cli_bin)
+    payload = Path(st["TMP"]) / "nat-check.bin"
+    payload.write_bytes(os.urandom(64 * 1024))
+    out = {"seen": seen, "routes": {}}
+    for route in args.routes.split(","):
+        start = time.monotonic()
+        proc = ns_run(st, cns, ["timeout", "-k", "5", "40", *base, "file", "push",
+                                "-f", "--route", route, task_id, str(payload),
+                                f"nat-check-{route}"], check=False)
+        out["routes"][route] = {
+            "ok": proc.returncode == 0,
+            "seconds": round(time.monotonic() - start, 1),
+            "error": "" if proc.returncode == 0 else
+                     (proc.stderr or proc.stdout).strip()[-300:],
+        }
+    ns_run(st, cns, [*base, "cancel", task_id], check=False)
+    if args.json:
+        print(json.dumps(out))
+        return 0
+    print(f"netem-lab: the server sees the runner at {seen['runner']}, "
+          f"the client at {seen['client']}")
+    for route, r in out["routes"].items():
+        print(f"  {route:<10} {'arrived' if r['ok'] else 'FAILED '} "
+              f"after {r['seconds']:g}s  {r['error']}")
+    return 0
+
+
+def nat_cells() -> dict[str, list[str]]:
+    """Name -> `up` flags of every arrangement `nat-matrix` tries."""
+    cells = {f"public/{c}/{r}": ["--client-nat", c, "--runner-nat", r]
+             for c in nats.KINDS for r in nats.KINDS}
+    # The server on the client's own network, reached from outside by a port
+    # forward: a server at home, a runner elsewhere.
+    cells |= {f"home/port-restricted/{r}": ["--client-nat", "port-restricted",
+                                            "--server-behind-client",
+                                            "--runner-nat", r]
+              for r in nats.KINDS}
+    cells["public/port-restricted/same"] = [
+        "--client-nat", "port-restricted", "--runner-behind-client"]
+    return cells
+
+
+def _nat_cell(name: str, flags: list[str]) -> dict:
+    """Stand one lab up, check it, take it down. In processes of their own, so
+    cells run side by side."""
+    me = [sys.executable, str(Path(__file__).resolve()), "--name", name]
+    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    run = lambda *a: subprocess.run([*me, *a], capture_output=True, text=True, env=env)
+    try:
+        up = run("up", "--client-host", "--no-nat", "--delay", "5", "--no-build", *flags)
+        if up.returncode != 0:
+            return {"setup": (up.stderr or up.stdout).strip()[-400:]}
+        got = run("nat-check", "--json", "--routes", "direct,forwarded")
+        if got.returncode != 0:
+            return {"setup": (got.stderr or got.stdout).strip()[-400:]}
+        return json.loads(got.stdout.strip().splitlines()[-1])
+    finally:
+        run("down")
+
+
+def cmd_nat_matrix(args) -> int:
+    """Which arrangements of NATs `--route direct` gets through.
+
+    `forwarded` is the control: where it fails too, the cell says nothing about
+    the path between the two hosts.
+    """
+    problems = nsutil.preflight_problems()
+    if problems:
+        setup_err("\n         ".join(problems))
+    cells = {k: v for k, v in nat_cells().items()
+             if not args.only or any(w in k for w in args.only.split(","))}
+    if not cells:
+        die(f"--only {args.only!r} matches no cell; they are named "
+            "server/client/runner, e.g. public/port-restricted/symmetric")
+    dh.build()
+    started = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        done = dict(zip(cells, pool.map(
+            lambda kv: _nat_cell(f"{args.name}-{kv[0]}", kv[1]),
+            ((i, flags) for i, flags in enumerate(cells.values())))))
+    print(f"{'server':<8}{'client':<17}{'runner':<17}{'direct':<16}{'forwarded':<12}"
+          f"{'runner seen at':<24}client seen at")
+    bad = 0
+    for cell, got in done.items():
+        server, client, runner = cell.split("/")
+        head = f"{server:<8}{client:<17}{runner:<17}"
+        if "setup" in got:
+            bad += 1
+            print(f"{head}NOT RUN: {got['setup']}")
+            continue
+        word = lambda r: f"{'yes' if r['ok'] else 'NO'} ({r['seconds']:g}s)"
+        d, f = got["routes"]["direct"], got["routes"]["forwarded"]
+        bad += not f["ok"]
+        print(f"{head}{word(d):<16}{word(f):<12}{got['seen']['runner']:<24}"
+              f"{got['seen']['client']}")
+    print(f"netem-lab: {len(done)} arrangements in {time.monotonic() - started:.0f}s"
+          + (f"; {bad} say nothing (not run, or the control failed)" if bad else ""))
+    return 1 if bad else 0
+
+
 def main(argv: list[str]) -> int:
     dh.survive_undisplayable_output()
     dh.scrub_own_env()
@@ -1312,6 +1533,18 @@ def main(argv: list[str]) -> int:
     up.add_argument("--client-host", dest="client_host", action="store_true",
                     help="a third host, `usr`, for harness-cli alone: what "
                          "comparing --route direct with the others needs")
+    for who, host in (("runner", "runner's host"), ("client", "client's host")):
+        up.add_argument(f"--{who}-nat", dest=f"{who}_nat", default="none",
+                        choices=tuple(nats.KINDS),
+                        help=f"a router of its own in front of the {host}, in "
+                             "place of the one in `rtr`; implies --client-host")
+    up.add_argument("--server-behind-client", action="store_true",
+                    help="the server on the client's network, reached from "
+                         "outside through a port forward on the client's NAT")
+    up.add_argument("--runner-behind-client", action="store_true",
+                    help="the runner behind the client's NAT too")
+    up.add_argument("--no-build", dest="build", action="store_false", default=True,
+                    help="use the binaries that are there")
     up.add_argument("--subnet-u", dest="subnet_u", default="10.93.0.0/24")
     up.add_argument("--agent", default="fake", choices=("claude", "fake"))
     up.add_argument("--model", default="claude-haiku-4-5-20251001")
@@ -1337,7 +1570,7 @@ def main(argv: list[str]) -> int:
 
     sub.add_parser("env")
     ex = sub.add_parser("exec")
-    ex.add_argument("ns", choices=("srv", "rtr", "cli", "usr"))
+    ex.add_argument("ns", choices=tuple(_PID_KEY))
     sh = sub.add_parser("shape")
     _add_knob_flags(sh)
     _add_server_delay(sh)
@@ -1377,6 +1610,13 @@ def main(argv: list[str]) -> int:
     fo = sub.add_parser("failover")
     fo.add_argument("--leg", type=int, choices=(1, 2), default=1)
     fo.add_argument("--timeout", type=float, default=150.0)
+    nc = sub.add_parser("nat-check")
+    nc.add_argument("--routes", default="direct,forwarded")
+    nc.add_argument("--json", action="store_true")
+    nm = sub.add_parser("nat-matrix")
+    nm.add_argument("--only", default="", help="run only the arrangements whose "
+                    "name (server/client/runner) contains one of these words")
+    nm.add_argument("--jobs", type=int, default=8, help="labs at a time")
     sub.add_parser("show")
     sub.add_parser("down")
 
@@ -1400,6 +1640,10 @@ def main(argv: list[str]) -> int:
         return cmd_bench_forward(args)
     if args.sub == "narrow-link":
         return cmd_narrow_link(args)
+    if args.sub == "nat-check":
+        return cmd_nat_check(args)
+    if args.sub == "nat-matrix":
+        return cmd_nat_matrix(args)
     if args.sub == "path":
         return cmd_path(args.name, args.leg, args.action)
     if args.sub == "failover":

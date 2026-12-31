@@ -24,6 +24,7 @@ from pathlib import Path
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 
+import nats  # noqa: E402  (path set above)
 import shaping  # noqa: E402  (path set above)
 import nsutil  # noqa: E402
 
@@ -416,6 +417,87 @@ class ClientHost(unittest.TestCase):
         self.assertEqual(netem_lab.leg_knobs("srv", k, None), k)
         for ns in ("cli", "usr"):
             self.assertEqual(netem_lab.leg_knobs(ns, k, 24), k)
+
+
+class WaitForNamespace(unittest.TestCase):
+    def test_every_namespace_passed_through_counts_as_not_there_yet(self):
+        # host -> rtr -> its own: what a holder started by nsenter goes through.
+        with unittest.mock.patch.object(
+                nsutil.os, "readlink",
+                side_effect=["host", "host", "rtr", "own"]) as seen:
+            nsutil.wait_for_namespace(1, "host", "rtr")
+        self.assertEqual(seen.call_count, 4)
+
+
+class Nats(unittest.TestCase):
+    """`up --runner-nat` / `--client-nat`: which rules make which NAT, and which
+    namespace each host's leg ends in. A wrong one still gives a table."""
+
+    @staticmethod
+    def _text(kind):
+        return [" ".join(r) for r in nats.rules(kind, "w", "10.0.0.2")]
+
+    def test_only_symmetric_asks_for_a_new_port_per_destination(self):
+        for kind in nats.TRANSLATING:
+            got = any("--random-fully" in r for r in self._text(kind))
+            self.assertEqual(got, kind == "symmetric", kind)
+
+    def test_only_open_lets_strangers_in(self):
+        for kind in nats.KINDS:
+            if kind == "none":
+                continue
+            text = self._text(kind)
+            self.assertEqual(any("DNAT" in r for r in text), kind == "open", kind)
+            for chain in ("INPUT", "FORWARD"):
+                self.assertTrue(any(f"-A {chain}" in r and "NEW" in r and "DROP" in r
+                                    for r in text), (kind, chain))
+
+    def test_a_firewall_does_not_translate(self):
+        self.assertFalse(any("-t nat" in r for r in self._text("firewall")))
+
+    def test_none_has_no_router(self):
+        with self.assertRaises(ValueError):
+            nats.rules("none", "w", "10.0.0.2")
+
+    def test_placement(self):
+        self.assertEqual(netem_lab.placement("none", "none", False, False), ({}, {}))
+        self.assertEqual(
+            netem_lab.placement("symmetric", "open", False, False),
+            ({"usr": "nusr", "cli": "ncli"}, {"nusr": "open", "ncli": "symmetric"}))
+        where, kinds = netem_lab.placement("none", "port-restricted", True, True)
+        self.assertEqual(where, {"usr": "nusr", "srv": "nusr", "cli": "nusr"})
+        self.assertEqual(kinds, {"nusr": "port-restricted"})
+        self.assertEqual(netem_lab.router_ns({"ROUTER_OF": where}, "srv"), "nusr")
+        self.assertEqual(netem_lab.router_ns({}, "srv"), "rtr")
+
+    def test_placement_refuses_what_it_cannot_build(self):
+        for flags in (("none", "none", True, False), ("none", "firewall", True, False),
+                      ("open", "open", False, True)):
+            with self.assertRaises(ValueError):
+                netem_lab.placement(*flags)
+
+    def test_every_cell_of_the_matrix_can_be_built(self):
+        cells = netem_lab.nat_cells()
+        self.assertEqual(len(cells), len(nats.KINDS) ** 2 + len(nats.KINDS) + 1)
+        for name, flags in cells.items():
+            get = lambda f: flags[flags.index(f) + 1] if f in flags else "none"
+            netem_lab.placement(get("--runner-nat"), get("--client-nat"),
+                                "--server-behind-client" in flags,
+                                "--runner-behind-client" in flags)
+
+    def test_every_router_has_devices_a_pid_and_a_place_in_the_kill_order(self):
+        for nat, (wan, rtr_dev, _) in netem_lab._WAN.items():
+            for dev in (wan, rtr_dev):
+                self.assertLessEqual(len(dev.encode()), 15, dev)
+            self.assertIn(netem_lab._PID_KEY[nat], netem_lab._KILL_ORDER)
+
+    def test_conn_row(self):
+        text = ("  CID                       ROLE        PRINCIPAL\n"
+                "  udp:10.94.0.2:57250-101   runner      -\n"
+                "  udp:10.95.0.2:45616-7     operator    -\n")
+        self.assertEqual(netem_lab._CONN_ROW.findall(text),
+                         [("udp:10.94.0.2:57250", "runner"),
+                          ("udp:10.95.0.2:45616", "operator")])
 
 
 class RunnerRowParse(unittest.TestCase):

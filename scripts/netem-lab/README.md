@@ -73,7 +73,9 @@ netem-lab.py [--name N] env
 netem-lab.py [--name N] bench [--runs N] [--size-mb N] [--routes A,B] [--push-timeout S]
 netem-lab.py [--name N] bench-forward [--ip] [--settle S] [--runs N] [--size-mb N] [--pings N] [--routes A,B]
 netem-lab.py [--name N] narrow-link [--leg usr|cli] [--to MTU] [--at S] [--seconds S] [--settle S] [--routes A,B]
-netem-lab.py [--name N] exec  {srv|rtr|cli|usr} -- <cmd...>
+netem-lab.py [--name N] nat-check [--routes A,B] [--json]
+netem-lab.py [--name N] nat-matrix [--only A,B] [--jobs N]
+netem-lab.py [--name N] exec  {srv|rtr|cli|usr|ncli|nusr} -- <cmd...>
 netem-lab.py [--name N] shape [--profile P] [knobs...]
 netem-lab.py [--name N] path  {1|2} {up|down}
 netem-lab.py [--name N] failover [--leg N] [--timeout S]
@@ -305,6 +307,58 @@ before and after, the longest time with nothing received and the MTU changes the
 client's end logged, and exits 1 when the stream stalled: nothing arrived to the end
 of the run. The leg is restored after each route. Give it 9 seconds or more after
 `--at`: the inner tcp's own timer has grown by the time the link has adapted.
+
+## NATs on both sides, and `nat-matrix`
+
+```bash
+scripts/netem-lab/netem-lab.py --name n up --client-nat port-restricted --runner-nat symmetric
+scripts/netem-lab/netem-lab.py --name n nat-check
+#   netem-lab: the server sees the runner at udp:10.94.0.2:60080, the client at udp:10.95.0.2:55709
+#     direct     FAILED  after 10.1s  ...
+#     forwarded  arrived after 0.3s
+scripts/netem-lab/netem-lab.py --name m nat-matrix      # every arrangement, about a minute
+```
+
+`--client-nat` and `--runner-nat` put a router of its own (`nusr`, `ncli`) in front
+of that host, in place of the one in `rtr`. What a kind does (`nats.py`):
+
+| kind | outside port | lets in |
+|---|---|---|
+| `none` | no router | everyone |
+| `firewall` | not translated | the address and port a packet was sent to |
+| `open` | the same for every destination | everyone |
+| `port-restricted` | the same for every destination | the address and port a packet was sent to |
+| `symmetric` | a new one per destination | that destination |
+
+`--server-behind-client` puts the server on the client's network, reached from
+outside through a port forward: a server at home and a runner elsewhere.
+`--runner-behind-client` puts the runner there. With the server behind the NAT, `CID`
+is its inside address: use `exec usr`, not `exec cli`.
+
+Which arrangements `file push --route direct` gets through (one run, 2026-12-31, 5 ms
+each way per leg; `forwarded`, the control, arrived in all 31):
+
+| server | client | runner: `none` | `firewall` | `open` | `port-restricted` | `symmetric` |
+|---|---|---|---|---|---|---|
+| outside | `none` | yes | yes | yes | yes | **no** |
+| outside | `firewall` | yes | yes | yes | yes | **no** |
+| outside | `open` | yes | yes | yes | yes | **no** |
+| outside | `port-restricted` | yes | yes | yes | yes | **no** |
+| outside | `symmetric` | yes | **no** | yes | **no** | **no** |
+| client's network | `port-restricted` | yes | **no** | yes | **no** | **no** |
+
+Client and runner behind the same `port-restricted` NAT, server outside: **no**.
+
+Three causes. The server hands each end the other's address as the server sees it:
+
+- a `symmetric` NAT shows the other host a different port than it showed the server;
+- a server on the client's network sees the client's inside address, which the
+  runner cannot send to, so the runner's side is never opened;
+- two hosts behind one NAT are given its outside address, and this router does not
+  turn such packets round (hairpin). Some do.
+
+The kinds are built from Linux's own translator. Real routers differ, so a "yes" here
+is not a promise about a given one.
 
 ## Two paths, and `failover`
 
