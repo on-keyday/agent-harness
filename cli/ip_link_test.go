@@ -191,6 +191,23 @@ func TestDispatchDatagramRoutesToItsLink(t *testing.T) {
 	}
 }
 
+// A forward with its own connection takes nothing from the server's: the server
+// is not an end of that connection, and must not be able to put packets in.
+func TestTheServersDatagramsDoNotReachAForwardOnAPlane(t *testing.T) {
+	d := newMemTun()
+	registerIPLinkClient(10, &ipLinkClient{link: iplink.NewLink(10, d, nullSender{}, func(string) {}), fail: func(error) {}})
+	defer unregisterIPLinkClient(10)
+	c := &Client{}
+	c.dispatchDatagram(appwire.AppKind_ForwardDatagram, datagramFor(10, "spliced"))
+	forwardsOnPlanes.Store(uint64(10), true)
+	defer forwardsOnPlanes.Delete(uint64(10))
+	c.dispatchDatagram(appwire.AppKind_ForwardDatagram, datagramFor(10, "from the server"))
+	c.deliverDatagram(&protocol.ForwardDatagram{ForwardId: 10, FlowId: uint32(protocol.IpLinkFlow_Packet), Payload: []byte("from the runner")})
+	if w := d.Writes(); len(w) != 2 || string(w[0]) != "spliced" || string(w[1]) != "from the runner" {
+		t.Fatalf("the device got %q", w)
+	}
+}
+
 func TestForwardDropsFindsIPLink(t *testing.T) {
 	registerIPLinkClient(9, &ipLinkClient{link: iplink.NewLink(9, newMemTun(), nullSender{}, func(string) {}), fail: func(error) {}})
 	defer unregisterIPLinkClient(9)

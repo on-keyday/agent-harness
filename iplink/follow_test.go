@@ -18,8 +18,12 @@ import (
 // how many vanishes whatever its size.
 type path struct {
 	conn, narrow, lose atomic.Int64
+	late               atomic.Int64                   // this many of the next long datagrams come after what follows them
+	delay              atomic.Int64                   // ns each datagram takes
 	held               chan *protocol.ForwardDatagram // with a capacity: that many stay behind until more come
 	to                 *Link
+	drop               atomic.Int64 // this many of the next long datagrams vanish
+	dropProbes         atomic.Bool  // every probe vanishes, and nothing else
 	controls           atomic.Int64
 }
 
@@ -41,6 +45,11 @@ func (p *path) SendDatagram(b []byte) error {
 	if n := p.lose.Load(); n > 0 && rand.Int63n(n) == 0 {
 		return nil
 	}
+	long := len(dg.Payload) > protocol.IpLinkBaseMTU
+	probe := long && dg.FlowId == uint32(protocol.IpLinkFlow_Control)
+	if probe && p.dropProbes.Load() || long && p.drop.Add(-1) >= 0 {
+		return nil
+	}
 	next := &dg
 	if p.held != nil {
 		p.held <- next
@@ -49,7 +58,14 @@ func (p *path) SendDatagram(b []byte) error {
 		}
 		next = <-p.held
 	}
-	go func() { _ = p.to.Deliver(next) }()
+	wait := time.Duration(p.delay.Load())
+	if len(next.Payload) > protocol.IpLinkBaseMTU && p.late.Add(-1) >= 0 {
+		wait += 20 * time.Millisecond
+	}
+	if wait == 0 {
+		return p.to.Deliver(next) // in order
+	}
+	time.AfterFunc(wait, func() { _ = p.to.Deliver(next) })
 	return nil
 }
 
@@ -115,6 +131,17 @@ func TestFollowRisesToWhatArrives(t *testing.T) {
 	waitFor(t, near(&b.dev.mtu, 1300))
 }
 
+// Probes overtaken by their questions read as "did not arrive", the size in use
+// included. On an idle link nothing else would begin the search again.
+func TestFollowGoesOnRisingAfterReordering(t *testing.T) {
+	a, _ := pair(t, 1409)
+	a.out.narrow.Store(1300) // the first size tried fails, the second is taken
+	a.l.FollowPath()
+	waitFor(t, func() bool { return a.dev.mtu.Load() > protocol.IpLinkBaseMTU })
+	a.out.late.Store(2)
+	waitFor(t, near(&a.dev.mtu, 1300))
+}
+
 // The log has where a search ended and why the size fell, not the steps.
 func TestFollowLogsWhereItSettles(t *testing.T) {
 	a, _ := pair(t, 1409)
@@ -169,6 +196,80 @@ func TestFollowKeepsItsSizeUnderLoss(t *testing.T) {
 		if n := a.dev.mtu.Load(); n < 1400 {
 			t.Fatalf("mtu fell to %d", n)
 		}
+	}
+}
+
+// A report that is lost says nothing about the size, however often the question
+// is repeated, on a link whose own packets are all short.
+func TestFollowKeepsItsSizeWhenReportsAreLost(t *testing.T) {
+	a, b := pair(t, 1409)
+	a.l.times.answer, a.l.times.repeat = 16*time.Millisecond, 2*time.Millisecond
+	a.l.FollowPath()
+	waitFor(t, near(&a.dev.mtu, 1409))
+	b.out.lose.Store(2)
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		a.dev.in <- make([]byte, 60)
+		if n := a.dev.mtu.Load(); n < 1400 {
+			t.Fatalf("mtu fell to %d", n)
+		}
+	}
+}
+
+// One or two lost probes in a row are loss, not a narrower path.
+func TestFollowNeedsThreeMissingInARow(t *testing.T) {
+	a, _ := pair(t, 1409)
+	a.l.FollowPath()
+	waitFor(t, near(&a.dev.mtu, 1409))
+	for i := 0; i < 10; i++ {
+		a.out.drop.Store(2)
+		for asked := a.out.controls.Load(); a.out.controls.Load() < asked+10; time.Sleep(time.Millisecond) {
+			a.dev.in <- make([]byte, 60)
+			if n := a.dev.mtu.Load(); n < 1400 {
+				t.Fatalf("mtu fell to %d", n)
+			}
+		}
+	}
+}
+
+// A full packet that crossed shows the size arrives as well as a probe does.
+func TestFollowCountsPacketsAsArrived(t *testing.T) {
+	a, _ := pair(t, 1409)
+	a.l.FollowPath()
+	waitFor(t, near(&a.dev.mtu, 1409))
+	a.busy()
+	a.out.dropProbes.Store(true)
+	for asked := a.out.controls.Load(); a.out.controls.Load() < asked+40; time.Sleep(time.Millisecond) {
+		if n := a.dev.mtu.Load(); n < 1400 {
+			t.Fatalf("mtu fell to %d", n)
+		}
+	}
+}
+
+// The round trip gets longer than the wait that was enough at first.
+func TestFollowFallsWhenAnswersComeLater(t *testing.T) {
+	a, _ := pair(t, 1409)
+	a.l.times.answer = 20 * time.Millisecond
+	a.l.FollowPath()
+	waitFor(t, near(&a.dev.mtu, 1409))
+	a.busy()
+	a.out.delay.Store(int64(60 * time.Millisecond))
+	a.out.narrow.Store(1200)
+	waitFor(t, func() bool { return a.dev.mtu.Load() <= 1200 })
+}
+
+// A path that narrows during a search is noticed then, not when every larger
+// size has been given up.
+func TestFollowFallsDuringASearch(t *testing.T) {
+	a, _ := pair(t, 1409)
+	a.l.times.retry = 100 * time.Millisecond
+	a.l.FollowPath()
+	waitFor(t, near(&a.dev.mtu, 1409))
+	a.out.narrow.Store(1200)
+	a.out.conn.Store(60000) // some twelve sizes to try, each three times
+	began := time.Now()
+	waitFor(t, func() bool { return a.dev.mtu.Load() <= 1200 })
+	if d := time.Since(began); d > time.Second {
+		t.Fatalf("fell after %v", d)
 	}
 }
 

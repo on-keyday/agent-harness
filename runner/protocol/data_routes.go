@@ -10,7 +10,7 @@ import (
 // nothing about terminals, exec, git or transcripts, which pass through the
 // server whatever it holds. The zero value refuses nothing.
 type DataRoutePolicy struct {
-	RefuseDirect bool // no client is given this runner's address to dial
+	RefuseDirect bool // no connection straight from a client
 	RefuseSplice bool // no route on which the server reads the bytes
 }
 

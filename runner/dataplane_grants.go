@@ -31,7 +31,7 @@ type grantEntry struct {
 	grant  protocol.DataPlaneGrant
 	slotID uint16
 	mtu    uint16
-	direct bool // the client was given this runner's address to dial
+	direct bool // the client dials this runner itself
 	closer func()
 }
 
@@ -166,6 +166,16 @@ func (s *grantStore) OnClose(grantID [16]byte, closer func()) {
 	defer s.mu.Unlock()
 	if e, ok := s.entries[grantID]; ok {
 		e.closer = closer
+	}
+}
+
+// MarkDirect records that a grant's connection came straight from the client,
+// so a setting that comes to refuse that ends it.
+func (s *grantStore) MarkDirect(grantID [16]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.entries[grantID]; ok {
+		e.direct = true
 	}
 }
 

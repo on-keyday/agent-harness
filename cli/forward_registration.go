@@ -63,7 +63,8 @@ func (c *Client) openForwardPlane(ctx context.Context, id uint64, t dataPlaneTar
 		end()
 		return nil, err
 	}
-	p := &forwardPlane{conn: pc, close: func() { pc.Close(); cancelDial(); end() }}
+	forwardsOnPlanes.Store(id, true)
+	p := &forwardPlane{conn: pc, close: func() { forwardsOnPlanes.Delete(id); pc.Close(); cancelDial(); end() }}
 	if !stop() {
 		p.close()
 		return nil, ctx.Err()
@@ -74,7 +75,7 @@ func (c *Client) openForwardPlane(ctx context.Context, id uint64, t dataPlaneTar
 		if kind != appwire.AppKind_ForwardDatagram || dg.DecodeExact(payload) != nil || dg.ForwardId != id {
 			return
 		}
-		c.dispatchDatagram(kind, payload)
+		c.deliverDatagram(&dg)
 	})
 	return p, nil
 }

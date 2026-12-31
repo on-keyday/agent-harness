@@ -198,8 +198,10 @@ func (s *Session) serveForwardPlane(ctx context.Context, pc *peer.Conn, grant pr
 	run, stop, err := s.startForwardPlane(ctx, pc, f, taskIDHex)
 	if err != nil {
 		log.Info("forward plane: this end did not come up", "err", err)
-		s.sendForwardEnded(f.ForwardId, err.Error())
+		// The client first: the server stops forwarding this connection's packets
+		// when it hears of the end, and the answer goes the same way before it.
 		sendPskAuthStatus(pc, protocol.PskAuthStatus_NotPermitted)
+		s.sendForwardEnded(f.ForwardId, err.Error())
 		return
 	}
 	defer stop()

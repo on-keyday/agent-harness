@@ -248,8 +248,12 @@ func lookupUDPForwardClient(id uint64) (*udpForwardClient, bool) {
 	return u, ok
 }
 
+// forwardsOnPlanes holds the ids of the forwards that have a connection of their
+// own (forwarded, direct).
+var forwardsOnPlanes sync.Map
+
 // dispatchDatagram is the client's datagram seam, the mirror of
-// dispatchControl. One kind reaches it today; the switch is so a second is a
+// dispatchControl, for the connection to the server. One kind reaches it today; the switch is so a second is a
 // case rather than a rewrite of the caller. Three registries sit behind it:
 // ip links, udp -R dialers and udp -L listeners, disjoint by forward id.
 func (c *Client) dispatchDatagram(kind appwire.AppKind, payload []byte) {
@@ -260,8 +264,17 @@ func (c *Client) dispatchDatagram(kind appwire.AppKind, payload []byte) {
 	if err := dg.DecodeExact(payload); err != nil {
 		return
 	}
+	if _, own := forwardsOnPlanes.Load(dg.ForwardId); own {
+		return // it has a connection the server is not an end of; this one is not it
+	}
+	c.deliverDatagram(&dg)
+}
+
+// deliverDatagram hands dg to the forward it names, once it is known to have come
+// over the connection that forward uses.
+func (c *Client) deliverDatagram(dg *protocol.ForwardDatagram) {
 	if l, ok := lookupIPLinkClient(dg.ForwardId); ok {
-		if err := l.link.Deliver(&dg); err != nil {
+		if err := l.link.Deliver(dg); err != nil {
 			l.fail(err)
 		}
 		return
@@ -270,7 +283,7 @@ func (c *Client) dispatchDatagram(kind appwire.AppKind, payload []byte) {
 	// to be dialled locally. Checked first because the two registries are
 	// disjoint and an id belongs to exactly one of them.
 	if d, ok := lookupUDPRemoteDialer(dg.ForwardId); ok {
-		d.deliver(&dg, func(string) {})
+		d.deliver(dg, func(string) {})
 		return
 	}
 	u, ok := lookupUDPForwardClient(dg.ForwardId)
@@ -280,7 +293,7 @@ func (c *Client) dispatchDatagram(kind appwire.AppKind, payload []byte) {
 		// flight, and a log line each would drown whatever ended the forward.
 		return
 	}
-	u.deliver(&dg)
+	u.deliver(dg)
 }
 
 // listenUDPForward binds the client-side socket for a udp -L and reports the

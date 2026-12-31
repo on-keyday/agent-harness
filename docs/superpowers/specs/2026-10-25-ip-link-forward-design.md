@@ -63,8 +63,7 @@ lists only what stage 1 leaves for it.
 - **A pre-created tun device.** The harness creates both devices itself, which
   needs `CAP_NET_ADMIN` (§8). Attaching to a persistent device created earlier
   by root — the route to running without the capability — is not built.
-- ~~**A changing MTU.** Fixed at 1100 (§7c).~~ It follows the path since
-  Amendment 2.
+- **A changing MTU.** Fixed at 1100 (§7c).
 - **Starting a link from the WebUI** (§10a).
 
 ## 4. Decisions taken
@@ -79,7 +78,7 @@ choice the operator made, and a later reader may overturn them on evidence.
 | 2 | Both transparent and router modes, transparent first | operator |
 | 3 | Stage 1 is done when it works in `scripts/netem-lab` | operator |
 | 4 | Point-to-point only; nothing behind either tun is reachable through the harness | author |
-| 5 | ~~MTU fixed at 1100~~ replaced by Amendment 2 | author |
+| 5 | MTU fixed at 1100 | author |
 | 6 | Addresses are given by the operator when the link is created | author |
 | 7 | The CLI and the TUI create a link; the WebUI cannot (a browser opens no tun); every surface lists and kills one | operator |
 | 8 | `ForwardProtocol.ip` plus a new `PortForwardDirection.link` | author |
@@ -121,7 +120,6 @@ format IpLinkConfig:
     runner_addr :[addr_len]u8
     prefix_len  :u8          # shared: both addresses are on one subnet
     mtu         :u16         # both tun devices are set to this
-                             # (0 = they follow the path: Amendment 2)
 ```
 
 Appended, each behind the same condition:
@@ -473,9 +471,6 @@ Each direction is: read one packet from the tun, wrap it in
 rate is bounded by construction" (`trsf/conn.go`, `SendDatagramUncontrolled`),
 and an IP link is the opposite. A packet dropped because the window was closed
 is the outcome the inner TCP is built to recover from.
-
-(The device starts at 1100 and then follows the path: Amendment 2. The budget
-below is the start's.)
 
 MTU 1100 against the budget: `MaxDatagramSize()` is `CurrentMTU −
 fixedOverhead` = 1200 − 30 = 1170 at the initial MTU (objtrsf
@@ -937,3 +932,23 @@ scripts/netem-lab/netem-lab.py --name l bench-forward --ip --settle 3 \
 
 The 1100 columns are the same `bench-forward` without `--settle`, on the build
 before this change.
+
+## Amendment 3 — the search after review (2026-12-31)
+
+A review of Amendment 2's code found three ways it could hold or pick a wrong size.
+What changed; the rest of Amendment 2 stands. "`mtu`: both tun devices are set to
+this" in §5 also reads with Amendment 2's meaning of 0, and §7c's budget is the
+start's.
+
+- **A path that narrows during a search** was noticed only when every larger size
+  had been tried. Now the first larger size that does not arrive is followed by
+  the same question about the size in use. If that does arrive, the search goes on
+  where it was.
+- **A lost answer could read as "did not arrive"**: the repeated question got what
+  had come since the first. It now gets the first answer again, or more.
+- **The wait for an answer** stopped growing after the first one came, so a round
+  trip that got longer than it left every question unanswered. It is four times the
+  last round trip, at least 1 s, and doubles up to 8 s each time none comes.
+
+Narrowing was measured again, two runs per leg and route: all twelve go on, longest
+silence 3.3 to 3.5 s, 1403 or 1409 → 1100 → 1229.

@@ -106,6 +106,12 @@ func pskStatusFor(st protocol.ClientHelloStatus) protocol.PskAuthStatus {
 	}
 }
 
+// sameEnd reports whether two connections have the same machine and port at the
+// far end; their ids may differ.
+func sameEnd(a, b objproto.ConnectionID) bool {
+	return a.Transport == b.Transport && a.Addr.Port() == b.Addr.Port() && a.Addr.Addr().Unmap() == b.Addr.Addr().Unmap()
+}
+
 // sendPskAuthStatus answers a data-plane handshake.
 func sendPskAuthStatus(pc *peer.Conn, st protocol.PskAuthStatus) {
 	resp := protocol.PskAuthResponse{Status: st}
@@ -192,6 +198,17 @@ func handleDataPlaneConn(
 		return
 	}
 	log.Debug("data plane: grant redeemed", "kind", kind)
+	// A forwarded connection comes from the server's address. One from anywhere
+	// else is direct, whatever the grant was asked for: a client that knows this
+	// runner's address can dial it with a grant for forwarded.
+	if from := pc.Connection().ConnectionID(); !sameEnd(from, sess.ServerCID) {
+		sess.Grants.MarkDirect(grant.GrantId)
+		if sess.dataRoutes().RefuseDirect {
+			log.Warn("data plane: refused, "+refusedDirect, "from", from.String())
+			sendPskAuthStatus(pc, protocol.PskAuthStatus_NotPermitted)
+			return
+		}
+	}
 
 	if kind == protocol.TaskControlKind_RegisterPortForward {
 		// Lives as long as the forward and is served by itself; nothing below

@@ -356,11 +356,14 @@ same routes.
 | Setting | Refuses |
 | --- | --- |
 | `any`, or no key | nothing |
-| `no-direct` | `direct`: no client is given this runner's address |
+| `no-direct` | `direct`: no client's own connection is taken. The runner's address still shows in `ls` |
 | `no-splice` | `splice`: the server cannot read these bytes |
 
 - **It covers file transfers and port forwards only.** Terminals, `exec`, git
   and transcripts still pass through the server, which can read them.
+- **"Cannot read" assumes a server that runs this program unchanged.** The server
+  introduces the two ends to each other, so one altered to attack could sit
+  between them on `forwarded` and `direct` too.
 - The runner refuses, whatever the server does. The error names the routes that
   are left; none is taken in place of the one asked for.
 - A change is in use at once. A standing forward it refuses ends with that

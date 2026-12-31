@@ -60,8 +60,12 @@ type Link struct {
 	closed    atomic.Bool
 	done      chan struct{} // closed with the link
 
-	log        func(string)
-	times      followTimes
+	log          func(string)
+	times        followTimes
+	askedMu      sync.Mutex // the other end's last question, and what it was told
+	askedRound   uint32
+	askedLargest int64
+
 	followOnce sync.Once
 	sent       atomic.Uint64 // packets read from the device
 	largest    atomic.Int64  // the longest payload that arrived since the last report

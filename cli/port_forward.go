@@ -604,7 +604,8 @@ func (c *Client) registerForward(ctx context.Context, body protocol.RegisterPort
 		return nil, fmt.Errorf("forward: the server set up no %v connection", body.Route)
 	}
 	if reg.plane, err = c.openForwardPlane(ctx, r.ForwardId, target); err != nil {
-		if errors.Is(err, ErrDataPlaneRevoked) || errors.Is(err, ErrDataPlaneRefused) {
+		// No answer (a deadline) may be a refusal that was lost on the way.
+		if errors.Is(err, ErrDataPlaneRevoked) || errors.Is(err, ErrDataPlaneRefused) || errors.Is(err, context.DeadlineExceeded) {
 			if why := closedDetail(ctx, ctrl); why != "" {
 				err = errors.New("the runner's end did not come up: " + why)
 			}

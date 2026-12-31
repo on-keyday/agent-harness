@@ -11,7 +11,7 @@ import (
 type followTimes struct {
 	tick   time.Duration // between two confirmations while packets go out
 	retry  time.Duration // between two questions about one size that did not arrive
-	answer time.Duration // for a report; until the first one comes it grows
+	answer time.Duration // for a report; it grows while none comes
 	repeat time.Duration // between two copies of a question whose answer is late
 	again  time.Duration // before a size that failed is tried again
 }
@@ -57,8 +57,7 @@ type follower struct {
 	limit  int // what the connection could carry when the search began
 	hi     int // no larger size is worth asking about
 	round  uint32
-	answer time.Duration // how long to wait for one
-	heard  bool          // answer is measured, not a guess that grows
+	answer time.Duration // how long to wait for one: grows while none comes
 }
 
 type verdict int
@@ -74,6 +73,7 @@ func (f *follower) run() {
 	f.startSearch()
 	size, fails := f.hi, 0
 	searched, sent := time.Now(), uint64(0)
+	left := 0 // f.hi of a search broken off to look at the size in use
 	for {
 		if f.capacity() < f.mtu && !f.set(max(f.capacity(), protocol.IpLinkBaseMTU)) {
 			return
@@ -113,6 +113,9 @@ func (f *follower) run() {
 					return
 				}
 				size, searched = (f.mtu+f.hi+1)/2, time.Now()
+			} else if left > 0 {
+				f.hi, left = left, 0
+				size = (f.mtu + f.hi + 1) / 2
 			}
 			continue
 		case unknown:
@@ -120,6 +123,11 @@ func (f *follower) run() {
 				return
 			}
 			continue
+		}
+		if searching && fails == 0 && f.mtu > protocol.IpLinkBaseMTU && f.ask(f.mtu) == missing {
+			// Not the larger size: the one in use does not arrive either. That
+			// is settled first; the search goes on if it turns out to arrive.
+			left, f.hi, size, searching = f.hi, f.mtu, f.mtu, false
 		}
 		if fails++; fails < failsNeeded {
 			if !f.sleep(f.t.retry) {
@@ -138,6 +146,7 @@ func (f *follower) run() {
 		}
 		f.tell(": longer packets stopped arriving")
 		f.startSearch()
+		left = 0
 		size, searched = f.hi, time.Now()
 	}
 }
@@ -191,8 +200,8 @@ func (f *follower) ask(size int) verdict {
 	defer timer.Stop()
 	// The transport takes one datagram off its queue each time one is put on it
 	// or a timer fires, so what a burst left there stays, and a question behind
-	// it waits for as many more. Repeating it brings it out. Only the first
-	// report of a round is read.
+	// it waits for as many more. Repeating it brings it out. The first report
+	// of a round decides it; a later one says at least as much (Link.control).
 	again := time.NewTimer(f.answer / 4)
 	defer again.Stop()
 	repeats := 0
@@ -202,7 +211,6 @@ func (f *follower) ask(size int) verdict {
 			if r.Round != f.round {
 				continue
 			}
-			f.heard = true
 			f.answer = min(max(f.t.answer, 4*time.Since(began)), maxAnswerWait)
 			if int(r.Largest) >= size {
 				return arrived
@@ -214,9 +222,7 @@ func (f *follower) ask(size int) verdict {
 				again.Reset(f.t.repeat)
 			}
 		case <-timer.C:
-			if !f.heard {
-				f.answer = min(2*f.answer, maxAnswerWait)
-			}
+			f.answer = min(2*f.answer, maxAnswerWait)
 			return unknown
 		case <-f.l.done:
 			return unknown
@@ -245,6 +251,20 @@ func (l *Link) sendControl(c *protocol.IpLinkControl) error {
 	return l.send.SendDatagram(b)
 }
 
+// largestFor is the longest payload that came since the round before this one was
+// asked about. A repeated question gets the first answer again, not what came
+// since: that answer may have been lost, and a short one would read as a size
+// that did not arrive.
+func (l *Link) largestFor(round uint32) int64 {
+	l.askedMu.Lock()
+	defer l.askedMu.Unlock()
+	if round != l.askedRound {
+		l.askedRound, l.askedLargest = round, 0
+	}
+	l.askedLargest = max(l.askedLargest, l.largest.Swap(0))
+	return l.askedLargest
+}
+
 // control handles one IpLinkControl from the other end.
 func (l *Link) control(payload []byte) {
 	var c protocol.IpLinkControl
@@ -254,7 +274,7 @@ func (l *Link) control(payload []byte) {
 	switch c.Kind {
 	case protocol.IpLinkControlKind_Ask:
 		_ = l.sendControl(&protocol.IpLinkControl{Kind: protocol.IpLinkControlKind_Report, Round: c.Round,
-			Largest: uint16(l.largest.Swap(0))})
+			Largest: uint16(l.largestFor(c.Round))})
 	case protocol.IpLinkControlKind_Report:
 		select {
 		case l.reports <- c:

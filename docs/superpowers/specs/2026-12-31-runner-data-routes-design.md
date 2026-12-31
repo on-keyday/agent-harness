@@ -265,3 +265,38 @@ start on a roots file that has it: remove the key before going back to one.
 | TUI command line | the same verb | the same |
 | TUI | roots dialog (`E`, then `f`); runner detail; a mark in the runner table when something is refused | Ctrl+R in the forward dialogs; the line under the forwards table names the selected one's (a column squeezed the bind port out at 120 cells) |
 | WebUI | roots dialog (a select); runner card (a badge when something is refused, and a row always) | shown in the list; ~~choosing one~~: out of scope (R1); a browser has no udp, so `direct` cannot be offered there at all |
+
+## Amendment 1 — after review (2026-12-31)
+
+**`no-direct` refuses the connection, not only the request** (§2). The runner
+refused a grant the server asked to be direct, and nothing else. `ls` shows a
+runner's address to whoever sees the runner, so a client could dial it with a grant
+made for `forwarded`. The runner now also refuses, under `no-direct`, a connection
+redeeming a grant from an address other than the server's, for files and forwards.
+So `no-direct` means "no client's own connection is taken"; it does not hide the
+address, as §2's table said.
+
+**What "the server cannot read" rests on** (§1, §2). The server makes the grant and
+tells the client where to dial, and the client and the runner check each other by
+that grant only. So `forwarded` and `direct` keep the bytes from a server that
+follows the protocol. A server changed to attack could answer both ends itself and
+read everything. Closing that needs the client to know the runner's key from
+somewhere other than the server; it was so for files since 2026-09-06 and is not
+changed here.
+
+**Ending a forward is said more than once** (§3). `ClosePortForward` is one message,
+a datagram on a udp runner, and nothing answers it. On `direct` it is all that ends
+the connection, so it is sent again after 1, 5 and 30 s; a repeat finds nothing to
+do.
+
+**Datagrams come from the forward's own connection only** (§3). The client also took
+them from the server's, so the server could put packets into a forward it does not
+carry.
+
+**A refused forward tells the client first** (§3). The runner told the server first,
+which then deleted the proxy entry, now and then before the runner's answer had
+passed: the client waited 10 s and gave no reason. The answer goes first now, and a
+client that gets none looks for the reason on the control stream.
+
+**An unreported setting** (§6) is worded as such: the report is one message and may
+be late or lost, so the refusal says to update the runner or to try again.

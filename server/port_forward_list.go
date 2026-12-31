@@ -201,6 +201,9 @@ func (h *TaskHandler) teardownPortForward(by gate.ForwardEnd, pf *portForward, r
 		return true
 	}
 	sendClosePortForward(runner.Conn, pf.forwardID)
+	if !pf.readHere() {
+		repeatClosePortForward(runner.Conn, pf.forwardID)
+	}
 	return true
 }
 

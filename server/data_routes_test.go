@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/on-keyday/agent-harness/runner/protocol"
 	"github.com/on-keyday/agent-harness/server/gate"
@@ -125,10 +126,10 @@ func TestForwardRouteRefusals(t *testing.T) {
 		{"the same over ws", "ws", noSplice, true, fwdTC, viaSplice, "setting: forwarded", "file_and_forward_routes"},
 		{"no-direct refuses direct", "udp", noDirect, true, fwdUD, viaDirect, "setting: splice forwarded", "file_and_forward_routes"},
 		{"direct over ws", "ws", anyR, true, fwdTC, viaDirect, "splice forwarded", "both ends on udp"},
-		{"a runner from before it", "udp", anyR, false, fwdTC, viaForwarded, "splice", "update it"},
+		{"a runner from before it", "udp", anyR, false, fwdTC, viaForwarded, "splice", "update it, or try again"},
 		{"a link on no-splice", "udp", noSplice, true, ip, viaSplice, "setting: forwarded direct", "file_and_forward_routes"},
 		{"a link, direct over ws", "ws", anyR, true, ip, viaDirect, "splice forwarded", "both ends on udp"},
-		{"a link, a runner from before it", "udp", anyR, false, ip, viaDirect, "splice", "update it"},
+		{"a link, a runner from before it", "udp", anyR, false, ip, viaDirect, "splice", "update it, or try again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newRoutesEnv(t, tc.transport, tc.p, tc.known)
@@ -255,6 +256,30 @@ func TestClientConnectionEndEndsAForwardOnADataPlane(t *testing.T) {
 		e.h.ConnectionEnded(e.cid, pf.clientGen)
 		if ok = len(e.h.pforwards().list()) != 0; ok || len(e.ended) != 2 || len(e.toRunner(t, protocol.RunnerRequestType_ClosePortForward)) != 2 {
 			t.Fatalf("%v: still listed=%v, entries removed %v, closes %d", route, ok, e.ended, len(e.toRunner(t, protocol.RunnerRequestType_ClosePortForward)))
+		}
+	}
+}
+
+// The message that ends a forward at the runner may be lost, and on these routes
+// nothing else ends it. On splice the server stops carrying the bytes itself.
+func TestTheEndOfAForwardOnADataPlaneIsRepeated(t *testing.T) {
+	defer func(d []time.Duration) { closePortForwardRepeats = d }(closePortForwardRepeats)
+	closePortForwardRepeats = []time.Duration{time.Millisecond, 2 * time.Millisecond}
+	for route, want := range map[protocol.DataPlaneRoute]int{protocol.DataPlaneRoute_Splice: 1, viaForwarded: 3, viaDirect: 3} {
+		e := newRoutesEnv(t, "udp", protocol.DataRoutesAny, true)
+		r := e.register(t, fwdR, fwdTC, route)
+		if !e.kill(t, r.ForwardId) {
+			t.Fatalf("%v: not killed", route)
+		}
+		time.Sleep(100 * time.Millisecond)
+		closes := e.toRunner(t, protocol.RunnerRequestType_ClosePortForward)
+		if len(closes) != want {
+			t.Errorf("%v: told %d times, want %d", route, len(closes), want)
+		}
+		for _, c := range closes {
+			if c.ClosePortForward().ForwardId != r.ForwardId {
+				t.Errorf("%v: closed %d", route, c.ClosePortForward().ForwardId)
+			}
 		}
 	}
 }

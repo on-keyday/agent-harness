@@ -967,7 +967,7 @@ format RunnerConfig:
     # forwards, and for nothing else. The runner itself refuses; the server
     # keeps a copy only to say so earlier and to show it.
     #   0 0  any        every route
-    #   1 0  no-direct  no client is given this runner's address to dial
+    #   1 0  no-direct  no connection straight from a client
     #   0 1  no-splice  no route on which the server reads the bytes
     # Taken from the reserved bits, as remote_edit was.
     refuse_direct :u1

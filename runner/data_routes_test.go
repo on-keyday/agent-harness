@@ -78,8 +78,8 @@ func routesSession(p protocol.DataRoutePolicy) (*Session, *mockSender) {
 	return &Session{Sender: ms, reg: reg, rootsState: NewRootsState(c, 1), ServerCID: testServerCID(1)}, ms
 }
 
-// The refusal that keeps this host's address from a client: a punch target is
-// what asks for direct, and no grant is kept for one refused.
+// A punch target is what asks for direct: no-direct refuses it, and keeps no
+// grant.
 func TestAuthorizeRefusesDirect(t *testing.T) {
 	for _, tc := range []struct {
 		p      protocol.DataRoutePolicy

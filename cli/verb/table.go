@@ -1428,7 +1428,7 @@ var Verbs = []VerbSpec{
 		Notes: []string{
 			"set which routes the runner takes for file transfers and port forwards (their --route), and for nothing else:",
 			"terminals, exec and git still pass through the server, which can read them, whatever this says.",
-			"any (the default) refuses none; no-direct refuses direct, so no client is given the runner's address;",
+			"any (the default) refuses none; no-direct refuses direct, so it takes no client's own connection;",
 			"no-splice refuses splice, so the server cannot read them (a browser's file view, preview and pane use splice).",
 			"It is file_and_forward_routes in the runner's roots file, and the runner itself refuses; in use at once. A standing",
 			"forward it now refuses is ended; a transfer, and a connection through the server, already open runs to its end.",

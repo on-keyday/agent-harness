@@ -42,7 +42,7 @@ export function changedSwitches(was, now) {
 // roots file spells them, with what each refuses.
 export const DATA_ROUTES = [
   { value: "any", label: "any: splice, forwarded and direct are all taken" },
-  { value: "no-direct", label: "no-direct: no client is given this runner's address" },
+  { value: "no-direct", label: "no-direct: no client's own connection is taken" },
   { value: "no-splice", label: "no-splice: the server cannot read them (this page's file view, preview and pane use splice, and are refused)" },
 ];
 

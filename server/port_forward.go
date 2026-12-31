@@ -325,7 +325,7 @@ func (h *TaskHandler) forwardRouteRefusal(conn ConnHandle, p gate.Permit[gate.Co
 	case req.Route == protocol.DataPlaneRoute_Splice:
 		return protocol.RegisterPortForwardResponse{}, false
 	case !runner.DataRoutesKnown:
-		return refuse("the runner's build carries port forwards only through the server (splice); update it", routes)
+		return refuse("the runner has not said that it carries port forwards on any route but splice: update it, or try again if it has only just connected", routes)
 	case !dataPlaneRoute(client, rc):
 		return refuse("one end has no transport", routes)
 	case req.Route == protocol.DataPlaneRoute_Direct && !dataPlaneDirectOK(client, rc):
@@ -582,6 +582,18 @@ func sendClosePortForward(rc ConnHandle, forwardID uint64) {
 	rreq := protocol.RunnerRequest{Kind: protocol.RunnerRequestType_ClosePortForward}
 	rreq.SetClosePortForward(protocol.ClosePortForwardRequest{ForwardId: forwardID})
 	_ = sendRunnerRequest(rc, &rreq)
+}
+
+// closePortForwardRepeats is when a ClosePortForward is sent again for a forward
+// whose bytes do not come through here. The message is one datagram on a udp
+// runner, nothing answers it, and on direct the runner is the only one that can
+// end the connection. A repeat for an id it no longer has does nothing.
+var closePortForwardRepeats = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second}
+
+func repeatClosePortForward(rc ConnHandle, forwardID uint64) {
+	for _, d := range closePortForwardRepeats {
+		time.AfterFunc(d, func() { sendClosePortForward(rc, forwardID) })
+	}
 }
 
 // handleRemoteForwardConn fires when a runner reports a new connection accepted

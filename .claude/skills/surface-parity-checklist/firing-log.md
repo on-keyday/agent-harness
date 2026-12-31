@@ -6007,3 +6007,20 @@ omitted: 18a (the runners table is over-subscribed, and the value never changes)
          machine reading at all, as before), 37 (host stats have no spec; the schema comments carry it).
 n/a:     the rest (no task field, option, capability, stored record or launch change). Not run on a real Windows.
 missed:  none known.
+
+## 2026-12-31 — `file_and_forward_routes` per runner; `forward --route`, ip links on every route, a link's MTU
+
+done:    1, 4 (Ctrl+R in the forward dialogs), 5 (roots dialog, `f`), 6 (the new page's roots dialog), 7, 8
+         (`runnerDataRoutes`), 11, 12 (`forward ls --json`: null, not 0, for what the server does not see and for
+         an MTU the ends choose), 15 (`forward_tap`), 18, 18a (a mark when something is refused, in the roots
+         cell), 23, 24 (-L, -R, -W, udp, --ip; file verbs; a saved workspace; the TUI's file picker; the ssh
+         gateway; the browser's preview), 25 (a runner that does not report the setting is `unsupported`), 27 and
+         28a (`cli/forward_registration.go` is the one build), 29, 30, 31 (`traffic=unknown`), 32, 33 (an error
+         naming the routes that are left), 34a (a select), 35, 36, 37, 39 (throwaway instance: CLI, TUI, new page).
+omitted: 6 (choosing a route in the WebUI: out of scope, R1; the old page does not show the setting, and has no
+         roots dialog), 11 (the route has no column in the TUI's forwards table: the line under it names the
+         selected row's).
+n/a:     the rest (no task field, session default, stored record, live screen or agent launch change).
+missed:  18, found by looking at the TUI: the runner detail had the words, on a line the popup cut at 130 cells,
+         and the part cut off was that terminals, exec and git are not covered. The test looked at the string,
+         not at what fits. It checks the width now.
