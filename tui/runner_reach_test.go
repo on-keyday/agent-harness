@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/on-keyday/agent-harness/cli"
 	"github.com/on-keyday/agent-harness/cli/verb"
@@ -56,5 +57,30 @@ func TestRunnerReach(t *testing.T) {
 	a.runnerReached(RunnerReachMsg{ID: r.Id.Hex(), Text: "late"})
 	if strings.Contains(a.detail.View(), "late") {
 		t.Error("a late answer went to another popup")
+	}
+}
+
+// The key hint is no wider than the popup's body: it once pushed the frame past
+// an 80-column terminal. The block of `r` is wrapped again on a resize.
+func TestDetailFitsTheTerminal(t *testing.T) {
+	long := strings.Repeat("a line\n", 60)
+	reach := "host1 ok ok ok " + strings.Repeat("word ", 30) + "END"
+	for name, open := range map[string]func(*DetailPopup){
+		"runner": func(d *DetailPopup) { d.OpenRunner("ab", long); d.SetReach("ab", reach) },
+		"task":   func(d *DetailPopup) { d.Open("Task detail", long); d.WatchTranscripts("cd", "block") },
+	} {
+		d := NewDetailPopup()
+		d.SetSize(200, 40)
+		open(&d)
+		for _, w := range []int{120, 80, 60} {
+			d.SetSize(w, 24)
+			v := d.View()
+			if got := lipgloss.Width(v); got > w {
+				t.Errorf("%s: %d columns wide on a terminal of %d", name, got, w)
+			}
+			if name == "runner" && !strings.Contains(v, "END") {
+				t.Errorf("%d columns: the end of the reach block is cut off", w)
+			}
+		}
 	}
 }

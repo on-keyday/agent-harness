@@ -383,6 +383,9 @@ func (d *DetailPopup) SetSize(w, h int) {
 	}
 	d.vp.Width = width
 	d.vp.Height = inner
+	if d.reachBlock != "" {
+		d.render() // wrapped to the width
+	}
 	c := d.content()
 	d.vp.SetContent(c)
 	d.overflow = lipgloss.Height(c) > inner
@@ -417,9 +420,14 @@ func (d *DetailPopup) View() string {
 		hint = modalKeys.DetailRecordKeep + ": keep · " + hint
 	}
 	if d.overflow {
-		hint = scrollHint + " · " + hint
+		// A hint wider than the body would widen the box past the terminal.
+		long := scrollHint + " · " + hint
+		if lipgloss.Width(long) > d.vp.Width {
+			long = "j/k: scroll · " + hint
+		}
+		hint = long
 	}
-	footer := FooterStyle.Render(hint)
+	footer := FooterStyle.MaxWidth(d.vp.Width).Render(hint)
 	return box.Render(header + "\n\n" + d.vp.View() + "\n\n" + footer)
 }
 
