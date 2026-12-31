@@ -248,6 +248,8 @@ each root its own:
 - `"file_and_forward_routes": "any"|"no-direct"|"no-splice"` at the top says
   which `--route`s the runner takes for file transfers and port forwards
   ([below](#which-routes-a-runner-takes)); also reread.
+- `"observer": "host:port"` at the top offers this runner as one that tells others
+  the address it sees them at ([below](#a-direct-route-through-nats)); also reread.
 - Over udp, a hello, a reread or a hold ack too long for one datagram sends
   its lists on a stream instead, so a long roots list (up to 255 roots) or
   many held tasks no longer stop a runner registering or holding. Design:
@@ -342,7 +344,7 @@ in another directory, where its conversation is not — the open is refused
 | --- | --- | --- |
 | `splice` (default) | the server too | nothing |
 | `forwarded` | the client and the runner; the server passes packets it cannot read | nothing |
-| `direct` | the client and the runner; the server is not in the path | udp at both ends, able to reach each other. Each learns the other's IP address |
+| `direct` | the client and the runner; the server is not in the path | udp at both ends, and a path between them ([below](#a-direct-route-through-nats)). Each end and the server learn the other's addresses, local ones included |
 
 `direct` is worth choosing for speed when the server is far away and the two
 ends are near each other: a port forward's round trip is then the distance
@@ -386,6 +388,58 @@ other, and ends when its task or its client loses the right. The server does not
 see its bytes: `forward ls` says `traffic=unknown` (`null` in `--json`), and
 `forward tap` is refused. It also ends when the runner's connection to the server
 does. Design: `docs/superpowers/specs/2026-12-31-runner-data-routes-design.md`.
+
+### A direct route through NATs
+
+For `direct` both ends open a udp socket of their own, whatever they use toward the
+server (ws included), and send short checks to each other's addresses until one is
+answered. That takes a few round trips; when nothing answers, the request fails
+after 5 s and says what was tried. Nothing has to be opened on a NAT that keeps one
+outside port per socket. No path is found when one end's port changes with every
+destination and the other end lets in only a port it has sent to: use `forwarded`.
+
+**Observers.** An end behind a NAT learns its outside address from something outside
+that NAT. The server is asked when it listens on udp (`harness-server
+--udp-listen`). A server that stands on the same network as one of the ends sees that
+end's inside address, so a runner elsewhere can be offered too, in its roots file:
+
+```json
+{"roots": [{"path": "/abs/repo"}], "observer": "runner.example:8540"}
+```
+
+- The value is the address at which others reach that runner's udp listener. The
+  runner has to run with `--udp-listen`; without it the key does nothing, and its
+  log says so. No client can write the key.
+- Whoever may use `direct` with some runner learns that address, and so does whoever
+  sees the runner in `ls`; `no-direct` on the runner does not change that. The
+  observer sees the addresses of both ends and carries none of their bytes.
+- The server names at most three such runners per attempt, never the target.
+- **Update the runner before writing the key**, as with `remote_edit`.
+
+**Which routes reach a runner.** `ls` prints `routes=splice=…,forwarded=…,direct=…`
+on every runner row (`--json`: `routes`): `ok`; `refused` by its setting; `old-build`,
+when it has to be updated first; and for `direct` `untried`, or the last outcome with
+its age, `ok(9ms, 3m ago)` or `none(5m ago)`. The outcome is that of the last
+transfer, forward or check from this machine; `from another host` marks one that
+another machine got, which may not hold here. The server tells machines apart by the
+address it sees them at, so those behind one NAT count as one. It keeps these in memory, so a
+restart of it makes them `untried`. TUI: `d` on the runner. WebUI: the runner card.
+
+```bash
+bin/harness-cli runner reach                 # every runner ls shows, at once
+bin/harness-cli runner reach <runner>...     # 8+ hex of id=, or its key's label
+```
+
+`runner reach` tries the routes from this machine and carries nothing. A row's note
+says which kind of address answered: `local` (that end's own address: one network, or
+no NAT) or `observed` (the outside of its NAT); or why none did. Without
+`runner_view` a runner has to be named by its whole id. `--json` has every
+address tried. It needs what a transfer needs: a capability that names a route
+(`file_read`, `file_write`, or a `forward_*` one but `forward_tap`) over a task on
+that runner. TUI: `r` on the runners table and in the runner's detail. A browser has
+no udp, so the WebUI shows only what others got. `forward ls` prints `path=` with the
+kind and the round trip of a direct forward. Design:
+`docs/superpowers/specs/2026-12-31-direct-route-nat-traversal-design.md`.
 
 ## Runner agents
 

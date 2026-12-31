@@ -914,6 +914,29 @@
   },
   {
     "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "try which routes (--route) reach the runners named, or all without a name; carries nothing",
+    "inputSchema": {
+      "properties": {
+        "json": {
+          "default": false,
+          "type": "boolean"
+        },
+        "runner": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "name": "runner_reach"
+  },
+  {
+    "annotations": {
       "destructiveHint": true,
       "readOnlyHint": false
     },

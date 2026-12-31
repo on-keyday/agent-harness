@@ -136,6 +136,25 @@ func (c *Checks) note(ev objproto.PathCheckEvent) {
 	c.send(ev.Peer)
 }
 
+// Pair is one address this end sent to, and how long its answer took.
+type Pair struct {
+	Path
+	Answered bool
+}
+
+// Pairs is every address this end sent to, in the order it came to know them.
+func (c *Checks) Pairs() []Pair {
+	out := make([]Pair, 0, len(c.order))
+	for _, ap := range c.order {
+		p, ok := c.Paths[ap]
+		if !ok {
+			p = Path{Addr: ap, Kind: c.kinds[ap]}
+		}
+		out = append(out, Pair{p, ok})
+	}
+	return out
+}
+
 // Best is the quickest pair that answered.
 func (c *Checks) Best() (best Path, ok bool) {
 	for _, p := range c.Paths {

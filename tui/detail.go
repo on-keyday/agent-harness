@@ -65,6 +65,9 @@ type DetailPopup struct {
 	// usageBlock is the tokens the task used (issue 4da8d0ab), read with the
 	// timing and shown before it.
 	usageBlock string
+	// reachFor is the runner whose detail this is, "" for anything else;
+	// reachBlock what trying its routes gave (r).
+	reachFor, reachBlock string
 	// wrap soft-wraps the body to the viewport width (OpenWrapped). Bodies
 	// whose lines are long by nature (a schedule's history entries carry
 	// seven times and a message) would otherwise run off the edge, taking
@@ -138,6 +141,7 @@ func (d *DetailPopup) Open(title, body string) {
 	d.base, d.recordsFor, d.records = body, "", nil
 	d.recordsBlock, d.transcriptsBlock, d.transcriptsFor, d.lastMessageBlock = "", "", "", ""
 	d.timingBlock, d.usageBlock = "", ""
+	d.reachFor, d.reachBlock = "", ""
 	d.vp.SetContent(body)
 	d.vp.GotoTop()
 }
@@ -170,6 +174,27 @@ func (d *DetailPopup) Records() (taskID string, rs []protocol.RecordInfo) {
 func (d *DetailPopup) setRecords(block string) {
 	d.recordsBlock = block
 	d.render()
+}
+
+// OpenRunner is Open for a runner, whose routes r tries.
+func (d *DetailPopup) OpenRunner(id, body string) {
+	d.Open("Runner detail", body)
+	d.reachFor = id
+}
+
+// ReachFor is the runner whose detail is shown, "" when it is not one's.
+func (d *DetailPopup) ReachFor() string { return d.reachFor }
+
+// SetReach shows text as what trying the routes gave, when the popup still
+// shows that runner. The block comes first, where it is seen without scrolling;
+// it is soft-wrapped, since a cut line would lose the reason.
+func (d *DetailPopup) SetReach(id, text string) {
+	if !d.open || id == "" || d.reachFor != id {
+		return
+	}
+	d.reachBlock = "reach from here:\n" + text
+	d.render()
+	d.vp.GotoTop()
 }
 
 // WatchTranscripts marks the open popup as waiting for the task's agent
@@ -285,6 +310,9 @@ func (d *DetailPopup) render() {
 			body += "\n" + b
 		}
 	}
+	if d.reachBlock != "" {
+		body = wrapBody(d.reachBlock, d.vp.Width) + "\n\n" + body
+	}
 	d.body = body
 	d.vp.SetContent(d.content())
 }
@@ -382,6 +410,9 @@ func (d *DetailPopup) View() string {
 	if d.transcriptsFor != "" {
 		hint = modalKeys.DetailTranscripts + ": transcripts + last message + tokens + time · " + hint
 	}
+	if d.reachFor != "" {
+		hint = modalKeys.DetailRunnerReach + ": reach (try the routes) · " + hint
+	}
 	if len(d.records) > 0 {
 		hint = modalKeys.DetailRecordKeep + ": keep · " + hint
 	}
@@ -477,6 +508,17 @@ func formatRunnerDetailVs(r protocol.RunnerInfo, build cli.Build, vs cli.BuildRe
 	fmt.Fprintf(&sb, "file/forward routes: %s\n", cli.RunnerDataRoutesStr(r))
 	for _, l := range strings.Split(lipgloss.NewStyle().Width(60).Render(cli.RunnerDataRoutesHelp(r)), "\n") {
 		fmt.Fprintf(&sb, "               %s\n", strings.TrimSpace(l))
+	}
+	// Which routes reach it, as far as is known without trying (r tries).
+	for i, l := range cli.RunnerRoutesLines(r) {
+		label := ""
+		if i == 0 {
+			label = "routes:"
+		}
+		for _, w := range strings.Split(lipgloss.NewStyle().Width(60).Render(l), "\n") {
+			fmt.Fprintf(&sb, "%-15s%s\n", label, strings.TrimRight(w, " "))
+			label = ""
+		}
 	}
 	writeHostDetail(&sb, cli.RunnerHostReading(r), cli.RunnerDiskWhat)
 	for i, root := range cli.RunnerRootLabels(r) {

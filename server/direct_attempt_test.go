@@ -351,7 +351,10 @@ func TestRunnerReach(t *testing.T) {
 	if r := reach(prepare(), protocol.AuthorizeDataPlaneStatus_OkDirect); r.Status != protocol.RunnerReachStatus_Ok || r.Direct.Token != [16]byte{8} {
 		t.Fatalf("%+v", r)
 	}
-	if r := reach(prepare(), protocol.AuthorizeDataPlaneStatus_TooManyAttempts); r.Status != protocol.RunnerReachStatus_Refused || !strings.Contains(string(r.Detail), "at once") {
+	if r := reach(prepare(), protocol.AuthorizeDataPlaneStatus_TooManyAttempts); r.Status != protocol.RunnerReachStatus_Failed || !strings.Contains(string(r.Detail), "at once") {
+		t.Fatalf("%v %s", r.Status, r.Detail)
+	}
+	if r := reach(prepare(), protocol.AuthorizeDataPlaneStatus_RouteRefused); r.Status != protocol.RunnerReachStatus_Refused || len(r.Detail) == 0 {
 		t.Fatalf("%v %s", r.Status, r.Detail)
 	}
 	attempt := prepare()
@@ -449,5 +452,21 @@ func TestDirectSocketMessage(t *testing.T) {
 	}
 	if got := send("0.0.0.0:8540"); !got.DirectSocket || got.Observer != "" {
 		t.Fatalf("an address nobody reaches: %v %q", got.DirectSocket, got.Observer)
+	}
+}
+
+// One connection holds only so many attempts, and hears that apart from a
+// runner that is not there.
+func TestTooManyAttemptsOfOneConnection(t *testing.T) {
+	e := newDirectEnv(t, protocol.DataRoutesAny)
+	e.h.Registry.BindHeldTask(tcid("runner-1"), e.target)
+	q := protocol.PrepareDirectRequest{RunnerId: testRunnerID("runner-1")}
+	for i := range directAttemptsPerConn {
+		if r := e.prepare(t, q); r.Status != protocol.PrepareDirectStatus_Ok {
+			t.Fatalf("%d: %v", i, r.Status)
+		}
+	}
+	if r := e.prepare(t, q); r.Status != protocol.PrepareDirectStatus_TooManyAttempts {
+		t.Fatalf("%v", r.Status)
 	}
 }

@@ -224,6 +224,8 @@ type modalKeyMap struct {
 	DetailRecordKeep string
 	// DetailTranscripts lists the agents' transcripts in a task's d popup.
 	DetailTranscripts string
+	// DetailRunnerReach tries the routes to the runner of a runner's d popup.
+	DetailRunnerReach string
 	// The Actions screen's list: n new, e edit, x delete, r reload.
 	ActionNew     string
 	ActionEdit    string
@@ -306,6 +308,8 @@ var modalKeys = modalKeyMap{
 	// s (sessions) lists the agents' transcripts, which the popup no longer
 	// asks for on opening. Not a scroll key there.
 	DetailTranscripts: "s",
+	// The runners table's own letter for it.
+	DetailRunnerReach: "r",
 	// o (open) reads a topic by name rather than from the list, which is how
 	// a topic nothing was published to yet is reached at all.
 	BoardOpenTopic: "o",
@@ -505,6 +509,8 @@ var mainKeyBindings = []keyBinding{
 		Short: "E roots", Long: "the selected runner's roots and max tasks: add, change or remove a root and set how many tasks run at once, and which routes its file transfers and port forwards may take (runner roots, runner max-tasks, runner file-and-forward-routes), on a runner whose roots file says \"remote_edit\": true"},
 	{Keys: []string{mainKeys.ResumeAnyFresh}, Scope: scopeRunners, Do: (*App).onRunnerServes,
 		Short: "U serves", Long: "whose tasks the selected runner's key takes (runner serves): a checklist of the operator and every user, applied to the next task placed"},
+	{Keys: []string{mainKeys.ResumeAssignedContinue}, Scope: scopeRunners, Do: (*App).onRunnerReach,
+		Short: "r reach", Long: "try which routes (--route) reach the selected runner from this machine, and carry nothing (runner reach; `runner reach` on the command line tries every runner)"},
 	{Keys: []string{mainKeys.HostLog}, Scope: scopeRunners, Do: (*App).onRunnerLog,
 		Short: "l log", Long: "read the selected runner's process log (runner log; press s inside the viewer to switch to the server log)"},
 

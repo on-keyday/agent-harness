@@ -238,7 +238,7 @@ func PortForwardInfoLines(fs []protocol.PortForwardInfo) []string {
 func PortForwardTrafficLine(fi *protocol.PortForwardInfo) string {
 	if !PortForwardReadHere(fi) {
 		return fmt.Sprintf("place=%s  route=%s  traffic=unknown (%s: the server does not see it, and cannot tap it)",
-			PortForwardPlace(fi), fi.Route, fi.Route) + forwardDropsText(fi)
+			PortForwardPlace(fi), fi.Route, fi.Route) + forwardPathText(fi) + forwardDropsText(fi)
 	}
 	last := "never"
 	if fi.LastActivityUnixMs != 0 {
@@ -274,6 +274,22 @@ func PortForwardTrafficLine(fi *protocol.PortForwardInfo) string {
 // the clear, and so counts them. Every surface asks it before showing a count.
 func PortForwardReadHere(fi *protocol.PortForwardInfo) bool {
 	return fi.Route == protocol.DataPlaneRoute_Splice
+}
+
+// forwardPathText is the path a direct forward took: which of the runner's
+// addresses answered, and the round trip when it was found. unknown while it is
+// looked for, when the client's word of it was lost, and for a client from before
+// the checks.
+func forwardPathText(fi *protocol.PortForwardInfo) string {
+	if fi.Route != protocol.DataPlaneRoute_Direct {
+		return ""
+	}
+	kind, ok := fi.Counter(protocol.ForwardCounterKey_DirectPathKind)
+	if !ok {
+		return "  path=unknown"
+	}
+	rtt, _ := fi.Counter(protocol.ForwardCounterKey_DirectPathRttUs)
+	return fmt.Sprintf("  path=%s(%s)", protocol.CandidateKind(kind), protocol.PathRTT(time.Duration(rtt)*time.Microsecond))
 }
 
 // forwardDropsText is what each hop that reported has dropped.

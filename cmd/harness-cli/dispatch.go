@@ -837,6 +837,20 @@ func (h cliVerbs) RunnerDrain(a verb.RunnerDrainAction) error {
 	return nil
 }
 
+func (h cliVerbs) RunnerReach(a verb.RunnerReachAction) error {
+	return h.withClient(func(c *cli.Client) error {
+		rows, err := c.ReachRunnersWith(h.ctx, a.Runners)
+		if err != nil {
+			return err
+		}
+		if a.JSON {
+			return cli.WriteRunnerReachJSON(h.stdout(), rows)
+		}
+		cli.WriteRunnerReach(h.stdout(), rows)
+		return nil
+	})
+}
+
 func (h cliVerbs) RunnerMaint(a verb.RunnerMaintAction) error {
 	st, res, err := cli.RunnerMaint(h.ctx, h.cid(), a.RunnerID, a.Name, a.Force)
 	if err != nil {

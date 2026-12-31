@@ -488,7 +488,8 @@ bin/harness-cli forward <task-id> -L 5353:127.0.0.1:5353/udp
 bin/harness-cli forward --host <task-id> -L 5432:127.0.0.1:5432
 # --route says how the bytes travel, here and on every `file` verb: splice (the
 # default; the server can read them), forwarded (it passes packets it cannot
-# read) or direct (your machine dials the runner; udp at both ends). A route that
+# read) or direct (your machine dials the runner over udp, through most NATs).
+# `runner reach` tells beforehand which of them reach a runner. A route that
 # cannot be taken is an error naming the ones that can, never another route. The
 # server cannot count or tap a forwarded or direct one. The runner's owner may
 # refuse a route: operations.md, "Which routes a runner takes".

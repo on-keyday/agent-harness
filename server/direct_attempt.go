@@ -265,7 +265,7 @@ func (h *TaskHandler) prepareDirect(conn ConnHandle, p gate.Principal, req *prot
 	attempt, ok := h.direct.begin(cid, h.connGenFor(conn), runner, time.Now())
 	if !ok {
 		slog.Warn("direct: too many attempts of one connection", "conn", cid.String())
-		out.Status = protocol.PrepareDirectStatus_NotFound
+		out.Status = protocol.PrepareDirectStatus_TooManyAttempts
 		return out
 	}
 	forClient, forRunner := h.pathObservers(runner)
@@ -377,7 +377,10 @@ func (h *TaskHandler) serveRunnerReach(c *call) {
 				reply(protocol.RunnerReachResponse{Status: protocol.RunnerReachStatus_Ok, Direct: *d})
 				return
 			}
-			r := protocol.RunnerReachResponse{Status: protocol.RunnerReachStatus_Refused}
+			r := protocol.RunnerReachResponse{Status: protocol.RunnerReachStatus_Failed}
+			if a.Status == protocol.AuthorizeDataPlaneStatus_RouteRefused {
+				r.Status = protocol.RunnerReachStatus_Refused
+			}
 			r.SetDetail([]byte(a.Status.Say()))
 			reply(r)
 		case <-t.C:

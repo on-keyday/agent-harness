@@ -377,7 +377,7 @@ func renderListRunners(lr *protocol.ListResultBody, w listWanted, out io.Writer)
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			"  remote_edit="+RunnerRemoteEditStr(r)+"  file_and_forward_routes="+RunnerDataRoutesStr(r)+runnerFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
+			"  remote_edit="+RunnerRemoteEditStr(r)+"  file_and_forward_routes="+RunnerDataRoutesStr(r)+"  routes="+RunnerRoutesStr(r)+runnerFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
 		)
 	}
 
@@ -675,7 +675,7 @@ func renderListTree(lr *protocol.ListResultBody, w listWanted, out io.Writer) {
 			RunnerLinkStr(r)+runnerLinkTargetSuffix(r)+RunnerLinkRelaySuffix(r),
 			r.Id.Hex(),
 			RunnerCIDStr(r.Cid),
-			"  remote_edit="+RunnerRemoteEditStr(r)+"  file_and_forward_routes="+RunnerDataRoutesStr(r)+runnerFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
+			"  remote_edit="+RunnerRemoteEditStr(r)+"  file_and_forward_routes="+RunnerDataRoutesStr(r)+"  routes="+RunnerRoutesStr(r)+runnerFileErrorSuffix(r)+maintRowSuffix(r.Maintenance(), false),
 		)
 	}
 
@@ -770,6 +770,9 @@ type runnerJSON struct {
 	// from before the setting. Terminals, exec and git are not covered. Always
 	// present.
 	DataRoutes string `json:"file_and_forward_routes"`
+	// Routes is which routes of --route reach the runner from where this was
+	// asked, and the last outcome of direct. Always present.
+	Routes runnerRoutesJSON `json:"routes"`
 	// Key is the enrolled key's hex; KeyLabel is that key's label in the
 	// enrollment store.
 	Key      string `json:"key"`
@@ -1181,6 +1184,7 @@ func renderListJSONGroups(lr *protocol.ListResultBody, w listWanted, out io.Writ
 			AgentsFileError:      RunnerAgentsFileError(r),
 			RemoteEdit:           RunnerRemoteEditStr(r),
 			DataRoutes:           RunnerDataRoutesStr(r),
+			Routes:               routesJSON(r),
 			Key:                  hex.EncodeToString(r.Key[:]),
 			KeyLabel:             string(r.KeyLabel),
 			Maintenance:          maintenanceJSON(r.Maintenance(), false),

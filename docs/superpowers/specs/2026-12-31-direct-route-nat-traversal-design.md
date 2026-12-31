@@ -289,3 +289,15 @@ sends nothing; with S1's bounds removed one at a time a test fails; on one netwo
 - **An observed address that is an own interface's is named `local`.** `local` thus
   means "that end's own address, nothing translates it", which is one network or an end
   that is reachable from outside as it is.
+- **`runner reach` prints an ID column** after the name of §4's example: two slots of one
+  machine share a host name.
+- **A client waits up to 500 ms for the server to take the outcome** at the end of a
+  transfer. A CLI ends right after it, and without the wait the outcome was lost with
+  the connection. A standing forward reports without waiting.
+- **`routes=` has five words:** `ok`, `refused`, `old-build`, `untried` and
+  `not-from-a-browser`; `direct` has the last outcome in place of `untried`.
+- **"Client host" is the address the server sees the client at.** Machines behind one
+  NAT therefore share their last outcome, and it is not marked as another's.
+- **`runner reach` says `failed`** where a try did not come to an end (the runner is
+  already busy with four attempts, its socket did not open), apart from `refused`,
+  which is the setting's. One runner's failure leaves the others' rows as they are.

@@ -1561,7 +1561,8 @@ func (c streamingConn) RTT() time.Duration {
 	if c.trans == nil {
 		return 0
 	}
-	if st := c.trans.GetInternalState(); st != nil {
+	// SmoothedRTT starts at a guess, not at 0.
+	if st := c.trans.GetInternalState(); st != nil && st.MinRTTValid {
 		return st.SmoothedRTT
 	}
 	return 0

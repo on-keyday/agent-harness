@@ -2212,8 +2212,11 @@ func harnessSnapshot(this js.Value, args []js.Value) any {
 					"remoteEditHelp": cli.RunnerRemoteEditHelp(r),
 					// Which routes its file transfers and port forwards may
 					// take: ls's word, and the word in a sentence.
-					"dataRoutes":       cli.RunnerDataRoutesStr(r),
-					"dataRoutesHelp":   cli.RunnerDataRoutesHelp(r),
+					"dataRoutes":     cli.RunnerDataRoutesStr(r),
+					"dataRoutesHelp": cli.RunnerDataRoutesHelp(r),
+					// Which routes reach it, one line each with the reason;
+					// direct's last outcome is what others got.
+					"routeLines":       stringsJS(cli.RunnerRoutesLines(r)),
 					"connectedAt":      float64(r.ConnectedAt),
 					"lastTaskActivity": float64(r.LastTaskActivity),
 					"agentBin":         string(r.AgentBin),

@@ -887,7 +887,9 @@ COUNTS on `forward ls` need neither. A forward opened with `--route forwarded`
 or `direct` passes the server unread: `forward ls` says `traffic=unknown` (not
 0) and a tap is refused. When a runner's setting (`file_and_forward_routes=` in
 `ls`) refuses the route you asked for, `forward` and `file` say which are left:
-pass one with `--route`. `forward_link` puts a network interface
+pass one with `--route`. `harness-cli runner reach <runner>` tries which routes
+reach a runner from where you run, and carries nothing; `ls` shows what is known
+without trying as `routes=`. `forward_link` puts a network interface
 at each end of a forward (`forward --ip`): a port forward names one target, a
 link names none, so every service bound to all addresses on either host becomes
 reachable from the other. Neither port-forward bit implies it, and it implies

@@ -1726,6 +1726,9 @@ func (a *App) updateResult(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case RootsEditedMsg:
 		return a, a.rootsEdited(msg)
+	case RunnerReachMsg:
+		return a, a.runnerReached(msg)
+
 	case RunnerKeyResultMsg:
 		a.appendRunnerKeyResult(msg)
 		// A change made from the Runner keys screen: back to its list, read

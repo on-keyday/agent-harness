@@ -50,3 +50,18 @@ func TestOnlyDirectPrepares(t *testing.T) {
 		t.Errorf("an attempt may last %v", directAttemptMax)
 	}
 }
+
+// A forward has its id before a path is looked for, so one that finds none ends
+// with an id and an error, and its process with it.
+func TestOnlyAStandingForwardDoesNotWaitForItsOutcome(t *testing.T) {
+	bad := errors.New("no path")
+	for _, c := range []struct {
+		err  error
+		id   uint64
+		want bool
+	}{{nil, 0, true}, {bad, 0, true}, {bad, 7, true}, {nil, 7, false}} {
+		if got := mayEndNow(c.err, c.id); got != c.want {
+			t.Errorf("err %v, forward %d: %v", c.err, c.id, got)
+		}
+	}
+}

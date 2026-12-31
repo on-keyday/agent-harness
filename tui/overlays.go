@@ -103,6 +103,9 @@ func (a *App) inDetail(msg tea.KeyMsg) tea.Cmd {
 	if msg.String() == modalKeys.DetailTranscripts && a.detail.TranscriptsFor() != "" {
 		return a.listTranscripts()
 	}
+	if msg.String() == modalKeys.DetailRunnerReach && a.detail.ReachFor() != "" {
+		return a.reachRunner(a.detail.ReachFor())
+	}
 	// Everything else scrolls: the body can be taller than the screen, and a
 	// popup you cannot scroll hides its own top.
 	var cmd tea.Cmd

@@ -54,42 +54,46 @@ var errPrepareUnanswered = errors.New("the server does not know prepare_direct (
 
 // prepareDirect asks for an attempt to the runner of a task, or to a runner,
 // and finds out this end's addresses. A nil attempt with a nil error means
-// that the server refused one; the answer says why.
-func (c *Client) prepareDirect(ctx context.Context, body protocol.PrepareDirectRequest) (*directAttempt, *protocol.PrepareDirectResponse, error) {
+// that the server refused one; the answer says why. The duration is the round trip
+// to the server, which waits for nobody before it answers.
+func (c *Client) prepareDirect(ctx context.Context, body protocol.PrepareDirectRequest) (*directAttempt, *protocol.PrepareDirectResponse, time.Duration, error) {
 	a := &directAttempt{c: c, start: time.Now()}
 	var p *protocol.PrepareDirectResponse
+	var rtt time.Duration
 	for try := 0; p == nil; try++ {
 		if try == prepareTries {
-			return nil, nil, errPrepareUnanswered
+			return nil, nil, 0, errPrepareUnanswered
 		}
 		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_PrepareDirect}}
 		req.SetPrepareDirect(body)
 		tctx, cancel := context.WithTimeout(ctx, prepareTimeout)
+		asked := time.Now()
 		resp, err := c.RoundTripTaskControl(tctx, req)
 		cancel()
+		rtt = time.Since(asked)
 		switch {
 		case ctx.Err() != nil:
-			return nil, nil, ctx.Err()
+			return nil, nil, 0, ctx.Err()
 		case errors.Is(err, context.DeadlineExceeded):
 			continue
 		case err != nil:
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
 		if p = resp.PrepareDirect(); p == nil {
-			return nil, nil, fmt.Errorf("direct route: unexpected response kind %v", resp.Kind)
+			return nil, nil, 0, fmt.Errorf("direct route: unexpected response kind %v", resp.Kind)
 		}
 	}
 	if p.Status != protocol.PrepareDirectStatus_Ok {
-		return nil, p, nil
+		return nil, p, rtt, nil
 	}
 	sock, release, err := directSocket.Acquire()
 	if err != nil {
-		return nil, p, fmt.Errorf("direct route: this end could not open a udp socket: %w", err)
+		return nil, p, rtt, fmt.Errorf("direct route: this end could not open a udp socket: %w", err)
 	}
 	server := c.conn.Connection().ConnectionID()
 	a.id, a.sock, a.release, a.prepared = p.Attempt, sock, release, *p
 	a.ours = directpath.Gather(ctx, sock, p.Observers, server.Addr, server.Transport == "udp")
-	return a, p, nil
+	return a, p, rtt, nil
 }
 
 // beginDirect is prepareDirect for a request that names a route: nil when the
@@ -99,7 +103,7 @@ func (c *Client) beginDirect(ctx context.Context, route protocol.DataPlaneRoute,
 	if route != protocol.DataPlaneRoute_Direct || runtime.GOOS == "js" {
 		return nil, nil
 	}
-	a, _, err := c.prepareDirect(ctx, protocol.PrepareDirectRequest{TaskId: task})
+	a, _, _, err := c.prepareDirect(ctx, protocol.PrepareDirectRequest{TaskId: task})
 	if errors.Is(err, errPrepareUnanswered) {
 		return nil, nil
 	}
@@ -128,6 +132,10 @@ func (a *directAttempt) find(ctx context.Context, answer *protocol.DirectAnswer)
 	return nil
 }
 
+// mayEndNow: the process may end right after a transfer or a failure, so the
+// server is to have the outcome first. A forward that stands goes on to serve.
+func mayEndNow(err error, forwardID uint64) bool { return err != nil || forwardID == 0 }
+
 // finish gives the socket back and tells the server what became of the
 // attempt: a listing shows it. err is that of the request it was for.
 func (a *directAttempt) finish(err error, forwardID uint64) {
@@ -135,7 +143,7 @@ func (a *directAttempt) finish(err error, forwardID uint64) {
 		return
 	}
 	a.release()
-	if a.checks == nil || errors.Is(err, context.Canceled) {
+	if a.checks == nil || errors.Is(err, context.Canceled) || !a.found && errors.Is(err, context.DeadlineExceeded) {
 		return // nothing was tried, or it was given up
 	}
 	o := protocol.DirectOutcome{Result: protocol.DirectResult_Ok, Ours: uint8(len(a.ours.Usable())), Theirs: uint8(len(a.theirs.Usable()))}
@@ -148,18 +156,18 @@ func (a *directAttempt) finish(err error, forwardID uint64) {
 	if a.found {
 		o.Kind, o.RttUs = a.path.Kind, uint32(min(a.path.RTT.Microseconds(), 1<<32-1))
 	}
-	report := func() {
-		req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_DirectOutcome}}
-		req.SetDirectOutcome(protocol.DirectOutcomeRequest{Attempt: a.id, Outcome: o, ForwardId: forwardID})
+	req := &protocol.TaskControlRequest{Header: protocol.TaskControlRequestHeader{Kind: protocol.TaskControlKind_DirectOutcome}}
+	req.SetDirectOutcome(protocol.DirectOutcomeRequest{Attempt: a.id, Outcome: o, ForwardId: forwardID})
+	taken := make(chan struct{})
+	go func() {
+		defer close(taken)
 		ctx, cancel := context.WithTimeout(context.Background(), outcomeTimeout)
 		defer cancel()
 		a.c.RoundTripTaskControl(ctx, req) //nolint:errcheck // only a listing is the poorer
+	}()
+	if mayEndNow(err, forwardID) {
+		<-taken
 	}
-	if err != nil {
-		report() // the process may end right after
-		return
-	}
-	go report()
 }
 
 // target completes t with the path found.

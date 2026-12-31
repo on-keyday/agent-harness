@@ -53,9 +53,9 @@ func DataRoutesEdit(word string) (protocol.RootsEdit, error) {
 func DataRoutesMeaning(p protocol.DataRoutePolicy) string {
 	switch p {
 	case protocol.DataRoutesAny:
-		return "splice, forwarded and direct are all taken"
+		return "splice, forwarded and direct are all taken; over direct, clients and the server learn this runner's addresses, local ones included"
 	case protocol.DataRoutesNoDirect:
-		return "direct is refused: no client's own connection is taken"
+		return "direct is refused: no client's own connection is taken, and no client learns this runner's addresses from it"
 	case protocol.DataRoutesNoSplice:
 		return "splice is refused: the server cannot read them; a browser's file view and preview use splice and are refused too"
 	}

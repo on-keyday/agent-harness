@@ -6518,6 +6518,7 @@ enum PrepareDirectStatus:
     runner_offline = "runner_offline"
     setting        = "setting"         # its file_and_forward_routes refuses direct
     build          = "build"           # it never sent direct_socket
+    too_many_attempts = "too_many_attempts" # of this connection
 
 format PrepareDirectResponse:
     status  :PrepareDirectStatus
@@ -6540,8 +6541,9 @@ enum RunnerReachStatus:
     :u8
     ok = "ok"
     unknown_attempt = "unknown_attempt"  # not prepared on this connection, or used
-    refused = "refused"                  # the runner refused; detail says why
+    refused = "refused"                  # by the runner's setting
     runner_offline = "runner_offline"
+    failed = "failed"                    # the runner could not now; detail says why
 
 format RunnerReachResponse:
     status :RunnerReachStatus

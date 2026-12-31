@@ -6036,3 +6036,16 @@ n/a:     the rest (no task or runner field, option of a launch, capability bit o
 missed:  4, found by looking at the TUI: the list under `Y` takes every row the window has, so the new lines
          showed at no window size, while the test of the panel alone passed. The list gives them rows now, and
          the test draws the whole screen.
+
+## 2026-12-31 — `runner reach`; `routes=` and the last direct outcome per runner; `path=` on a direct forward
+
+done:    1, 3 and 4 (`r` on the runners table and in the runner's detail), 6 (the new page's card: what others got,
+         and that a browser cannot try), 10, 11, 12 (`routes`), 15 (the bits that name a route), 18, 23
+         (`routeLines`), 24 (every route of `file` and `forward`), 29, 30, 31 (`untried`, `path=unknown`), 32 (one
+         text for the three UIs), 33, 35, 36, 37, 39 (throwaway instance: CLI, TUI at 90 and 150 cells, new page at
+         390 and 1280).
+omitted: 7 (`runner reach` in the WebUI: a browser has no udp), 18a (no column: the table is over-subscribed, and it
+         marks a refusing setting already), 6 on the old page (frozen).
+n/a:     the rest (no task field, launch option, session default, stored record, live screen or agent launch).
+missed:  none by number. Found by looking at the CLI: `forwarded` read `ok 334ms` on one machine, the round trip a
+         connection assumes before it has measured one. The test asked only that it be above zero.

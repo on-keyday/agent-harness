@@ -1114,6 +1114,14 @@ type RunnerMaxTasksAction struct {
 	N      uint64
 }
 
+// RunnerReachAction is built by: runner reach.
+type RunnerReachAction struct {
+	ActionMarker
+	// one JSON object per runner, with every address tried and its round trip
+	JSON    bool
+	Runners []string
+}
+
 // RunnerRootsAddAction is built by: runner roots add.
 type RunnerRootsAddAction struct {
 	ActionMarker
@@ -3159,6 +3167,21 @@ func init() {
 			a.Off = b.Bool("off")
 			if len(b.Args) > 0 {
 				a.RunnerID = b.Args[0]
+			}
+			return a, nil
+		},
+		"runner reach\x00cli": func(b Bound) (Action, error) {
+			a := RunnerReachAction{}
+			a.JSON = b.Bool("json")
+			if len(b.Args) > 0 {
+				a.Runners = b.Args[0:]
+			}
+			return a, nil
+		},
+		"runner reach\x00tui": func(b Bound) (Action, error) {
+			a := RunnerReachAction{}
+			if len(b.Args) > 0 {
+				a.Runners = b.Args[0:]
 			}
 			return a, nil
 		},
@@ -9037,6 +9060,7 @@ const (
 	CmdRunnerDialRm               = "runner dial rm"
 	CmdRunnerKick                 = "runner kick"
 	CmdRunnerDrain                = "runner drain"
+	CmdRunnerReach                = "runner reach"
 	CmdRunnerUpdate               = "runner update"
 	CmdRunnerMaint                = "runner maint"
 	CmdRunnerRootsAdd             = "runner roots add"
@@ -10088,6 +10112,27 @@ func ParseCmdRunnerDrain(sf Surface, args []string, ctx map[string]string) (Runn
 		return zero, err
 	}
 	a := act.(RunnerDrainAction)
+	return a, nil
+}
+
+func ParseCmdRunnerReach(sf Surface, args []string, ctx map[string]string) (RunnerReachAction, error) {
+	var zero RunnerReachAction
+	sp, ok := Lookup("runner", "reach")
+	if !ok {
+		return zero, fmt.Errorf("runner reach: not in the verb table")
+	}
+	sp = sp.For(sf)
+	fs := sp.NewFlagSet(flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	b, err := sp.Parse(fs, args)
+	if err != nil {
+		return zero, err
+	}
+	act, err := sp.BuildFunc()(b)
+	if err != nil {
+		return zero, err
+	}
+	a := act.(RunnerReachAction)
 	return a, nil
 }
 
@@ -13855,6 +13900,8 @@ type CLIDispatch[R any] interface {
 	RunnerKick(RunnerKickAction) R
 	// runner drain
 	RunnerDrain(RunnerDrainAction) R
+	// runner reach
+	RunnerReach(RunnerReachAction) R
 	// runner update
 	RunnerUpdate(RunnerUpdateAction) R
 	// runner maint
@@ -14394,6 +14441,12 @@ func DispatchCLI[R any](h CLIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerDrain(a), true, nil
+	case CmdRunnerReach:
+		a, perr := ParseCmdRunnerReach(CLI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerReach(a), true, nil
 	case CmdRunnerUpdate:
 		a, perr := ParseCmdRunnerUpdate(CLI, args, ctx)
 		if perr != nil {
@@ -15423,6 +15476,8 @@ func DispatchCLIAction[R any](h CLIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerKick(a), true
 	case RunnerDrainAction:
 		return h.RunnerDrain(a), true
+	case RunnerReachAction:
+		return h.RunnerReach(a), true
 	case RunnerUpdateAction:
 		return h.RunnerUpdate(a), true
 	case RunnerMaintAction:
@@ -16011,6 +16066,12 @@ func ParseCLICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerDrain:
 			a, perr := ParseCmdRunnerDrain(CLI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerReach:
+			a, perr := ParseCmdRunnerReach(CLI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}
@@ -17019,6 +17080,8 @@ type TUIDispatch[R any] interface {
 	RunnerKick(RunnerKickAction) R
 	// runner drain
 	RunnerDrain(RunnerDrainAction) R
+	// runner reach
+	RunnerReach(RunnerReachAction) R
 	// runner update
 	RunnerUpdate(RunnerUpdateAction) R
 	// runner maint
@@ -17474,6 +17537,12 @@ func DispatchTUI[R any](h TUIDispatch[R], cmd string, args []string, ctx map[str
 			return r, true, perr
 		}
 		return h.RunnerDrain(a), true, nil
+	case CmdRunnerReach:
+		a, perr := ParseCmdRunnerReach(TUI, args, ctx)
+		if perr != nil {
+			return r, true, perr
+		}
+		return h.RunnerReach(a), true, nil
 	case CmdRunnerUpdate:
 		a, perr := ParseCmdRunnerUpdate(TUI, args, ctx)
 		if perr != nil {
@@ -18285,6 +18354,8 @@ func DispatchTUIAction[R any](h TUIDispatch[R], act Action) (r R, handled bool) 
 		return h.RunnerKick(a), true
 	case RunnerDrainAction:
 		return h.RunnerDrain(a), true
+	case RunnerReachAction:
+		return h.RunnerReach(a), true
 	case RunnerUpdateAction:
 		return h.RunnerUpdate(a), true
 	case RunnerMaintAction:
@@ -18786,6 +18857,12 @@ func ParseTUICommand(tokens []string, ctx map[string]string) (act Action, handle
 			return a, true, nil
 		case CmdRunnerDrain:
 			a, perr := ParseCmdRunnerDrain(TUI, tokens[n:], ctx)
+			if perr != nil {
+				return nil, true, perr
+			}
+			return a, true, nil
+		case CmdRunnerReach:
+			a, perr := ParseCmdRunnerReach(TUI, tokens[n:], ctx)
 			if perr != nil {
 				return nil, true, perr
 			}

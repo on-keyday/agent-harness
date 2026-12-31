@@ -253,6 +253,8 @@ function RunnerCard({ r, tasks, runners, onLog }) {
       <${MaintRecords} text=${m.maint} records=${m.lastMaint} />
       <dt>remote edit</dt><dd>${r.remoteEdit || "-"}</dd>
       <dt>file / forward routes</dt><dd>${r.dataRoutes || "-"} <span class="manage-note">${r.dataRoutesHelp || ""}</span></dd>
+      <dt>routes</dt><dd>${(r.routeLines || []).map((l) => html`<div key=${l}>${l}</div>`)}
+        <span class="manage-note">この画面からは direct を試せない (ブラウザは udp を使えない)。harness-cli runner reach か TUI の r で試す</span></dd>
       <dt>binding</dt><dd>${m.binding}</dd>
       <dt>serves</dt><dd>${r.serves || "-"}</dd>
       <dt>link</dt><dd>${m.link}${m.target ? `  target=${m.target}` : ""}${m.relay ? `  relay=${m.relay}` : ""}</dd>

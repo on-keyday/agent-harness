@@ -210,6 +210,14 @@ func (h tuiVerbs) RunnerDrain(v verb.RunnerDrainAction) tea.Cmd {
 	return runnerDrainCmd(h.a.client, v.RunnerID, v.Off)
 }
 
+func (h tuiVerbs) RunnerReach(v verb.RunnerReachAction) tea.Cmd {
+	if h.a.client == nil {
+		h.a.cmdresult.Append(ErrorStyle.Render("runner reach: not connected to server"))
+		return nil
+	}
+	return runnerReachCmd(h.a.client, v.Runners)
+}
+
 func (h tuiVerbs) RunnerMaint(v verb.RunnerMaintAction) tea.Cmd {
 	if h.a.client == nil {
 		h.a.cmdresult.Append(ErrorStyle.Render("runner maint: not connected to server"))

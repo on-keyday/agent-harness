@@ -142,6 +142,14 @@ func GrantableCaps() []protocol.Capability {
 // direction checks + agent_handler.go topic gating), so they describe the
 // actual gate, not an aspiration.
 func CapDescription(c protocol.Capability) string {
+	s := capDescription(c)
+	if c != protocol.Capability_None && c&^authority.RouteCaps == 0 {
+		s += "; also runner reach, for the runners of the tasks in its scope"
+	}
+	return s
+}
+
+func capDescription(c protocol.Capability) string {
 	switch c {
 	case protocol.Capability_None:
 		return "no capabilities; data-plane only (agentboard messaging within the task's base set — " +

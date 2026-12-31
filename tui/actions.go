@@ -663,7 +663,7 @@ func (a *App) onDetail(msg tea.KeyMsg) (tea.Cmd, bool) {
 		if a.runners.SelectedServer() {
 			a.detail.Open("Server machine", formatServerHostDetail(a.runners.ServerReading(), a.runners.ServerBuildDetail(), a.runners.ServerBuildOrderDetail(), a.serverMaint))
 		} else if r := a.runners.SelectedRunner(); r != nil {
-			a.detail.Open("Runner detail", formatRunnerDetailVs(*r, a.runners.RunnerBuild(*r), a.runners.RunnerBuildRelation(*r), a.userNames()))
+			a.detail.OpenRunner(r.Id.Hex(), formatRunnerDetailVs(*r, a.runners.RunnerBuild(*r), a.runners.RunnerBuildRelation(*r), a.userNames()))
 		} else {
 			a.cmdresult.Append(WarnStyle.Render("no runner selected"))
 		}
