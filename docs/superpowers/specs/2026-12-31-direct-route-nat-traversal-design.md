@@ -241,3 +241,23 @@ sends nothing; with S1's bounds removed one at a time a test fails; on one netwo
 | N5 | the client alone dials; both ends check. One side deciding avoids two connections meeting | this spec |
 | N6 | no fallback to another route, and no `auto` word | this spec, after the 2026-09-06 one |
 | N7 | what the listing infers and what was tried are kept apart | this spec |
+
+## Amendment 1 (2026-12-31): what building step 1 changed
+
+- **`PathCheck` has one more field, `seq :u8`,** the asker's count of requests to that
+  address, which the answer repeats. §2 sends several requests to one address and takes
+  the quicker pair, and §4 prints a time per pair. Without a number an answer cannot be
+  told apart as that of the first request or of the third, so the time would be off by
+  the gap between them (50 to 500 ms), most of all where the first ones are lost at a
+  NAT that is not open yet.
+- **An endpoint can be closed.** §2 closes the direct socket after 10 minutes; objtrsf
+  had no way to, by intent. `transport.OpenUDPSocket` returns an endpoint that owns its
+  socket and has `Close`; every other endpoint lives as long as the process, as before.
+- **A path check is looked at before the forwarding table.** §3 relies on connection id
+  0 never being a slot. A control connection's id is drawn at random and may be 0.
+- **"Completed a check" (S2) means: a request with a token this endpoint answers came
+  from that address.** The client dials once its own request was answered, and the
+  runner may not have an answer to its own by then. A token that an end only asks an
+  observer with lets nobody in.
+- **An answer counts only from an address that was asked.** Another address that answers
+  shows nothing about the way there.
