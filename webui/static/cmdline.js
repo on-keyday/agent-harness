@@ -101,10 +101,9 @@ function argsLine(args) {
 // parsed here and was refused by the CLI. It also read --max-bytes and threw
 // it away ("caps are the runner's job"), which is worse than refusing it.
 // Both are gone: the declaration knows which flags each sub-verb has.
-async function runGitAction(taskID, g) {
-  if (!window.__openGitTabFor) throw new Error("git: panel not ready");
-  await window.__openGitTabFor(taskID, g.sub, {
-    baseRev: g.baseRev, targetRev: g.targetRev, path: g.path,
+async function runGitAction(taskID, g, ctx) {
+  await ctx.openGit(taskID, {
+    sub: g.sub, baseRev: g.baseRev, targetRev: g.targetRev, path: g.path,
     staged: g.staged, submodule: g.submodule, subrepo: g.subrepo,
     // `git file --rev X` resolves into targetRev; the panel reads `rev`.
     rev: g.sub === "file" ? g.targetRev : "",
@@ -705,7 +704,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
       // copy of this grammar -- and the copy where `file push` quietly
       // accepted no flags at all while the CLI and TUI took -r/-f/-p.
       const b = parseOrHelp(ctx, tokens, {});
-      out = await runFileAction(b);
+      out = await runFileAction(b, ctx.fileUI());
       break;
     }
     case "git": {
@@ -715,7 +714,7 @@ async function runVerbCommandDispatch(tokens, ctx) {
       const g = ctx.harness.parseGit(tokens);
       if (g.help) throw new HelpRequest(g.help);
       if (g.error) throw new Error(g.error);
-      out = await runGitAction(g.taskId, g);
+      out = await runGitAction(g.taskId, g, ctx);
       break;
     }
     case "action": {

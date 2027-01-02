@@ -234,6 +234,16 @@
   max-width: 100%;
 }
 
+/* A command line has no bound: one clipped line in the row, the whole when it is opened. */
+.data-exec-command {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  flex: 1 0 100%;
+  contain: inline-size; /* its length is not the row's */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .data-file-hidden {
   display: none;
 }

@@ -3,31 +3,46 @@
 // File verbs, transfer progress, and the preview's pure decisions (crop,
 // HTTP target, shim, binary sniffing, hex dump).
 
-async function runFileAction(b) {
+// fileUI is what a file verb needs from the page it runs on: a local file, a
+// progress row, a yes/no, the editor. classicFileUI is the old page's; the new
+// page passes its own (next/data/index.js), having none of these elements.
+//   pick()                      -> Promise<File|null>
+//   progress(label)             -> {onProgress, end}
+//   confirm(message, kind)      -> bool or Promise<bool>; kind "delete" | "overwrite" | "parents"
+//   openEditor(taskID, rel, isNew)  optional: an editor that saves by itself
+function classicFileUI() {
+  return {
+    pick: pickLocalFile,
+    progress: beginFileProgress,
+    confirm: (message) => window.confirm(message),
+  };
+}
+
+async function runFileAction(b, ui = classicFileUI()) {
   const sub = b.path[1];
   const a = b.args;
   switch (sub) {
     case "ls":
       return fileLsCmd(a[0], a[1] || "");
     case "delete":
-      return fileDeleteCmd(a[0], a[1], !!b.flags.recursive, !!b.flags.force);
+      return fileDeleteCmd(a[0], a[1], !!b.flags.recursive, !!b.flags.force, ui);
     case "push":
       // -r / -f / -p parsed here and were dropped: pushBytesWithPrompts
       // started from false and only escalated through a confirm dialog.
       return filePushCmd(a[0], a[1], {
         recursive: !!b.flags.recursive, force: !!b.flags.force, parents: !!b.flags.parents,
-      });
+      }, ui);
     case "pull":
       // --offset / --length reach filePullBytesRange, which this surface has
       // had all along for the HTML preview. They parsed here and were dropped.
       return filePullCmd(a[0], a[1], !!b.flags.recursive,
-        Number(b.flags.offset || 0), Number(b.flags.length || 0));
+        Number(b.flags.offset || 0), Number(b.flags.length || 0), ui);
     case "mkdir":
       return fileMkdirCmd(a[0], a[1], !!b.flags.parents);
     case "new":
-      return fileNewCmd(a[0], a[1]);
+      return fileNewCmd(a[0], a[1], ui);
     case "edit":
-      return fileEditCmd(a[0], a[1]);
+      return fileEditCmd(a[0], a[1], ui);
     default:
       throw new Error(`file: unknown sub-verb ${sub}`);
   }
@@ -43,10 +58,10 @@ async function fileLsCmd(taskID, rel) {
   }).join("\n");
 }
 
-async function fileDeleteCmd(taskID, rel, recursive, force) {
-  // Confirm before destructive action. Browser native dialog.
+async function fileDeleteCmd(taskID, rel, recursive, force, ui) {
+  // Confirm before destructive action.
   const verb = recursive ? (force ? "rm -rf" : "rmdir") : "rm";
-  if (!window.confirm(`${verb} ${rel} on task ${taskID.slice(0, 12)} — proceed?`)) {
+  if (!await ui.confirm(`${verb} ${rel} on task ${taskID.slice(0, 12)} — proceed?`, "delete")) {
     return "delete cancelled";
   }
   await window.harness.fileDelete(taskID, rel, recursive, force);
@@ -58,22 +73,23 @@ async function fileMkdirCmd(taskID, rel, parents) {
   return `mkdir ok: ${rel}`;
 }
 
-async function filePushCmd(taskID, remoteRel, flags = {}) {
+async function filePushCmd(taskID, remoteRel, flags, ui) {
   // Open the hidden file picker; abort if the user closes it without
   // selecting anything.
-  const file = await pickLocalFile();
+  const file = await ui.pick();
   if (!file) return "push cancelled (no file selected)";
   const buf = new Uint8Array(await file.arrayBuffer());
-  const fp = beginFileProgress(file.name);
+  const fp = ui.progress(file.name);
   try {
-    const res = await pushBytesWithPrompts(taskID, remoteRel, buf, file.name, fp.onProgress, flags);
+    const res = await pushBytesWithPrompts(taskID, remoteRel, buf, file.name, fp.onProgress, flags, ui);
     return res.msg;
   } finally {
     fp.end();
   }
 }
 
-async function fileNewCmd(taskID, remoteRel) {
+async function fileNewCmd(taskID, remoteRel, ui) {
+  if (ui.openEditor) { ui.openEditor(taskID, remoteRel, true); return `file new: ${remoteRel} opened in the editor`; }
   // The editor's name field is seeded with the requested destination and
   // stays editable; whatever it holds on Save is the final worktree-rel dst.
   const edited = await openFileEditor({ name: remoteRel });
@@ -88,7 +104,8 @@ async function fileNewCmd(taskID, remoteRel) {
   }
 }
 
-async function fileEditCmd(taskID, rel) {
+async function fileEditCmd(taskID, rel, ui) {
+  if (ui.openEditor) { ui.openEditor(taskID, rel, false); return `file edit: ${rel} opened in the editor`; }
   return editRemoteFile(taskID, rel);
 }
 
@@ -158,7 +175,7 @@ async function editRemoteFile(taskID, rel) {
 // not_found. Returns { ok, msg }; ok=false means the user declined a
 // confirm. Any other error is thrown for the caller to render on its own
 // surface (fileResultPre vs cmd-output).
-async function pushBytesWithPrompts(taskID, remoteRel, buf, displayName, onProgress, flags = {}) {
+async function pushBytesWithPrompts(taskID, remoteRel, buf, displayName, onProgress, flags = {}, ui = classicFileUI()) {
   // Typed flags START the loop rather than being asked for: `file push -f -p`
   // parsed on this surface and was dropped, so an operator who said
   // "overwrite, make parents" still got both confirm dialogs.
@@ -170,14 +187,14 @@ async function pushBytesWithPrompts(taskID, remoteRel, buf, displayName, onProgr
       return { ok: true, msg: `${force ? "push ok (overwritten)" : "push ok"}: ${displayName} -> ${remoteRel} (${buf.byteLength} bytes)` };
     } catch (e) {
       if (!force && e && e.code === "already_exists") {
-        if (!window.confirm(`${remoteRel} already exists on the runner. Overwrite?`)) {
+        if (!await ui.confirm(`${remoteRel} already exists on the runner. Overwrite?`, "overwrite")) {
           return { ok: false, msg: "push cancelled (overwrite declined)" };
         }
         force = true;
         continue; // retry with overwrite
       }
       if (!parents && e && e.code === "not_found") {
-        if (!window.confirm(`${remoteRel} の親ディレクトリが存在しません。作成して再試行しますか?`)) {
+        if (!await ui.confirm(`${remoteRel} の親ディレクトリが存在しません。作成して再試行しますか?`, "parents")) {
           return { ok: false, msg: "push cancelled (missing parent dir)" };
         }
         parents = true;
@@ -237,8 +254,8 @@ function openFileEditor(opts) {
   });
 }
 
-async function filePullCmd(taskID, remoteRel, recursive, offset = 0, length = 0) {
-  const fp = beginFileProgress(basename(remoteRel) + (recursive ? ".tar" : ""));
+async function filePullCmd(taskID, remoteRel, recursive, offset, length, ui) {
+  const fp = ui.progress(basename(remoteRel) + (recursive ? ".tar" : ""));
   try {
     if (recursive) {
       const bytes = await window.harness.filePullDirBytes(taskID, remoteRel, fp.onProgress);

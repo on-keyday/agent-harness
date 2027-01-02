@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   isFileTaskEligible, eligibleFileTasks,
   joinPath, parentDir, sortEntries, formatFileSize,
-  fileDeletion, folderDeletion,
+  fileDeletion, folderDeletion, tarRequest, transferLabel,
 } from "./files_model.js";
 
 test("isFileTaskEligible: only Running and Detached are eligible (IA §5.2 & U9)", () => {
@@ -61,4 +61,14 @@ test("the delete button takes the selected file only", () => {
   assert.equal(f.isDir, false);
   assert.equal(fileDeletion("outer", null), null);
   assert.equal(fileDeletion("outer", { name: "inner", isDir: true }), null);
+});
+
+test("the top folder is asked for as \".\", which the bridge takes, and any tar is named for its folder", () => {
+  assert.deepEqual(tarRequest(""), { rel: ".", name: "worktree.tar" });
+  assert.deepEqual(tarRequest("a/b"), { rel: "a/b", name: "b.tar" });
+});
+
+test("a transfer's line has its share when the size is known", () => {
+  assert.equal(transferLabel({ label: "Pull a", transferred: 512, total: 1024 }), "Pull a: 50% (512 B / 1.0 KiB)");
+  assert.equal(transferLabel({ label: "Pull a.tar", transferred: 512, total: 0 }), "Pull a.tar: 512 B…");
 });

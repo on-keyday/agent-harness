@@ -186,6 +186,13 @@ export function recordingCtx(page, overrides = {}) {
         : (overrides.forwards ?? []);
       return rows.filter((f) => !opts.task || f.task === opts.task);
     },
+    openGit: async (id, o) => { calls.push(["openGit", id, o]); },
+    fileUI: () => overrides.fileUI ?? {
+      pick: async () => { calls.push(["pick"]); return overrides.file ?? null; },
+      progress: () => ({ onProgress: undefined, end: () => {} }),
+      confirm: async (message, kind) => { calls.push(["confirm", kind]); return overrides.confirm ?? false; },
+      openEditor: (...a) => { calls.push(["openEditor", ...a]); },
+    },
     findForwardEntry: (id) => { calls.push(["findForwardEntry", id]); return { wrap: {}, button: {} }; },
     toggleForwardTap: (f, wrap, btn, opts) => { calls.push(["toggleForwardTap", f.forward_id, opts]); },
     tapOpen: () => true,

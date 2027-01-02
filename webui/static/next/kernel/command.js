@@ -48,6 +48,8 @@ export const CTX = {
   connsView: "intent:connsView",
   topologyView: "intent:topologyView",
   forwardLsView: "intent:forwardLsView",
+  openGit: "intent:openGit",
+  fileUI: "data",
   credentialSecret: "intent:showCredentialSecret",
   loggedOut: "intent:loggedOut",
   execRunToOutput: "intent:execToOutput",

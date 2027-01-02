@@ -40,7 +40,7 @@
     "cmdline の他領域 verb 群",
     "ファイル / Git タブへの sheet 遷移"
    ],
-   "evidence": "data/files_model_test.mjs + make js-test"
+   "evidence": "data/files_model_test.mjs + make js-test; dummy-harness 2027-01-02: Git on a folder row, double click opens the editor"
   },
   {
    "src": "D-002",
@@ -53,7 +53,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/files_model_test.mjs + kernel/ratchet_test.mjs (no native dialog)"
+   "evidence": "data/files_model_test.mjs + kernel/ratchet_test.mjs (no native dialog); dummy-harness 2027-01-02: file new onto an existing path asks, and keeps the text when refused"
   },
   {
    "src": "D-003",
@@ -66,7 +66,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/files_model_test.mjs + kernel/ratchet_test.mjs"
+   "evidence": "data/files_model_test.mjs + kernel/ratchet_test.mjs; data/files_model_test.mjs (tarRequest, transferLabel); dummy-harness 2027-01-02: .tar of the top folder, two transfers at once"
   },
   {
    "src": "D-004",
@@ -79,7 +79,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/preview_model_test.mjs + kernel/ratchet_test.mjs (sandbox confined to data/preview.js) + kernel/structure_test.mjs (L1 DataLayer)"
+   "evidence": "data/preview_model_test.mjs + kernel/ratchet_test.mjs (sandbox confined to data/preview.js) + kernel/structure_test.mjs (L1 DataLayer); data/preview_model_test.mjs (pullPreview, classifyResponse); dummy-harness 2027-01-02: 3.5 MiB png, 5.7 MiB text, 2.9 MiB binary, a page at /app, a 404 page, API pin across a reload, refetch"
   },
   {
    "src": "D-005",
@@ -92,7 +92,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/preview_model_test.mjs + kernel/structure_test.mjs (L1 DataLayer)"
+   "evidence": "data/preview_model_test.mjs + kernel/structure_test.mjs (L1 DataLayer); dummy-harness 2027-01-02: overwrite and missing-parent questions, unchanged, too large"
   },
   {
    "src": "D-006",
@@ -105,7 +105,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/git_model_test.mjs + make js-test; browser: dummy harness side by side with the old Git tab (issue b79bcabc: rows, line classes, whole-file view, show of each commit, refresh keeping row and scroll)"
+   "evidence": "data/git_model_test.mjs + make js-test; browser: dummy harness side by side with the old Git tab (issue b79bcabc: rows, line classes, whole-file view, show of each commit, refresh keeping row and scroll); data/git_model_test.mjs (gitPartialSummary); dummy-harness 2027-01-02: content and rows before the nested repositories"
   },
   {
    "src": "D-007",
@@ -145,7 +145,7 @@
     "cmdline の他領域 verb 群",
     "ファイル / Git タブへの sheet 遷移"
    ],
-   "evidence": "kernel/structure_test.mjs (I1 openGit, V1 git)"
+   "evidence": "kernel/structure_test.mjs (I1 openGit, V1 git); data/git_model_test.mjs (gitTargetQuery) + static/cmd_test.mjs; dummy-harness 2027-01-02: one path, an untracked path, git file, git log --max"
   },
   {
    "src": "D-013",
@@ -257,7 +257,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (B2 trsfState)"
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (B2 trsfState); dummy-harness 2027-01-02: table, pace change"
   },
   {
    "src": "D-023",
@@ -270,7 +270,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (K1 forward tap ctx)"
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (K1 forward tap ctx); kernel/structure_test.mjs (F1)"
   },
   {
    "src": "D-024",
@@ -283,7 +283,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/other_models_test.mjs (exec_model) + kernel/structure_test.mjs (I1 execToOutput, K1 exec tap ctx)"
+   "evidence": "data/other_models_test.mjs (exec_model) + kernel/structure_test.mjs (I1 execToOutput, K1 exec tap ctx); kernel/structure_test.mjs (F1); dummy-harness 2027-01-02: row, tap, kill question, 390px"
   },
   {
    "src": "D-025",
@@ -297,7 +297,7 @@
     "Watcher 一覧・Kill",
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (B2 awaitIdleKill)"
+   "evidence": "data/other_models_test.mjs + kernel/structure_test.mjs (B2 awaitIdleKill); kernel/structure_test.mjs (F1); dummy-harness 2027-01-02: an armed watcher is listed"
   },
   {
    "src": "D-026",
@@ -308,7 +308,7 @@
    "at": "webui/static/next/data/conns.js:ConnsView",
    "decided": null,
    "dup_groups": [],
-   "evidence": "data/other_models_test.mjs (conns_model) + kernel/structure_test.mjs (H1 rawData/rawClosed)"
+   "evidence": "data/other_models_test.mjs (conns_model) + kernel/structure_test.mjs (H1 rawData/rawClosed); data/other_models_test.mjs (httpRequestSpec, rawAppend); dummy-harness 2027-01-02: POST with a header and a body echoed back, the pane kept across views"
   },
   {
    "src": "D-027",

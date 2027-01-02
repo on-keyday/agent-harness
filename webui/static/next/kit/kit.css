@@ -134,6 +134,8 @@ button.kit-row-main { cursor: pointer; }
   overflow-wrap: anywhere;
 }
 .kit-row-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; flex: 0 1 auto; padding-right: 0.5rem; }
+/* A long line beside them squeezes the actions; a label is not broken for it. */
+.kit-row-actions button { white-space: nowrap; }
 .kit-row-body { padding: 0.25rem 0.5rem 0.75rem; }
 
 /* ---- TaskRowBody (task_row.js): the task tab's three lines, each one line

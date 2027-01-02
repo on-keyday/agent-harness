@@ -49,6 +49,19 @@ export function sortEntries(entries) {
   });
 }
 
+// transferLabel is a running transfer's line; total 0 is an unknown size (a tar).
+export function transferLabel(t) {
+  if (!t.total) return `${t.label}: ${formatFileSize(t.transferred)}…`;
+  return `${t.label}: ${Math.floor((t.transferred / t.total) * 100)}% (${formatFileSize(t.transferred)} / ${formatFileSize(t.total)})`;
+}
+
+// tarRequest is what "this folder as .tar" asks for. The top is ".", since the
+// bridge refuses an empty path there, and is named for what it is.
+export function tarRequest(dir) {
+  const rel = joinPath(dir, "");
+  return rel ? { rel, name: `${rel.split("/").pop()}.tar` } : { rel: ".", name: "worktree.tar" };
+}
+
 export function formatFileSize(n) {
   const v = Number(n) || 0;
   if (v < 1024) return `${v} B`;

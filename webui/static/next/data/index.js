@@ -8,6 +8,7 @@ import { registerLayer } from "../kernel/layers.js";
 import { provide, invoke } from "../kernel/intents.js";
 import { contribute } from "../kernel/command.js";
 import { getState } from "../kernel/store.js";
+import { html } from "../kit/html.js";
 import { pushNotice } from "../kit/notice.js";
 import { harness } from "./bridge.js";
 import { fileTarget, gitTarget, connsFocus } from "./slices.js";
@@ -18,6 +19,7 @@ import { BoardView } from "./board.js";
 import { ConnsView } from "./conns.js";
 import { MachinesView } from "./machines.js";
 import { DataLayer, openPreviewOverlay } from "./preview.js";
+import { FilePickHost, fileUI } from "./file_ui.js";
 import { execToOutput } from "./exec.js";
 import {
   findForwardEntry, toggleForwardTap, tapOpen,
@@ -33,7 +35,7 @@ export function register() {
   registerView("data", "board", BoardView);
   registerView("data", "conns", ConnsView);
   registerView("data", "machines", MachinesView);
-  registerLayer("data", DataLayer);
+  registerLayer("data", () => html`<${DataLayer} /><${FilePickHost} />`);
 
   provide("data", "openFiles", async (taskId, opts = {}) => {
     if (taskId) {
@@ -91,15 +93,17 @@ export function register() {
   provide("data", "forwardLsView", async (opts = {}) => {
     connsFocus.set({ section: "forwards", trsf: null, seq: Date.now() });
     await invoke("navigate", "conns");
-    if (opts && opts.askEndpoints) {
-      return harness.forwardList({ askEndpoints: true });
-    }
-    return (getState().snap && getState().snap.forwards) || [];
+    // --drops asks the two ends of each forward, which the snapshot never does.
+    const rows = opts.drops
+      ? await harness.forwardList({ askEndpoints: true })
+      : (getState().snap && getState().snap.forwards) || [];
+    return rows.filter((f) => !opts.task || f.task === opts.task);
   });
 
   provide("data", "execToOutput", (taskId, argv, opts) => execToOutput(taskId, argv, opts));
 
   contribute("data", {
+    fileUI,
     findForwardEntry,
     toggleForwardTap,
     tapOpen,

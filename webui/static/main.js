@@ -4903,6 +4903,11 @@ const NEW_PAGE = "/static/next/index.html";
     execRunToOutput: (id, argv, opts) => execRunToOutput(id, argv, opts),
     forwards: () => lastForwards || [],
     forwardLsView: (o) => forwardLsView(o),
+    openGit: (id, o) => {
+      if (!window.__openGitTabFor) throw new Error("git: panel not ready");
+      return window.__openGitTabFor(id, o.sub, o);
+    },
+    fileUI: () => classicFileUI(),
     connsView: (o) => connsView(o),
     overviewView: () => setActiveTab("overview"),
     topologyView: () => "topology: this page has no such screen; the new page (/static/next/index.html) shows it under 機械",

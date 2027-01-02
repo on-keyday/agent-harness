@@ -200,6 +200,55 @@ export function gitInitialKey(sub, opts = {}) {
   return "worktree";
 }
 
+// gitTargetQuery is the one question a request to open the view asks beyond a
+// row: a diff narrowed to a path or between two revisions, one file whole, the
+// nested repositories, or any of them with its own byte limit. null when the
+// row gitInitialKey names answers it.
+export function gitTargetQuery(sub, o = {}) {
+  const limit = o.maxBytes ? { maxBytes: o.maxBytes } : {};
+  if (sub === "file") {
+    const side = o.rev ? { target: "rev", targetRev: o.rev } : { target: o.staged ? "index" : "worktree" };
+    return { kind: "file", opts: { path: o.path, ...side, ...limit } };
+  }
+  if (sub === "subrepos") return { kind: "subrepos", opts: { ...limit } };
+  const narrowed = o.path || o.targetRev || o.maxBytes;
+  if (sub === "show" && narrowed) return { kind: "show", opts: { baseRev: o.baseRev || "", path: o.path || "", ...limit } };
+  if (sub === "diff" && narrowed) {
+    return { kind: "diff", opts: {
+      baseRev: o.baseRev || "", targetRev: o.targetRev || "", path: o.path || "",
+      target: o.staged ? "index" : o.targetRev ? "rev" : "worktree", ...limit,
+    } };
+  }
+  return null;
+}
+
+// gitTargetLabel says what a narrowed answer is an answer to.
+export function gitTargetLabel(q) {
+  if (!q) return "";
+  const { path, baseRev, targetRev } = q.opts;
+  return [`git ${q.kind}`, baseRev && baseRev.slice(0, 12), targetRev && targetRev.slice(0, 12), path].filter(Boolean).join(" ");
+}
+
+// gitNoDiffText: a narrowed diff with nothing in it names the path, or it reads
+// as a clean worktree; an untracked file is in no diff, so its status is given.
+export function gitNoDiffText(path, entries) {
+  const st = gitStatusText(entries);
+  return st ? `(no diff for ${path} — status:)\n${st}` : `(no difference in ${path})`;
+}
+
+// gitRowFromKey is the row a key names before any answer has come, so the
+// content does not wait for the list. A nested repository has no content.
+export function gitRowFromKey(key) {
+  if (key.startsWith("show:")) return { kind: "show", rev: key.slice(5) };
+  return { kind: key === "index" || key === "status" ? key : "worktree", rev: "" };
+}
+
+// gitPartialSummary is gitSummary over the answers that have come so far.
+export function gitPartialSummary({ log, status, subrepos }, baseRev) {
+  const s = gitSummary(log || { ok: true }, status || { ok: true }, baseRev, subrepos);
+  return status ? s : { ...s, statusSummary: "…" };
+}
+
 // gitFindRow is the row a key names; a `show:<rev>` key also matches a commit
 // whose full sha the rev prefixes.
 export function gitFindRow(rows, key) {

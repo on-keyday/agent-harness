@@ -23,7 +23,7 @@ const OLD_BASELINE = {
   createElement: 436,
   innerHTMLAssign: 33,
   showModal: 25,
-  nativeDialogLines: 45,
+  nativeDialogLines: 43,
 };
 
 test("old page: raw-DOM and native-dialog counts equal their baselines", () => {

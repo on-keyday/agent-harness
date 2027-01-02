@@ -40,6 +40,18 @@ export async function writeText(text, env = globalThis) {
   }
 }
 
+// writeImage answers true when the picture reached the clipboard: https only, and
+// only the types the browser takes.
+export async function writeImage(blob, env = globalThis) {
+  try {
+    if (!env.isSecureContext) return false;
+    await env.navigator.clipboard.write([new env.ClipboardItem({ [blob.type]: blob })]);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 // selectNodeText selects a node's text so the operator can copy it by hand —
 // the last resort when even execCommand is refused.
 export function selectNodeText(node, env = globalThis) {

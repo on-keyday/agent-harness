@@ -17,8 +17,9 @@ import { useStore, useSlice } from "../kernel/use_store.js";
 import { harness } from "./bridge.js";
 import { gitTarget } from "./slices.js";
 import {
-  buildGitRows, gitSummary, gitRowKey, gitRowQuery, gitFileQuery,
+  buildGitRows, gitPartialSummary, gitRowKey, gitRowQuery, gitFileQuery, gitRowFromKey,
   gitDiffLines, gitStatusText, gitEmptyText, gitInitialKey, gitFindRow,
+  gitTargetQuery, gitTargetLabel, gitNoDiffText,
 } from "./git_model.js";
 
 const EMPTY = { text: "", kind: "", clickable: false, truncated: false, query: null, empty: false };
@@ -38,6 +39,11 @@ export function GitView() {
   const [out, setOut] = useState(EMPTY);
   const [fileView, setFileView] = useState(""); // path whose whole content is showing
   const [note, setNote] = useState("");
+  const [listNote, setListNote] = useState("");
+  // The narrower question the view was opened with (gitTargetQuery), until a row
+  // is chosen: a refresh asks it again.
+  const [special, setSpecial] = useState(null);
+  const maxCommits = useRef(0);
   // Which runner answered the latest query (cli.otherRunnerNote, or ""): kept
   // apart from note, which each view rewrites.
   const [answerNote, setAnswerNote] = useState("");
@@ -45,7 +51,10 @@ export function GitView() {
   const [err, setErr] = useState("");
   const preRef = useRef(null);
   const keepScroll = useRef(null); // {top, left} to put back after the next draw
-  const gen = useRef(0); // a slow answer for a root the operator left is dropped
+  // A slow answer for a root the operator left is dropped: gen for the row list,
+  // shown for the content, as choosing a row must not stop the list loading.
+  const gen = useRef(0);
+  const shown = useRef(0);
 
   // Every query goes through here, so the root and the submodule setting are
   // attached in one place.
@@ -57,49 +66,60 @@ export function GitView() {
     return res;
   };
 
-  const show = async (tid, row, ctx, g) => {
-    const q = gitRowQuery(row, ctx.baseRev);
+  const show = (tid, row, ctx, g) => ask(tid, gitRowQuery(row, ctx.baseRev), ctx, g);
+
+  // ask puts one question's answer on screen.
+  const ask = async (tid, q, ctx, g) => {
     if (!q) return;
     const res = await query(tid, q.kind, q.opts, ctx);
-    if (g !== gen.current) return;
+    if (g !== shown.current) return;
     if (!res.ok) throw new Error(res.stderr || res.status);
-    const text = q.kind === "status" ? gitStatusText(res.entries) : (res.text || "");
+    let text = q.kind === "status" ? gitStatusText(res.entries)
+      : q.kind === "subrepos" ? (res.subrepos || []).join("\n") : (res.text || "");
+    let empty = gitEmptyText(q.kind);
+    if (!text && q.kind === "diff" && q.opts.path) {
+      const st = await query(tid, "status", { path: q.opts.path }, ctx);
+      if (g !== shown.current) return;
+      empty = gitNoDiffText(q.opts.path, st.entries);
+    }
     setFileView("");
-    setOut({ text: text || gitEmptyText(q.kind), kind: q.kind, clickable: q.kind !== "status" && !!text,
+    setOut({ text: text || empty, kind: q.kind, clickable: (q.kind === "diff" || q.kind === "show") && !!text,
       truncated: !!res.truncated, query: q, empty: !text });
     setNote(res.truncated ? "truncated — raise --max-bytes on the command line to see more" : "");
   };
 
-  // load reads the rows, then opens the row named by want (a gitRowKey).
-  const load = async (tid, want, ctx, { preserveScroll = false } = {}) => {
+  // load opens the content and fills the row list beside it. The content is
+  // asked for first and each list answer is drawn as it comes: finding nested
+  // repositories walks the whole tree, seconds on a Windows runner.
+  const load = async (tid, want, ctx, { preserveScroll = false, narrowed = null } = {}) => {
     const g = ++gen.current;
+    const c = ++shown.current;
+    setSpecial(narrowed);
     if (!tid) { setRows([]); setOut(EMPTY); return; }
     if (preserveScroll && preRef.current) keepScroll.current = { top: preRef.current.scrollTop, left: preRef.current.scrollLeft };
     setLoading(true);
     setErr("");
-    try {
-      const [log, status, subs] = await Promise.all([
-        query(tid, "log", {}, ctx), query(tid, "status", {}, ctx),
-        query(tid, "subrepos", {}, ctx).catch(() => null),
-      ]);
+    setListNote("");
+    setActiveKey(narrowed ? "" : want);
+    const got = {};
+    const part = (kind, opts) => query(tid, kind, opts, ctx).then((r) => {
       if (g !== gen.current) return;
-      const list = buildGitRows(gitSummary(log, status, ctx.baseRev, subs));
-      setRows(list);
-      let idx = gitFindRow(list, want);
-      if (idx < 0 && want.startsWith("show:")) {
-        // A commit older than the listed ones: shown all the same.
-        setActiveKey(want);
-        await show(tid, { kind: "show", rev: want.slice(5) }, ctx, g);
-        return;
-      }
-      if (idx < 0) idx = 0;
-      setActiveKey(gitRowKey(list[idx]));
-      await show(tid, list[idx], ctx, g);
-    } catch (e) {
-      if (g === gen.current) setErr(e.message || String(e));
-    } finally {
-      if (g === gen.current) setLoading(false);
-    }
+      got[kind] = r;
+      const sum = gitPartialSummary(got, ctx.baseRev);
+      setRows(buildGitRows(sum));
+      if (sum.commitsTruncated) setListNote(`コミットの一覧は新しい ${sum.commits.length} 件までです`);
+    });
+    if (!preserveScroll) setRows(buildGitRows(gitPartialSummary({}, ctx.baseRev)));
+    const fail = (e) => { if (g === gen.current) setErr(e.message || String(e)); };
+    const content = (narrowed ? ask(tid, narrowed, ctx, c) : show(tid, gitRowFromKey(want), ctx, c)).catch(fail);
+    const list = [
+      part("log", maxCommits.current ? { maxCommits: maxCommits.current } : {}).catch(fail),
+      part("status", {}).catch(fail),
+      part("subrepos", {}).catch(() => {}), // no rows for them, not an error
+    ];
+    await content;
+    if (c === shown.current) setLoading(false);
+    await Promise.all(list);
   };
 
   const ctxOf = (over = {}) => ({ baseRev, subrepos, submodule, ...over });
@@ -125,7 +145,8 @@ export function GitView() {
       setBaseRev(ctx.baseRev);
       setSubrepos(ctx.subrepos);
       setSubmodule(ctx.submodule);
-      load(target.taskId, gitInitialKey(target.sub, opts), ctx);
+      maxCommits.current = opts.max || 0;
+      load(target.taskId, gitInitialKey(target.sub, opts), ctx, { narrowed: gitTargetQuery(target.sub, opts) });
     }
   }, [target.seq]);
 
@@ -139,41 +160,44 @@ export function GitView() {
       await load(taskId, "worktree", ctxOf({ subrepos: next, baseRev: "" }));
       return;
     }
-    const g = ++gen.current;
+    const g = ++shown.current;
+    setSpecial(null);
     setActiveKey(gitRowKey(row));
     setLoading(true);
     setErr("");
     try {
       await show(taskId, row, ctxOf(), g);
     } catch (e) {
-      if (g === gen.current) setErr(e.message || String(e));
+      if (g === shown.current) setErr(e.message || String(e));
     } finally {
-      if (g === gen.current) setLoading(false);
+      if (g === shown.current) setLoading(false);
     }
   };
 
   // openFile shows one file whole, from the side the diff on screen shows.
   const openFile = async (path) => {
     if (!taskId || !path || !out.query) return;
-    const g = ++gen.current;
+    const g = ++shown.current;
     const q = gitFileQuery(out.query, path);
     setLoading(true);
     setErr("");
     try {
       const res = await query(taskId, q.kind, q.opts, ctxOf());
-      if (g !== gen.current) return;
+      if (g !== shown.current) return;
       if (!res.ok) throw new Error(res.stderr || res.status);
       setFileView(path);
       setOut({ text: res.text || gitEmptyText("file"), kind: "file", clickable: false, truncated: !!res.truncated, query: out.query, empty: !res.text });
       setNote(`${path} — ${res.truncated ? "truncated" : "whole file"}`);
     } catch (e) {
-      if (g === gen.current) setErr(e.message || String(e));
+      if (g === shown.current) setErr(e.message || String(e));
     } finally {
-      if (g === gen.current) setLoading(false);
+      if (g === shown.current) setLoading(false);
     }
   };
 
-  const activeRow = rows[gitFindRow(rows, activeKey)];
+  const activeIx = activeKey ? gitFindRow(rows, activeKey) : -1;
+  // again re-asks what is on screen: the narrowed question, or the row.
+  const again = (ctx, opts = {}) => load(taskId, activeKey || "worktree", ctx, { ...opts, narrowed: special });
   const lines = out.empty ? [] : gitDiffLines(out.text, out.clickable);
 
   return html`<div class="data-view">
@@ -181,23 +205,24 @@ export function GitView() {
       <div class="data-toolbar">
         ${/* Every task, the finished included: a retained branch stays readable (IA §5.2). */ null}
         <${TaskField} tasks=${tasks} value=${taskId} onChange=${(id) => {
+          maxCommits.current = 0;
           setTaskId(id); setBaseRev(""); setSubrepos([]); setSubmodule(false);
           load(id, "worktree", { baseRev: "", subrepos: [], submodule: false });
         }} />
       </div>
       <div class="data-bar">
-        <${RefreshButton} disabled=${!taskId} onRefresh=${() => load(taskId, activeKey, ctxOf(), { preserveScroll: true })} />
+        <${RefreshButton} disabled=${!taskId} onRefresh=${() => again(ctxOf(), { preserveScroll: true })} />
         <span class="data-muted">Base: <code>${baseRev ? baseRev.slice(0, 12) : "HEAD"}</code></span>
-        <${Button} size="sm" disabled=${!taskId || !baseRev} onClick=${() => { setBaseRev(""); load(taskId, activeKey, ctxOf({ baseRev: "" })); }}>Base を HEAD に戻す<//>
+        <${Button} size="sm" disabled=${!taskId || !baseRev} onClick=${() => { setBaseRev(""); load(taskId, activeKey || "worktree", ctxOf({ baseRev: "" })); }}>Base を HEAD に戻す<//>
         <span class="data-muted">Repo: <code>${subrepos.length ? subrepos.join("/") : "(root)"}</code></span>
         ${subrepos.length ? html`<${Button} size="sm" onClick=${() => {
           const next = subrepos.slice(0, -1);
           setSubrepos(next); setBaseRev("");
           load(taskId, "worktree", ctxOf({ subrepos: next, baseRev: "" }));
         }}>↰ 親 repo へ<//>` : null}
-        ${fileView ? html`<${Button} size="sm" onClick=${() => openRow(activeRow || { kind: activeKey.split(":")[0], rev: activeKey.slice(5) })}>← 差分に戻る<//>` : null}
+        ${fileView ? html`<${Button} size="sm" onClick=${() => again(ctxOf())}>← 差分に戻る<//>` : null}
         <label class="data-check">
-          <input type="checkbox" checked=${submodule} onChange=${(e) => { const v = e.currentTarget.checked; setSubmodule(v); load(taskId, activeKey, ctxOf({ submodule: v })); }} />
+          <input type="checkbox" checked=${submodule} onChange=${(e) => { const v = e.currentTarget.checked; setSubmodule(v); again(ctxOf({ submodule: v })); }} />
           submodule 差分を含む
         </label>
       </div>
@@ -205,18 +230,20 @@ export function GitView() {
       ${loading ? html`<p class="data-muted">読み込み中…</p>` : null}
       <div class="data-split data-git-split">
         <div class="data-list">
-          ${rows.map((r) => html`<${Row} key=${gitRowKey(r)}
-            class=${gitRowKey(r) === activeKey ? "data-row-selected" : ""}
+          ${rows.map((r, i) => html`<${Row} key=${gitRowKey(r)}
+            class=${i === activeIx ? "data-row-selected" : ""}
             title=${r.label}
             badges=${r.meta ? [html`<${Badge} key="m" tone="neutral">${r.meta}<//>`] : []}
             meta=${r.subject ? [html`<span key="s">${r.subject}</span>`] : []}
             onOpen=${() => openRow(r)}
             actions=${r.kind === "show" ? [
-              html`<${Button} key="base" size="sm" variant="ghost" title="diff the working tree against this commit" onClick=${() => { setBaseRev(r.rev); load(taskId, activeKey, ctxOf({ baseRev: r.rev })); }}>set base<//>`,
+              html`<${Button} key="base" size="sm" variant="ghost" title="diff the working tree against this commit" onClick=${() => { setBaseRev(r.rev); load(taskId, activeKey || "worktree", ctxOf({ baseRev: r.rev })); }}>set base<//>`,
             ] : []} />`)}
+          ${listNote ? html`<p class="data-muted">${listNote}</p>` : null}
         </div>
         <div class="data-pane">
           ${answerNote ? html`<div class="data-git-note">${answerNote}</div>` : null}
+          ${special ? html`<div class="data-git-note">${gitTargetLabel(special)}</div>` : null}
           ${note ? html`<div class="data-git-note">${note}</div>` : null}
           <pre class="data-pre data-git-pre" ref=${preRef}>${out.empty
             ? html`<span class="data-muted">${out.text}</span>`

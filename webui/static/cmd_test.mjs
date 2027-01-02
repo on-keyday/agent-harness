@@ -1439,3 +1439,28 @@ test("a runner row's meta line names the relay of a relayed record's runner", ()
   assert.doesNotMatch(meta({ link: "via:cd000000", linkVia: "cd000000000000000000000000000000" }), /relay=/);
   assert.match(meta({ link: "dial:3fa9c012", linkTarget: "wss://h/ws" }), /target=wss:\/\/h\/ws/);
 });
+
+test("git: every flag of the line reaches the page's Git view", async () => {
+  const { calls, err } = await run(`git diff ${ID} --max-bytes 9 --staged v1`);
+  assert.equal(err, undefined);
+  const [, id, o] = named(calls, "openGit")[0];
+  assert.equal(id, ID);
+  assert.equal(o.sub, "diff");
+  assert.equal(o.baseRev, "v1");
+  assert.equal(o.staged, true);
+  assert.equal(o.maxBytes, 9);
+});
+
+test("file push / new / edit / delete ask the page they run on, not the old page's elements", async () => {
+  const file = { name: "l.txt", arrayBuffer: async () => new ArrayBuffer(3) };
+  const pushed = await run(`file push ${ID} d/l.txt`, { file });
+  assert.match(pushed.out, /^push ok: l\.txt -> d\/l\.txt \(3 bytes\)/);
+  eq(named(pushed.calls, "pick").length, 1);
+  assert.match((await run(`file push ${ID} d/l.txt`)).out, /cancelled/);
+  eq(named((await run(`file new ${ID} n.txt`)).calls, "openEditor"), [["openEditor", ID, "n.txt", true]]);
+  eq(named((await run(`file edit ${ID} n.txt`)).calls, "openEditor"), [["openEditor", ID, "n.txt", false]]);
+  const no = await run(`file delete ${ID} n.txt`);
+  eq(named(no.calls, "confirm"), [["confirm", "delete"]]);
+  eq(named(no.calls, "fileDelete"), []);
+  eq(named((await run(`file delete ${ID} n.txt`, { confirm: true })).calls, "fileDelete").length, 1);
+});

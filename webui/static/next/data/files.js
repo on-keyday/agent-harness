@@ -11,14 +11,16 @@ import { Dialog, askConfirm, askText } from "../kit/dialog.js";
 import { pushNotice } from "../kit/notice.js";
 import { useStore, useSlice } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
-import { triggerDownload } from "../kernel/classic.js";
+import { triggerDownload, pushBytesWithPrompts } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
 import { fileTarget, fileSavedSeq } from "./slices.js";
 import {
-  eligibleFileTasks, isFileTaskEligible, joinPath, parentDir, sortEntries, formatFileSize,
+  eligibleFileTasks, isFileTaskEligible, joinPath, parentDir, sortEntries, formatFileSize, tarRequest,
   fileDeletion, folderDeletion,
 } from "./files_model.js";
 import { openPreviewOverlay, openEditorOverlay } from "./preview.js";
+import { beginTransfer, TransferList } from "./transfers.js";
+import { pickFile, fileUI } from "./file_ui.js";
 
 export function FilesView() {
   const tasks = useStore((s) => (s.snap && s.snap.tasks) || []);
@@ -32,8 +34,6 @@ export function FilesView() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
-  const [progress, setProgress] = useState(null); // { label, transferred, total }
-  const uploadInputRef = useRef(null);
 
   useEffect(() => {
     if (target.taskId) {
@@ -70,6 +70,10 @@ export function FilesView() {
     }
   };
 
+  // The folder on screen when a transfer ends, not the one it started in.
+  const reload = useRef(loadDir);
+  reload.current = loadDir;
+
   useEffect(() => {
     if (taskId) loadDir(taskId, dir);
   }, [taskId, dir, savedSeq]);
@@ -100,81 +104,48 @@ export function FilesView() {
     openEditorOverlay(taskId, dir ? `${dir}/` : "", true);
   };
 
-  const onPushFile = async (ev) => {
-    const file = ev.currentTarget.files && ev.currentTarget.files[0];
-    ev.currentTarget.value = "";
-    if (!file || !taskId) return;
+  const onPushFile = async () => {
+    if (!taskId) return;
+    const file = await pickFile();
+    if (!file) return;
     const rel = joinPath(dir, file.name);
-    const buf = new Uint8Array(await file.arrayBuffer());
-    setProgress({ label: `Push ${file.name}`, transferred: 0, total: buf.length });
+    const tr = beginTransfer(`Push ${file.name}`);
     try {
-      let force = false;
-      let parents = false;
-      for (;;) {
-        try {
-          await harness.filePushBytes(taskId, rel, buf, force, parents, (tr, tot) => {
-            setProgress({ label: `Push ${file.name}`, transferred: tr, total: tot || buf.length });
-          });
-          pushNotice({ level: "info", text: `アップロード完了: ${rel}` });
-          await loadDir();
-          break;
-        } catch (e) {
-          const msg = e.message || String(e);
-          if (!force && /already_exists|already exists/i.test(msg)) {
-            const ok = await askConfirm({ title: "上書き確認", message: `${rel} は既に存在します。上書きしますか?`, danger: true, confirmLabel: "上書き" });
-            if (!ok) break;
-            force = true;
-            continue;
-          }
-          if (!parents && /missing_parent|parent/i.test(msg)) {
-            const ok = await askConfirm({ title: "親ディレクトリ作成", message: `${rel} の親ディレクトリが存在しません。作成して再試行しますか?`, confirmLabel: "作成して再試行" });
-            if (!ok) break;
-            parents = true;
-            continue;
-          }
-          throw e;
-        }
-      }
+      const res = await pushBytesWithPrompts(taskId, rel, new Uint8Array(await file.arrayBuffer()), file.name, tr.onProgress, {}, fileUI());
+      if (!res.ok) { pushNotice({ level: "info", text: `Push を取りやめました: ${rel}` }); return; }
+      pushNotice({ level: "info", text: `アップロード完了: ${rel}` });
+      await reload.current();
     } catch (e) {
       pushNotice({ level: "error", text: `Push 失敗: ${e.message || e}` });
     } finally {
-      setProgress(null);
+      tr.end();
     }
   };
 
-  const onPull = async () => {
-    if (!taskId || !selected || selected.isDir) return;
-    const rel = joinPath(dir, selected.name);
-    setProgress({ label: `Pull ${selected.name}`, transferred: 0, total: selected.size || 0 });
+  const download = async (name, pull) => {
+    const tr = beginTransfer(`Pull ${name}`);
     try {
-      const bytes = await harness.filePullBytes(taskId, rel, (tr, tot) => {
-        setProgress({ label: `Pull ${selected.name}`, transferred: tr, total: tot });
-      });
-      triggerDownload(bytes, selected.name);
-      pushNotice({ level: "info", text: `ダウンロード: ${selected.name}` });
+      const bytes = await pull(tr.onProgress);
+      triggerDownload(bytes, name);
+      pushNotice({ level: "info", text: `ダウンロード: ${name} (${formatFileSize(bytes.length)})` });
     } catch (e) {
       pushNotice({ level: "error", text: `Pull 失敗: ${e.message || e}` });
     } finally {
-      setProgress(null);
+      tr.end();
     }
   };
 
-  const onPullDir = async () => {
+  const onPull = () => {
+    if (!taskId || !selected || selected.isDir) return;
+    const rel = joinPath(dir, selected.name);
+    download(selected.name, (onProgress) => harness.filePullBytes(taskId, rel, onProgress));
+  };
+
+  const onPullDir = () => {
     setMoreOpen(false);
     if (!taskId) return;
-    const label = dir || "worktree";
-    setProgress({ label: `Pull dir ${label}`, transferred: 0, total: 0 });
-    try {
-      const bytes = await harness.filePullDirBytes(taskId, dir, (tr, tot) => {
-        setProgress({ label: `Pull dir ${label}`, transferred: tr, total: tot });
-      });
-      triggerDownload(bytes, `${label.replace(/\//g, "_") || "worktree"}.tar`);
-      pushNotice({ level: "info", text: `ダウンロード: ${label}.tar` });
-    } catch (e) {
-      pushNotice({ level: "error", text: `Pull dir 失敗: ${e.message || e}` });
-    } finally {
-      setProgress(null);
-    }
+    const { rel, name } = tarRequest(dir);
+    download(name, (onProgress) => harness.filePullDirBytes(taskId, rel, onProgress));
   };
 
   const runDelete = async (req) => {
@@ -205,10 +176,7 @@ export function FilesView() {
         <${RefreshButton} disabled=${!taskId} onRefresh=${() => loadDir()} />
         <${Button} size="sm" disabled=${!taskId} onClick=${() => setMoreOpen(true)}>⋯ 操作<//>
       </div>
-      ${progress ? html`<div class="data-progress">
-        <span>${progress.label} (${formatFileSize(progress.transferred)}${progress.total ? ` / ${formatFileSize(progress.total)}` : ""})</span>
-        <progress class="data-progress-bar" value=${progress.transferred} max=${progress.total || undefined} />
-      </div>` : null}
+      <${TransferList} />
       ${err ? html`<p class="data-error">${err}</p>` : null}
       ${loading ? html`<p class="data-muted">読み込み中…</p>` : null}
       <div class="data-list">
@@ -216,7 +184,10 @@ export function FilesView() {
         ${entries.map((e) => {
           const isSel = selected && selected.name === e.name;
           const rel = joinPath(dir, e.name);
-          return html`<${Row} key=${e.name}
+          // A double click on a file opens the editor; a folder has opened on the first.
+          return html`<div key=${e.name} onDblClick=${e.isDir ? undefined : (ev) => {
+            if (!ev.target.closest(".kit-row-actions")) openEditorOverlay(taskId, rel, false);
+          }}><${Row}
             class=${isSel ? "data-row-selected" : ""}
             title=${`${e.isDir ? "📁 " : "📄 "}${e.name}`}
             badges=${e.isDir ? [html`<${Badge} key="d" tone="info">dir<//>`] : [html`<${Badge} key="s" tone="neutral">${formatFileSize(e.size)}<//>`]}
@@ -224,15 +195,14 @@ export function FilesView() {
               if (e.isDir) { setDir(rel); setSelected(null); }
               else setSelected(e);
             }}
-            actions=${!e.isDir ? [
+            actions=${[
               html`<${Button} key="git" size="sm" variant="ghost" title="Git 差分を見る"
                 onClick=${() => invoke("openGit", taskId, { sub: "diff", path: rel })}>Git<//>`,
-            ] : []} />`;
+            ]} /></div>`;
         })}
       </div>
       <div class="data-actions">
-        <input ref=${uploadInputRef} type="file" class="data-file-hidden" onChange=${onPushFile} />
-        <${Button} size="sm" needs="file push" disabled=${!taskId} onClick=${() => uploadInputRef.current && uploadInputRef.current.click()}>Push<//>
+        <${Button} size="sm" needs="file push" disabled=${!taskId} onClick=${onPushFile}>Push<//>
         <${Button} size="sm" needs="file pull" disabled=${!hasFile} onClick=${onPull}>Pull<//>
         <${Button} size="sm" variant="primary" needs="file pull" disabled=${!hasFile}
           onClick=${() => hasFile && openPreviewOverlay({ taskId, rel: joinPath(dir, selected.name) })}>Preview<//>

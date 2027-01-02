@@ -121,6 +121,41 @@ test("B3 (report only): wasm exports no unit declares", () => {
   console.log(`B3: ${undeclared.length} of ${EXPORTS.size} exports are declared by no unit: ${undeclared.join(" ")}`);
 });
 
+// ---- F1 names the bridge sends ---------------------------------------------------
+//
+// A model test feeds a row written by hand, so it passes with a name the bridge
+// does not send: an exec's `task_id` and the snapshot's `watchers` were read that
+// way, and the screen showed a blank and an always-empty list.
+const goText = [...goFiles("cmd/harness-webui-wasm"), ...goFiles("cli")].map((f) => fs.readFileSync(f, "utf8")).join("\n");
+
+test("F1: every snap.<name> read is a name the snapshot sends", () => {
+  const end = goText.indexOf('"idle_watchers": idleWatchers');
+  const open = goText.lastIndexOf("resolve.Invoke(", end);
+  const sent = new Set([...goText.slice(open, goText.indexOf("}))", end)).matchAll(/^\t{4,5}"(\w+)":/gm)].map((m) => m[1]));
+  assert.ok(sent.has("tasks") && sent.has("idle_watchers"), "the snapshot's object was not found in main.go");
+  for (const own of ["seq", "at"]) sent.add(own); // written by kernel/snapshot.js
+  const bad = [];
+  for (const [f, src] of code) for (const m of src.matchAll(/\bsnap\)?\??\.(\w+)/g)) if (!sent.has(m[1])) bad.push(`${f}: snap.${m[1]}`);
+  assert.deepEqual(bad, []);
+});
+
+test("F1: a forward, exec or watcher row is read by the names its Go row has", () => {
+  const src = code.get("data/conns_model.js");
+  const keysAfter = (at) => { const i = goText.indexOf(at); assert.ok(i >= 0, at); return new Set([...goText.slice(i, i + 4000).split(/\n}\n|\n\t{4}}\)/)[0].matchAll(/"(\w+)":/g)].map((m) => m[1])); };
+  for (const [fn, v, at] of [
+    ["formatForwardSummary", "f", "func ForwardSnapshotRow("],
+    ["formatExecSummary", "e", "func ExecSnapshotRow("],
+    ["formatWatcherSummary", "w", "idleWatchers = append(idleWatchers, map[string]any{"],
+  ]) {
+    const i = src.indexOf(`function ${fn}(`);
+    const body = src.slice(i, src.indexOf("\n}\n", i));
+    const read = new Set([...body.matchAll(new RegExp(`\\b${v}\\.(\\w+)`, "g"))].map((m) => m[1]));
+    const sent = keysAfter(at);
+    assert.ok(read.size >= 4, fn);
+    assert.deepEqual([...read].filter((k) => !sent.has(k)), [], fn);
+  }
+});
+
 // ---- H1 hooks ----------------------------------------------------------------
 
 test("H1: kernel/hooks.js defines exactly the harness_* hooks Go calls", () => {
@@ -165,7 +200,7 @@ test("K1: the command ctx has exactly the keys cmdline.js reads", () => {
   const src = fs.readFileSync(path.join(STATIC, "cmdline.js"), "utf8");
   const read = new Set([...src.matchAll(/\bctx\.([a-zA-Z_]+)/g)].map((m) => m[1]));
   assert.deepEqual(Object.keys(CTX).sort(), [...read].sort());
-  assert.equal(read.size, 37);
+  assert.equal(read.size, 39);
   for (const [k, s] of Object.entries(CTX)) {
     if (s.startsWith("intent:")) assert.ok(INTENTS[s.slice(7)], `ctx.${k}: no intent ${s}`);
     else assert.ok(UNITS.includes(s), `ctx.${k}: ${s} is not a unit`);

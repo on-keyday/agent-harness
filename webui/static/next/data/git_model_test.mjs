@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   buildGitRows, gitSummary, gitStatusSummary, gitRowKey, gitRowQuery, gitFileQuery,
   classifyGitLine, diffFilePathAt, gitDiffLines, gitStatusText, gitEmptyText, gitInitialKey, gitFindRow, whenLabel,
+  gitTargetQuery, gitTargetLabel, gitNoDiffText, gitRowFromKey, gitPartialSummary,
 } from "./git_model.js";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -109,4 +110,28 @@ test("opening the view on a sub-verb starts on its row; a refresh finds the row 
   assert.equal(gitFindRow(rows, "index"), 1);
   assert.equal(gitFindRow(rows, "show:1234"), 3, "a short rev finds its commit");
   assert.equal(gitFindRow(rows, "show:ffff"), -1);
+});
+
+test("what the view is opened with beyond a row is asked: a path, two revisions, a file, the nested repositories", () => {
+  assert.deepEqual(gitTargetQuery("diff", { path: "a.txt" }).opts, { baseRev: "", targetRev: "", path: "a.txt", target: "worktree" });
+  assert.equal(gitTargetQuery("diff", { baseRev: "v1", targetRev: "v2" }).opts.target, "rev");
+  assert.equal(gitTargetQuery("diff", { staged: true, maxBytes: 9 }).opts.target, "index");
+  assert.deepEqual(gitTargetQuery("file", { path: "a", rev: "v1" }), { kind: "file", opts: { path: "a", target: "rev", targetRev: "v1" } });
+  assert.deepEqual(gitTargetQuery("subrepos", { maxBytes: 5 }), { kind: "subrepos", opts: { maxBytes: 5 } });
+  assert.deepEqual(gitTargetQuery("show", { baseRev: "v1", path: "a" }).opts, { baseRev: "v1", path: "a" });
+  for (const [sub, o] of [["diff", {}], ["diff", { staged: true }], ["show", { baseRev: "v1" }], ["status", {}], ["log", { max: 3 }], ["", {}]]) assert.equal(gitTargetQuery(sub, o), null);
+  assert.equal(gitTargetLabel(gitTargetQuery("diff", { path: "a.txt" })), "git diff a.txt");
+});
+
+test("an empty narrowed diff names the path, and its status when it is untracked", () => {
+  assert.equal(gitNoDiffText("a", []), "(no difference in a)");
+  assert.match(gitNoDiffText("a", [{ xy: "??", path: "a" }]), /no diff for a — status:\)\n\?\? a/);
+});
+
+test("the content and the rows do not wait for the slowest answer", () => {
+  assert.deepEqual(gitRowFromKey("show:abc"), { kind: "show", rev: "abc" });
+  assert.equal(gitRowFromKey("index").kind, "index");
+  const rows = buildGitRows(gitPartialSummary({ log: { ok: true, commits: [{ sha: "1234567890" }] } }, ""));
+  assert.deepEqual(rows.map((r) => r.kind), ["worktree", "index", "status", "show"]);
+  assert.equal(rows[0].subject, "…", "not \"clean\" before the status has come");
 });

@@ -1,7 +1,7 @@
 // Conns view (data unit: D-020..D-026; IA §8.6: 5 collapsible sections).
 // Uses classic graph.js renderConnTopology / renderConnList / renderTrsfTable
 // inside dedicated empty Preact ref containers (architecture spec §4.7).
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isKey } from "../kit/keys.js";
 import { html } from "../kit/html.js";
 import { Button } from "../kit/button.js";
@@ -14,30 +14,55 @@ import { askConfirm } from "../kit/dialog.js";
 import { pushNotice } from "../kit/notice.js";
 import { useStore, useSlice } from "../kernel/use_store.js";
 import { invoke } from "../kernel/intents.js";
-import { claimKeyed } from "../kernel/hooks.js";
 import {
   renderConnTopology, renderConnList, renderTrsfTable, trsfTargetRows,
 } from "../kernel/classic.js";
 import { harness } from "./bridge.js";
-import { connsFocus, tapState } from "./slices.js";
+import { connsFocus, rawState, tapState } from "./slices.js";
 import { toggleForwardTap, toggleExecTap } from "./taps.js";
 import {
   formatForwardSummary, formatExecSummary, formatWatcherSummary,
-  parseRawHexInput, encodeRawTextInput, formatRawChunks, parseHttpHeaders,
+  parseRawHexInput, encodeRawTextInput, formatRawPane, rawCounters, rawTarget, httpRequestSpec, HTTP_METHODS,
 } from "./conns_model.js";
+import { rawConnect, rawClose, rawDrop, rawSelect, rawSendBytes, rawSendRequest } from "./raw.js";
+import { isFileTaskEligible } from "./files_model.js";
+import { pagePath } from "./preview_model.js";
 import { openPreviewOverlay } from "./preview.js";
 
-let nextRawSeq = 1;
+// A scrolling box that follows its newest line while the reader is at the
+// bottom, and stays where it is once they have scrolled up.
+function TailPre({ text, empty = "" }) {
+  const ref = useRef(null);
+  const stick = useRef(true);
+  useLayoutEffect(() => {
+    if (ref.current && stick.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [text]);
+  return html`<pre class="data-pre" ref=${ref}
+    onScroll=${(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>${text || empty}</pre>`;
+}
+
+// killRow asks, naming the row, and says so when the kill is refused.
+async function killRow(title, message, kill) {
+  if (!(await askConfirm({ title, message, danger: true, confirmLabel: "Kill" }))) return;
+  try {
+    await kill();
+    await invoke("refreshSnapshot");
+  } catch (e) {
+    pushNotice({ level: "error", text: `${title} 失敗: ${e.message || e}` });
+  }
+}
 
 export function ConnsView() {
   const snap = useStore((s) => s.snap);
   const focus = useSlice(connsFocus);
   const taps = useSlice(tapState);
+  const raw = useSlice(rawState);
+  const [openExecs, setOpenExecs] = useState({}); // exec id -> its whole command is shown
   const conns = (snap && snap.conns) || [];
   const tasks = (snap && snap.tasks) || [];
   const forwards = (snap && snap.forwards) || [];
   const execs = (snap && snap.execs) || [];
-  const watchers = (snap && snap.watchers) || [];
+  const watchers = (snap && snap.idle_watchers) || [];
 
   const topoRef = useRef(null);
   const listRef = useRef(null);
@@ -47,6 +72,7 @@ export function ConnsView() {
   const [trsfTarget, setTrsfTarget] = useState(""); // "runner:<id>" | "client:<cid>" | ""
   const [trsfEvery, setTrsfEvery] = useState(1000);
   const [trsfErr, setTrsfErr] = useState("");
+  const [trsfNote, setTrsfNote] = useState("");
 
   // Raw TCP / HTTP client state
   const [rawTask, setRawTask] = useState("");
@@ -59,15 +85,12 @@ export function ConnsView() {
   const [rawMode, setRawMode] = useState("bytes"); // "bytes" | "http"
   const [rawView, setRawView] = useState("text"); // "text" | "hex"
   const [rawInput, setRawInput] = useState("");
-  const [rawNewline, setRawNewline] = useState("lf");
+  const [rawNewline, setRawNewline] = useState("crlf");
   const [rawHexIn, setRawHexIn] = useState(false);
   const [httpMethod, setHttpMethod] = useState("GET");
   const [httpPath, setHttpPath] = useState("/");
   const [httpHeaders, setHttpHeaders] = useState("");
   const [httpBody, setHttpBody] = useState("");
-  const [rawPanes, setRawPanes] = useState([]); // [{ key, label, open, chunks }]
-  const [rawActive, setRawActive] = useState("");
-  const rawUnhooks = useRef(new Map());
 
   // A `conns --trsf` names the target (none = the server) and maybe the pace;
   // both are set before the panel opens, so its first reading is already
@@ -91,90 +114,57 @@ export function ConnsView() {
     }
   }, [snap && snap.seq]);
 
-  // Trsf stateful sampler polling (reset: true on open / target change).
+  // The sampler keeps the previous reading per target: a new target starts a
+  // new series (reset), a new pace is the same series read less or more often.
+  const trsfSeries = useRef("");
   useEffect(() => {
-    if (!trsfOpen) return undefined;
+    if (!trsfOpen) { trsfSeries.current = ""; return undefined; }
     let cancelled = false;
+    let busy = false; // a read slower than the pace must not stack
     const read = async (reset) => {
+      if (busy) return;
+      busy = true;
       try {
         const req = { reset };
         if (trsfTarget.startsWith("runner:")) req.runner = trsfTarget.slice(7);
         else if (trsfTarget.startsWith("client:")) req.client = trsfTarget.slice(7);
         const rows = await harness.trsfState(req);
-        if (!cancelled && trsfRef.current) {
-          setTrsfErr("");
-          renderTrsfTable(rows);
-        }
+        if (cancelled) return;
+        setTrsfErr("");
+        setTrsfNote(!rows.length ? "見える接続がありません" : reset ? "差分の列は次の読み取りから出ます (2 回分が要るため)" : "");
+        if (trsfRef.current) renderTrsfTable(rows);
       } catch (e) {
         if (!cancelled) setTrsfErr(e.message || String(e));
+      } finally {
+        busy = false;
       }
     };
-    read(true);
+    const series = trsfTarget || "server";
+    read(trsfSeries.current !== series);
+    trsfSeries.current = series;
     const id = setInterval(() => read(false), trsfEvery || 1000);
     return () => { cancelled = true; clearInterval(id); };
   }, [trsfOpen, trsfTarget, trsfEvery]);
 
-  useEffect(() => () => {
-    for (const un of rawUnhooks.current.values()) un();
-    rawUnhooks.current.clear();
-  }, []);
-
-  const connectRaw = async () => {
-    const portNum = Number(rawPort);
-    if (!rawTask || !portNum) { pushNotice({ level: "warn", text: "task と port を指定してください" }); return; }
-    const key = `raw:${nextRawSeq++}`;
-    const u1 = claimKeyed("harness_rawData", key, (_k, arr) => {
-      const u8 = new Uint8Array(arr || 0);
-      setRawPanes((ps) => ps.map((p) => (p.key === key ? { ...p, chunks: [...p.chunks, u8] } : p)));
-    });
-    const u2 = claimKeyed("harness_rawClosed", key, (_k, reason) => {
-      setRawPanes((ps) => ps.map((p) => (p.key === key ? { ...p, open: false, closedReason: reason || "closed" } : p)));
-    });
-    rawUnhooks.current.set(key, () => { u1(); u2(); });
-    try {
-      await harness.rawOpen(key, rawTask, rawHost || "127.0.0.1", portNum, rawOnHost);
-      setRawPanes((ps) => [...ps, { key, label: `${rawTask.slice(0, 8)} ${rawHost}:${portNum}${rawOnHost ? " (host)" : ""}`, open: true, chunks: [] }]);
-      setRawActive(key);
-    } catch (e) {
-      u1(); u2(); rawUnhooks.current.delete(key);
-      pushNotice({ level: "error", text: `Raw 接続失敗: ${e.message || e}` });
-    }
-  };
-
-  const closeRaw = async (key) => {
-    try { await harness.rawClose(key); } catch (_) { /* ignore */ }
-    const un = rawUnhooks.current.get(key);
-    if (un) { un(); rawUnhooks.current.delete(key); }
-    setRawPanes((ps) => ps.filter((p) => p.key !== key));
-    if (rawActive === key) setRawActive("");
-  };
+  const fail = (e) => pushNotice({ level: "error", text: e.message || String(e) });
+  const target = rawTarget(rawTask, rawHost, rawPort);
 
   const sendRawBytes = async () => {
-    if (!rawActive) return;
+    if (!raw.active) return;
     try {
-      const bytes = rawHexIn ? parseRawHexInput(rawInput) : encodeRawTextInput(rawInput, rawNewline);
-      await harness.rawSend(rawActive, bytes);
+      await rawSendBytes(raw.active, rawHexIn ? parseRawHexInput(rawInput) : encodeRawTextInput(rawInput, rawNewline));
       setRawInput("");
-    } catch (e) {
-      pushNotice({ level: "error", text: e.message || String(e) });
-    }
+    } catch (e) { fail(e); }
   };
 
   const sendRawHTTP = async () => {
-    if (!rawActive) return;
+    if (!raw.active) return;
     try {
-      await harness.rawSendHTTP(rawActive, {
-        method: httpMethod,
-        path: httpPath || "/",
-        headers: parseHttpHeaders(httpHeaders),
-        body: new TextEncoder().encode(httpBody),
-      });
-    } catch (e) {
-      pushNotice({ level: "error", text: e.message || String(e) });
-    }
+      await rawSendRequest(raw.active, httpRequestSpec({ method: httpMethod, path: httpPath, headers: httpHeaders, body: httpBody }));
+    } catch (e) { fail(e); }
   };
 
-  const activePane = rawPanes.find((p) => p.key === rawActive) || null;
+  const activePane = raw.panes.find((p) => p.key === raw.active) || null;
   // Only the peers that can answer for their own transport (runners and the
   // cli / tui / webui / agent clients, as peerTargetFor in tui/conns.go), and
   // a target the command line named that this snapshot does not carry yet --
@@ -184,7 +174,7 @@ export function ConnsView() {
     value: `${r.kind}:${r.cid}`,
     label: `${r.cid} (${r.kind})`,
   }));
-  const trsfPresets = [1000, 2000, 5000];
+  const trsfPresets = [200, 1000, 2000, 5000];
 
   return html`<div class="data-view">
     <details class="data-section" open>
@@ -205,6 +195,7 @@ export function ConnsView() {
           ${trsfOptions.map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
         </select>
         <select class="kit-select" value=${String(trsfEvery)} onChange=${(e) => setTrsfEvery(Number(e.currentTarget.value))}>
+          <option value="200">200ms</option>
           <option value="1000">1s</option>
           <option value="2000">2s</option>
           <option value="5000">5s</option>
@@ -212,7 +203,8 @@ export function ConnsView() {
         </select>
       </div>
       ${trsfErr ? html`<p class="data-error">${trsfErr}</p>` : null}
-      <div id="trsf-table" ref=${trsfRef} class="data-graph-host"></div>
+      ${trsfNote ? html`<p class="data-muted">${trsfNote}</p>` : null}
+      <div class="data-graph-host"><table id="trsf-table" ref=${trsfRef} class="trsf-table"></table></div>
     </details>
 
     <details class="data-section" open=${focus.section === "forwards" || forwards.length > 0 || execs.length > 0}>
@@ -223,18 +215,17 @@ export function ConnsView() {
           const t = taps.forwards[String(m.id)];
           return html`<div key=${m.id}>
             <${Row} title=${m.title}
-              badges=${m.place ? [html`<${Badge} key="p" tone=${m.place === "host" ? "warn" : "neutral"}>place=${m.place}<//>`] : []}
+              badges=${[
+                html`<${Badge} key="t" tone="neutral">${m.taskShort}<//>`,
+                m.place ? html`<${Badge} key="p" tone=${m.place === "host" ? "warn" : "neutral"}>place=${m.place}<//>` : null,
+              ].filter(Boolean)}
               meta=${m.meta.map((x, i) => html`<span key=${i}>${x}</span>`)}
               actions=${[
                 html`<${Button} key="tap" size="sm" pressed=${!!(t && t.open)} onClick=${() => toggleForwardTap(f)}>Tap<//>`,
-                html`<${Button} key="kill" size="sm" variant="danger" needs="KillPortForward" onClick=${async () => {
-                  const ok = await askConfirm({ title: "Forward 終了", message: `Forward #${m.id} を終了しますか?`, danger: true, confirmLabel: "Kill" });
-                  if (!ok) return;
-                  await harness.forwardKill(m.id);
-                  await invoke("refreshSnapshot");
-                }}>Kill<//>`,
+                html`<${Button} key="kill" size="sm" variant="danger" needs="KillPortForward"
+                  onClick=${() => killRow("Forward 終了", m.confirm, () => harness.forwardKill(m.id))}>Kill<//>`,
               ]} />
-            ${t && t.lines && t.lines.length ? html`<pre class="data-pre">${t.lines.join("\n")}</pre>` : null}
+            ${t ? html`<${TailPre} text=${t.lines.join("\n")} empty="(通信を待っています)" />` : null}
           </div>`;
         })}
       <//>
@@ -242,22 +233,23 @@ export function ConnsView() {
         ${execs.length === 0 ? html`<p class="data-muted">なし</p>` : execs.map((e) => {
           const m = formatExecSummary(e);
           const t = taps.execs[String(m.id)];
+          const whole = !!openExecs[m.id];
           return html`<div key=${m.id}>
-            <${Row} title=${m.title}
+            <${Row} title=${m.title} expanded=${whole} onToggle=${() => setOpenExecs({ ...openExecs, [m.id]: !whole })}
               badges=${[
-                m.taskShort ? html`<${Badge} key="t" tone="neutral">${m.taskShort}<//>` : null,
+                html`<${Badge} key="t" tone="neutral">${m.taskShort}<//>`,
                 m.place ? html`<${Badge} key="p" tone=${m.place === "host" ? "warn" : "neutral"}>place=${m.place}<//>` : null,
+              ].filter(Boolean)}
+              meta=${[
+                whole ? null : html`<span key="c" class="data-exec-command" title=${m.command}>${m.command}</span>`,
+                ...m.meta.map((x, i) => html`<span key=${i}>${x}</span>`),
               ].filter(Boolean)}
               actions=${[
                 html`<${Button} key="tap" size="sm" pressed=${!!(t && t.open)} onClick=${() => toggleExecTap(e)}>Tap<//>`,
-                html`<${Button} key="kill" size="sm" variant="danger" needs="ExecRunKill" onClick=${async () => {
-                  const ok = await askConfirm({ title: "Exec 終了", message: `Exec #${m.id} を終了しますか?`, danger: true, confirmLabel: "Kill" });
-                  if (!ok) return;
-                  await harness.execRunKill(m.id);
-                  await invoke("refreshSnapshot");
-                }}>Kill<//>`,
-              ]} />
-            ${t && t.lines && t.lines.length ? html`<pre class="data-pre">${t.lines.join("\n")}</pre>` : null}
+                html`<${Button} key="kill" size="sm" variant="danger" needs="ExecRunKill"
+                  onClick=${() => killRow("Exec 終了", m.confirm, () => harness.execRunKill(m.id))}>Kill<//>`,
+              ]}><pre class="data-pre">${m.command}</pre><//>
+            ${t ? html`<${TailPre} text=${t.lines.join("\n")} empty="(入出力を待っています)" />` : null}
           </div>`;
         })}
       <//>
@@ -266,13 +258,10 @@ export function ConnsView() {
           const m = formatWatcherSummary(w);
           return html`<${Row} key=${m.id} title=${m.title}
             badges=${[m.waitsFor ? html`<${Badge} key="w" tone="info">${m.waitsFor}<//>` : null].filter(Boolean)}
+            meta=${m.meta.map((x, i) => html`<span key=${i}>${x}</span>`)}
             actions=${[
-              html`<${Button} key="kill" size="sm" variant="danger" onClick=${async () => {
-                const ok = await askConfirm({ title: "Watcher 解除", message: `Watcher #${m.id} を解除しますか?`, danger: true, confirmLabel: "Kill" });
-                if (!ok) return;
-                await harness.awaitIdleKill(m.id);
-                await invoke("refreshSnapshot");
-              }}>Kill<//>`,
+              html`<${Button} key="kill" size="sm" variant="danger"
+                onClick=${() => killRow("Watcher 解除", m.confirm, () => harness.awaitIdleKill(m.id))}>Kill<//>`,
             ]} />`;
         })}
       <//>
@@ -282,7 +271,7 @@ export function ConnsView() {
       <summary class="data-summary">5. Raw TCP / HTTP クライアント</summary>
       <${Card} title="接続先">
         <div class="data-toolbar">
-          <${TaskField} label="Task" tasks=${tasks} value=${rawTask} onChange=${setRawTask} />
+          <${TaskField} label="Task (実行中・Detached のみ)" tasks=${tasks} filter=${isFileTaskEligible} value=${rawTask} onChange=${setRawTask} />
           <${Field} label="Host">
             <input class="kit-input" value=${rawHost} onInput=${(e) => setRawHost(e.currentTarget.value)} />
           <//>
@@ -293,18 +282,18 @@ export function ConnsView() {
         <label class="data-check"><input type="checkbox" checked=${rawOnHost}
           onChange=${(e) => setRawOnHost(e.currentTarget.checked)} /> runner のホストから接続 (forward_local_host; 既定は task の環境 = forward_local)</label>
         <div class="data-bar">
-          <${Button} size="sm" variant="primary" needs="OpenPortForward" disabled=${!rawTask} onClick=${connectRaw}>Connect<//>
+          <${Button} size="sm" variant="primary" needs="OpenPortForward" disabled=${!target} onClick=${() => rawConnect({ ...target, onHost: rawOnHost })}>Connect<//>
           <input class="kit-input data-grow" value=${rawPagePath} placeholder="/path" onInput=${(e) => setRawPagePath(e.currentTarget.value)} />
-          <${Button} size="sm" needs="OpenPortForward" disabled=${!rawTask || !Number(rawPort)} onClick=${() => openPreviewOverlay({
-            http: { taskId: rawTask, host: rawHost || "127.0.0.1", port: Number(rawPort), path: rawPagePath || "/", onHost: rawOnHost },
-            title: `${rawHost}:${rawPort}${rawPagePath || "/"}`,
+          <${Button} size="sm" needs="OpenPortForward" disabled=${!target} onClick=${() => openPreviewOverlay({
+            http: { taskId: rawTask, host: target.host, port: target.port, path: pagePath(rawPagePath), onHost: rawOnHost },
           })}>ページをプレビュー<//>
         </div>
-        ${rawPanes.length ? html`<div class="data-bar">
-          ${rawPanes.map((p) => html`<${Button} key=${p.key} size="sm" pressed=${p.key === rawActive} onClick=${() => setRawActive(p.key)}>
+        ${raw.panes.length ? html`<div class="data-bar">
+          ${raw.panes.map((p) => html`<${Button} key=${p.key} size="sm" pressed=${p.key === raw.active} title=${p.note} onClick=${() => rawSelect(p.key)}>
             ${p.label}${p.open ? "" : " (closed)"}
           <//>`)}
-          ${activePane ? html`<${Button} size="sm" variant="danger" onClick=${() => closeRaw(activePane.key)}>Close<//>` : null}
+          ${activePane && activePane.open ? html`<${Button} size="sm" variant="danger" onClick=${() => rawClose(activePane.key).catch(fail)}>切断<//>` : null}
+          ${activePane ? html`<${Button} size="sm" title="接続中なら取りやめる。受信した内容も消える" onClick=${() => rawDrop(activePane.key)}>✕ 閉じる<//>` : null}
         </div>` : null}
         ${activePane ? html`<div>
           <div class="data-bar">
@@ -313,14 +302,15 @@ export function ConnsView() {
             <${Button} size="sm" pressed=${rawMode === "bytes"} onClick=${() => setRawMode("bytes")}>bytes<//>
             <${Button} size="sm" pressed=${rawMode === "http"} onClick=${() => setRawMode("http")}>HTTP<//>
           </div>
-          <pre class="data-pre">${formatRawChunks(activePane.chunks, rawView === "hex") || "(no data)"}</pre>
+          <p class="data-muted">${rawCounters(activePane)}</p>
+          <${TailPre} key=${activePane.key} text=${formatRawPane(activePane, rawView === "hex")} empty="(no data)" />
           ${rawMode === "bytes" ? html`<div class="data-bar">
             <input class="kit-input data-grow" value=${rawInput} placeholder="送信データ"
               onInput=${(e) => setRawInput(e.currentTarget.value)}
               onKeyDown=${(e) => { if (isKey(e)) sendRawBytes(); }} />
             <select class="kit-select" value=${rawNewline} onChange=${(e) => setRawNewline(e.currentTarget.value)}>
-              <option value="lf">LF</option>
               <option value="crlf">CRLF</option>
+              <option value="lf">LF</option>
               <option value="none">なし</option>
             </select>
             <label class="data-check"><input type="checkbox" checked=${rawHexIn} onChange=${(e) => setRawHexIn(e.currentTarget.checked)} /> hex</label>
@@ -328,14 +318,11 @@ export function ConnsView() {
           </div>` : html`<div class="data-editor">
             <div class="data-bar">
               <select class="kit-select" value=${httpMethod} onChange=${(e) => setHttpMethod(e.currentTarget.value)}>
-                <option value="GET">GET</option>
-                <option value="POST">POST</option>
-                <option value="PUT">PUT</option>
-                <option value="DELETE">DELETE</option>
+                ${HTTP_METHODS.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}
               </select>
               <input class="kit-input data-grow" value=${httpPath} onInput=${(e) => setHttpPath(e.currentTarget.value)} />
             </div>
-            <textarea class="kit-textarea" rows="2" placeholder="Headers (Key: Value)" value=${httpHeaders} onInput=${(e) => setHttpHeaders(e.currentTarget.value)} />
+            <textarea class="kit-textarea" rows="3" placeholder="Headers (1 行に 1 つ、Key: Value)" value=${httpHeaders} onInput=${(e) => setHttpHeaders(e.currentTarget.value)} />
             <textarea class="kit-textarea" rows="2" placeholder="Body" value=${httpBody} onInput=${(e) => setHttpBody(e.currentTarget.value)} />
             <${Button} size="sm" variant="primary" disabled=${!activePane.open} onClick=${sendRawHTTP}>Send request<//>
           </div>`}

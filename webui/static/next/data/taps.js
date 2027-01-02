@@ -1,10 +1,9 @@
 // Forward and Exec tap handle registry + command.contribute("data", ...) hooks.
 import { harness } from "./bridge.js";
 import { getState } from "../kernel/store.js";
-import { echo } from "../kernel/command.js";
 import { tapState } from "./slices.js";
 
-const MAX_TAP_LINES = 200;
+const MAX_TAP_LINES = 2000;
 const forwardHandles = new Map();
 const execHandles = new Map();
 
@@ -12,7 +11,7 @@ function publishTap(kind, id, lines, open) {
   const cur = tapState.get();
   const group = { ...cur[kind] };
   if (!open && (!lines || !lines.length)) delete group[id];
-  else group[id] = { open, lines: lines.slice(-MAX_TAP_LINES) };
+  else group[id] = { open, lines };
   tapState.set({ ...cur, [kind]: group });
 }
 
@@ -26,80 +25,57 @@ export function execTapOpen(id) {
 
 export function findForwardEntry(id) {
   const fwds = (getState().snap && getState().snap.forwards) || [];
-  const f = fwds.find((x) => String(x.forward_id ?? x.forwardId) === String(id));
+  const f = fwds.find((x) => String(x.forward_id) === String(id));
   return f ? { forward: f, wrap: null, button: null } : null;
 }
 
 export function findExecEntry(id) {
   const execs = (getState().snap && getState().snap.execs) || [];
-  const e = execs.find((x) => String(x.exec_id ?? x.execId) === String(id));
+  const e = execs.find((x) => String(x.exec_id) === String(id));
   return e ? { exec: e, wrap: null, button: null } : null;
 }
 
-export function toggleForwardTap(f, _wrap, _btn, opts = {}) {
-  const id = String(f.forward_id ?? f.forwardId ?? f);
-  const existing = forwardHandles.get(id);
+// toggleTap starts one tap, or stops it. start(onLines, onEnd) opens the
+// subscription; lines arrive as a list, rendered in Go as `forward tap` prints
+// them. Stopping it by hand takes its lines away; when it ends by itself they
+// stay, with why it ended.
+function toggleTap(kind, handles, id, start) {
+  const existing = handles.get(id);
   if (existing) {
-    try { existing.close(); } catch (_) { /* ignore */ }
-    forwardHandles.delete(id);
-    const prev = (tapState.get().forwards[id] && tapState.get().forwards[id].lines) || [];
-    publishTap("forwards", id, prev, false);
+    handles.delete(id);
+    existing.close();
+    publishTap(kind, id, [], false);
     return false;
   }
-  const lines = [];
-  publishTap("forwards", id, lines, true);
-  const handle = harness.forwardTap(
-    Number(id),
-    opts || {},
-    (chunk) => {
-      const text = String(chunk || "");
-      for (const l of text.split("\n")) {
-        if (!l) continue;
-        lines.push(l);
-        if (opts && opts.toEcho) echo(`[fwd #${id}] ${l}`);
-      }
-      publishTap("forwards", id, lines, true);
-    },
+  let lines = [];
+  const add = (more, open) => {
+    lines = [...lines, ...more].slice(-MAX_TAP_LINES);
+    publishTap(kind, id, lines, open);
+  };
+  publishTap(kind, id, lines, true);
+  const handle = start(
+    (more) => { if (handles.has(id)) add(Array.from(more || []), true); },
     (reason) => {
-      forwardHandles.delete(id);
-      if (reason) lines.push(`(closed: ${reason})`);
-      publishTap("forwards", id, lines, false);
+      handles.delete(id);
+      add([reason ? `-- tap ended: ${reason} --` : "-- tap ended --"], false);
     },
   );
-  forwardHandles.set(id, handle);
+  if (!handle) {
+    add(["-- tap failed --"], false);
+    return false;
+  }
+  handles.set(id, handle);
   return true;
 }
 
+export function toggleForwardTap(f, _wrap, _btn, opts = {}) {
+  const o = { dir: opts.dir || "both", ...(opts.maxBytes ? { maxBytes: opts.maxBytes } : {}) };
+  return toggleTap("forwards", forwardHandles, String(f.forward_id),
+    (onLines, onEnd) => harness.forwardTap(f.forward_id, o, onLines, onEnd));
+}
+
 export function toggleExecTap(e, _wrap, _btn, opts = {}) {
-  const id = String(e.exec_id ?? e.execId ?? e);
-  const existing = execHandles.get(id);
-  if (existing) {
-    try { existing.close(); } catch (_) { /* ignore */ }
-    execHandles.delete(id);
-    const prev = (tapState.get().execs[id] && tapState.get().execs[id].lines) || [];
-    publishTap("execs", id, prev, false);
-    return false;
-  }
-  const lines = [];
-  publishTap("execs", id, lines, true);
-  const handle = harness.execTap(
-    Number(id),
-    opts || {},
-    (chunk) => {
-      const text = String(chunk || "");
-      for (const l of text.split("\n")) {
-        if (!l) continue;
-        lines.push(l);
-        if (opts && opts.toEcho) echo(`[exec #${id}] ${l}`);
-      }
-      publishTap("execs", id, lines, true);
-    },
-    (reason) => {
-      execHandles.delete(id);
-      if (reason) lines.push(`(closed: ${reason})`);
-      publishTap("execs", id, lines, false);
-    },
-  );
-  execHandles.set(id, handle);
-  return true;
+  const o = { chan: opts.chan || "all", ...(opts.maxBytes ? { maxBytes: opts.maxBytes } : {}) };
+  return toggleTap("execs", execHandles, String(e.exec_id),
+    (onLines, onEnd) => harness.execTap(e.exec_id, o, onLines, onEnd));
 }

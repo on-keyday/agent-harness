@@ -188,7 +188,7 @@ function SendForm() {
 // await-progress share the registry), each with its kill (IA §7-15 moved it
 // here from the connections screen).
 function Watching() {
-  const ws = useStore((s) => (s.snap && (s.snap.idle_watchers || s.snap.watchers)) || []);
+  const ws = useStore((s) => (s.snap && s.snap.idle_watchers) || []);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { setNow(Date.now()); }, [ws]);
   const kill = async (w) => {
@@ -209,7 +209,7 @@ function Watching() {
 
 export function NotifyView() {
   const [tab, setTab] = useState("feed");
-  const nw = useStore((s) => ((s.snap && (s.snap.idle_watchers || s.snap.watchers)) || []).length);
+  const nw = useStore((s) => ((s.snap && s.snap.idle_watchers) || []).length);
   const tabs = [["feed", "feed"], ["events", "タスクの出来事"], ["send", "送信"], ["watch", `見張り中 (${nw})`]];
   return html`<div class="session-notify">
     <div class="session-tabs" role="tablist">

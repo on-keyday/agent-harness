@@ -692,8 +692,7 @@
    "dup_groups": [
     "cmdline の他領域 verb 群"
    ],
-   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran",
-   "depends": "data: classic runGitAction calls window.__openGitTabFor (not in next/)"
+   "evidence": "classic runVerbCommand via kernel/command.js runCommand (cmd_test.mjs drives the same dispatch); dummy-harness 390px/1280px, 2026-12-09: ls --filtered and cancel ran; 2027-01-02: git file, git log --max, file new and file push ran"
   },
   {
    "src": "T-082",
