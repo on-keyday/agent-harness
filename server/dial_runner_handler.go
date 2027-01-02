@@ -298,7 +298,7 @@ func (h *DialRunnerHandler) HandleWithViaOrigin(ctx context.Context, target prot
 	// locally.
 	if entry.Via != nil {
 		allOk, walkErr, hopErrs := walkAndDispatchUpstreamHops(
-			relayCtx, entry, slotID, h.DialTimeout, h.ViaSendEstablishRelay, h.Logger,
+			relayCtx, entry, slotID, h.DialTimeout, h.ResolveVia, h.ViaSendEstablishRelay, h.Logger,
 		)
 		if walkErr != nil {
 			if h.Logger != nil {

@@ -30,6 +30,14 @@ type hopErr struct {
 // Err) is preserved for the caller's log discipline — this function
 // does NOT log anything itself.
 //
+// current finds the connection a runner identity is on now
+// (Registry.GetLiveByIdentity). Via is the relay's entry as it was when the
+// runner below it registered, and a relay can come back on a new connection
+// while the runners behind it keep theirs: the recorded one is then closed,
+// and every request sent on it fails for as long as those runners stay
+// connected. A relay that is not registered now is asked on the recorded
+// connection, whose failure the caller reports.
+//
 // When entry.Via == nil the function returns (true, nil, nil) immediately;
 // no dispatch is performed.
 //
@@ -42,6 +50,7 @@ func walkAndDispatchUpstreamHops(
 	entry *RunnerEntry,
 	slotID uint16,
 	timeout time.Duration,
+	current func(protocol.RunnerID) (*RunnerEntry, bool),
 	send func(context.Context, *RunnerEntry, protocol.EstablishRelayRequest) (protocol.EstablishRelayResponse, error),
 	_ *slog.Logger, // reserved for future structured logging; callers log hopErrs themselves
 ) (allOk bool, walkErr error, hopErrs []hopErr) {
@@ -60,15 +69,21 @@ func walkAndDispatchUpstreamHops(
 	seen := map[objproto.ConnectionID]struct{}{entry.ID: {}}
 
 	for cur.Via != nil {
-		if _, dup := seen[cur.Via.ID]; dup {
-			return false, fmt.Errorf("loop detected in Via chain at hop %q", cur.Via.ID), nil
+		up := cur.Via
+		if !up.Identity.IsZero() {
+			if live, ok := current(up.Identity); ok {
+				up = live
+			}
+		}
+		if _, dup := seen[up.ID]; dup {
+			return false, fmt.Errorf("loop detected in Via chain at hop %q", up.ID), nil
 		}
 		hops = append(hops, hopSetup{
-			hop:             cur.Via,
+			hop:             up,
 			downViaDialAddr: protocol.ConnIDFromObjproto(cur.ViaDialAddr),
 		})
-		seen[cur.Via.ID] = struct{}{}
-		cur = cur.Via
+		seen[up.ID] = struct{}{}
+		cur = up
 	}
 
 	if timeout == 0 {

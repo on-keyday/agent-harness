@@ -165,6 +165,9 @@ type RunnerEntry struct {
 	// through via Phase C (--via). nil for Phase A direct and reverse-dial
 	// (runner.Connect) registrations. Walking Via.Via.Via... terminates at an
 	// entry whose Via is nil (= a hop reachable from server without any proxy).
+	// It is the proxy's entry as it was at that registration: the proxy may be
+	// on another connection since, so send to it only through the registry's
+	// current entry for its Identity (walkAndDispatchUpstreamHops).
 	Via *RunnerEntry
 
 	// ViaDialAddr = protocol.RunnerIDToConnID(target) captured at Phase C

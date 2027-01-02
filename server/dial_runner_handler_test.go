@@ -632,3 +632,41 @@ func TestDialRunnerRefusesNamedTarget(t *testing.T) {
 		t.Error("HandleWithVia looked up the relay for a named target")
 	}
 }
+
+// Registering a runner through P, which is itself behind Q, asks Q on the
+// connection Q is on now and not on the one it had when P registered.
+func TestDialRunnerViaUpstreamRelayReconnected(t *testing.T) {
+	reg := NewRegistry()
+	add := func(id, who string, via *RunnerEntry) *RunnerEntry {
+		t.Helper()
+		e := &RunnerEntry{ID: buildTestCID(id), Identity: makeProtoRunnerID(t, who), Via: via, ViaDialAddr: buildTestCID("ws:10.0.0.20:8540-0")}
+		if _, err := reg.Add(e); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	old := add("ws:127.0.0.1:9100-1", "Q", nil)
+	p := add("ws:127.0.0.1:9100-2", "P", old)
+	reg.Remove(old.ID)
+	now := add("ws:127.0.0.1:9100-3", "Q", nil)
+
+	var mu sync.Mutex
+	asked := map[objproto.ConnectionID]bool{}
+	h := &DialRunnerHandler{
+		Logger:     slog.Default(), // no Endpoint: DialFailed once every relay has answered
+		ResolveVia: reg.GetLiveByIdentity,
+		ViaSendEstablishRelay: func(_ context.Context, e *RunnerEntry, _ protocol.EstablishRelayRequest) (protocol.EstablishRelayResponse, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			asked[e.ID] = true
+			return protocol.EstablishRelayResponse{Status: protocol.EstablishRelayStatus_Ok}, nil
+		},
+	}
+	target := protocol.ConnIDFromObjproto(buildTestCID("ws:10.0.0.99:8541-77"))
+	if resp := h.HandleWithVia(context.Background(), target, p.Identity); resp.Status != protocol.DialRunnerStatus_DialFailed {
+		t.Fatalf("status %v, want dial_failed (every relay answered, no endpoint)", resp.Status)
+	}
+	if len(asked) != 2 || !asked[p.ID] || !asked[now.ID] {
+		t.Fatalf("asked %v, want %v and %v", asked, p.ID, now.ID)
+	}
+}

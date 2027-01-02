@@ -1766,7 +1766,7 @@ enum ProxyEstablishStatus:
     id_collision         = "id_collision"
     server_not_connected = "server_not_connected"
     unknown_task         = "unknown_task"       # no longer sent: the runner does not check task_id (2026-12-02)
-    internal_error       = "internal_error"     # runner-side SetProxy or other internal failure; agent should NOT retry
+    internal_error       = "internal_error"     # the runner could not set up the way to the server: no or a refusing ChainedRelayResponse, or its own SetProxy failed
 
 format ProxyEstablishResponse:
     status :ProxyEstablishStatus

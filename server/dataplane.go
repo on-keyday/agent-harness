@@ -229,7 +229,7 @@ func (s *Server) setupDataPlane(
 
 	// A runner behind relays is reached at the outermost one's address, and
 	// each relay passes a slot on only once told to.
-	hopsOK, walkErr, hopErrs := walkAndDispatchUpstreamHops(ctx, entry, slot, 0, s.sendEstablishRelayRequest, s.cfg.Logger)
+	hopsOK, walkErr, hopErrs := walkAndDispatchUpstreamHops(ctx, entry, slot, 0, s.registry.GetLiveByIdentity, s.sendEstablishRelayRequest, s.cfg.Logger)
 	if walkErr != nil || !hopsOK {
 		s.sendRevokeDataPlaneRequest(entry, grant.GrantId)
 		if walkErr != nil {

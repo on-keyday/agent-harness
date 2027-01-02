@@ -37,6 +37,12 @@ package gate
 //   - The runner dialer (attempt, adoptOrYield, relayHops), which a runner_dial
 //     request starts and which reads the registry to place the dialed connection
 //     (relayHops: the ids of the runners a relayed dial goes through, to lock them).
+//   - The relays in front of a runner (chained_relay_handler.go:Handle, a
+//     runner's own request, and setupDataPlane, behind the permit of the
+//     request that opens the data plane): each relay's current connection, by
+//     the identity the runner's entry names, to send it an EstablishRelay.
+//     No row reaches the requester; a relay that refuses is named by its
+//     connection id in the error, as before.
 //   - A known limit: G2 does not follow a call through a func field. The
 //     TaskHandler fields ResolveVia, RunnerTrsfStateFn and RestorableFn
 //     are wired in server.go:New to the listed Server reads resolveVia,
@@ -139,7 +145,7 @@ var RawStoreAccess = map[string][]string{
 	"Registry.Get":                       {"boardkey.go:identityOfConn", "chained_relay_handler.go:Handle", "gate_facts.go:RunnerConnCurrent", "read_access.go:runnerConnShown", "read_access.go:runnerConnected", "runner_dialer.go:adoptOrYield", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "server.go:runnerByConn", "session_start.go:StartQueuedSession"},
 	"Registry.GetByConnectionID":         {"server.go:connInfoFor"},
 	"Registry.GetByIdentity":             {"agent_wake.go:runnerForTask", "task_usage.go:requestUsageSample", "dispatch.go:OnCancel", "dispatch.go:resendCancelUntilFinished", "exec_run.go:stopExecOnRunner", "forward_datagram.go:relayForwardDatagram", "port_forward_list.go:teardownPortForward", "read_access.go:ownRunner", "read_access.go:runnerOnRoute", "readopt.go:readoptHeldTasks", "readopt.go:readoptTakes", "readopt.go:rebindHeldSessions", "runner_dialer.go:attempt", "runner_handler.go:dispatch", "telemetry.go:fillEndpointDrops"},
-	"Registry.GetLiveByIdentity":         {"runner_dialer.go:relayHops", "server.go:resolveVia"},
+	"Registry.GetLiveByIdentity":         {"chained_relay_handler.go:Handle", "dataplane.go:setupDataPlane", "runner_dialer.go:relayHops", "server.go:resolveVia"},
 	"Registry.HostOf":                    {"read_access.go:runnerForHostLog", "read_access.go:runnerKeyOf"},
 	"Registry.PlacementCandidates":       {"runner_drain_handler.go:drainRefusal", "scheduler.go:Tick"},
 	"Registry.ReadCandidates":            {"read_access.go:readRunnersOf"},

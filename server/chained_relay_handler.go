@@ -98,7 +98,7 @@ func (h *ChainedRelayHandler) Handle(
 
 	// --- 3-5. Walk Via chain and dispatch EstablishRelay to all hops in parallel ---
 	allOk, walkErr, hopErrs := walkAndDispatchUpstreamHops(
-		ctx, &entry, req.SlotId, h.HopTimeout, h.SendEstablishRelay, h.Logger,
+		ctx, &entry, req.SlotId, h.HopTimeout, h.Registry.GetLiveByIdentity, h.SendEstablishRelay, h.Logger,
 	)
 	if walkErr != nil {
 		h.Logger.Warn("chained-relay: loop detected in Via chain",

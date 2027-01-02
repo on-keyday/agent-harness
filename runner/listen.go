@@ -97,9 +97,9 @@ func ListenAndServe(ctx context.Context, cfg ListenConfig) error {
 	// handler (for agent dials) can look up the live server-conn session
 	// (set by the server-dial handler). atomic.Pointer is sufficient: at
 	// most one server conn is alive at a time, and agent conns only read.
-	// Backed by lastListenSession (package-scope) so test hooks can read
-	// the established Session — see runner/test_hooks.go.
-	sessionRef := &lastListenSession
+	// One per call, so that two runners listening in one process (tests do
+	// that) each keep their own.
+	sessionRef := new(atomic.Pointer[Session])
 	slot := &serverConnSlot{}
 
 	connCh := ep.GetNewActiveConnectionChannel()
@@ -148,9 +148,8 @@ type firstMsgT struct {
 // lastListenSession holds the most recently established Session from
 // ListenAndServe's accept path. Updated when a server conn completes
 // driveAfterConn + OnConnect; cleared via CompareAndSwap on disconnect.
-// Test-only access point (see runner/test_hooks.go). Production code does
-// not depend on this — it's read by the agent-proxy handler via the
-// sessionRef parameter passed into handleAcceptedConn.
+// Test-only access point (see runner/test_hooks.go): written beside the
+// runner's own sessionRef, which is what every handler reads.
 var lastListenSession atomic.Pointer[Session]
 
 // handleAcceptedConn peeks the first inbound payload on a freshly-accepted
@@ -249,8 +248,10 @@ func handleServerConn(ctx context.Context, cfg Config, sessionRef *atomic.Pointe
 	}
 	h.session.Endpoint = ep
 	sessionRef.Store(h.session)
+	lastListenSession.Store(h.session)
 	defer func() {
 		sessionRef.CompareAndSwap(h.session, nil)
+		lastListenSession.CompareAndSwap(h.session, nil)
 		h.Close()
 	}()
 	if err := OnConnect(ctx, h); err != nil {

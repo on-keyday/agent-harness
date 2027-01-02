@@ -43,10 +43,7 @@ func testDataRoutesThroughRelay(t *testing.T, behind string) {
 	defer cancel()
 	targetWS, targetUDP := freePort(t), freeUDPPort(t)
 	ws := serverCIDAt(t, "ws", cfg.Addr)
-	// The relay dials the server; it does not listen. Runners that listen keep
-	// their session in one variable of the process, so a relay that listened
-	// would find the grant of the runner behind it there and take the bytes
-	// itself: the push would arrive with nothing relayed.
+	// The relay dials the server; it does not listen.
 	//
 	// It has both transports, for either kind of leg behind it.
 	goRunner(t, ctx, runner.Config{RunnerKey: testRunnerKey, RunnerID: runner.NewRunnerID(),

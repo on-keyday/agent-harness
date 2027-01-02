@@ -21,7 +21,7 @@ var (
 	ErrProxyIdCollision        = errors.New("proxy: connection_id collision with runner's server conn (retry with different id)")
 	ErrProxyServerNotConnected = errors.New("proxy: runner has no live server conn")
 	ErrProxyUnknownTask        = errors.New("proxy: runner does not have this task")
-	ErrProxyInternalError      = errors.New("proxy: runner-side internal error (e.g. SetProxy failed); do not retry")
+	ErrProxyInternalError      = errors.New("proxy: the runner could not set up the way to the server (a relay in front of it did not answer, or a failure of its own; the runner's log has the reason)")
 	ErrProxyUnexpectedStatus   = errors.New("proxy: runner returned unexpected status")
 )
 

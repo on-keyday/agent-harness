@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -380,4 +381,75 @@ func TestChainedRelay_AnotherInFlight(t *testing.T) {
 	if third.Status != protocol.ChainedRelayStatus_Ok {
 		t.Errorf("expected Ok for third call, got %v", third.Status)
 	}
+}
+
+// A relay that came back on a new connection is asked on that one. The runners
+// behind it can keep their own connections through its reconnect, and their
+// entries still hold the relay's old one.
+func TestChainedRelay_RelayReconnected(t *testing.T) {
+	named := func(s string) protocol.RunnerID { return makeProtoRunnerID(t, s) }
+	add := func(reg *Registry, id string, who string, via *RunnerEntry, dialed string) *RunnerEntry {
+		t.Helper()
+		e := &RunnerEntry{ID: buildTestCID(id), Identity: named(who), Via: via}
+		if dialed != "" {
+			e.ViaDialAddr = buildTestCID(dialed)
+		}
+		if _, err := reg.Add(e); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	ask := func(reg *Registry, l *RunnerEntry) (protocol.ChainedRelayStatus, map[objproto.ConnectionID]string) {
+		t.Helper()
+		var mu sync.Mutex
+		asked := map[objproto.ConnectionID]string{}
+		h := NewChainedRelayHandler(slog.Default(), reg, func(_ context.Context, e *RunnerEntry, req protocol.EstablishRelayRequest) (protocol.EstablishRelayResponse, error) {
+			mu.Lock()
+			asked[e.ID] = req.Target.ToObjproto().String()
+			mu.Unlock()
+			if _, connected := reg.Get(e.ID); !connected {
+				return protocol.EstablishRelayResponse{}, errors.New("no active connection")
+			}
+			return protocol.EstablishRelayResponse{Status: protocol.EstablishRelayStatus_Ok}, nil
+		})
+		resp := h.Handle(context.Background(), &fakeConn{id: l.ID}, protocol.RequestChainedRelay{SlotId: 42})
+		return resp.Status, asked
+	}
+
+	t.Run("one relay", func(t *testing.T) {
+		reg := NewRegistry()
+		old := add(reg, "ws:127.0.0.1:9002-1", "P", nil, "")
+		l := add(reg, "ws:127.0.0.1:9002-2", "L", old, "ws:10.0.0.1:8540-0")
+		reg.Remove(old.ID)
+		now := add(reg, "ws:127.0.0.1:9002-3", "P", nil, "")
+		status, asked := ask(reg, l)
+		if status != protocol.ChainedRelayStatus_Ok || len(asked) != 1 || asked[now.ID] != l.ViaDialAddr.String() {
+			t.Fatalf("status %v, asked %v; want ok, only %v, for %v", status, asked, now.ID, l.ViaDialAddr)
+		}
+	})
+
+	// The way up continues from where the relay is now, not from where it was.
+	t.Run("the relay is behind another one since", func(t *testing.T) {
+		reg := NewRegistry()
+		q := add(reg, "ws:127.0.0.1:9003-1", "Q", nil, "")
+		old := add(reg, "ws:127.0.0.1:9002-1", "P", nil, "")
+		l := add(reg, "ws:127.0.0.1:9002-2", "L", old, "ws:10.0.0.1:8540-0")
+		reg.Remove(old.ID)
+		now := add(reg, "ws:127.0.0.1:9003-3", "P", q, "ws:10.0.0.2:8540-0")
+		status, asked := ask(reg, l)
+		if status != protocol.ChainedRelayStatus_Ok || len(asked) != 2 ||
+			asked[now.ID] != l.ViaDialAddr.String() || asked[q.ID] != now.ViaDialAddr.String() {
+			t.Fatalf("status %v, asked %v", status, asked)
+		}
+	})
+
+	t.Run("a relay that is gone fails the request", func(t *testing.T) {
+		reg := NewRegistry()
+		old := add(reg, "ws:127.0.0.1:9002-1", "P", nil, "")
+		l := add(reg, "ws:127.0.0.1:9002-2", "L", old, "ws:10.0.0.1:8540-0")
+		reg.Remove(old.ID)
+		if status, _ := ask(reg, l); status != protocol.ChainedRelayStatus_HopSetupFailed {
+			t.Fatalf("status %v, want hop_setup_failed", status)
+		}
+	})
 }
