@@ -222,7 +222,7 @@
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
    "dup_groups": [],
-   "evidence": "data/board_model_test.mjs (formatChainExport) + kernel/ratchet_test.mjs (clipboard)"
+   "evidence": "data/board_model_test.mjs (formatChainExport, chainExportFile) + kernel/ratchet_test.mjs (clipboard); dummy-harness 2027-01-02, beside the old page: Text / JSON, the saved .txt and .json equal the sheet shown, seqs are strings"
   },
   {
    "src": "D-020",

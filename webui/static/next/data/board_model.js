@@ -121,6 +121,20 @@ export function formatChainExport(thread) {
   return lines.join("\n");
 }
 
+// chainExportFile: what the Chains export shows, copies and saves, in the format
+// picked there. "json" is the answer the view was painted from without its
+// rendered `text`: seqs stay the decimal strings they arrive as. The file name
+// carries the time in UTC, so one export does not take the name of another.
+export function chainExportFile(thread, format, now) {
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  if (format !== "json") return { name: `board-chains-${stamp}.txt`, text: formatChainExport(thread) };
+  const t = thread || {};
+  return {
+    name: `board-chains-${stamp}.json`,
+    text: JSON.stringify({ window: t.window || "", conversations: t.conversations || [], rows: t.rows || [] }, null, 2),
+  };
+}
+
 // chainSections: harness.boardThread()'s answer as sections for the Chains
 // view. The bridge sends `conversations` as [{key, header}] only — the messages
 // are in `rows`, already in draw order and each tagged with its conversation —

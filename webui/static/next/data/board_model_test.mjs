@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   seqString, boardMinSeq, boardOlderCursor,
-  mergeTopicsAndSubscribers, formatChainExport, topicMessageText, chainSections, chainMeta,
+  mergeTopicsAndSubscribers, formatChainExport, chainExportFile, topicMessageText, chainSections, chainMeta,
   contactsLabel, contactsTotal,
 } from "./board_model.js";
 
@@ -44,6 +44,20 @@ test("formatChainExport prefers server text and falls back to rows", () => {
     formatChainExport({ rows: [{ topic: "t", seq: "18446744073709551615", fromTask: "a", body: "hi" }] }),
     "[t#18446744073709551615] a: hi",
   );
+});
+
+test("chainExportFile gives the sheet as text, or the same answer as JSON", () => {
+  const now = new Date("2027-01-02T03:04:05.678Z");
+  const thread = {
+    window: "w", text: "the sheet",
+    conversations: [{ key: "a", header: "A" }],
+    rows: [{ conversation: "a", topic: "t", seq: "18446744073709551615", body: "hi" }],
+  };
+  assert.deepEqual(chainExportFile(thread, "text", now), { name: "board-chains-20270102T030405Z.txt", text: "the sheet" });
+  const j = chainExportFile(thread, "json", now);
+  assert.equal(j.name, "board-chains-20270102T030405Z.json");
+  assert.deepEqual(JSON.parse(j.text), { window: "w", conversations: thread.conversations, rows: thread.rows });
+  assert.deepEqual(JSON.parse(chainExportFile(null, "json", now).text), { window: "", conversations: [], rows: [] });
 });
 
 test("topicMessageText reads boardRead's payload, indenting JSON", () => {

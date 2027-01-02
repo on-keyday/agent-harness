@@ -35,7 +35,7 @@ import { harness } from "./bridge.js";
 import {
   seqString,
   mergeTopicsAndSubscribers,
-  formatChainExport,
+  chainExportFile,
   topicMessageText,
   chainSections,
   chainMeta,
@@ -76,6 +76,7 @@ export function BoardView({ param = "" } = {}) {
 
   const [chains, setChains] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState("text"); // "text" | "json"
   const [archives, setArchives] = useState([]);
   const [archiveFilter, setArchiveFilter] = useState("");
   const [activeArchive, setActiveArchive] = useState(null);
@@ -404,7 +405,7 @@ export function BoardView({ param = "" } = {}) {
 
   const retainable = activeTopic ? !!harness.boardRetainable(activeTopic) : false;
   const joinable = activeTopic ? !!harness.boardJoinable(activeTopic) : false;
-  const exportText = formatChainExport(chains);
+  const exportText = exportOpen ? chainExportFile(chains, exportFormat, new Date()).text : "";
 
   return html`<div class="data-view">
     <${Card} title="Board">
@@ -610,11 +611,16 @@ export function BoardView({ param = "" } = {}) {
 
     <${Dialog} open=${exportOpen} size="lg" title="Board Chains Export" onClose=${() => setExportOpen(false)}
         actions=${[
+          html`<${Button} key="text" size="sm" pressed=${exportFormat === "text"} onClick=${() => setExportFormat("text")}>Text<//>`,
+          html`<${Button} key="json" size="sm" pressed=${exportFormat === "json"} onClick=${() => setExportFormat("json")}>JSON<//>`,
           html`<${Button} key="cp" size="sm" onClick=${async () => {
             const ok = await writeText(exportText);
             pushNotice({ level: ok ? "info" : "warn", text: ok ? "コピーしました" : "コピーできませんでした" });
           }}>⧉ コピー<//>`,
-          html`<${Button} key="dl" size="sm" onClick=${() => triggerDownload(new TextEncoder().encode(exportText), "board-chains.txt")}>⤓ Download<//>`,
+          html`<${Button} key="dl" size="sm" onClick=${() => {
+            const f = chainExportFile(chains, exportFormat, new Date());
+            triggerDownload(new TextEncoder().encode(f.text), f.name);
+          }}>⤓ Download<//>`,
         ]}>
       <pre class="data-pre">${exportText || "(empty)"}</pre>
     <//>
