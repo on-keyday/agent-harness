@@ -174,6 +174,21 @@ export function chainMeta(r) {
   return bits.join(" ");
 }
 
+// boardMsgMeta: the one line under a message's title in the topic and archive
+// views — the old page's header bits, in its order. shown_to is on every topic
+// row, zeros included: a message nobody was handed yet is what one looks for.
+// An archive has no readers and the bridge says 0/0 there, so its view asks for
+// the line without it.
+export function boardMsgMeta(m, timeLabel, { shown = true } = {}) {
+  const bits = [];
+  if (m.inReplyTo && String(m.inReplyTo) !== "0") bits.push("re=" + m.inReplyTo);
+  if (m.replyToTopic) bits.push("reply-to=" + m.replyToTopic);
+  bits.push("host=" + (m.fromHostname || "-"));
+  if (timeLabel) bits.push(timeLabel);
+  if (shown) bits.push(`shown_to=${m.shownTo || 0}/${m.shownToTotal || 0}`);
+  return bits.join("  ");
+}
+
 // topicMessageText: the body of a message read with harness.boardRead. That
 // call names the field `payload` (a chain row, harness.boardChains, names it
 // `body`); a JSON body is shown indented, anything else as it came.

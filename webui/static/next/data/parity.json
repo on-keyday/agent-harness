@@ -167,7 +167,7 @@
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
    "dup_groups": [],
-   "evidence": "data/board_model_test.mjs (64-bit seq) + kernel/structure_test.mjs (C3)"
+   "evidence": "data/board_model_test.mjs (64-bit seq) + kernel/structure_test.mjs (C3); dummy-harness 2027-01-02: re= / reply-to= / host / time / shown_to on each message, older messages after a flush"
   },
   {
    "src": "D-015",
@@ -178,7 +178,7 @@
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
    "dup_groups": [],
-   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3)"
+   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3); dummy-harness 2027-01-02: flush and unretain say what they do before they do it"
   },
   {
    "src": "D-016",
@@ -200,7 +200,7 @@
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
    "dup_groups": [],
-   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3)"
+   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3); dummy-harness 2027-01-02: purge of one message, asked first"
   },
   {
    "src": "D-018",
@@ -211,7 +211,7 @@
    "at": "webui/static/next/data/board.js:BoardView",
    "decided": null,
    "dup_groups": [],
-   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3)"
+   "evidence": "data/board_model_test.mjs + kernel/structure_test.mjs (C3); dummy-harness 2027-01-02: purge names what is lost and Export"
   },
   {
    "src": "D-019",

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   seqString, boardMinSeq, boardOlderCursor,
-  mergeTopicsAndSubscribers, formatChainExport, chainExportFile, topicMessageText, chainSections, chainMeta,
+  mergeTopicsAndSubscribers, formatChainExport, chainExportFile, topicMessageText, chainSections, chainMeta, boardMsgMeta,
   contactsLabel, contactsTotal,
 } from "./board_model.js";
 
@@ -89,6 +89,14 @@ test("chainMeta names reply links and keeps a 64-bit seq intact", () => {
     "#18446744073709551615 topic=chat.abcd1234 from=task abcd1234 size=5");
   assert.match(chainMeta({ seq: "2", inReplyTo: "1", replyToTopic: "chat.x", topic: "t", from: { senderParty: "operator", agentProfile: "claude" }, size: 0 }),
     /^#2 re=1 reply-to=chat\.x topic=t from=operator agent=claude size=0$/);
+});
+
+test("boardMsgMeta: links, host, time and how many were handed it, zeros included", () => {
+  assert.equal(
+    boardMsgMeta({ inReplyTo: "18446744073709551615", replyToTopic: "chat.x", fromHostname: "h1", shownTo: 1, shownToTotal: 2 }, "12:00"),
+    "re=18446744073709551615  reply-to=chat.x  host=h1  12:00  shown_to=1/2");
+  assert.equal(boardMsgMeta({ inReplyTo: "0", shownTo: 0, shownToTotal: 0 }, "12:00"), "host=-  12:00  shown_to=0/0");
+  assert.equal(boardMsgMeta({ fromHostname: "h1", shownTo: 0, shownToTotal: 0 }, "", { shown: false }), "host=h1"); // an archive's message
 });
 
 test("contactsLabel counts routes and says '-' for none, never hides the zero", () => {

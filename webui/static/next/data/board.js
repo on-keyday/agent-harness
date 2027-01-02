@@ -39,6 +39,7 @@ import {
   topicMessageText,
   chainSections,
   chainMeta,
+  boardMsgMeta,
   contactsLabel,
   contactsTotal,
 } from "./board_model.js";
@@ -131,9 +132,10 @@ export function BoardView({ param = "" } = {}) {
   };
 
   const loadOlderMsgs = async () => {
-    if (!activeTopic || !msgs.length) return;
+    if (!activeTopic) return;
+    // With nothing on screen the cursor is "0", from the newest: after a flush
+    // the disk log is all a retained topic has.
     const cursor = boardOlderCursor(msgs.map((m) => seqString(m.seq)));
-    if (!cursor) return;
     try {
       // The bridge reads beforeSeq only with a limit after it; without one it
       // answers every retained message again. 64 is the old page's page.
@@ -163,6 +165,19 @@ export function BoardView({ param = "" } = {}) {
     openArchiveId.current = "";
     setActiveArchive(null);
     setArchiveMsgs([]);
+  };
+
+  const purgeArchiveMsg = async (seq) => {
+    const a = activeArchive;
+    const s = seqString(seq);
+    const ok = await askConfirm({ title: "Archive Purge", message: `メッセージ #${s} をアーカイブ ${a.id} から完全削除しますか?`, danger: true, confirmLabel: "Purge" });
+    if (!ok) return;
+    try {
+      await harness.boardArchivePurge(a.id, s);
+      await openArchive(a);
+    } catch (e) {
+      pushNotice({ level: "error", text: e.message || String(e) });
+    }
   };
 
   const loadArchives = async (topicFilter = archiveFilter) => {
@@ -295,6 +310,8 @@ export function BoardView({ param = "" } = {}) {
 
   const doUnretain = async () => {
     setOpsOpen(false);
+    const ok = await askConfirm({ title: "Retain 解除", message: `"${activeTopic}" の保持を解除しますか? disk の写しを消し、最後の投稿から 30 分で消える通常の topic に戻ります。`, danger: true, confirmLabel: "解除" });
+    if (!ok) return;
     try {
       const r = await harness.boardUnretain(activeTopic);
       pushNotice({ level: "info", text: boardRetainResultLine(activeTopic, r && r.label) });
@@ -306,7 +323,7 @@ export function BoardView({ param = "" } = {}) {
 
   const doFlush = async () => {
     setOpsOpen(false);
-    const ok = await askConfirm({ title: "Flush", message: `"${activeTopic}" の既読・取り下げ済みを掃除しますか?`, confirmLabel: "Flush" });
+    const ok = await askConfirm({ title: "Flush", message: `"${activeTopic}" のメモリ上のメッセージを、未読も含めて空にしますか? disk の log には全部残り、「古いメッセージを読む」で読めます。`, confirmLabel: "Flush" });
     if (!ok) return;
     try {
       const r = await harness.boardFlush(activeTopic);
@@ -387,7 +404,9 @@ export function BoardView({ param = "" } = {}) {
   const threadOp = async (key, kind) => {
     const ok = await askConfirm({
       title: kind === "purge" ? "スレッド Purge" : "スレッド取り下げ",
-      message: `スレッド ${key} を ${kind} しますか?`,
+      message: kind === "purge"
+        ? `スレッド ${key} の全メッセージを、全 topic から完全削除しますか? 元に戻せず、board の外に写しはありません。残すなら先に Export してください。`
+        : `スレッド ${key} の全メッセージを取り下げますか? agent には届かなくなり、ここでは読めます。`,
       danger: kind === "purge",
       confirmLabel: kind === "purge" ? "Purge" : "取り下げ",
     });
@@ -397,6 +416,7 @@ export function BoardView({ param = "" } = {}) {
         ? await harness.boardPurgeThread(key)
         : await harness.boardRetractThread(key);
       pushNotice({ level: "info", text: (r && r.summary) || `${kind} 完了` });
+      if (r && r.stoppedBy) pushNotice({ level: "error", text: `${kind} は途中で止まりました: ${r.stoppedBy}` });
       await loadChains();
     } catch (e) {
       pushNotice({ level: "error", text: e.message || String(e) });
@@ -486,14 +506,14 @@ export function BoardView({ param = "" } = {}) {
             ].filter(Boolean)} />`)}
         <//>` : null}
         <div class="data-bar">
-          <${Button} size="sm" disabled=${msgs.length === 0} onClick=${loadOlderMsgs}>古いメッセージを読む<//>
+          <${Button} size="sm" onClick=${loadOlderMsgs}>古いメッセージを読む<//>
         </div>
         <div class="data-list">
           ${!loading && msgs.length === 0 ? html`<p class="data-muted">(メッセージはありません)</p>` : null}
           ${msgs.map((m) => {
             const s = seqString(m.seq);
             return html`<${Card} key=${s}
-              title=${`#${s} ${String(m.fromTask || "operator").slice(0, 8)}`}
+              title=${`#${s} ${m.senderParty || "-"}`}
               badges=${[
                 m.agentProfile ? html`<${Badge} key="a" tone="info">${m.agentProfile}<//>` : null,
                 m.retracted ? html`<${Badge} key="r" tone="warn">retracted${m.retractedBy ? " by=" + m.retractedBy : ""}<//>` : null,
@@ -503,6 +523,7 @@ export function BoardView({ param = "" } = {}) {
                 !m.retracted ? html`<${Button} key="ret" size="sm" variant="ghost" needs="BoardRetract" onClick=${() => retractMsg(s)}>取り下げ<//>` : null,
                 html`<${Button} key="prg" size="sm" variant="danger" needs="BoardPurge" onClick=${() => purgeMsg(s)}>Purge<//>`,
               ].filter(Boolean)}>
+              <p class="data-chain-meta">${boardMsgMeta(m, boardTimeLabel(m.receivedAtMs))}</p>
               <pre class="data-pre">${topicMessageText(m)}</pre>
             <//>`;
           })}
@@ -557,7 +578,7 @@ export function BoardView({ param = "" } = {}) {
           onOpen=${() => openArchive(a)}
           actions=${[
             html`<${Button} key="p" size="sm" variant="danger" needs="BoardArchivePurge" onClick=${async () => {
-              const ok = await askConfirm({ title: "Archive Purge", message: `アーカイブ ${a.id} を削除しますか?`, danger: true, confirmLabel: "削除" });
+              const ok = await askConfirm({ title: "Archive Purge", message: `アーカイブ ${a.id} (${a.topic || ""}、${a.count || 0} 件) を削除しますか? ファイルごと消え、元に戻せません。`, danger: true, confirmLabel: "削除" });
               if (!ok) return;
               try {
                 await harness.boardArchivePurge(a.id, "0"); // seq 0 = the whole archive; "" is refused
@@ -581,7 +602,9 @@ export function BoardView({ param = "" } = {}) {
               m.agentProfile ? html`<${Badge} key="a" tone="info">${m.agentProfile}<//>` : null,
               m.receivedAtMs ? html`<span key="t">${boardTimeLabel(m.receivedAtMs)}</span>` : null,
               m.retracted ? html`<${Badge} key="r" tone="warn">retracted${m.retractedBy ? " by=" + m.retractedBy : ""}<//>` : null,
-            ].filter(Boolean)}>
+            ].filter(Boolean)}
+            actions=${[html`<${Button} key="prg" size="sm" variant="danger" needs="BoardArchivePurge" onClick=${() => purgeArchiveMsg(m.seq)}>Purge<//>`]}>
+            <p class="data-chain-meta">${boardMsgMeta(m, "", { shown: false })}</p>
             <pre class="data-pre">${topicMessageText(m)}</pre>
           <//>`)}
         </div>
@@ -592,7 +615,7 @@ export function BoardView({ param = "" } = {}) {
       <div class="data-menu">
         ${retainable ? html`<${Button} needs="BoardRetain" onClick=${doRetain}>⏳ ${boardRetainButtonLabel(!!(topicMeta && topicMeta.retain))}<//>` : null}
         ${retainable && topicMeta && topicMeta.retain ? html`<${Button} needs="BoardRetain" onClick=${doUnretain}>Retain 解除<//>` : null}
-        <${Button} needs="BoardFlush" onClick=${doFlush}>Flush (既読掃除)<//>
+        <${Button} needs="BoardFlush" onClick=${doFlush}>⇣ Flush (メモリを空に)<//>
         <${Button} needs="BoardArchive" onClick=${doArchive}>🗄 Archive 作成<//>
         <${Button} onClick=${() => { setOpsOpen(false); setMode("archives"); setArchiveFilter(activeTopic); loadArchives(activeTopic); }}>アーカイブ一覧<//>
         <${Button} needs="BoardWake" onClick=${doWake}>⏰ Wake<//>
