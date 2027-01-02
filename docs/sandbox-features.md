@@ -718,7 +718,7 @@ after the per-run root exists removes it, with the seed's copy.
 
 | file | what | written by |
 |---|---|---|
-| `run.txt` | the runner log's summary line, `start`, `end`, `container removed` or `kept` | the wrapper, then the reaper (the `container` line last: the archive is complete once it is there) |
+| `run.txt` | the runner log's summary line, `start`, `end`, `container removed` or `kept` | the wrapper, then the reaper (the `container` line last: the archive is complete once it is there). `kept` means podman had not removed the container within 60 s; the reaper goes on trying and adds `container removed late <time>` when it is gone |
 | `state.tar` | the per-run state root as the run left it | the reaper, under `--isolated-state` |
 | `proxy.log`, `host-pipe.log` | copies of the run's logs | the reaper |
 | `host-http/<port>-<n>.up`, `.down` | every byte of connection `n` to that host service, each direction, as forwarded | the host pipe, during the run (`HARNESS_SANDBOX_HOST_HTTP` only) |

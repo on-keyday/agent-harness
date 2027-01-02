@@ -934,8 +934,6 @@ accept item was re-checked 2026-12-05 and still holds.
     root) but neither documented nor tested.
   - Overlapping runs of one task can archive each other's proxy and host-pipe
     logs, which are keyed by task id.
-  - `HARNESS_SANDBOX_REAPER_RM_SECONDS=0` makes the reaper never remove the
-    container.
   - No Go test asserts that nothing is written without `--capture`.
 - **Firecracker stage 1** (`2026-12-05-sandbox-firecracker-runtime-design.md`):
   - Empty argv elements are dropped in the run config (`bash -c ''`).

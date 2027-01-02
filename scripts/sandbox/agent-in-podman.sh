@@ -45,7 +45,7 @@ harness_dirs "$HOME_DIR"
 sandbox_settings=(HARNESS_SANDBOX_CLAUDE_TOKEN_FILE HARNESS_SANDBOX_CPUS HARNESS_SANDBOX_FC_KERNEL
   HARNESS_SANDBOX_FC_SYNC_INTERVAL HARNESS_SANDBOX_FIRECRACKER HARNESS_SANDBOX_HOST_HTTP HARNESS_SANDBOX_IMAGE HARNESS_SANDBOX_ISOLATED_SEED
   HARNESS_SANDBOX_KVM HARNESS_SANDBOX_MEMORY HARNESS_SANDBOX_MEMORY_ROOTS HARNESS_SANDBOX_OPENCODE_BIN
-  HARNESS_SANDBOX_PIDS HARNESS_SANDBOX_PI_PKG HARNESS_SANDBOX_REAPER_RM_SECONDS HARNESS_SANDBOX_RELAY_BIN
+  HARNESS_SANDBOX_PIDS HARNESS_SANDBOX_PI_PKG HARNESS_SANDBOX_REAPER_RETRY_SECONDS HARNESS_SANDBOX_REAPER_RM_SECONDS HARNESS_SANDBOX_RELAY_BIN
   HARNESS_SANDBOX_RELAY_SOCKET
   HARNESS_SANDBOX_RUNSC HARNESS_SANDBOX_RUN_ARCHIVE HARNESS_SANDBOX_TOOLCHAINS HARNESS_SANDBOX_VM_BIN
   HARNESS_SANDBOX_VM_INIT SANDBOX_PROXY_ALLOW SANDBOX_PROXY_ALLOW_NET)
@@ -2464,6 +2464,13 @@ if [ -n "$run_dir" ]; then printf '%s\nstart %s\n' "$summary_line" "$(date -u +%
 # live 2026-06-13 — six 0.3s-spaced attempts all lost to that window, while a
 # manual rm ~90s later succeeded instantly. Each attempt is capped with
 # `timeout 10` so a wedged podman call cannot pin the reaper forever.
+# The budget bounds only what waits for it (the run archive, the per-run
+# files), not the container: the agent in it must not outlive its task. Measured
+# 2027-01-01, four tasks of one host ending at once: every rm timed out for 60s,
+# the reaper gave up, and two agents worked on for 13 hours with nobody able to
+# reach them. So the first failed rm is followed by a SIGKILL of everything in
+# the container's own systemd scope, which needs none of podman's locks, and
+# after the budget the rm is repeated until the container is gone.
 # Reaper diagnostics go to a log, not /dev/null — when a container outlives
 # its session anyway, the per-attempt podman errors there are the only
 # post-mortem evidence of why.
@@ -2691,6 +2698,21 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
   # worktree on session kill, and podman aborts on a vanished cwd ("error
   # getting current working directory") before it ever touches the container.
   cd /
+  # Every process of the container, without podman. cgroupfs-managed podman has
+  # no such scope: the kill fails and the rm attempts are all there is.
+  kill_scope() {
+    case "$1" in ""|*[!0-9a-f]*) return 0 ;; esac
+    timeout 10 systemctl --user kill --signal=KILL "libpod-$1.scope" >/dev/null 2>&1
+  }
+  # A wedged gVisor sandbox ignores podman'"'"'s SIGKILL and every rm fails;
+  # killing its sentry (the container'"'"'s State.Pid) from inside podman'"'"'s
+  # user namespace is what stopped one (measured 2026-11-29). True if it was sent.
+  kill_sentry() {
+    spid=$(timeout 10 podman inspect --format "{{.State.Pid}}" "$1" 2>>"$log")
+    [ -n "$spid" ] && [ "$spid" != 0 ] && [ "$(cat "/proc/$spid/comm" 2>/dev/null)" = gvisor_sentry ] || return 1
+    timeout 10 podman unshare kill -9 "$spid" >>"$log" 2>&1; krc=$?
+    echo "$(date "+%F %T") reaper: sentry kill pid=$spid rc=$krc" >>"$log"
+  }
   polls=0
   while kill -0 "$wrapper_pid" 2>/dev/null; do
     sleep 0.5
@@ -2741,18 +2763,14 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
     err=$(timeout 10 podman rm -f -i -t 1 --cidfile "$cidfile" 2>&1); rc=$?
     if [ "$rc" = 0 ]; then echo "$(date "+%F %T") reaper: removed" >>"$log"; removed=1; break; fi
     echo "$(date "+%F %T") reaper: rm rc=$rc ${err}" >>"$log"
-    # A wedged gVisor sandbox ignores podman'"'"'s SIGKILL and every rm fails;
-    # killing its sentry (the container'"'"'s State.Pid) from inside podman'"'"'s
-    # user namespace is what stopped one (measured 2026-11-29).
-    # podman'"'"'s own --rm cleanup then removes the container AND the cidfile,
+    [ -n "$cid" ] || { cid=$(cat "$cidfile" 2>/dev/null); short=${cid:0:12}; }
+    kill_scope "$cid"; echo "$(date "+%F %T") reaper: scope kill rc=$?" >>"$log"
+    # After a sentry kill podman'"'"'s own --rm cleanup then removes the container AND the cidfile,
     # which ends this loop before an rm of ours succeeds; so the kill is followed
     # by checking for the container itself (exists: 1 = gone, 125 = error).
     if [ "$runtime" = gvisor ] && [ -e "$cidfile" ]; then
       scid=$(cat "$cidfile" 2>/dev/null)
-      spid=$(timeout 10 podman inspect --format "{{.State.Pid}}" "$scid" 2>>"$log")
-      if [ -n "$spid" ] && [ "$spid" != 0 ] && [ "$(cat "/proc/$spid/comm" 2>/dev/null)" = gvisor_sentry ]; then
-        timeout 10 podman unshare kill -9 "$spid" >>"$log" 2>&1; krc=$?
-        echo "$(date "+%F %T") reaper: sentry kill pid=$spid rc=$krc" >>"$log"
+      if kill_sentry "$scid"; then
         for _ in 1 2 3 4 5; do
           timeout 10 podman container exists "$scid"; erc=$?
           if [ "$erc" = 1 ]; then
@@ -2832,6 +2850,30 @@ setsid "${REAPER_LAUNCH[@]}" bash -c '
     } >>"$run_dir/run.txt"
   fi
   case "$fc_run_dir" in */sandbox/firecracker/runs/*) rm -rf -- "$fc_run_dir" ;; esac
+  # The budget ran out with the container still there. By its id, since the
+  # cidfile is gone; each call gets longer than above, for a podman that is slow
+  # rather than stuck. HARNESS_SANDBOX_REAPER_RETRY_SECONDS is for tests.
+  if [ "$removed" = 0 ] && [ -n "$cid" ]; then
+    retry="${HARNESS_SANDBOX_REAPER_RETRY_SECONDS:-30}"
+    case "$retry" in ""|*[!0-9]*) retry=30 ;; esac
+    echo "$(date "+%F %T") reaper: $short is still there; trying every ${retry}s until it is gone" >>"$log"
+    last=""
+    while :; do
+      err=$(timeout 60 podman rm -f -i -t 1 "$cid" 2>&1); rc=$?
+      [ "$rc" = 0 ] && break
+      timeout 60 podman container exists "$cid"
+      [ "$?" = 1 ] && break
+      # A day of the same failure is one line.
+      [ "$rc $err" = "$last" ] || echo "$(date "+%F %T") reaper: late rm rc=$rc ${err}" >>"$log"
+      last="$rc $err"
+      kill_scope "$cid"
+      [ "$runtime" = gvisor ] && kill_sentry "$cid"
+      sleep "$retry"
+    done
+    removed=1
+    echo "$(date "+%F %T") reaper: removed $short late" >>"$log"
+    [ -n "$run_dir" ] && echo "container removed late $(date -u +%FT%TZ)" >>"$run_dir/run.txt"
+  fi
   # The history window root is the live config dir of a container that is
   # still there, so it goes only once the container is gone.
   if [ -n "$history_root" ]; then

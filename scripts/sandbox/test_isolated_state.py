@@ -311,6 +311,7 @@ class ArchiveTests(IsolatedStateTests):
         self.archive = self.tmp / "run archive"  # a space: every use must quote it
         self.env["HARNESS_SANDBOX_RUN_ARCHIVE"] = str(self.archive)
         self.env["HARNESS_TASK_ID"] = "t1"
+        self.podman_ok = self.tmp / "podman-ok"
 
     def podman(self, on_run="", rm_fails=False):
         """A podman whose `run` records argv, then runs on_run (python, argv in a)."""
@@ -320,8 +321,9 @@ class ArchiveTests(IsolatedStateTests):
                 f"    open({str(self.capture)!r}, 'w').write(json.dumps(a))\n"
                 + "".join("    " + l + "\n" for l in on_run.splitlines()))
         if rm_fails:
-            body += ("    open(a[a.index('--cidfile') + 1], 'w').write('c0ffee' * 10)\n"
-                     "if a[:1] == ['rm']: sys.exit(1)\n"
+            # Until self.podman_ok exists, as a podman whose lock is held.
+            body += ("    open(a[a.index('--cidfile') + 1], 'w').write('c0ffee' * 10 + 'cafe')\n"
+                     f"if a[:1] == ['rm'] and not pathlib.Path({str(self.podman_ok)!r}).exists(): sys.exit(1)\n"
                      "if a[:2] == ['container', 'exists']: sys.exit(0)\n")
         executable(self.tools / "podman", body)
 
@@ -407,15 +409,31 @@ class ArchiveTests(IsolatedStateTests):
         self.assertIn("agent=opencode", (run / "proxy.log").read_text())
         self.assertEqual(self.roots(), [], "the root goes once the container is gone")
 
-    def test_reaper_archives_when_container_kept(self):
+    def test_reaper_does_not_give_up_on_a_container(self):
+        """Every rm fails for longer than the budget (measured 2027-01-01: two
+        agents ran on for 13 hours after one). The archive does not wait, the
+        container's processes are killed without podman after the first failure,
+        and the rm is repeated until it works."""
         self.env["HARNESS_SANDBOX_REAPER_RM_SECONDS"] = "2"
+        self.env["HARNESS_SANDBOX_REAPER_RETRY_SECONDS"] = "1"
+        self.addCleanup(self.podman_ok.touch)  # a failed assert must not leave the reaper looping
+        kills = self.tmp / "kills"
+        executable(self.tools / "systemctl", f"#!/bin/sh\necho \"$*\" >>'{kills}'\n")
         self.podman(rm_fails=True)
         self.ok("opencode", "--isolated-state")
         run = self.the_run()
-        txt = self.finished(run)
+        txt = wait_for_run(run)
         self.assertIn("\ncontainer kept", txt)
         self.assertTrue((run / "state.tar").exists())
+        self.assertEqual(kills.read_text().splitlines()[0],
+                         f"--user kill --signal=KILL libpod-{'c0ffee' * 10}cafe.scope")
+        time.sleep(2.5)  # past several late attempts
         self.assertEqual(len(self.roots()), 1, "a root still mounted by a container is kept")
+        self.assertEqual(self.reapers.read_text().split().count("end"), 0, "the reaper gave up")
+        self.podman_ok.touch()
+        self.finished(run)
+        self.assertIn("\ncontainer removed late ", (run / "run.txt").read_text())
+        self.assertEqual(self.roots(), [], "the root goes with the container")
 
     def test_archive_without_isolated_has_no_state_tar(self):
         self.podman()
